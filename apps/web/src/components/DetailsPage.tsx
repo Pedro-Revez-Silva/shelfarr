@@ -11,6 +11,7 @@ import { ReadingStatusForm } from "./ReadingStatusForm";
 import { ErrorPanel, Loading } from "./States";
 import { OfflineNotSavable, SaveForOffline } from "../offline/SaveForOffline";
 import { SendToKobo, sendsToKobo } from "../devices/kobo/SendToKobo";
+import { LibraryFileManagement } from "./LibraryManagement";
 
 const routeApi = getRouteApi("/library/$publicationId");
 
@@ -89,6 +90,7 @@ function Details({ publication }: { publication: PublicationDetail }) {
   const { mode, api } = services;
   const readerLink = publicationReaderHref(publication, services);
   const epub = readerLink ? savableEpub(publication) : null;
+  const management = mode === "rails" ? publication.management : undefined;
   return (
     <article className="details" aria-labelledby="publication-heading">
       <BackToLibrary />
@@ -158,30 +160,33 @@ function Details({ publication }: { publication: PublicationDetail }) {
         </section>
       ) : null}
 
-      {publication.files.length > 0 ? (
+      {publication.files.length > 0 || management ? (
         <section aria-labelledby="files-heading" className="files">
           <h2 id="files-heading">Files on the server</h2>
-          <div className="table-wrap">
-            <table>
-              <caption className="sr-only">Files stored for {publication.title}</caption>
-              <thead>
-                <tr>
-                  <th scope="col">File</th>
-                  <th scope="col">Format</th>
-                  <th scope="col">Size</th>
-                </tr>
-              </thead>
-              <tbody>
-                {publication.files.map((file) => (
-                  <tr key={file.id}>
-                    <th scope="row">{file.filename}</th>
-                    <td>{file.page_count ? `${file.format.toUpperCase()} · ${file.page_count} pages` : file.format.toUpperCase()}</td>
-                    <td>{formatBytes(file.size_bytes)}</td>
+          {publication.files.length > 0 ? (
+            <div className="table-wrap">
+              <table>
+                <caption className="sr-only">Files stored for {publication.title}</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">File</th>
+                    <th scope="col">Format</th>
+                    <th scope="col">Size</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {publication.files.map((file) => (
+                    <tr key={file.id}>
+                      <th scope="row">{file.filename}</th>
+                      <td>{file.page_count ? `${file.format.toUpperCase()} · ${file.page_count} pages` : file.format.toUpperCase()}</td>
+                      <td>{formatBytes(file.size_bytes)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
+          {management ? <LibraryFileManagement key={publication.id} publicationId={publication.id} management={management} /> : null}
         </section>
       ) : null}
     </article>

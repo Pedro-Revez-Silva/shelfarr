@@ -3,6 +3,21 @@
 class WebPreview::LibraryController < WebPreview::APIController
   include ConsumerWebPublication
 
+  class RoleChanged < StandardError; end
+  class SessionEnded < StandardError; end
+
+  RETRY_OUTCOMES = {
+    post_processing_queued: [ "queued", "Post-processing has been queued for retry." ],
+    post_processing_recovery_pending: [ "recovery_pending", "The retry could not be queued now. Shelfarr kept its recovery claim and will retry by itself." ],
+    active: [ "active", "Post-processing recovery is already running." ],
+    superseded: [ "superseded", "Another post-processing recovery attempt took over this book." ]
+  }.freeze
+  NOTHING_TO_RETRY = "This book has no post-processing that can be retried now."
+
+  before_action :require_admin, only: :retry_post_processing
+  rescue_from RoleChanged, with: -> { render_error("not_found", :not_found) }
+  rescue_from SessionEnded, with: -> { render_error("signed_out", :unauthorized) }
+
   rescue_from Consumer::Catalog::Invalid, with: ->(error) { render_error("invalid_request", :bad_request, message: error.message) }
 
   def index
@@ -30,15 +45,40 @@ class WebPreview::LibraryController < WebPreview::APIController
     render_error("invalid_reading_status", :unprocessable_entity, message: error.message)
   end
 
+  def retry_post_processing
+    book = web_book(params[:id])
+    request = WebPreview::LibraryManagement.new(book).retry_request
+    return render_error("cannot_retry", :conflict, message: NOTHING_TO_RETRY) unless request
+
+    outcome, message = RETRY_OUTCOMES[request.retry_post_processing_now! { confirm_still_admin! }]
+    return render_error("cannot_retry", :conflict, message: NOTHING_TO_RETRY) unless outcome
+
+    render json: { account: web_preview_account_id, retry: { outcome: outcome, message: message } }
+  end
+
   private
+
+  def require_admin
+    render_error("not_found", :not_found) unless administrator_now?
+  end
+
+  def confirm_still_admin!
+    raise SessionEnded unless Current.session && Session.exists?(Current.session.id)
+    raise RoleChanged unless administrator_now?
+  end
+
+  def administrator_now?
+    User.active.admin.exists?(id: Current.user.id)
+  end
 
   def summary(book, representation)
     json_for(book, representation).summary
   end
 
   def detail(book)
-    json_for(book, Consumer::Publication.new(book, user: Current.user, routes: self, reader_formats: web_reader_formats).representation).detail
+    value = json_for(book, Consumer::Publication.new(book, user: Current.user, routes: self, reader_formats: web_reader_formats).representation).detail
       .merge(book_page: WebPreview::BookPage.path_for(book))
+    administrator_now? ? value.merge(management: WebPreview::LibraryManagement.new(book).representation) : value
   end
 
   def json_for(book, representation)

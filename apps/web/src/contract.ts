@@ -83,12 +83,22 @@ const workIdentifier = z.string().regex(/^(?:hardcover|google_books|openlibrary|
 export const bookAddressSchema = z.object({ source: z.enum(workSources), id: workSourceId });
 export type BookAddress = z.infer<typeof bookAddressSchema>;
 
+export const libraryManagementSchema = z.object({
+  file_location: z.string().min(1),
+  attention: z.object({ issue: z.string().min(1), retryable: z.boolean() }).nullable(),
+});
+export type LibraryManagement = z.infer<typeof libraryManagementSchema>;
+
 export const publicationDetailSchema = publicationSummarySchema.extend({
   description: z.string(),
   files: z.array(publicationFileSchema),
   book_page: bookAddressSchema.nullable().optional(),
+  management: libraryManagementSchema.optional().catch(undefined),
 });
 export type PublicationDetail = z.infer<typeof publicationDetailSchema>;
+
+export const libraryRetrySchema = z.object({ account: identifier, retry: z.object({ outcome: z.enum(["queued", "recovery_pending", "active", "superseded"]), message: z.string().min(1) }) });
+export type LibraryRetryAnswer = z.infer<typeof libraryRetrySchema>;
 
 export const librarySchema = z.object({
   account: identifier,

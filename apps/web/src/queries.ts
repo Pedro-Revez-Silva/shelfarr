@@ -69,6 +69,21 @@ export function useReadingStatus(id: string) {
   });
 }
 
+export function useRetryPostProcessing(id: string) {
+  const { api, keys, guard } = useServices();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.retryPostProcessing(id),
+    onSettled: async () => {
+      if (!guard.isActive()) return;
+      for (const queryKey of [keys.requestsAll, keys.requestAll, keys.acquisitionAll, keys.serverOverview, [...keys.root, "book"]]) {
+        void client.invalidateQueries({ queryKey });
+      }
+      await client.invalidateQueries({ queryKey: keys.publication(id) }).catch(() => undefined);
+    },
+  });
+}
+
 export function useDiscover(query: string | null) {
   const { api, keys } = useServices();
   return useQuery({
