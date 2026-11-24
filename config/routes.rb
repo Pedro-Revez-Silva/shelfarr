@@ -224,6 +224,12 @@ Rails.application.routes.draw do
   get "preview/account/devices/kobo-shared/:id", to: "web_preview/shell#show", as: :web_preview_kobo_shared, constraints: { id: /[1-9]\d{0,18}/ }
   get "preview/account/devices/kobo-books/:id", to: "web_preview/shell#show", as: :web_preview_kobo_book, constraints: { id: /[1-9]\d{0,18}/ }
   get "preview/find", to: "web_preview/shell#show", as: :web_preview_find
+  get "preview/find/lists", to: "web_preview/shell#show", as: :web_preview_find_lists
+  get "preview/find/lists/:id", to: "web_preview/shell#show", as: :web_preview_find_list, constraints: { id: /[1-9]\d{0,18}/ }
+  get "preview/find/authors", to: "web_preview/shell#show", as: :web_preview_find_authors
+  get "preview/find/authors/:id", to: "web_preview/shell#show", as: :web_preview_find_author, constraints: { id: /[1-9]\d{0,18}/ }
+  get "preview/find/following", to: "web_preview/shell#show", as: :web_preview_following
+  get "preview/find/following/:id", to: "web_preview/shell#show", as: :web_preview_following_item, constraints: { id: /[1-9]\d{0,18}/ }
   get "preview/notifications", to: "web_preview/shell#show", as: :web_preview_notifications
   scope "preview/api/v1", module: :web_preview, as: :web_preview_api, defaults: { format: :json } do
     get "session", to: "sessions#show"
@@ -238,6 +244,24 @@ Rails.application.routes.draw do
     get "library/:id/assets/:asset_id/reading_order", to: "reader#reading_order", as: :reading_order
     get "accounts/:account/library/:id/assets/:asset_id", to: "media#show", as: :media
     get "discover", to: "discover#index"
+    get "find/shelves", to: "hardcover_browse#shelves", as: :find_shelves
+    get "find/lists", to: "hardcover_browse#lists", as: :find_lists
+    get "find/authors", to: "hardcover_browse#authors", as: :find_authors
+    get "following", to: "following#index", as: :following
+    post "following", to: "following#create"
+    constraints id: /[1-9]\d{0,18}/ do
+      get "find/lists/:id", to: "hardcover_browse#list", as: :find_list
+      get "find/authors/:id", to: "hardcover_browse#author", as: :find_author
+      get "following/:id", to: "following#show", as: :following_item
+      post "following/:id/confirm", to: "following#confirm", as: :following_confirm
+      put "following/:id/settings", to: "following#settings", as: :following_settings
+      post "following/:id/request", to: "following#request_items", as: :following_request
+      post "following/:id/check", to: "following#check", as: :following_check
+      post "following/:id/pause", to: "following#pause", as: :following_pause
+      post "following/:id/resume", to: "following#resume", as: :following_resume
+      post "following/:id/stop", to: "following#stop", as: :following_stop
+      post "following/:id/items/:item_id", to: "following#item", as: :following_book, constraints: { item_id: /[1-9]\d{0,18}/ }
+    end
     get "uploads", to: "uploads#index", as: :uploads
     post "uploads", to: "uploads#create"
     get "uploads/requests/:request_id", to: "uploads#request_context", as: :upload_request_context

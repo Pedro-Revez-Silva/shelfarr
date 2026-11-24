@@ -162,7 +162,7 @@ describe("Hardcover in Account ▸ Connections", () => {
     const profileLink = within(hardcover).getByRole("link", { name: /@pat_user/ });
     expect([profileLink.getAttribute("href"), profileLink.getAttribute("rel")]).toEqual(["https://hardcover.app/@pat_user", "noopener noreferrer"]);
     expect(within(hardcover).getByText("Personal API key")).toBeTruthy();
-    expect(within(hardcover).getByRole("link", { name: "Following and reading lists" }).getAttribute("href")).toBe("/sub/hardcover/subscriptions");
+    expect(within(hardcover).getByRole("link", { name: "Following and reading lists" }).getAttribute("href")).toBe("/sub/preview/find/following");
     expect(within(hardcover).queryByLabelText("Hardcover API key")).toBeNull();
     expect(JSON.stringify(services.queryClient.getQueryCache().getAll().map((query) => query.state.data))).not.toContain("hc_pat_synthetic");
     expect(JSON.stringify(services.queryClient.getMutationCache().getAll().map((mutation) => mutation.state))).not.toContain("hc_pat_synthetic");

@@ -96,6 +96,14 @@ module Hardcover
       }
     GRAPHQL
 
+    PUBLIC_LISTS_BY_IDS = <<~GRAPHQL.freeze
+      query ShelfarrPublicListsByIds($ids: [Int!]!) {
+        lists(where: { id: { _in: $ids }, #{PUBLIC_LIST_FILTER} }) {
+          #{LIST_FIELDS}
+        }
+      }
+    GRAPHQL
+
     LIST_BOOK_FIELDS = <<~GRAPHQL.freeze
       id
       position

@@ -166,7 +166,7 @@ class DiscoverControllerTest < ActionDispatch::IntegrationTest
       requests = hardcover_requests.size
       viewer.get discover_list_path(88)
       assert_includes viewer.response.body, "Shared book"
-      assert_equal requests, hardcover_requests.size, "the public list came from the shared cache"
+      assert_equal [ "ShelfarrPublicList" ], hardcover_operations.drop(requests), "the books came from the shared cache"
     end
   end
 

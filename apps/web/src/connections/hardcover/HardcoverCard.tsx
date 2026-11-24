@@ -66,7 +66,7 @@ function HardcoverBody({ state, admin, say }: { state: HardcoverState; admin: bo
   const needsConnecting = connection === null || connection.state === "needs_reconnecting";
   return (
     <>
-      {connection ? <Connected connection={connection} following={state.links.following} say={say} /> : <p>No Hardcover account is connected.</p>}
+      {connection ? <Connected connection={connection} say={say} /> : <p>No Hardcover account is connected.</p>}
       {needsConnecting ? (
         canConnect ? (
           <Connect state={state} version={connection?.version ?? null} say={say} />
@@ -91,7 +91,7 @@ function NotOffered({ admin }: { admin: boolean }) {
   );
 }
 
-function Connected({ connection, following, say }: { connection: HardcoverConnection; following: string; say: Say }) {
+function Connected({ connection, say }: { connection: HardcoverConnection; say: Say }) {
   const { api: client } = useServices();
   const busy = useHardcoverBusy();
   const writing = useHardcoverWriting();
@@ -123,9 +123,9 @@ function Connected({ connection, following, say }: { connection: HardcoverConnec
       </p>
       {!active && connection.problem ? <p className="form-error hardcover-break">{connection.problem}</p> : null}
       <div className="form-actions">
-        <a className="button" href={following}>
+        <Link className="button" to="/find/following">
           Following and reading lists
-        </a>
+        </Link>
         <ConfirmAction
           label="Disconnect Hardcover"
           question="Disconnect Hardcover? Want to Read automation stops. Requests already created are kept."
