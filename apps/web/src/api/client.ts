@@ -19,7 +19,7 @@ import { acquisitionSchema, requestCreationSchema, selectionEnvelopeSchema, type
 import { serverOverviewSchema, type ServerOverview } from "../contract";
 import { bookEnvelopeSchema, bookRequestOutcomeSchema, catalogueSchema, requestActionSchema, type Book, type BookAddress, type BookFormat, type BookRequestOutcome, type CatalogueAnswer } from "../contract";
 import { metadataConflictSchema, metadataRejectionSchema, metadataSettingsSchema, type MetadataChange, type MetadataRejection, type MetadataSettings } from "../contract";
-import { accountEnvelopeSchema, accountRejectionSchema, singleSignOnLinkSchema, type AccountEnvelope, type AccountRejection, type PasswordChange, type Profile } from "../contract";
+import { accountEnvelopeSchema, accountRejectionSchema, singleSignOnLinkSchema, singleSignOnOutcomeSchema, type AccountEnvelope, type SingleSignOnOutcome, type AccountRejection, type PasswordChange, type Profile } from "../contract";
 import { backupCodesSchema, createdTokenSchema, twoFactorSetupSchema, type CreatedToken, type RequestActionAnswer, type TwoFactorSetup } from "../contract";
 import { connectDecisionSchema, connectInspectSchema, type ConnectDecision, type ConnectInspect } from "../contract";
 import { notificationChangeSchema, notificationListSchema, type NotificationChange, type NotificationList } from "../contract";
@@ -400,6 +400,11 @@ export class ApiClient {
   async startSingleSignOnLink(signal?: AbortSignal): Promise<string> {
     const answer = await this.request({ path: "/account/oidc/link", schema: singleSignOnLinkSchema, method: "POST", body: {}, signal, account: (value) => value.account });
     return answer.link.page;
+  }
+
+  async singleSignOnOutcome(signal?: AbortSignal): Promise<SingleSignOnOutcome> {
+    const answer = await this.request({ path: "/account/oidc/outcome", schema: singleSignOnOutcomeSchema, signal, account: (value) => value.account });
+    return answer.outcome;
   }
 
   unlinkSingleSignOn(currentPassword: string, signal?: AbortSignal): Promise<Profile> {

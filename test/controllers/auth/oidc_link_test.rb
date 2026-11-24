@@ -2,23 +2,21 @@
 
 require "test_helper"
 require_relative "../../test_helpers/web_preview_test_helper"
+require_relative "../../test_helpers/oidc_provider_test_helper"
 
 class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
   include WebPreviewTestHelper
+  include OidcProviderTestHelper
 
   MARKER = OfflineContinuity.cookie_name("/preview")
   WARM_RETURN = "/preview/account/security#single-sign-on"
+  PASSWORD = "Password123!"
 
   setup do
-    OmniAuth.config.test_mode = true
-    OmniAuth.config.silence_get_warning = true
-    SettingsService.set(:oidc_enabled, true)
-    SettingsService.set(:oidc_issuer, "https://auth.example.com")
-    SettingsService.set(:oidc_client_id, "test-client")
-    SettingsService.set(:oidc_client_secret, "test-secret")
-    SettingsService.set(:oidc_provider_name, "Pocket ID")
+    configure_oidc_provider
     SettingsService.set(:oidc_auto_create_users, false)
     SettingsService.set(:oidc_auto_redirect, false)
+    SettingsService.set(:oidc_link_existing_users, false)
     @member = users(:one)
     @other = users(:two)
     @previous_preview = ENV[WebPreview::Access::VARIABLE]
@@ -27,8 +25,6 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
 
   teardown do
     ENV[WebPreview::Access::VARIABLE] = @previous_preview
-    OmniAuth.config.test_mode = false
-    OmniAuth.config.mock_auth[:oidc] = nil
   end
 
   def start_warm_link(user)
@@ -37,52 +33,49 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
     response.parsed_body.dig("link", "page")
   end
 
-  def provider_request_from(handoff)
-    get handoff
-    assert_response :success
-    css_select("form[method=post]").map { |form| form["action"] }.find { |path| path.start_with?("/auth/oidc?") }
-  end
-
-  def provider_answers(uid)
-    OmniAuth.config.mock_auth[:oidc] = OmniAuth::AuthHash.new(provider: "oidc", uid: uid, info: { email: "#{uid}@example.test", name: "Provider Person" })
-  end
-
-  def go_through_provider(handoff)
-    post provider_request_from(handoff)
-    assert_response :redirect
-    get "/auth/oidc/callback"
+  def leave_from_warm_account(user)
+    leave_for_provider(provider_request_from(start_warm_link(user)))
   end
 
   def warm_outcome(user)
-    preview_get web_preview_api_account_path, user: user
+    preview_get web_preview_api_account_oidc_outcome_path, user: user
     assert_response :success
-    response.parsed_body.dig("profile", "settings", "oidc", "outcome")
+    response.parsed_body.fetch("outcome")
+  end
+
+  def assert_returned_to_warm_account
+    assert_response :see_other
+    assert_equal "http://www.example.com#{WARM_RETURN}", response.location
   end
 
   def offline_markers
     Array(response.headers["Set-Cookie"]).flat_map { |header| header.split("\n") }.select { |line| line.start_with?("#{MARKER}=") }
   end
 
-  def assert_nobody_signed_in_or_created
-    assert_no_difference([ "User.count", "Session.count" ]) { yield }
+  def assert_nobody_signed_in_or_created(&)
+    assert_no_difference([ "User.count", "Session.count" ], &)
   end
 
-  test "a member links from warm Account, returns there, and sees the result once without a new sign-in or offline marker" do
+  def classic_request_phase
+    css_select("form[method=post]").map { |form| form["action"] }.find { |path| path.start_with?("/auth/oidc?") }
+  end
+
+  test "a member links from warm Account through the provider, returns there, and reads the result once without a new sign-in or offline marker" do
     sign_in_as(@member)
     login = Current.session
-    action = start_warm_link(@member)
-    assert_match %r{\A/auth/oidc/link\?oidc_link=warm-[A-Za-z0-9_-]{43}\z}, action
-    provider_answers("member-uid")
+    handoff = start_warm_link(@member)
+    assert_match %r{\A/auth/oidc/link\?oidc_link=warm-[A-Za-z0-9_-]{43}\z}, handoff
+    authorization = leave_for_provider(provider_request_from(handoff))
 
-    assert_no_difference("Session.count") { go_through_provider(action) }
+    assert_no_difference("Session.count") { provider_answers(authorization, "member-uid") }
 
-    assert_response :see_other
-    assert_equal "http://www.example.com#{WARM_RETURN}", response.location
+    assert_returned_to_warm_account
     assert_equal "private, no-store", response.headers["Cache-Control"]
-    assert_equal "no-referrer", response.headers["Referrer-Policy"]
     assert_empty offline_markers
     assert_equal [ "oidc", "member-uid" ], @member.reload.values_at(:oidc_provider, :oidc_uid)
     assert Session.exists?(login.id)
+    preview_get web_preview_api_account_path, user: @member
+    assert_not response.parsed_body.dig("profile", "settings", "oidc").key?("outcome")
     assert_equal({ "tone" => "success", "message" => "Pocket ID is now linked to your account." }, warm_outcome(@member))
     assert_nil warm_outcome(@member)
   end
@@ -96,6 +89,7 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
     assert_select "h1", "Opening Pocket ID"
     assert_select "form[method=post][action='/auth/oidc?oidc_link=#{session[:oidc_link_attempt].fetch("id")}'][data-oidc-redirect-target=form]"
     assert_equal "private, no-store", response.headers["Cache-Control"]
+    assert_equal "strict-origin", response.headers["Referrer-Policy"]
     assert_nil response.headers["Content-Security-Policy"]
 
     get "/auth/oidc/link", params: { oidc_link: "warm-#{'x' * 43}" }
@@ -129,35 +123,33 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
     ActionController::Base.logger = original
   end
 
-  test "an identity that belongs to someone else, or a cancellation at the provider, returns to warm Account and changes nothing" do
+  test "an identity that belongs to someone else, a cancellation, or a provider error returns to warm Account and changes nothing" do
     @other.update!(oidc_provider: "oidc", oidc_uid: "taken-uid")
     sign_in_as(@member)
-    provider_answers("taken-uid")
-    go_through_provider(start_warm_link(@member))
-    assert_equal "http://www.example.com#{WARM_RETURN}", response.location
+    provider_answers(leave_from_warm_account(@member), "taken-uid")
+    assert_returned_to_warm_account
     assert_equal({ "tone" => "error", "message" => "That OIDC account is already linked to another Shelfarr user." }, warm_outcome(@member))
 
-    post provider_request_from(start_warm_link(@member))
-    get "/auth/failure", params: { message: "access_denied", strategy: "oidc" }
-    assert_equal "http://www.example.com#{WARM_RETURN}", response.location
+    provider_cancels(leave_from_warm_account(@member))
+    assert_returned_to_warm_account
     assert_equal({ "tone" => "error", "message" => "Linking Pocket ID was cancelled. Nothing was changed." }, warm_outcome(@member))
 
-    post provider_request_from(start_warm_link(@member))
-    get "/auth/failure", params: { message: "<b>odd</b>" }
+    authorization = leave_from_warm_account(@member)
+    get "/auth/oidc/callback", params: { error: "<b>odd</b>", state: authorization.fetch("state") }
+    follow_redirect!
+    assert_returned_to_warm_account
     assert_equal "Pocket ID did not link your account (unknown_error). Nothing was changed.", warm_outcome(@member).fetch("message")
     assert_nil @member.reload.oidc_uid
-    assert_nil session[:oidc_link_attempt]
   end
 
   test "signing out before the provider answers links nothing and signs nobody in, even when the identity could make a new account" do
     SettingsService.set(:oidc_auto_create_users, true)
     SettingsService.set(:oidc_auto_redirect, true)
     sign_in_as(@member)
-    post provider_request_from(start_warm_link(@member))
+    authorization = leave_from_warm_account(@member)
     delete session_path
-    provider_answers("brand-new-uid")
 
-    assert_nobody_signed_in_or_created { get "/auth/oidc/callback" }
+    assert_nobody_signed_in_or_created { provider_answers(authorization, "brand-new-uid") }
 
     assert_redirected_to new_session_path(local: 1)
     assert_equal "Pocket ID was not linked because you are no longer signed in. Sign in and start linking again.", flash[:alert]
@@ -166,65 +158,102 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
 
   test "another account signing in before the provider answers links neither account and keeps that sign-in" do
     sign_in_as(@member)
-    post provider_request_from(start_warm_link(@member))
+    authorization = leave_from_warm_account(@member)
     delete session_path
     sign_in_as(@other)
     other_login = Current.session
-    provider_answers("member-uid")
 
-    assert_nobody_signed_in_or_created { get "/auth/oidc/callback" }
+    assert_nobody_signed_in_or_created { provider_answers(authorization, "member-uid") }
 
-    assert_equal "http://www.example.com#{WARM_RETURN}", response.location
+    assert_returned_to_warm_account
     assert_match(/signed in differently/, warm_outcome(@other).fetch("message"))
     assert_nil @member.reload.oidc_uid
     assert_nil @other.reload.oidc_uid
     assert Session.exists?(other_login.id)
   end
 
-  test "an obsolete, repeated or expired link return is refused without signing anyone in" do
+  test "an abandoned link never captures single sign-on that this browser starts afterwards" do
+    @other.update!(oidc_provider: "oidc", oidc_uid: "other-uid")
+    sign_in_as(@member)
+    start_warm_link(@member)
+    assert_difference("Session.count", 1) { provider_answers(leave_for_provider("/auth/oidc"), "other-uid") }
+    assert_redirected_to root_path
+    assert_equal @other.id, Session.order(:id).last.user_id
+    assert_nil @member.reload.oidc_uid
+
+    sign_in_as(@member)
+    link = leave_from_warm_account(@member)
+    leave_for_provider("/auth/oidc")
+    assert_nobody_signed_in_or_created { provider_answers(link, "member-uid") }
+    assert_match %r{/auth/failure\?message=csrf_detected}, response.location
+    assert_nil @member.reload.oidc_uid
+  end
+
+  test "a sign-in request that fails its own checks cannot turn a link that is out at the provider into a sign-in" do
     SettingsService.set(:oidc_auto_create_users, true)
     sign_in_as(@member)
-    provider_answers("brand-new-uid")
+    authorization = leave_from_warm_account(@member)
+    with_forgery_protection do
+      post "/auth/oidc"
+      assert_match %r{/auth/failure\?message=ActionController%3A%3AInvalidAuthenticityToken}, response.location
+    end
 
-    first = provider_request_from(start_warm_link(@member))
-    start_warm_link(@member)
-    assert_nobody_signed_in_or_created { post first; get "/auth/oidc/callback" }
-    assert_equal "http://www.example.com#{WARM_RETURN}", response.location
+    assert_nobody_signed_in_or_created { provider_answers(authorization, "brand-new-uid") }
+
+    assert_returned_to_warm_account
+    assert_equal "brand-new-uid", @member.reload.oidc_uid
+  end
+
+  test "an obsolete, repeated, forged or expired link return is refused without signing anyone in" do
+    SettingsService.set(:oidc_auto_create_users, true)
+    sign_in_as(@member)
+
+    older = leave_from_warm_account(@member)
+    newer = leave_from_warm_account(@member)
+    assert_nobody_signed_in_or_created { provider_answers(older, "brand-new-uid") }
+    assert_match %r{/auth/failure\?message=csrf_detected}, response.location
+    assert_nobody_signed_in_or_created { provider_answers(newer, "brand-new-uid") }
+    follow_redirect!
+    assert_returned_to_warm_account
+    assert_equal "Pocket ID did not link your account (csrf_detected). Nothing was changed.", warm_outcome(@member).fetch("message")
+
+    request_phase = provider_request_from(start_warm_link(@member))
+    leave_for_provider(request_phase)
+    repeated = leave_for_provider(request_phase)
+    assert_nobody_signed_in_or_created { provider_answers(repeated, "brand-new-uid") }
+    assert_returned_to_warm_account
     assert_equal "That Pocket ID link has expired or was already used. Nothing was changed; start linking again.", warm_outcome(@member).fetch("message")
 
-    assert_nobody_signed_in_or_created { post first; get "/auth/oidc/callback" }
-    assert_match(/expired or was already used/, warm_outcome(@member).fetch("message"))
+    start_warm_link(@member)
+    forged = leave_for_provider("/auth/oidc?oidc_link=warm-forged")
+    assert_nobody_signed_in_or_created { provider_answers(forged, "brand-new-uid") }
+    assert_redirected_to profile_path
+    assert_match(/expired or was already used/, flash[:alert])
 
-    expiring = provider_request_from(start_warm_link(@member))
+    expiring = leave_from_warm_account(@member)
     travel OidcLinkAttempt::TTL + 1.second do
-      assert_nobody_signed_in_or_created { post expiring; get "/auth/oidc/callback" }
+      assert_nobody_signed_in_or_created { provider_answers(expiring, "brand-new-uid") }
     end
     assert_match(/expired or was already used/, warm_outcome(@member).fetch("message"))
     assert_nil @member.reload.oidc_uid
   end
 
-  test "a forged or malformed link marker is refused" do
+  test "changing the provider's scopes or secret while linking refuses the link" do
     sign_in_as(@member)
-    start_warm_link(@member)
-    provider_answers("member-uid")
+    [ [ :oidc_scopes, "openid profile" ], [ :oidc_client_secret, "rotated-secret" ] ].each do |key, value|
+      authorization = leave_from_warm_account(@member)
+      original = SettingsService.get(key)
+      SettingsService.set(key, value)
+      begin
+        provider_answers(authorization, "member-uid", secret: SettingsService.get(:oidc_client_secret))
+      ensure
+        SettingsService.set(key, original)
+      end
 
-    post "/auth/oidc?oidc_link=warm-forged"
-    get "/auth/oidc/callback"
-
-    assert_match(/expired or was already used/, warm_outcome(@member).fetch("message"))
-    assert_nil @member.reload.oidc_uid
-  end
-
-  test "changing the single sign-on provider while linking refuses the link" do
-    sign_in_as(@member)
-    action = start_warm_link(@member)
-    SettingsService.set(:oidc_issuer, "https://other-auth.example.com")
-    provider_answers("member-uid")
-
-    go_through_provider(action)
-
-    assert_equal "Single sign-on settings changed while you were linking. Nothing was changed; start linking again.", warm_outcome(@member).fetch("message")
-    assert_nil @member.reload.oidc_uid
+      assert_returned_to_warm_account
+      assert_equal "Single sign-on settings changed while you were linking. Nothing was changed; start linking again.", warm_outcome(@member).fetch("message"), key.to_s
+      assert_nil @member.reload.oidc_uid, key.to_s
+    end
   end
 
   test "a member taken off the preview list while linking finishes on the classic account page" do
@@ -234,55 +263,42 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
     request_phase = provider_request_from(handoff)
     assert_select "body.entry-app", count: 0
     assert_select "h1", "Link Pocket ID to your account"
-    provider_answers("member-uid")
 
-    post request_phase
-    get "/auth/oidc/callback"
+    provider_answers(leave_for_provider(request_phase), "member-uid")
 
     assert_redirected_to profile_path
     assert_equal "Pocket ID is now linked to your account.", flash[:notice]
     assert_equal "member-uid", @member.reload.oidc_uid
   end
 
-  test "a pending link from an earlier sign-in neither blocks nor captures ordinary single sign-on" do
-    @other.update!(oidc_provider: "oidc", oidc_uid: "other-uid")
+  test "unlinking voids a link that is out at the provider" do
     sign_in_as(@member)
-    start_warm_link(@member)
-    delete session_path
-    provider_answers("other-uid")
-
-    assert_difference("Session.count", 1) { post "/auth/oidc"; get "/auth/oidc/callback" }
-
-    assert_redirected_to root_path
-    assert_equal "Signed in via Pocket ID", flash[:notice]
-    assert_equal @other.id, Session.order(:id).last.user_id
-    assert_nil @member.reload.oidc_uid
-  end
-
-  test "unlinking forgets a link that was still waiting for the provider" do
-    sign_in_as(@member)
-    action = provider_request_from(start_warm_link(@member))
+    authorization = leave_from_warm_account(@member)
     @member.update!(oidc_provider: "oidc", oidc_uid: "first-uid")
-    post web_preview_api_account_oidc_unlink_path, params: { current_password: "Password123!" }, headers: account_headers(@member), as: :json
+    post web_preview_api_account_oidc_unlink_path, params: { current_password: PASSWORD }, headers: account_headers(@member), as: :json
     assert_response :success
-    provider_answers("second-uid")
 
-    post action
-    get "/auth/oidc/callback"
+    assert_nobody_signed_in_or_created { provider_answers(authorization, "second-uid") }
 
     assert_match(/expired or was already used/, warm_outcome(@member).fetch("message"))
     assert_nil @member.reload.oidc_uid
   end
 
-  test "a classic link keeps returning to the classic account page" do
+  test "a classic link, refusal or cancellation returns to the classic account page" do
+    @other.update!(oidc_provider: "oidc", oidc_uid: "taken-uid")
     sign_in_as(@member)
     post link_oidc_profile_path
-    action = css_select("form[method=post]").map { |form| form["action"] }.find { |path| path.start_with?("/auth/oidc?") }
-    provider_answers("member-uid")
+    provider_answers(leave_for_provider(classic_request_phase), "taken-uid")
+    assert_redirected_to profile_path
+    assert_equal "That OIDC account is already linked to another Shelfarr user.", flash[:alert]
 
-    post action
-    get "/auth/oidc/callback"
+    post link_oidc_profile_path
+    provider_cancels(leave_for_provider(classic_request_phase))
+    assert_redirected_to profile_path
+    assert_equal "Linking Pocket ID was cancelled. Nothing was changed.", flash[:alert]
 
+    post link_oidc_profile_path
+    provider_answers(leave_for_provider(classic_request_phase), "member-uid")
     assert_redirected_to profile_path
     assert_equal "Pocket ID is now linked to your account.", flash[:notice]
     assert_equal "member-uid", @member.reload.oidc_uid

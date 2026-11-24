@@ -101,8 +101,8 @@ class Auth::OidcMiddlewareTest < ActionDispatch::IntegrationTest
       assert_match %r{\A/books/auth/failure\?message=access_denied}, response.location
       follow_redirect!
       assert_equal "http://www.example.com/books/preview/account/security#single-sign-on", response.location
-      get "/books/preview/api/v1/account", headers: account_headers(member)
-      assert_equal "Linking SSO was cancelled. Nothing was changed.", response.parsed_body.dig("profile", "settings", "oidc", "outcome", "message")
+      get "/books/preview/api/v1/account/oidc/outcome", headers: account_headers(member)
+      assert_equal "Linking SSO was cancelled. Nothing was changed.", response.parsed_body.dig("outcome", "message")
       assert_nil member.reload.oidc_uid
     end
   end

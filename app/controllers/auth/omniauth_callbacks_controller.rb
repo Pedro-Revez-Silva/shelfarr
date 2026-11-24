@@ -10,10 +10,10 @@ module Auth
       expired: "That %{provider} link has expired or was already used. Nothing was changed; start linking again.",
       provider_changed: "Single sign-on settings changed while you were linking. Nothing was changed; start linking again."
     }.freeze
-    FAILURE_CODE = /\A[a-z_]{1,64}\z/
 
     def oidc
-      return complete_oidc_link(request.env["omniauth.auth"]) if oidc_link_callback?
+      link = link_attempts.land(params[:state]) { resume_session }
+      return complete_oidc_link(link, request.env["omniauth.auth"]) if link
 
       auth_hash = request.env["omniauth.auth"]
 
@@ -38,7 +38,8 @@ module Auth
     def failure
       message = params[:message] || "Unknown error"
       Rails.logger.warn "[OIDC] Authentication failed: #{message}"
-      return refused_oidc_link(message) if refused_oidc_link?
+      failed = link_attempts.take_failure { resume_session }
+      return return_from_failed_link(failed) if failed
 
       redirect_to oidc_failure_redirect_path, alert: "SSO authentication failed: #{message}"
     end
@@ -49,20 +50,7 @@ module Auth
       @link_attempts ||= OidcLinkAttempt.new(session)
     end
 
-    def link_attempt_param
-      values = request.env["omniauth.params"]
-      values[OidcLinkAttempt::PARAM] if values.is_a?(Hash)
-    end
-
-    def oidc_link_callback?
-      return true unless link_attempt_param.nil?
-      return false unless link_attempts.pending?
-
-      session.key?(OidcLinkAttempt::LEGACY_KEY) || link_attempts.started_by?(resume_session)
-    end
-
-    def complete_oidc_link(auth_hash)
-      verdict = link_attempts.take(link_attempt_param, login: resume_session)
+    def complete_oidc_link(verdict, auth_hash)
       return refuse_oidc_link(verdict) unless verdict.linkable?
       return finish_oidc_link(verdict, :alert, "#{provider_name} did not send an identity. Nothing was changed.") unless auth_hash
 
@@ -79,7 +67,7 @@ module Auth
       finish_oidc_link(verdict, :alert, "This Shelfarr account is already linked to a different OIDC identity.")
     rescue StandardError => e
       Rails.logger.error "[OIDC] Link error: #{e.class}"
-      finish_oidc_link(verdict || OidcLinkAttempt::Verdict.new(status: :expired, warm: false), :alert, "Shelfarr could not link #{provider_name}. Nothing was changed.")
+      finish_oidc_link(verdict, :alert, "Shelfarr could not link #{provider_name}. Nothing was changed.")
     end
 
     def refuse_oidc_link(verdict)
@@ -87,21 +75,13 @@ module Auth
       finish_oidc_link(verdict, :alert, format(LINK_REFUSALS.fetch(verdict.status), provider: provider_name))
     end
 
-    def refused_oidc_link?
-      return false unless link_attempts.pending?
-
-      @link_verdict = link_attempts.take(nil, login: resume_session)
-      @link_verdict.ours?
-    end
-
-    def refused_oidc_link(message)
-      reason = message.to_s.match?(FAILURE_CODE) ? message.to_s : "unknown_error"
-      text = if reason == "access_denied"
+    def return_from_failed_link(verdict)
+      text = if verdict.reason == "access_denied"
         "Linking #{provider_name} was cancelled. Nothing was changed."
       else
-        "#{provider_name} did not link your account (#{reason}). Nothing was changed."
+        "#{provider_name} did not link your account (#{verdict.reason}). Nothing was changed."
       end
-      finish_oidc_link(@link_verdict, :alert, text)
+      finish_oidc_link(verdict, :alert, text)
     end
 
     def finish_oidc_link(verdict, tone, message)

@@ -4,7 +4,7 @@ class WebPreview::AccountsController < WebPreview::APIController
   PASSWORD_FIELDS = %i[current_password password password_confirmation].freeze
 
   def show
-    render_account(oidc_outcome: OidcLinkAttempt.new(session).take_outcome(Current.user))
+    render_account
   end
 
   def profile
@@ -31,8 +31,8 @@ class WebPreview::AccountsController < WebPreview::APIController
 
   private
 
-  def render_account(oidc_outcome: nil)
-    render json: { account: web_preview_account_id, profile: WebPreview::AccountJson.new(Current.user, routes: self, oidc_outcome: oidc_outcome).profile }
+  def render_account
+    render json: { account: web_preview_account_id, profile: WebPreview::AccountJson.new(Current.user, routes: self).profile }
   end
 
   def render_rejection(code, user)

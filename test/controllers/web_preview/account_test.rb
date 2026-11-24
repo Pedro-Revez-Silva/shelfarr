@@ -145,7 +145,9 @@ class WebPreview::AccountTest < ActionDispatch::IntegrationTest
 
   test "a single sign-on link starts only for a signed-in listed member with single sign-on on, unlinked, on this page's account" do
     sign_in_as(@member)
-    assert_nil account(@member).dig("profile", "settings", "oidc", "outcome")
+    preview_get web_preview_api_account_oidc_outcome_path, user: @member
+    assert_equal({ "account" => @member.id.to_s, "outcome" => nil }, response.parsed_body)
+    assert_equal "private, no-store", response.headers["Cache-Control"]
     assert_equal "oidc_unavailable", send_json(:post, web_preview_api_account_oidc_link_path, user: @member).fetch("error")
     assert_response :conflict
     SettingsService.stub(:oidc_configured?, true) do

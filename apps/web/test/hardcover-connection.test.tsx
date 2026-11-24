@@ -33,7 +33,7 @@ function settings(admin = false): AccountSettings {
     member_since: "2026-01-02T10:00:00.000Z",
     requests: { total: 0, completed: 0, pending: 0 },
     two_factor: { enabled: false },
-    oidc: { configured: false, provider: null, linked: false, password_required: true, outcome: null },
+    oidc: { configured: false, provider: null, linked: false, link_page: null, password_required: true },
     api_tokens: [],
     token_scopes: [],
     links: { kobo_readers: "/sub/kobo_devices", kobo_accounts: "/sub/kobo_accounts", hardcover: "/sub/profile#hardcover", sign_out: "/sub/session", phone_app: "/sub/consumer/connect", reading_library: "/sub/read" },

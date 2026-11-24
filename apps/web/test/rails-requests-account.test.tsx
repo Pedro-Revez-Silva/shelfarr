@@ -76,7 +76,7 @@ const settings: AccountSettings = {
   member_since: "2026-01-02T10:00:00.000Z",
   requests: { total: 4, completed: 2, pending: 1 },
   two_factor: { enabled: false },
-  oidc: { configured: true, provider: "Pocket ID", linked: false, password_required: true, outcome: null },
+  oidc: { configured: true, provider: "Pocket ID", linked: false, link_page: "/sub/profile", password_required: true },
   api_tokens: [
     { id: "5", name: "Pixel 9", prefix: "shf_abc12345", scopes: ["library:read"], app: true, state: "active", created_at: "2026-11-01T10:00:00.000Z", last_used_at: null, expires_at: null },
     { id: "6", name: "Backup script", prefix: "shf_def67890", scopes: ["requests:read"], app: false, state: "revoked", created_at: "2026-10-01T10:00:00.000Z", last_used_at: "2026-10-02T10:00:00.000Z", expires_at: null },
@@ -902,25 +902,57 @@ describe("your account in the Rails preview", () => {
       expect(["//evil.example/auth/oidc/link", "https://evil.example/auth/oidc/link", "/sub/auth/oidc", "/sub/auth/oidc/callback", "/sub/profile", "javascript:alert(1)"].map((page) => isSingleSignOnHandoff(page, current))).toEqual([false, false, false, false, false, false]);
     });
 
-    test("coming back from the provider focuses the card and announces the result once", async () => {
-      let reads = 0;
-      const linked = profile({ oidc: { ...settings.oidc, linked: true, outcome: { tone: "success", message: "Pocket ID is now linked to your account." } } });
-      const server = railsServer().on("GET", /\/api\/v1\/account$/, () => {
-        reads += 1;
-        return { body: { account: ACCOUNT, profile: reads === 1 ? linked : profile({ oidc: { ...settings.oidc, linked: true } }) } };
-      });
+    test("coming back from the provider reads the result once, focuses the card and announces it", async () => {
+      const outcome = { tone: "success" as const, message: "Pocket ID is now linked to your account." };
+      const server = railsServer()
+        .on("GET", /\/api\/v1\/account$/, () => ({ body: { account: ACCOUNT, profile: profile({ oidc: { ...settings.oidc, linked: true, link_page: null } }) } }))
+        .on("GET", /\/api\/v1\/account\/oidc\/outcome$/, () => ({ body: { account: ACCOUNT, outcome } }));
       renderApp({ server, url: "/sub/preview/account/security#single-sign-on" });
       const card = await screen.findByRole("region", { name: "Single sign-on" });
       expect(await within(card).findByText("Pocket ID is now linked to your account.")).toBeTruthy();
       expect(within(card).getByRole("status").textContent).toBe("Pocket ID is now linked to your account.");
       await waitFor(() => expect(document.activeElement).toBe(card));
       expect(within(card).getByText("Your account is linked to Pocket ID.")).toBeTruthy();
+      expect(server.called("GET", /\/account\/oidc\/outcome$/)).toHaveLength(1);
+    });
+
+    test("only the return address reads the result, so other Account pages cannot use it up", async () => {
+      const server = accountServer().on("GET", /\/api\/v1\/account\/oidc\/outcome$/, () => ({ body: { account: ACCOUNT, outcome: null } }));
+      renderApp({ server, url: "/sub/preview/account/security" });
+      await screen.findByRole("region", { name: "Single sign-on" });
+      renderApp({ server, url: "/sub/preview/account" });
+      await screen.findAllByText("Member");
+      expect(server.called("GET", /\/account\/oidc\/outcome$/)).toHaveLength(0);
+    });
+
+    test("unlinking replaces the linked message with the unlinked one", async () => {
+      let linked = true;
+      const server = railsServer()
+        .on("GET", /\/api\/v1\/account$/, () => ({ body: { account: ACCOUNT, profile: profile({ oidc: { ...settings.oidc, linked, link_page: linked ? null : "/sub/profile" } }) } }))
+        .on("GET", /\/api\/v1\/account\/oidc\/outcome$/, () => ({ body: { account: ACCOUNT, outcome: { tone: "success", message: "Pocket ID is now linked to your account." } } }))
+        .on("POST", /\/account\/oidc\/unlink$/, () => {
+          linked = false;
+          return { body: { account: ACCOUNT, profile: profile({ oidc: { ...settings.oidc, linked: false } }) } };
+        });
+      renderApp({ server, url: "/sub/preview/account/security#single-sign-on" });
+      const card = await screen.findByRole("region", { name: "Single sign-on" });
+      expect(await within(card).findByText("Pocket ID is now linked to your account.")).toBeTruthy();
+      const user = userEvent.setup();
+      await user.click(within(card).getByRole("button", { name: "Unlink Pocket ID" }));
+      await user.type(within(card).getByLabelText("Your password"), "secret");
+      await user.click(within(card).getAllByRole("button", { name: "Unlink Pocket ID" }).at(-1)!);
+      expect(await within(card).findByRole("button", { name: "Link Pocket ID" })).toBeTruthy();
+      expect(within(card).getByRole("status").textContent).toBe("Pocket ID is no longer linked to your account.");
+      expect(within(card).queryByText("Pocket ID is now linked to your account.")).toBeNull();
+      expect(server.called("POST", /\/account\/oidc\/unlink$/)[0]!.body).toEqual({ current_password: "secret" });
     });
 
     test("a refusal that arrives after single sign-on was turned off is still shown", async () => {
-      const server = railsServer().on("GET", /\/api\/v1\/account$/, () => ({
-        body: { account: ACCOUNT, profile: profile({ oidc: { configured: false, provider: null, linked: false, password_required: true, outcome: { tone: "error", message: "Single sign-on settings changed while you were linking. Nothing was changed; start linking again." } } }) },
-      }));
+      const server = railsServer()
+        .on("GET", /\/api\/v1\/account$/, () => ({ body: { account: ACCOUNT, profile: profile({ oidc: { configured: false, provider: null, linked: false, link_page: null, password_required: true } }) } }))
+        .on("GET", /\/api\/v1\/account\/oidc\/outcome$/, () => ({
+          body: { account: ACCOUNT, outcome: { tone: "error", message: "Single sign-on settings changed while you were linking. Nothing was changed; start linking again." } },
+        }));
       renderApp({ server, url: "/sub/preview/account/security#single-sign-on" });
       const card = await screen.findByRole("region", { name: "Single sign-on" });
       expect(await within(card).findByText(/settings changed while you were linking/)).toBeTruthy();

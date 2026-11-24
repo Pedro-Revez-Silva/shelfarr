@@ -1,24 +1,23 @@
 # frozen_string_literal: true
 
 class OidcLinkAttempt
-  ATTEMPT_KEY = :oidc_link_attempt
-  OUTCOME_KEY = :oidc_link_outcome
-  LEGACY_KEY = :pending_oidc_link_user_id
+  ATTEMPT_KEY = "oidc_link_attempt"
+  FLIGHT_KEY = "oidc_link_flight"
+  FAILURE_KEY = "oidc_link_failure"
+  OUTCOME_KEY = "oidc_link_outcome"
+  LEGACY_KEY = "pending_oidc_link_user_id"
   PARAM = "oidc_link"
   WARM_ORIGIN = "warm"
   CLASSIC_ORIGIN = "classic"
   ID = /\A(?:warm|classic)-[A-Za-z0-9_-]{43}\z/
+  REASON = /\A[a-z_]{1,64}\z/
   TTL = 10.minutes
   OUTCOME_TTL = 10.minutes
   MESSAGE_LIMIT = 300
 
-  Verdict = Data.define(:status, :warm) do
+  Verdict = Data.define(:status, :warm, :reason) do
     def linkable?
       status == :linkable
-    end
-
-    def ours?
-      %i[linkable expired provider_changed].include?(status)
     end
   end
 
@@ -31,7 +30,19 @@ class OidcLinkAttempt
   end
 
   def self.provider_fingerprint
-    Digest::SHA256.hexdigest([ SettingsService.get(:oidc_issuer), SettingsService.get(:oidc_client_id) ].map { |value| value.to_s.strip }.join("\n"))
+    values = %i[oidc_issuer oidc_client_id oidc_client_secret oidc_scopes].map { |key| SettingsService.get(key).to_s.strip }
+    OpenSSL::HMAC.hexdigest("SHA256", Rails.application.secret_key_base, values.join("\n"))
+  end
+
+  def self.provider_state(env)
+    state = SecureRandom.hex(16)
+    new(env["rack.session"]).leave_for_provider(Rack::Request.new(env).GET[PARAM], state)
+    state
+  end
+
+  def self.note_failure(env)
+    request = Rack::Request.new(env)
+    new(env["rack.session"]).note_failure(state: request.GET["state"], claimed: request.GET[PARAM], reason: env["omniauth.error.type"])
   end
 
   def initialize(session)
@@ -51,31 +62,56 @@ class OidcLinkAttempt
     id
   end
 
-  def pending?
-    @session.key?(ATTEMPT_KEY) || @session.key?(LEGACY_KEY)
-  end
-
-  def started_by?(login)
-    stored = @session[ATTEMPT_KEY]
-    login.present? && stored.is_a?(Hash) && stored["session_id"] == login.id && stored["user_id"] == login.user_id
-  end
-
   def waiting?(claimed, login)
     stored = @session[ATTEMPT_KEY]
-    started_by?(login) && claims?(stored, claimed) && stored["expires_at"].to_i >= Time.current.to_i
+    stored.is_a?(Hash) && started_by?(stored, login) && claims?(stored, claimed) && !expired?(stored)
   end
 
-  def take(claimed, login:)
-    stored = @session.delete(ATTEMPT_KEY)
+  def leave_for_provider(claimed, state)
     legacy = @session.delete(LEGACY_KEY)
-    stored = nil unless stored.is_a?(Hash)
-    warm = self.class.warm?(self.class.identifier(claimed) || stored&.fetch("id", nil))
-    Verdict.new(status: judge(stored, legacy, claimed, login), warm: warm)
+    return @session.delete(FLIGHT_KEY) if claimed.nil? && legacy.nil?
+
+    stored = @session[ATTEMPT_KEY]
+    flight = if stored.is_a?(Hash) && claims?(stored, claimed)
+      @session.delete(ATTEMPT_KEY)
+      stored
+    else
+      { "id" => self.class.identifier(claimed), "void" => true }
+    end
+    @session[FLIGHT_KEY] = flight.merge("state" => digest(state))
+  end
+
+  def land(state)
+    flight = @session[FLIGHT_KEY]
+    if same_state?(flight, state)
+      @session.delete(FLIGHT_KEY)
+      return verdict(flight, yield)
+    end
+    return unless @session.delete(LEGACY_KEY)
+
+    Verdict.new(status: yield ? :expired : :signed_out, warm: false, reason: nil)
+  end
+
+  def note_failure(state:, claimed:, reason:)
+    failed = if same_state?(@session[FLIGHT_KEY], state)
+      @session.delete(FLIGHT_KEY)
+    elsif state.nil? && @session[ATTEMPT_KEY].is_a?(Hash) && claims?(@session[ATTEMPT_KEY], claimed)
+      @session.delete(ATTEMPT_KEY)
+    end
+    @session[FAILURE_KEY] = failed.merge("reason" => reason.to_s.match?(REASON) ? reason.to_s : "unknown_error") if failed
+  end
+
+  def take_failure
+    failed = @session.delete(FAILURE_KEY)
+    return unless failed.is_a?(Hash) && started_by?(failed, yield)
+
+    Verdict.new(status: :failed, warm: self.class.warm?(failed["id"]), reason: failed["reason"])
   end
 
   def forget
     @session.delete(ATTEMPT_KEY)
     @session.delete(LEGACY_KEY)
+    @session[FLIGHT_KEY] = @session[FLIGHT_KEY].merge("void" => true) if @session[FLIGHT_KEY].is_a?(Hash)
   end
 
   def remember_outcome(user, tone, message)
@@ -92,18 +128,36 @@ class OidcLinkAttempt
 
   private
 
+  def digest(state)
+    Digest::SHA256.hexdigest(state.to_s)
+  end
+
+  def same_state?(flight, state)
+    flight.is_a?(Hash) && state.is_a?(String) && ActiveSupport::SecurityUtils.secure_compare(flight["state"].to_s, digest(state))
+  end
+
   def claims?(stored, claimed)
     claimed.is_a?(String) && ActiveSupport::SecurityUtils.secure_compare(stored["id"].to_s, claimed)
   end
 
-  def judge(stored, legacy, claimed, login)
+  def started_by?(stored, login)
+    login.present? && stored["session_id"] == login.id && stored["user_id"] == login.user_id
+  end
+
+  def expired?(stored)
+    stored["expires_at"].to_i < Time.current.to_i
+  end
+
+  def verdict(flight, login)
+    Verdict.new(status: judge(flight, login), warm: self.class.warm?(flight["id"]), reason: nil)
+  end
+
+  def judge(flight, login)
     return :signed_out unless login
-    return legacy == login.user_id ? :linkable : :other_sign_in if stored.nil? && legacy && claimed.nil?
-    return :expired unless stored
-    return :other_sign_in unless stored["session_id"] == login.id && stored["user_id"] == login.user_id
-    return :expired unless claimed.nil? || claims?(stored, claimed)
-    return :expired if stored["expires_at"].to_i < Time.current.to_i
-    return :provider_changed unless SettingsService.oidc_configured? && stored["provider"] == self.class.provider_fingerprint
+    return :expired if flight["void"]
+    return :other_sign_in unless started_by?(flight, login)
+    return :expired if expired?(flight)
+    return :provider_changed unless SettingsService.oidc_configured? && flight["provider"] == self.class.provider_fingerprint
 
     :linkable
   end

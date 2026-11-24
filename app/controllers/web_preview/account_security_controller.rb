@@ -71,6 +71,10 @@ class WebPreview::AccountSecurityController < WebPreview::APIController
     render json: { account: web_preview_account_id, link: { page: oidc_link_handoff_path(OidcLinkAttempt::PARAM => attempt) } }
   end
 
+  def oidc_outcome
+    render json: { account: web_preview_account_id, outcome: OidcLinkAttempt.new(session).take_outcome(Current.user) }
+  end
+
   def unlink_oidc
     user = Current.user
     return render_error("oidc_not_linked", :conflict) unless user.oidc_user?

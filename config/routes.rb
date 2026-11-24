@@ -267,6 +267,7 @@ Rails.application.routes.draw do
     post "account/api_tokens", to: "account_security#create_api_token", as: :account_api_tokens
     post "account/api_tokens/:id/revoke", to: "account_security#revoke_api_token", as: :account_api_token_revoke
     post "account/oidc/link", to: "account_security#link_oidc", as: :account_oidc_link
+    get "account/oidc/outcome", to: "account_security#oidc_outcome", as: :account_oidc_outcome
     post "account/oidc/unlink", to: "account_security#unlink_oidc", as: :account_oidc_unlink
     get "account/hardcover", to: "hardcover_connections#show", as: :hardcover_connection
     post "account/hardcover/api_key", to: "hardcover_connections#create", as: :hardcover_api_key

@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { isApiError } from "../api/errors";
@@ -331,47 +331,70 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
 
 type Say = (tone: "success" | "error", text: string) => void;
 
+function useSingleSignOnOutcome(returned: boolean) {
+  const { api, keys } = useServices();
+  return useQuery({
+    queryKey: [...keys.root, "single-sign-on-outcome"],
+    queryFn: ({ signal }) => api.singleSignOnOutcome(signal),
+    enabled: returned,
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+}
+
 export function SingleSignOnCard({ settings }: { settings: AccountSettings }) {
   const oidc = settings.oidc;
   const headingId = useId();
   const section = useRef<HTMLElement>(null);
   const hash = useLocation({ select: (location) => location.hash });
+  const returned = hash === "single-sign-on";
   const { said, say } = useSay();
   const sayRef = useRef(say);
   sayRef.current = say;
-  const outcome = oidc.outcome;
+  const outcome = useSingleSignOnOutcome(returned).data ?? null;
   useEffect(() => {
     if (outcome) sayRef.current(outcome.tone, outcome.message);
   }, [outcome]);
   const shown = oidc.configured || outcome !== null || said !== null;
   useEffect(() => {
-    if (hash !== "single-sign-on" || !shown) return;
+    if (!returned || !shown) return;
     section.current?.scrollIntoView({ block: "start" });
     section.current?.focus({ preventScroll: true });
-  }, [hash, shown]);
+  }, [returned, shown]);
   if (!shown) return null;
   const provider = oidc.provider ?? "single sign-on";
   return (
     <section ref={section} id="single-sign-on" className="account-card" aria-labelledby={headingId} tabIndex={-1}>
       <h2 id={headingId}>Single sign-on</h2>
       {oidc.configured ? <p className="muted">Sign in with {provider} instead of your password.</p> : null}
-      {!oidc.configured ? null : oidc.linked ? <UnlinkSingleSignOn provider={provider} passwordRequired={oidc.password_required} /> : <LinkSingleSignOn provider={provider} say={say} />}
+      {!oidc.configured ? null : oidc.linked ? <UnlinkSingleSignOn provider={provider} passwordRequired={oidc.password_required} say={say} /> : <LinkSingleSignOn provider={provider} say={say} />}
       <Said said={said} />
     </section>
   );
 }
 
-function UnlinkSingleSignOn({ provider, passwordRequired }: { provider: string; passwordRequired: boolean }) {
+function UnlinkSingleSignOn({ provider, passwordRequired, say }: { provider: string; passwordRequired: boolean; say: Say }) {
   const { api } = useServices();
   const unlink = useProfileChange((password: string) => api.unlinkSingleSignOn(password), (profile) => profile);
+  const unlinked = () => say("success", `${provider} is no longer linked to your account.`);
   return (
     <>
       <p>Your account is linked to {provider}.</p>
       {passwordRequired ? (
-        <PasswordAction label={`Unlink ${provider}`} busy="Unlinking…" note="You will sign in with your Shelfarr password only." danger state={unlink} onSubmit={(password, done) => unlink.mutate(password, { onSuccess: done })} />
+        <PasswordAction label={`Unlink ${provider}`} busy="Unlinking…" note="You will sign in with your Shelfarr password only." danger state={unlink} onSubmit={(password, done) =>
+            unlink.mutate(password, {
+              onSuccess: () => {
+                done();
+                unlinked();
+              },
+            })
+          }
+        />
       ) : (
         <div className="form-actions">
-          <button type="button" className="button button--subtle" onClick={() => unlink.mutate("")}>
+          <button type="button" className="button button--subtle" onClick={() => unlink.mutate("", { onSuccess: unlinked })}>
             Unlink {provider}
           </button>
         </div>

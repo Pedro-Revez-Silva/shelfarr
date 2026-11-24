@@ -1,8 +1,11 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require_relative "../../test_helpers/oidc_provider_test_helper"
 
 class Auth::OmniauthCallbacksControllerTest < ActionDispatch::IntegrationTest
+  include OidcProviderTestHelper
+
   setup do
     OmniAuth.config.test_mode = true
     OmniAuth.config.silence_get_warning = true
@@ -169,28 +172,25 @@ class Auth::OmniauthCallbacksControllerTest < ActionDispatch::IntegrationTest
     assert_match(/locked/i, flash[:alert])
   end
 
+  def leave_from_classic_link_page
+    post link_oidc_profile_path
+    leave_for_provider(css_select("form[method=post]").map { |form| form["action"] }.find { |path| path.start_with?("/auth/oidc?") })
+  end
+
   test "OIDC callback links current signed-in user when link flow is pending" do
+    configure_oidc_provider
     user = users(:one)
     sign_in_as(user)
-    post link_oidc_profile_path
-    assert_equal user.id, session[:oidc_link_attempt].fetch("user_id")
+    authorization = leave_from_classic_link_page
+    assert_equal user.id, session[:oidc_link_flight].fetch("user_id")
 
-    OmniAuth.config.mock_auth[:oidc] = OmniAuth::AuthHash.new({
-      provider: "oidc",
-      uid: "linked-user-uid",
-      info: {
-        email: "test@example.com",
-        name: "Linked User"
-      }
-    })
-
-    get "/auth/oidc/callback"
+    provider_answers(authorization, "linked-user-uid")
 
     assert_redirected_to profile_path
     assert_match(/now linked/i, flash[:notice])
     assert_equal "oidc", user.reload.oidc_provider
     assert_equal "linked-user-uid", user.oidc_uid
-    assert_nil session[:oidc_link_attempt]
+    assert_nil session[:oidc_link_flight]
   end
 
   test "OIDC callback refuses to link identity that belongs to another user" do
@@ -198,19 +198,10 @@ class Auth::OmniauthCallbacksControllerTest < ActionDispatch::IntegrationTest
     other_user = users(:two)
     other_user.update!(oidc_provider: "oidc", oidc_uid: "shared-uid")
 
+    configure_oidc_provider
     sign_in_as(user)
-    post link_oidc_profile_path
 
-    OmniAuth.config.mock_auth[:oidc] = OmniAuth::AuthHash.new({
-      provider: "oidc",
-      uid: "shared-uid",
-      info: {
-        email: "admin@example.com",
-        name: "Existing OIDC User"
-      }
-    })
-
-    get "/auth/oidc/callback"
+    provider_answers(leave_from_classic_link_page, "shared-uid")
 
     assert_redirected_to profile_path
     assert_match(/already linked to another/i, flash[:alert])
@@ -234,15 +225,17 @@ class Auth::OmniauthCallbacksControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "failure endpoint returns to profile when OIDC link flow is pending" do
+    configure_oidc_provider
     user = users(:one)
     sign_in_as(user)
-    post link_oidc_profile_path
+    authorization = leave_from_classic_link_page
 
-    get "/auth/failure", params: { message: "invalid_credentials" }
+    get "/auth/oidc/callback", params: { error: "invalid_credentials", state: authorization.fetch("state") }
+    follow_redirect!
 
     assert_redirected_to profile_path
     assert_match(/invalid_credentials/i, flash[:alert])
-    assert_nil session[:oidc_link_attempt]
+    assert_nil session[:oidc_link_failure]
   end
 
   test "OIDC callback without auth hash redirects with error" do
