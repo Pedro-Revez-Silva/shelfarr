@@ -242,6 +242,8 @@ Rails.application.routes.draw do
     constraints source: /hardcover|google_books|openlibrary|comic_vine/, source_id: /[A-Za-z0-9_-]{1,64}/ do
       get "books/:source/:source_id", to: "books#show", as: :book
       post "books/:source/:source_id/requests", to: "books#create_request", as: :book_requests
+      get "books/:source/:source_id/collection", to: "books#collection", as: :book_collection
+      post "books/:source/:source_id/collection/requests", to: "books#create_collection_request", as: :book_collection_requests
     end
     post "requests/:id/selection", to: "requests#selection", as: :request_selection
     post "requests/:id/search", to: "requests#search", as: :request_search

@@ -1,5 +1,5 @@
 import { createRootRoute, createRoute, createRouter, redirect, type RouterHistory } from "@tanstack/react-router";
-import { bookSearchSchema, discoverSearchSchema, libraryFiltersSchema, requestFiltersSchema, setupSearchSchema } from "./contract";
+import { bookSearchSchema, discoverSearchSchema, findSearchSchema, libraryFiltersSchema, requestFiltersSchema, setupSearchSchema } from "./contract";
 import { AccountPage, AccountSectionPage } from "./components/AccountPage";
 import { AdminPage, ServerHomePage } from "./components/AdminPage";
 import { BookPage } from "./components/BookPage";
@@ -125,7 +125,7 @@ const discoverRoute = createRoute({
 const findRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/find",
-  validateSearch: (search: Record<string, unknown>) => discoverSearchSchema.parse(search),
+  validateSearch: (search: Record<string, unknown>) => findSearchSchema.parse(search),
   component: FindPage,
 });
 

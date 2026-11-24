@@ -1,10 +1,11 @@
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { ApiError, failureKind } from "../api/errors";
-import type { CatalogueAnswer, CatalogueItem, RequestOptions } from "../contract";
-import { useCatalogue, useRequestBook, useSession } from "../queries";
+import type { CatalogueAnswer, CatalogueItem, CatalogueKind, RequestOptions } from "../contract";
+import { useCatalogue, useRequestBook } from "../queries";
 import { actionFailure } from "./requestText";
 import { choiceFor, NO_EXTRAS, offersLanguage, outcomeSentence, RejectedFormats, RequestExtrasFields, requestLabel, requestPlan, type RequestFormat } from "./RequestChoices";
+import { FORMAT_NAMES, STATE_TEXT } from "./formatNames";
 import { Cover } from "./Cover";
 import { FindTabs, YourRequests } from "./FindRequests";
 import { checkQuery, MAX_QUERY_CHARACTERS } from "./DiscoverPage";
@@ -14,26 +15,26 @@ import { EmptyState, ErrorPanel, Loading } from "./States";
 const routeApi = getRouteApi("/find");
 
 export function CatalogueSearch() {
-  const { q } = routeApi.useSearch();
+  const { q, kind = "all" } = routeApi.useSearch();
   const navigate = useNavigate();
-  const session = useSession();
   const checked = checkQuery(q);
   const query = checked.kind === "ready" ? checked.query : null;
-  const answer = useCatalogue(query);
+  const answer = useCatalogue(query, kind);
 
   return (
     <section className="discover" aria-labelledby="discover-heading">
       <header className="page-heading">
         <p className="eyebrow">Find books</p>
         <PageHeading id="discover-heading">Find</PageHeading>
-        <p className="lede">Search the catalogues this server uses by title or author, see what is already in the library, and request a book from its result or its page.</p>
+        <p className="lede">Search the catalogues this server uses for books, comics and manga by title or author, see what is already in the library, and request a title, or several from its series, from its result or its page.</p>
       </header>
       <FindTabs />
       <SearchForm
-        source={q ?? ""}
+        source={`${kind}:${q ?? ""}`}
         initial={query ?? q ?? ""}
+        kind={kind}
         problem={checked.kind === "too_long" || checked.kind === "invalid" ? checked.kind : null}
-        onSearch={(text) => void navigate({ to: "/find", search: { q: text } })}
+        onSearch={(text, chosen) => void navigate({ to: "/find", search: chosen === "all" ? { q: text } : { q: text, kind: chosen } })}
       />
       <p className="result-count" role="status">
         {query === null ? "" : answer.isFetching ? `Searching for “${query}”…` : answer.data ? countText(answer.data) : answer.isError ? `The search for “${query}” did not finish.` : ""}
@@ -48,13 +49,8 @@ export function CatalogueSearch() {
           </button>
         </p>
       ) : null}
-      {answer.data ? <Results answer={answer.data} current={!answer.isFetching && !answer.isError} /> : null}
+      {answer.data ? <Results answer={answer.data} kind={kind} current={!answer.isFetching && !answer.isError} /> : null}
       {query === null ? <YourRequests /> : null}
-      {session.data ? (
-        <p className="discover-note">
-          Need series, collections or comics? <a href={session.data.links.discover}>Use the classic search<span className="sr-only"> (opens the classic Shelfarr app)</span></a>.
-        </p>
-      ) : null}
     </section>
   );
 }
@@ -65,17 +61,26 @@ function countText(answer: CatalogueAnswer): string {
   return count === 0 ? `No results for “${answer.query}”.` : `${count} ${count === 1 ? "result" : "results"} for “${answer.query}” from ${answer.providers.join(", ")}.`;
 }
 
-function SearchForm({ source, initial, problem, onSearch }: { source: string; initial: string; problem: "too_long" | "invalid" | null; onSearch: (query: string) => void }) {
+const KIND_CHOICES: readonly { value: CatalogueKind; label: string }[] = [
+  { value: "all", label: "Everything" },
+  { value: "book", label: "Books" },
+  { value: "graphic", label: "Comics and manga" },
+];
+
+function SearchForm({ source, initial, kind, problem, onSearch }: { source: string; initial: string; kind: CatalogueKind; problem: "too_long" | "invalid" | null; onSearch: (query: string, kind: CatalogueKind) => void }) {
   const [text, setText] = useState(initial);
+  const [chosen, setChosen] = useState(kind);
   const [shown, setShown] = useState(source);
   const [blank, setBlank] = useState(false);
   if (shown !== source) {
     setShown(source);
     setText(initial);
+    setChosen(kind);
     setBlank(false);
   }
   const inputId = useId();
   const errorId = useId();
+  const kindName = useId();
   const message = blank ? "Type a title or an author first." : problem === "too_long" ? `Use ${MAX_QUERY_CHARACTERS} characters or fewer.` : problem === "invalid" ? "Use letters, numbers and punctuation only." : null;
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -85,7 +90,7 @@ function SearchForm({ source, initial, problem, onSearch }: { source: string; in
       return;
     }
     setBlank(false);
-    onSearch(trimmed);
+    onSearch(trimmed, chosen);
   };
   return (
     <search className="discover-search">
@@ -118,6 +123,15 @@ function SearchForm({ source, initial, problem, onSearch }: { source: string; in
             {message}
           </p>
         ) : null}
+        <fieldset className="type-filter">
+          <legend>Search for</legend>
+          {KIND_CHOICES.map((choice) => (
+            <label key={choice.value} className="pill">
+              <input type="radio" name={kindName} value={choice.value} checked={chosen === choice.value} onChange={() => setChosen(choice.value)} />
+              <span>{choice.label}</span>
+            </label>
+          ))}
+        </fieldset>
       </form>
     </search>
   );
@@ -148,11 +162,13 @@ function SearchFailure({ error, onRetry }: { error: unknown; onRetry: () => void
   return <ErrorPanel error={error} onRetry={onRetry} />;
 }
 
-function Results({ answer, current }: { answer: CatalogueAnswer; current: boolean }) {
+const KIND_NOUNS: Record<CatalogueKind, string> = { all: "books or comics", book: "books", graphic: "comics and manga" };
+
+function Results({ answer, kind, current }: { answer: CatalogueAnswer; kind: CatalogueKind; current: boolean }) {
   if (answer.providers.length === 0) {
     return (
       <EmptyState title="No catalogue is switched on">
-        <p>This server has no metadata source turned on for books, so there is nothing to search. An administrator can turn one on in Shelfarr's settings.</p>
+        <p>This server has no metadata source turned on for {KIND_NOUNS[kind]}, so there is nothing to search. An administrator can turn one on in Shelfarr's settings.</p>
       </EmptyState>
     );
   }
@@ -167,23 +183,21 @@ function Results({ answer, current }: { answer: CatalogueAnswer; current: boolea
     <ol className="discover-list">
       {answer.items.map((item) => (
         <li key={`${item.book.source}:${item.book.id}`}>
-          <Result item={item} query={answer.query} options={answer.request_options ?? null} current={current} />
+          <Result item={item} query={answer.query} kind={kind} options={(item.content_kind === "graphic" ? answer.graphic_request_options : answer.request_options) ?? null} current={current} />
         </li>
       ))}
     </ol>
   );
 }
 
-const STATE_TEXT: Record<CatalogueItem["formats"][number]["state"], string> = {
-  requestable: "not in library",
-  requested: "requested",
-  requested_by_someone: "requested by someone here",
-  in_library: "in library",
-};
+function bookSearch(item: CatalogueItem, query: string, kind: CatalogueKind) {
+  return { q: query, ...(kind === "all" ? {} : { kind }), ...(item.book.metadata ? { metadata: item.book.metadata } : {}), ...(item.content_kind ? { content_kind: item.content_kind } : {}) };
+}
 
-function Result({ item, query, options, current }: { item: CatalogueItem; query: string; options: RequestOptions | null; current: boolean }) {
+function Result({ item, query, kind, options, current }: { item: CatalogueItem; query: string; kind: CatalogueKind; options: RequestOptions | null; current: boolean }) {
   const titleId = useId();
   const owned = item.formats.some((format) => format.state === "in_library");
+  const graphic = item.content_kind === "graphic";
   return (
     <article className={owned ? "discover-result discover-result--owned" : "discover-result"} aria-labelledby={titleId}>
       <Cover publication={{ title: item.title, author: item.author, book_type: "ebook", cover: item.cover }} />
@@ -192,28 +206,28 @@ function Result({ item, query, options, current }: { item: CatalogueItem; query:
           <Link
             to="/books/$source/$sourceId"
             params={{ source: item.book.source, sourceId: item.book.id }}
-            search={{ q: query, ...(item.book.metadata ? { metadata: item.book.metadata } : {}) }}
+            search={bookSearch(item, query, kind)}
           >
             {item.title}
           </Link>
         </h3>
-        <p className="book-author">{item.author ?? "Author not listed"}</p>
-        <p className="discover-meta">{[item.year !== null ? `First published ${item.year}` : null, `From ${item.source_name}`].filter(Boolean).join(" · ")}</p>
+        <p className="book-author">{item.author ?? (graphic ? "Creators not listed" : "Author not listed")}</p>
+        <p className="discover-meta">{[graphic ? "Comic" : null, item.series && item.series !== item.title ? `Part of ${item.series}` : null, item.year !== null ? `First published ${item.year}` : null, `From ${item.source_name}`].filter(Boolean).join(" · ")}</p>
         <ul className="discover-formats" aria-label="On this server">
           {item.formats.map((format) => (
             <li key={format.book_type} className={`format-chip format-chip--${format.state}`}>
-              {format.book_type === "ebook" ? "Ebook" : "Audiobook"}: {STATE_TEXT[format.state]}
+              {FORMAT_NAMES[format.book_type]}: {STATE_TEXT[format.state]}
             </li>
           ))}
         </ul>
-        {options ? <ResultRequest item={item} query={query} options={options} current={current} /> : null}
+        {options ? <ResultRequest item={item} query={query} kind={kind} options={options} current={current} /> : null}
       </div>
     </article>
   );
 }
 
-function ResultRequest({ item, query, options, current }: { item: CatalogueItem; query: string; options: RequestOptions; current: boolean }) {
-  const request = useRequestBook({ source: item.book.source, id: item.book.id, metadata: item.book.metadata ?? undefined });
+function ResultRequest({ item, query, kind, options, current }: { item: CatalogueItem; query: string; kind: CatalogueKind; options: RequestOptions; current: boolean }) {
+  const request = useRequestBook({ source: item.book.source, id: item.book.id, metadata: item.book.metadata ?? undefined, contentKind: item.content_kind });
   const [pressed, setPressed] = useState<RequestFormat | null>(null);
   const [extras, setExtras] = useState(NO_EXTRAS);
   const done = useRef<HTMLParagraphElement>(null);
@@ -234,7 +248,7 @@ function ResultRequest({ item, query, options, current }: { item: CatalogueItem;
       {request.isSuccess ? (
         <p ref={done} tabIndex={-1} className="result-request-done">
           {outcomeSentence(request.data.results, request.data.book.formats)}{" "}
-          <Link to="/books/$source/$sourceId" params={{ source: item.book.source, sourceId: item.book.id }} search={{ q: query, ...(item.book.metadata ? { metadata: item.book.metadata } : {}) }}>
+          <Link to="/books/$source/$sourceId" params={{ source: item.book.source, sourceId: item.book.id }} search={bookSearch(item, query, kind)}>
             Follow it on its page<span className="sr-only">: {item.title}</span>
           </Link>
         </p>

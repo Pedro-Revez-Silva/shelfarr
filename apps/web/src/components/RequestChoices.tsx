@@ -10,7 +10,7 @@ type FormatState = Pick<BookFormat, "book_type" | "state">;
 
 export const FALLBACK_OPTIONS: RequestOptions = { formats: ["ebook"], default_format: "ebook", default_language: "", languages: [], note_limit: 0 };
 
-const NOUNS: Record<BookFormat["book_type"], string> = { ebook: "ebook", audiobook: "audiobook" };
+export const NOUNS: Record<BookFormat["book_type"], string> = { ebook: "ebook", audiobook: "audiobook", comicbook: "comic" };
 
 export function requestLabel(format: RequestFormat): string {
   return format === "both" ? "Request ebook and audiobook" : `Request ${NOUNS[format]}`;
@@ -24,6 +24,7 @@ export function requestPlan(formats: readonly FormatState[], options: RequestOpt
   const defaultFormat = options.default_format;
   const open = formats.filter((format) => offered(format, options)).map((format) => format.book_type);
   if (open.length === 0) return [];
+  if (options.formats.length === 1) return open.map((format) => ({ format, accent: true }));
   if (open.length > 1 && defaultFormat === "both") return [{ format: "both", accent: true }];
   if (defaultFormat === "ebook" || defaultFormat === "audiobook") {
     return open.includes(defaultFormat) ? [{ format: defaultFormat, accent: true }] : open.map((format) => ({ format, accent: false }));

@@ -4,7 +4,7 @@ module WebPreview
   class BookHandoff
     TTL = 1.hour
     TOKEN = /\A[A-Za-z0-9_-]{32}\z/
-    FIELDS = %i[work_id links title author year description cover_url].freeze
+    FIELDS = %i[work_id links title author year description cover_url content_kind collection_source collection_id collection_title].freeze
 
     def self.store(user:, details:)
       token = SecureRandom.urlsafe_base64(24)

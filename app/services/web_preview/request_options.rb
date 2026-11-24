@@ -32,7 +32,7 @@ module WebPreview
     private
 
     def formats
-      RequestOptionPolicy.book_types_for(@content_kind) & BookPage::FORMATS
+      RequestOptionPolicy.book_types_for(@content_kind) & BookPage::FORMAT_ORDER
     end
 
     def requested_book_types(value)

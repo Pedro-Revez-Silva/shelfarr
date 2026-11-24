@@ -2618,6 +2618,131 @@ thead th {
   font-size: 13px;
   color: var(--muted);
 }
+.series {
+  display: grid;
+  gap: 12px;
+  margin-top: 40px;
+  padding-bottom: 32px;
+  border-bottom: 1px solid var(--line);
+}
+.series h2 {
+  font-family: var(--serif);
+  font-weight: 400;
+  font-size: clamp(1.6rem, 3.5vw, 2.25rem);
+  letter-spacing: -0.5px;
+  overflow-wrap: anywhere;
+}
+.series p {
+  margin: 0;
+  max-width: 44rem;
+}
+.series-loading,
+.series-note {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.series-loading {
+  margin-top: 40px;
+}
+.series-choices {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  display: grid;
+  gap: 12px;
+}
+.series-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 20px;
+}
+.series-select-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+}
+.series-count {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.series-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 12px;
+  max-block-size: 36rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.series-item {
+  display: grid;
+  grid-template-columns: 24px 48px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 96px;
+}
+.series-item input[type="checkbox"],
+.series-select-all input[type="checkbox"] {
+  inline-size: 20px;
+  block-size: 20px;
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+}
+.series-copy {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.series-copy a {
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.series-copy .discover-formats {
+  margin-top: 4px;
+}
+.series-actions {
+  display: grid;
+  gap: 12px;
+}
+.series-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.series-buttons .button[aria-disabled="true"] {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+.series-sent {
+  display: grid;
+  gap: 8px;
+}
+.series-sent a {
+  color: var(--accent);
+  text-underline-offset: 3px;
+}
+.series-item .cover-title,
+.series-item .cover-author {
+  display: none;
+}
+.discover-search .type-filter {
+  margin-top: 8px;
+}
+.series-sent p:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
 .format-chip--in_library {
   color: var(--ink);
   font-weight: 550;

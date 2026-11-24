@@ -3,6 +3,7 @@
 module WebPreview
   class BookPage
     FORMATS = Consumer::RequestView::READABLE_TYPES
+    FORMAT_ORDER = [ *FORMATS, "comicbook" ].freeze
     SOURCES = MetadataSources::NAMES.keys.freeze
     SOURCE_ID = /\A[A-Za-z0-9_-]{1,64}\z/
     WORK_ID = /\A(?<source>#{SOURCES.join("|")}):(?<id>[A-Za-z0-9_-]{1,64})\z/
@@ -59,11 +60,15 @@ module WebPreview
     end
 
     def representation
-      { id: @work_id, also: work_ids.drop(1), **metadata_fields, formats: FORMATS.map { |book_type| format(book_type) } }
+      { id: @work_id, also: work_ids.drop(1), **metadata_fields, formats: formats.map { |book_type| format(book_type) } }
     end
 
     def states
-      FORMATS.map { |book_type| { book_type: book_type, state: state(book_type) } }
+      formats.map { |book_type| { book_type: book_type, state: state(book_type) } }
+    end
+
+    def formats
+      @formats ||= FORMAT_ORDER & RequestOptionPolicy.book_types_for(content_kind)
     end
 
     def requestable?(book_type)
@@ -75,6 +80,8 @@ module WebPreview
     end
 
     def content_kind
+      linked = ContentKinds.normalize(@details[:content_kind], default: nil)
+      return ContentKinds.resolve(linked, source_work_ids: work_ids) if linked
       return ContentKinds::GRAPHIC if stored_books.any?(&:content_graphic?)
 
       ContentKinds.resolve(nil, source_work_ids: work_ids)
@@ -133,7 +140,7 @@ module WebPreview
     end
 
     def local_metadata
-      book = stored_books.select { |found| FORMATS.include?(found.book_type) }.min_by { |found| [ found.acquired? ? 0 : 1, found.id ] }
+      book = stored_books.select { |found| FORMAT_ORDER.include?(found.book_type) }.min_by { |found| [ found.acquired? ? 0 : 1, found.id ] }
       return unless book
 
       { origin: "library", title: book.title, author: book.author.presence, year: book.year, description: book.description.presence, cover_url: book.cover_url }
