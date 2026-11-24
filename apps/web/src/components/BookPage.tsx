@@ -204,7 +204,7 @@ function ServerCard({ book, location }: { book: Book; location: BookLocation }) 
 function RowRequestLabel({ format }: { format: BookFormat["book_type"] }) {
   return (
     <>
-      Request<span className="sr-only"> {format}</span>
+      Request<span className="sr-only"> {NOUNS[format]}</span>
     </>
   );
 }

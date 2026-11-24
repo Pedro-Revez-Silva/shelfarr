@@ -212,7 +212,7 @@ function Result({ item, query, kind, options, current }: { item: CatalogueItem; 
           </Link>
         </h3>
         <p className="book-author">{item.author ?? (graphic ? "Creators not listed" : "Author not listed")}</p>
-        <p className="discover-meta">{[graphic ? "Comic" : null, item.series ? `Part of ${item.series}` : null, item.year !== null ? `First published ${item.year}` : null, `From ${item.source_name}`].filter(Boolean).join(" · ")}</p>
+        <p className="discover-meta">{[graphic ? "Comic" : null, item.series && item.series !== item.title ? `Part of ${item.series}` : null, item.year !== null ? `First published ${item.year}` : null, `From ${item.source_name}`].filter(Boolean).join(" · ")}</p>
         <ul className="discover-formats" aria-label="On this server">
           {item.formats.map((format) => (
             <li key={format.book_type} className={`format-chip format-chip--${format.state}`}>

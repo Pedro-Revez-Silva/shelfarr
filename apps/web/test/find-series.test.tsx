@@ -41,7 +41,9 @@ function saga(items: BookCollectionItem[], overrides: Partial<BookCollection> = 
   return { source: "comic_vine", id: "4050-9", title: "Saga", content_kind: "graphic", formats: ["comicbook"], truncated: false, items, request_options: COMIC_OPTIONS, ...overrides };
 }
 
-function seriesServer(book: Book, collection: () => { status?: number; body: unknown }): FakeServer {
+type Answer = { status?: number; body: unknown };
+
+function seriesServer(book: Book, collection: () => Answer | Promise<Answer>): FakeServer {
   const path = book.id.replace(":", "\\/");
   return standardServer()
     .on("GET", /\/api\/v1\/session$/, () => ({ body: session() }))
@@ -140,6 +142,7 @@ describe("a series on the Book page", () => {
     });
     renderApp({ server, url: `/sub/preview/books/comic_vine/4000-77?metadata=${"c".repeat(32)}&q=saga` });
     const series = await screen.findByRole("region", { name: "Issues in Saga" });
+    expect(within(screen.getByRole("region", { name: "On this server" })).getByRole("button", { name: "Request comic of Saga - #1" })).toBeTruthy();
     expect(server.called("GET", /collection/)[0]?.path).toBe(`/sub/preview/api/v1/books/comic_vine/4000-77/collection?metadata=${"c".repeat(32)}`);
     const rows = within(series).getAllByRole("listitem").filter((row) => row.classList.contains("series-item"));
     expect(rows.map((row) => [within(row).queryByRole("checkbox") !== null, within(row).getByRole("list", { name: "On this server" }).textContent])).toEqual([
@@ -176,7 +179,9 @@ describe("a series on the Book page", () => {
     expect(document.activeElement).toBe(queued);
     expect(within(series).getByRole("link", { name: "See your requests" }).getAttribute("href")).toBe("/sub/preview/requests");
 
+    const bookLoads = server.called("GET", /books\/comic_vine\/4000-77\?/).length;
     await userEvent.click(within(series).getByRole("button", { name: "Check this series again" }));
+    await waitFor(() => expect(server.called("GET", /books\/comic_vine\/4000-77\?/).length).toBe(bookLoads + 1));
     await waitFor(() => expect(within(series).getByRole("checkbox", { name: "Saga - #5" })).toBeTruthy());
     await waitFor(() => expect(within(series).queryByRole("checkbox", { name: "Saga - #1" })).toBeNull());
     expect(within(series).getByRole("checkbox", { name: "Saga - #5" })).toHaveProperty("checked", false);

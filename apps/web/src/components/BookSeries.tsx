@@ -1,8 +1,10 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState } from "react";
 import type { BookLocation } from "../api/client";
 import type { Book, BookCollection, BookCollectionItem, BookFormat, BookSearch } from "../contract";
 import { useBookCollection, useRequestCollection } from "../queries";
+import { useServices } from "../services";
 import { Cover } from "./Cover";
 import { FORMAT_NAMES, STATE_TEXT } from "./formatNames";
 import { choiceFor, NO_EXTRAS, RequestExtrasFields } from "./RequestChoices";
@@ -25,6 +27,12 @@ function seriesSource(book: Book): string | null {
 export function BookSeries({ book, location, search }: { book: Book; location: BookLocation; search: BookSearch }) {
   const source = seriesSource(book);
   const collection = useBookCollection(location, source !== null);
+  const { keys } = useServices();
+  const client = useQueryClient();
+  const checkAgain = () => {
+    void collection.refetch();
+    void client.invalidateQueries({ queryKey: keys.bookAll(location.source, location.id) });
+  };
   if (source === null) return null;
   if (collection.isPending) {
     return (
@@ -45,7 +53,7 @@ export function BookSeries({ book, location, search }: { book: Book; location: B
     );
   }
   if (collection.data === null) return null;
-  return <Series key={`${collection.data.source}:${collection.data.id}`} collection={collection.data} location={location} search={search} checking={collection.isFetching} onCheck={() => void collection.refetch()} />;
+  return <Series key={`${collection.data.source}:${collection.data.id}`} collection={collection.data} location={location} search={search} checking={collection.isFetching} onCheck={checkAgain} />;
 }
 
 function itemKey(item: BookCollectionItem): string {

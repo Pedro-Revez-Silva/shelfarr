@@ -2722,6 +2722,17 @@ thead th {
   display: grid;
   gap: 8px;
 }
+.series-sent a {
+  color: var(--accent);
+  text-underline-offset: 3px;
+}
+.series-item .cover-title,
+.series-item .cover-author {
+  display: none;
+}
+.discover-search .type-filter {
+  margin-top: 8px;
+}
 .series-sent p:focus {
   outline: 2px solid var(--accent);
   outline-offset: 4px;
