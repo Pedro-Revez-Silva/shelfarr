@@ -36,17 +36,32 @@ class WebPreview::ReaderController < WebPreview::APIController
 
   def reader_publication(book, representation)
     assets = representation.fetch(:assets)
-    { id: book.id.to_s, title: book.title.to_s, author: book.author.presence, book_type: representation.fetch(:book_type),
+    value = { id: book.id.to_s, title: book.title.to_s, author: book.author.presence, book_type: representation.fetch(:book_type),
       content_kind: representation.fetch(:content_kind), reading_status: representation.fetch(:reading_status),
       assets: assets.map { |asset| reader_asset(book, asset) }, other_formats: [], progress: representation[:progress],
       classic_reader: { url: consumer_publication_path(book), read_along: assets.any? { |asset| asset.dig(:read_along, :status) == "available" } } }
+    narrator = read_along_audiobook(assets)
+    narrator ? value.merge(read_along_audiobook: narrator) : value
+  end
+
+  def read_along_audiobook(assets)
+    imported = assets.map { |asset| asset[:read_along] }.find { |summary| summary&.values_at(:status, :source) == %w[available imported] }
+    imported && paired_audiobook(imported)&.slice(:id, :title, :progress)
   end
 
   def reader_asset(book, asset)
     value = asset.slice(:id, :filename, :format, :media_type, :size_bytes, :position)
       .merge(url: web_preview_api_media_path(account: web_preview_account_id, id: book.id, asset_id: asset.fetch(:id)))
+    value[:read_along] = reader_read_along(book, asset) if asset.key?(:read_along)
     return value unless asset.fetch(:format) == "cbz"
 
     value.merge(page_count: asset[:page_count], reading_order_url: web_preview_api_reading_order_path(id: book.id, asset_id: asset.fetch(:id))).compact
+  end
+
+  def reader_read_along(book, asset)
+    summary = asset.fetch(:read_along)
+    return summary unless summary.key?(:manifest_url)
+
+    summary.merge(manifest_url: web_preview_api_read_along_path(account: web_preview_account_id, id: book.id, asset_id: asset.fetch(:id)))
   end
 end

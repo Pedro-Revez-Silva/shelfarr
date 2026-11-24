@@ -184,7 +184,8 @@ Other statuses carry `status`, `source` (when known) and `reason`. An
   that alignment is current.
 
 The browser reader uses the same routes under `/read/:id/assets/:asset_id/…`
-with its session.
+with its session. The Rails-served preview reader uses them under
+`/preview/api/v1/accounts/:account/library/:id/assets/:asset_id/read_along…`.
 
 ## Saved places
 
@@ -259,6 +260,10 @@ Rules every client follows (the web reader does):
   partly evicted download is shown as removed; a new generation is an update.
   Cancel reclaims resources already stored by an interrupted transfer. Cancelling
   an update preserves the earlier complete copy.
+
+The Rails-served preview reader (`/preview/read/:id`) follows the same rules
+online, with the same controls in its toolbar area and the pill under the
+page; it does not narrate offline copies.
 
 ## Native implementations
 

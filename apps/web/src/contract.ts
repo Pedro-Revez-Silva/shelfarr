@@ -530,6 +530,21 @@ export const storedProgressSchema = z.object({
 });
 export type StoredProgress = z.infer<typeof storedProgressSchema>;
 
+const count = z.number().int().nonnegative();
+
+export const readAlongSummarySchema = z.object({
+  status: z.string(),
+  source: z.string().optional(),
+  reason: z.string().optional(),
+  generation: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+  manifest_url: sitePath.optional(),
+  coverage: z.object({ complete: z.boolean(), text_sections: count, aligned_sections: count, cues: count, audio_ms: count }).partial().optional(),
+  text_bytes: count.optional(),
+  audio_bytes: count.optional(),
+  audiobook: z.object({ id: identifier, title: z.string() }).optional(),
+});
+export type ReadAlongSummary = z.infer<typeof readAlongSummarySchema>;
+
 export const readerAssetSchema = z.object({
   id: assetIdentifier,
   filename: z.string(),
@@ -540,6 +555,7 @@ export const readerAssetSchema = z.object({
   url: sitePath,
   page_count: z.number().int().positive().optional(),
   reading_order_url: sitePath.optional(),
+  read_along: readAlongSummarySchema.optional(),
 });
 export type ReaderAsset = z.infer<typeof readerAssetSchema>;
 
@@ -554,6 +570,7 @@ export const readerPublicationSchema = z.object({
   other_formats: z.array(z.string()),
   progress: storedProgressSchema.nullable(),
   classic_reader: z.object({ url: sitePath, read_along: z.boolean() }).optional(),
+  read_along_audiobook: z.object({ id: identifier, title: z.string(), progress: storedProgressSchema.nullable() }).optional(),
 });
 export type ReaderPublication = z.infer<typeof readerPublicationSchema>;
 

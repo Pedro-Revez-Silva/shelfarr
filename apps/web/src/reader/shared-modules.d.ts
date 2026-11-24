@@ -41,9 +41,13 @@ declare module "*/app/javascript/consumer_epub_places.js" {
     render(...args: unknown[]): Promise<string>;
   }
 
+  export type EpubPackaging = { manifest?: Record<string, { type?: string }> };
+
   export interface EpubBook {
     open(input: ArrayBuffer): Promise<unknown>;
-    spine: { length: number; spineItems: EpubSection[]; get(index: number): EpubSection | null };
+    open(input: string, what: "directory"): Promise<unknown>;
+    unpack(packaging: EpubPackaging): unknown;
+    spine: { length: number; spineItems: EpubSection[]; get(target: number | string): EpubSection | null };
     loaded: { navigation: Promise<{ toc: EpubNavItem[] }> };
     resolve(href: string): string;
     path: { relative(path: string): string };
@@ -145,4 +149,70 @@ declare module "*/app/javascript/consumer_page_reader.js" {
   }
 
   export function restoredPage(format: PageFormat, locator: unknown, count: number, items?: ComicItem[]): RestoredPage;
+}
+
+declare module "*/app/javascript/consumer_read_along.js" {
+  import type { ListeningCheckpoints } from "*/app/javascript/consumer_progress_sync.js";
+
+  export type ReadAlongTrack = { url: string; asset_id?: string; kind?: string };
+  export type ReadAlongCoverage = { complete?: boolean; text_sections?: number; aligned_sections?: number };
+  export type PreparedManifest = {
+    generation: string;
+    source: string;
+    assetId: string;
+    texts: string[];
+    audio: ReadAlongTrack[];
+    coverage: ReadAlongCoverage;
+    resourcesUrl: string;
+    resourcesBytes: number;
+    count: number;
+    begins: Float64Array;
+    ends: Float64Array;
+    audioOf: Int32Array;
+    textOf: Int32Array;
+    fragments: string[];
+    byAudio: number[][];
+  };
+  export type NarrationPlace = { track: number; ms: number; cue: number; exact: boolean };
+  export type ReadAlongLocator = { href: string; type: string; locations: Record<string, unknown> };
+  export type SessionState = "playing" | "paused" | "finished";
+  export type CueDetail = { track: number; ms: number; reached: number };
+
+  export const WEB_TEXT_LIMIT: number;
+
+  export class ReadAlongError extends Error {
+    kind: "invalid" | "changed";
+  }
+
+  export function prepareManifest(manifest: unknown, options: { assetId: string; generation: string; origin?: string }): PreparedManifest;
+  export function hrefOf(prepared: PreparedManifest, cue: number): string;
+  export function cueReached(prepared: PreparedManifest, track: number, ms: number): number;
+  export function locatorFor(prepared: PreparedManifest, track: number, ms: number, extra?: Record<string, unknown>): ReadAlongLocator | null;
+  export function placeFromLocator(prepared: PreparedManifest, locator: unknown): NarrationPlace | null;
+  export function placeFromAudio(prepared: PreparedManifest, assetId: string, seconds: number): NarrationPlace | null;
+  export function describeCoverage(coverage: ReadAlongCoverage): string;
+
+  export class ReadAlongSession {
+    constructor(options: {
+      prepared: PreparedManifest;
+      audio: HTMLAudioElement;
+      checkpoints: ListeningCheckpoints;
+      onCue?: (cue: number, detail: CueDetail) => void;
+      onState?: (state: SessionState) => void;
+      onError?: (message: string) => void;
+      onRecord?: (reason: string) => void;
+      resolveUrl?: (url: string) => string;
+    });
+    readonly playing: boolean;
+    readonly positionMs: number;
+    track: number;
+    cue: number;
+    prepare(track: number, ms: number): Promise<boolean>;
+    resume(): Promise<unknown>;
+    playFrom(cue: number): Promise<void>;
+    skip(seconds: number): void;
+    pause(): void;
+    settle(): void;
+    close(): void;
+  }
 }

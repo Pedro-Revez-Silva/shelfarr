@@ -114,6 +114,42 @@ describe("the reader served by Rails", () => {
     expect(screen.queryByRole("link", { name: "Open with read-along" })).toBeNull();
   });
 
+  test("an EPUB whose narration this reader plays stays here instead of offering the classic reader, and other read-along states explain themselves", async () => {
+    const epubId = "e".repeat(64);
+    const manifestUrl = `${API}/accounts/${ACCOUNT}/library/8/assets/${epubId}/read_along`;
+    const narrated = { status: "available", source: "media_overlay", generation: "c".repeat(64), manifest_url: manifestUrl, coverage: { complete: true, text_sections: 2, aligned_sections: 2, cues: 8, audio_ms: 14400 }, text_bytes: 4096, audio_bytes: 90000 };
+    const epub = (read_along?: object) => ({ id: epubId, filename: "Garden.epub", format: "epub", media_type: "application/epub+zip", size_bytes: 90000, position: 0, url: `${API}/accounts/${ACCOUNT}/library/8/assets/${epubId}`, ...(read_along ? { read_along } : {}) });
+    const book = (asset: object) => ({ id: "8", title: "The Narrated Garden", author: null, book_type: "ebook", content_kind: "book", reading_status: "unread", assets: [asset], other_formats: [], progress: null, classic_reader: { url: "/sub/read/8", read_along: true } });
+
+    expect(readerEnvelopeSchema.parse({ account: ACCOUNT, publication: { ...book(epub(narrated)), read_along_audiobook: { id: "9", title: "Spoken", progress: null } } }).publication.assets[0]?.read_along?.manifest_url).toBe(manifestUrl);
+
+    const network = globalThis.fetch;
+    const fetched: [string, RequestInit | undefined][] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      fetched.push([String(input), init]);
+      return new Response(JSON.stringify({ error: "not_found" }), { status: 404, headers: { "Content-Type": "application/json" } });
+    }) as typeof fetch;
+    try {
+      const first = renderReader(readerServer(() => ({ ...signedIn(), offline_expires_in: 3600 }), book(epub(narrated))));
+      await screen.findByRole("heading", { level: 1, name: "The Narrated Garden" });
+      expect(screen.queryByRole("link", { name: "Open with read-along" })).toBeNull();
+      await waitFor(() => expect(fetched.map(([path]) => path)).toContain(manifestUrl));
+      expect(fetched.find(([path]) => path === manifestUrl)?.[1]).toMatchObject({ credentials: "same-origin", redirect: "error", cache: "no-store" });
+      first.unmount();
+
+      const second = renderReader(readerServer(() => ({ ...signedIn(), offline_expires_in: 3600 }), book(epub())));
+      await screen.findByRole("heading", { level: 1, name: "The Narrated Garden" });
+      expect(screen.getByRole("link", { name: "Open with read-along" }).getAttribute("href")).toBe("/sub/read/8");
+      second.unmount();
+
+      renderReader(readerServer(() => ({ ...signedIn(), offline_expires_in: 3600 }), book(epub({ status: "stale", source: "imported", reason: "The audiobook's files changed since the alignment was imported." }))));
+      await screen.findByText("The audiobook's files changed since the alignment was imported. Reading works as usual.");
+      expect(screen.getByRole("link", { name: "Open with read-along" }).getAttribute("href")).toBe("/sub/read/8");
+    } finally {
+      globalThis.fetch = network;
+    }
+  });
+
   test("a session that ended sends the reader to Rails' own sign-in instead of a password form", async () => {
     const server = readerServer(() => ({ ...signedOut(), sign_in: { available: false, reason: "rails_sign_in" } }), {});
     renderReader(server);

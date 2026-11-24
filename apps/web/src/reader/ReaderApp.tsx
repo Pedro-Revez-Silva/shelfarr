@@ -8,7 +8,7 @@ import { useAccountRevalidation } from "../revalidation";
 import { useGuardState, useServices } from "../services";
 import { useDocumentTitle } from "../title";
 import { AudioPlayer } from "./AudioPlayer";
-import { EpubReader } from "./EpubReader";
+import { EpubReader, type NarrationSetup } from "./EpubReader";
 import { isPageFormat } from "./pages";
 import { PagesReader } from "./PagesReader";
 import { ProgressSession } from "./progress";
@@ -201,6 +201,9 @@ function OpenReader({ publication, engine, pageEngine }: { publication: ReaderPu
         record={record}
         registerPlace={registerPlace}
         offer={savedCopy.offer(asset.id)}
+        narration={narrationSetup(publication, asset, opening)}
+        flush={flush}
+        registerLeave={registerLeave}
       />
     ) : (
       <Unreadable publication={publication} />
@@ -223,7 +226,7 @@ function OpenReader({ publication, engine, pageEngine }: { publication: ReaderPu
           {remoteNote}
         </p>
       ) : null}
-      {publication.classic_reader?.read_along ? (
+      {publication.classic_reader?.read_along && asset?.read_along?.status !== "available" ? (
         <div className="notice reader-notice reader-offer" role="note">
           <p>This book has read-along narration, which this reader doesn't play yet. Your place is shared, so you can switch at any time.</p>
           <a className="button" href={publication.classic_reader.url}>
@@ -250,6 +253,13 @@ function OpenReader({ publication, engine, pageEngine }: { publication: ReaderPu
       {body}
     </ReaderFrame>
   );
+}
+
+export function narrationSetup(publication: ReaderPublication, asset: ReaderAsset, opening: Opening): NarrationSetup | null {
+  if (!asset.read_along) return null;
+  const saved = publication.progress;
+  const observedAt = opening.start && saved?.asset_id === asset.id && saved.locator === opening.start ? saved.observed_at : null;
+  return { summary: asset.read_along, audiobook: publication.read_along_audiobook ?? null, observedAt };
 }
 
 function isPageAsset(asset: ReaderAsset): asset is ReaderAsset & { format: "pdf" | "cbz" } {

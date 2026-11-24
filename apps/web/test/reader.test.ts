@@ -475,8 +475,14 @@ function fakeEngine(options: { now: { value: number }; contents?: () => unknown[
     views: () => ({ all: () => [] }),
     reportLocation: async () => undefined,
   };
+  const opened: unknown[][] = [];
+  const unpacked: unknown[] = [];
   const book = {
-    open: async () => undefined,
+    open: async (...input: unknown[]) => {
+      opened.push(input);
+      if (input[1] === "directory") book.unpack({ manifest: { text: { type: "application/xhtml+xml" }, css: { type: "text/css" }, narration: { type: "audio/mpeg" }, overlay: { type: "application/smil+xml" }, film: { type: "video/mp4" } } });
+    },
+    unpack: (packaging: unknown) => unpacked.push(packaging),
     spine: { length: 3, spineItems: [], get: () => ({ href: "one.xhtml", index: 1 }) },
     loaded: { navigation: Promise.resolve({ toc: [] }) },
     resolve: (href: string) => href,
@@ -485,7 +491,7 @@ function fakeEngine(options: { now: { value: number }; contents?: () => unknown[
     destroy: () => undefined,
   };
   const purifier = Object.assign(() => undefined, { sanitize: (html: string) => html, addHook: () => undefined, removeHook: () => undefined });
-  return { engine: { ePub: () => book, DOMPurify: purifier } as unknown as ReaderEngine, displayed, hooks };
+  return { engine: { ePub: () => book, DOMPurify: purifier } as unknown as ReaderEngine, displayed, hooks, opened, unpacked };
 }
 
 const progressionOf = (value: unknown) => (value as { locator: { locations: { cfi: string } } }).locator.locations.cfi;
@@ -661,6 +667,62 @@ describe("EPUB session review regressions", () => {
     expect(displayed).toContain("three.xhtml");
     expect(displayed.at(-1)).toBe("cfi:ending");
     expect(moved).toEqual([[{ asset_id: ASSET, locator: { href: "three.xhtml", type: "application/xhtml+xml", locations: { progression: 2 / 3, totalProgression: (2 + 2 / 3) / 3, cfi: "epubcfi(/6/6!/4/40/1:0)" } } }, 700]]);
+    session.destroy();
+  });
+});
+
+describe("EPUB session with read-along narration", () => {
+  const hooks = (playing: boolean, heard: string | null = null) => {
+    const calls: string[] = [];
+    return {
+      calls,
+      narration: {
+        playing: () => playing,
+        heardAnchor: () => heard,
+        browsing: () => void calls.push("browsing"),
+        readOn: () => void calls.push("readOn"),
+        shown: () => void calls.push("shown"),
+      },
+    };
+  };
+
+  test("a narrated EPUB is read entry by entry from the manifest's resources, without its narration, overlays or video", async () => {
+    const { engine, opened, unpacked } = fakeEngine({ now: { value: 0 } });
+    const session = new EpubSession(engine, document.createElement("div"), ASSET, { position: () => undefined, moved: () => undefined, key: () => undefined, failed: () => undefined });
+    await session.open({ directory: "/preview/api/v1/accounts/42/library/8/assets/a/read_along/resources/" }, null, { ink: "#000", surface: "#fff", highlight: "#fe0" });
+    expect(opened).toEqual([[`${window.location.origin}/preview/api/v1/accounts/42/library/8/assets/a/read_along/resources/`, "directory"]]);
+    expect(unpacked).toEqual([{ manifest: { text: { type: "application/xhtml+xml" }, css: { type: "text/css" } } }]);
+    session.destroy();
+  });
+
+  test("turning a page while narration plays is browsing and saves nothing; while paused it is reading and saved", async () => {
+    const { engine } = fakeEngine({ now: { value: 0 } });
+    const moved: unknown[] = [];
+    const session = new EpubSession(engine, document.createElement("div"), ASSET, { position: () => undefined, moved: (value) => moved.push(value), key: () => undefined, failed: () => undefined });
+    await session.open(new ArrayBuffer(1), null, { ink: "#000", surface: "#fff" });
+    const playing = hooks(true);
+    session.attach(playing.narration);
+    session.next();
+    await settle();
+    expect(moved).toEqual([]);
+    expect(playing.calls).toEqual(["browsing"]);
+
+    const paused = hooks(false);
+    session.attach(paused.narration);
+    session.next();
+    await settle();
+    expect(moved.map(progressionOf)).toEqual([pageAt(3).start.cfi]);
+    expect(paused.calls).toEqual(["readOn"]);
+    session.destroy();
+  });
+
+  test("a text size change while the text follows the narration shows the cue being heard", async () => {
+    const { engine, displayed } = fakeEngine({ now: { value: 0 } });
+    const session = new EpubSession(engine, document.createElement("div"), ASSET, { position: () => undefined, moved: () => undefined, key: () => undefined, failed: () => undefined });
+    await session.open(new ArrayBuffer(1), null, { ink: "#000", surface: "#fff" });
+    session.attach(hooks(true, "epubcfi(/6/2!/4[c3]/1:0)").narration);
+    await session.changeTextSize(10);
+    expect(displayed.at(-1)).toBe("epubcfi(/6/2!/4[c3]/1:0)");
     session.destroy();
   });
 });
