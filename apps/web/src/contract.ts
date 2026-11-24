@@ -406,7 +406,7 @@ export type StoreOffer = z.infer<typeof storeOfferSchema>;
 export const libraryMatchConfidences = ["likely", "possible"] as const;
 export const requestLibraryMatchSchema = z.object({ confidence: z.enum(libraryMatchConfidences), library_id: z.string() });
 export type RequestLibraryMatch = z.infer<typeof requestLibraryMatchSchema>;
-export const requestBulkEligibilitySchema = z.object({ retry: z.boolean(), cancel: z.boolean() });
+export const requestBulkEligibilitySchema = z.object({ retry: z.boolean(), cancel: z.boolean(), revision: z.string().regex(/^[0-9a-f]{32}$/) });
 
 export const requestSummarySchema = z.object({
   id: identifier,
@@ -469,10 +469,12 @@ export type RequestBulkOutcome = (typeof requestBulkOutcomes)[number];
 export const requestBulkAnswerSchema = z.object({
   account: identifier,
   action: z.enum(requestBulkActions),
-  results: z.array(z.object({ id: identifier, title: z.string().optional(), outcome: z.enum(requestBulkOutcomes), message: z.string().optional() })),
+  results: z.array(
+    z.object({ id: identifier, title: z.string().optional(), book_type: z.enum(requestBookTypes).optional().catch(undefined), outcome: z.enum(requestBulkOutcomes), message: z.string().optional() }),
+  ),
 });
 export type RequestBulkAnswer = z.infer<typeof requestBulkAnswerSchema>;
-export type RequestBulkRow = { id: string; updated_at: string };
+export type RequestBulkRow = { id: string; revision: string };
 
 export const requestEnvelopeSchema = z.object({ account: identifier, request: requestDetailSchema });
 

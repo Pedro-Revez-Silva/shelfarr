@@ -488,12 +488,17 @@ class WebPreview::RequestsTest < ActionDispatch::IntegrationTest
     "/preview/api/v1/requests/bulk/#{action}"
   end
 
-  def bulk_rows(*requests)
-    requests.map { |request| { id: request.id.to_s, updated_at: request.reload.updated_at.iso8601(3) } }
+  def shown_rows(*requests)
+    items = list(user: @admin, attention: "true").fetch("items").index_by { |item| item.fetch("id") }
+    requests.map { |request| { id: request.id.to_s, revision: items.fetch(request.id.to_s).dig("bulk", "revision") } }
   end
 
   def synced_item(library_id, title, author)
     LibraryItem.create!(library_platform: "audiobookshelf", library_id: library_id, audiobookshelf_id: "abs-#{library_id}-#{title.parameterize}", title: title, author: author, synced_at: Time.current)
+  end
+
+  def attention_request(title, **attributes)
+    Request.create!(book: Book.create!(title: title, book_type: attributes.delete(:book_type) || :ebook), user: @member, status: :not_found, attention_needed: true, issue_description: "No copies", **attributes)
   end
 
   test "an administrator's list carries the classic library match for each request's own format, and a member's carries none" do
@@ -516,17 +521,23 @@ class WebPreview::RequestsTest < ActionDispatch::IntegrationTest
     assert(list(user: @member).fetch("items").none? { |item| item.key?("library_match") })
   end
 
-  test "only an administrator's Need Attention list offers bulk actions, with what each row allows and how many retry all reaches" do
+  test "only an administrator's Need Attention list offers bulk actions, with what each row allows, its revision and how many retry all reaches" do
     cancelled = Request.create!(book: Book.create!(title: "Cancelled Earlier", book_type: :ebook), user: @member, status: :failed)
     sign_in_as(@admin)
     body = list(user: @admin, attention: "true")
     assert_equal({ "retry_all" => Request.needs_attention.count }, body.fetch("bulk"))
     theirs = body.fetch("items").find { |item| item.fetch("id") == @theirs.id.to_s }
-    assert_equal({ "retry" => true, "cancel" => true }, theirs.fetch("bulk"))
+    assert_equal [ true, true ], theirs.fetch("bulk").values_at("retry", "cancel")
+    assert_match(/\A[0-9a-f]{32}\z/, theirs.dig("bulk", "revision"))
     assert(body.fetch("items").all? { |item| item.key?("bulk") })
     assert_not list(user: @admin).key?("bulk")
     assert(list(user: @admin).fetch("items").none? { |item| item.key?("bulk") })
     assert_not_includes body.fetch("items").map { |item| item.fetch("id") }, cancelled.id.to_s
+
+    @theirs.update_column(:updated_at, 1.second.from_now)
+    assert_equal theirs.dig("bulk", "revision"), shown_rows(@theirs).sole.fetch(:revision)
+    @theirs.update!(issue_description: "Still no copies")
+    assert_not_equal theirs.dig("bulk", "revision"), shown_rows(@theirs).sole.fetch(:revision)
 
     sign_out
     sign_in_as(@member)
@@ -535,65 +546,123 @@ class WebPreview::RequestsTest < ActionDispatch::IntegrationTest
     assert(member.fetch("items").none? { |item| item.key?("bulk") })
   end
 
-  test "retrying selected requests reports each row, leaving rows that changed, settled or vanished as they are" do
-    stale = Request.create!(book: Book.create!(title: "Changed Meanwhile", book_type: :ebook), user: @member, status: :not_found, attention_needed: true, issue_description: "No copies")
-    settled = Request.create!(book: Book.create!(title: "Settled Meanwhile", book_type: :ebook), user: @member, status: :not_found, attention_needed: true, issue_description: "No copies")
-    rows = bulk_rows(@theirs, stale, settled)
+  test "retrying selected requests reports each row, leaving rows that changed, settled, finished or vanished as they are" do
+    stale = attention_request("Changed Meanwhile")
+    settled = attention_request("Settled Meanwhile")
+    finished = attention_request("Finished Meanwhile")
+    gone = attention_request("Gone")
+    sign_in_as(@admin)
+    rows = shown_rows(@theirs, stale, settled, finished, gone)
     stale.update!(issue_description: "Still no copies")
     settled.update!(attention_needed: false, issue_description: nil)
-    gone = Request.create!(book: Book.create!(title: "Gone", book_type: :ebook), user: @member, status: :not_found, attention_needed: true)
-    rows += bulk_rows(gone)
+    finished.update!(status: :completed, completed_at: Time.current)
     gone.destroy!
 
-    sign_in_as(@admin)
     body = post_action(bulk_path("retry"), user: @admin, requests: rows)
     assert_response :success
     assert_equal @admin.id.to_s, body.fetch("account")
     assert_equal "retry", body.fetch("action")
     assert_equal [
-      { "id" => @theirs.id.to_s, "title" => "Someone Else's Book", "outcome" => "done" },
-      { "id" => stale.id.to_s, "title" => "Changed Meanwhile", "outcome" => "changed", "message" => WebPreview::RequestBulk::CHANGED },
-      { "id" => settled.id.to_s, "title" => "Settled Meanwhile", "outcome" => "changed", "message" => WebPreview::RequestBulk::SETTLED },
-      { "id" => gone.id.to_s, "outcome" => "missing", "message" => "This request no longer exists." }
+      { "id" => @theirs.id.to_s, "title" => "Someone Else's Book", "book_type" => "audiobook", "outcome" => "done" },
+      { "id" => stale.id.to_s, "title" => "Changed Meanwhile", "book_type" => "ebook", "outcome" => "changed", "message" => WebPreview::RequestBulk::CHANGED },
+      { "id" => settled.id.to_s, "title" => "Settled Meanwhile", "book_type" => "ebook", "outcome" => "changed", "message" => WebPreview::RequestBulk::SETTLED },
+      { "id" => finished.id.to_s, "title" => "Finished Meanwhile", "book_type" => "ebook", "outcome" => "changed", "message" => WebPreview::RequestBulk::CHANGED },
+      { "id" => gone.id.to_s, "outcome" => "missing", "message" => WebPreview::RequestBulk::MISSING }
     ], body.fetch("results")
     assert_equal [ "pending", false ], [ @theirs.reload.status, @theirs.attention_needed ]
     assert_equal [ "not_found", true, "Still no copies" ], [ stale.reload.status, stale.attention_needed, stale.issue_description ]
+    assert_equal "completed", finished.reload.status
   end
 
-  test "cancelling selected requests cancels what the model allows and reports the model's refusal for the rest" do
-    blocked = Request.create!(book: Book.create!(title: "Finishing Import", book_type: :ebook), user: @member, status: :processing, attention_needed: true, issue_description: "Import failed")
+  test "cancelling selected requests cancels what the model allows, refuses the rest with the model's reason, and leaves a row retried meanwhile running" do
+    blocked = attention_request("Finishing Import", status: :processing)
     blocked.downloads.create!(name: "Finishing Import", status: :completed, post_processing_job_id: "durable-owner")
+    restarted = attention_request("Restarted Meanwhile")
 
     sign_in_as(@admin)
-    body = post_action(bulk_path("cancel"), user: @admin, requests: bulk_rows(@theirs, blocked))
+    rows = shown_rows(@theirs, blocked, restarted)
+    restarted.retry_now!
+    body = post_action(bulk_path("cancel"), user: @admin, requests: rows)
     assert_response :success
     assert_equal "cancel", body.fetch("action")
     assert_equal [
-      { "id" => @theirs.id.to_s, "title" => "Someone Else's Book", "outcome" => "done" },
-      { "id" => blocked.id.to_s, "title" => "Finishing Import", "outcome" => "refused", "message" => blocked.post_processing_recovery_message }
+      { "id" => @theirs.id.to_s, "title" => "Someone Else's Book", "book_type" => "audiobook", "outcome" => "done" },
+      { "id" => blocked.id.to_s, "title" => "Finishing Import", "book_type" => "ebook", "outcome" => "refused", "message" => blocked.post_processing_recovery_message },
+      { "id" => restarted.id.to_s, "title" => "Restarted Meanwhile", "book_type" => "ebook", "outcome" => "changed", "message" => WebPreview::RequestBulk::SETTLED }
     ], body.fetch("results")
     assert_equal [ "failed", false ], [ @theirs.reload.status, @theirs.attention_needed ]
     assert_equal [ "processing", true ], [ blocked.reload.status, blocked.attention_needed ]
+    assert_equal "pending", restarted.reload.status
   end
 
-  test "a row the database refuses is reported as not changed while the other selected rows still finish" do
-    second = Request.create!(book: Book.create!(title: "Second Problem", book_type: :ebook), user: @member, status: :not_found, attention_needed: true)
-    rows = bulk_rows(@theirs, second)
-    broken = Request.find(@theirs.id)
-    broken.define_singleton_method(:retry_now!) { raise ActiveRecord::StatementTimeout, "database is locked" }
-    sign_in_as(@admin)
-    body = Request.stub(:find_by, ->(id:) { id == @theirs.id.to_s ? broken : Request.where(id: id).first }) do
-      post_action(bulk_path("retry"), user: @admin, requests: rows)
+  test "a cancelled row whose download the client did not confirm removing says so, and one it confirmed does not" do
+    unconfirmed = attention_request("Client Kept It", status: :downloading)
+    confirmed = attention_request("Client Removed It", status: :downloading)
+    { unconfirmed => false, confirmed => true }.each do |request, answer|
+      client = DownloadClient.create!(name: "Client #{answer}", client_type: :qbittorrent, url: "http://127.0.0.1:9", username: "u", password: "p", enabled: true, priority: 0)
+      request.downloads.create!(name: request.book.title, status: :downloading, external_id: answer.to_s * 8, download_client: client)
     end
-    assert_response :success
+    sign_in_as(@admin)
+    rows = shown_rows(unconfirmed, confirmed)
+
+    original = DownloadClient.instance_method(:client_instance)
+    begin
+      DownloadClient.define_method(:client_instance) do
+        confirms = name.end_with?("true")
+        Object.new.tap { |adapter| adapter.define_singleton_method(:remove_torrent) { |*, **| confirms } }
+      end
+      body = post_action(bulk_path("cancel"), user: @admin, requests: rows)
+    ensure
+      DownloadClient.define_method(:client_instance, original)
+    end
+    assert_equal [ [ "done", WebPreview::RequestBulk::CLIENT_UNCONFIRMED ], [ "done", nil ] ], body.fetch("results").map { |row| row.values_at("outcome", "message") }
+    assert_equal %w[failed failed], [ unconfirmed.reload.status, confirmed.reload.status ]
+    assert_enqueued_jobs 1, only: StaleClientDispatchCleanupJob
+  end
+
+  test "a retry the model refuses is reported for its row while the rows after it still retry" do
+    refused = attention_request("Unavailable Copy", status: :failed)
+    chosen = refused.search_results.create!(guid: "gone", title: "Unavailable Copy.epub", source: SearchResult::SOURCE_PROWLARR, status: :selected)
+    refused.downloads.create!(name: chosen.title, search_result: chosen, status: :failed, configuration_failure: true)
+    after = attention_request("After The Refusal")
+    sign_in_as(@admin)
+
+    body = post_action(bulk_path("retry"), user: @admin, requests: shown_rows(@theirs, refused, after))
+    assert_equal [ [ "done", nil ], [ "refused", "Result not downloadable" ], [ "done", nil ] ], body.fetch("results").map { |row| row.values_at("outcome", "message") }
+    assert_equal [ "pending", "failed", "pending" ], [ @theirs.reload.status, refused.reload.status, after.reload.status ]
+    assert refused.attention_needed
+  end
+
+  test "a retry that fails in the database rolls back everything it did to that row, including a blocklisted release" do
+    failing = attention_request("Failed Download", status: :failed)
+    chosen = failing.search_results.create!(guid: "bad", title: "Failed Download.epub", source: SearchResult::SOURCE_GUTENBERG, download_url: "https://files.example.test/f.epub", status: :selected)
+    failing.downloads.create!(name: chosen.title, search_result: chosen, status: :failed)
+    after = attention_request("After The Failure")
+    sign_in_as(@admin)
+    rows = shown_rows(failing, after)
+
+    original = Request.instance_method(:with_search_transition_lock)
+    calls = 0
+    begin
+      Request.define_method(:with_search_transition_lock) do |&block|
+        calls += 1
+        raise ActiveRecord::StatementTimeout, "database is locked" if calls == 1
+
+        original.bind_call(self, &block)
+      end
+      body = post_action(bulk_path("retry"), user: @admin, requests: rows)
+    ensure
+      Request.define_method(:with_search_transition_lock, original)
+    end
     assert_equal [ [ "failed", WebPreview::RequestBulk::NOT_SAVED ], [ "done", nil ] ], body.fetch("results").map { |row| row.values_at("outcome", "message") }
-    assert_equal "not_found", @theirs.reload.status
-    assert_equal "pending", second.reload.status
+    assert_equal [ "failed", true ], [ failing.reload.status, failing.attention_needed ]
+    assert_not chosen.reload.blocklisted?
+    assert_equal "pending", after.reload.status
   end
 
   test "retry all reaches every request that needs attention on every page, and not requests someone cancelled" do
     cancelled = Request.create!(book: Book.create!(title: "Cancelled Earlier", book_type: :ebook), user: @member, status: :failed)
-    extra = Request.create!(book: Book.create!(title: "Another Problem", book_type: :audiobook), user: @member, status: :failed, attention_needed: true, issue_description: "Download failed")
+    extra = attention_request("Another Problem", status: :failed, book_type: :audiobook)
     expected = Request.needs_attention.pluck(:id).map(&:to_s).sort
     assert_includes expected, extra.id.to_s
 
@@ -608,17 +677,19 @@ class WebPreview::RequestsTest < ActionDispatch::IntegrationTest
   end
 
   test "bulk actions refuse members, malformed selections and pages without the CSRF token" do
+    sign_in_as(@admin)
+    row = shown_rows(@theirs).sole
+    sign_out
     sign_in_as(@member)
     [ bulk_path("retry"), bulk_path("cancel"), bulk_path("retry_all") ].each do |path|
-      post_action(path, user: @member, requests: bulk_rows(@theirs))
+      post_action(path, user: @member, requests: [ row ])
       assert_response :not_found
     end
     assert_equal [ "not_found", true ], [ @theirs.reload.status, @theirs.attention_needed ]
 
     sign_out
     sign_in_as(@admin)
-    row = bulk_rows(@theirs).sole
-    [ nil, [], [ row, row ], [ row.merge(id: "0") ], [ row.merge(updated_at: 5) ], Array.new(26) { |index| row.merge(id: (index + 1).to_s) }, { "0" => row } ].each do |requests|
+    [ nil, [], [ row, row ], [ row.merge(id: "0") ], [ row.merge(revision: "f" * 31) ], [ row.except(:revision) ], Array.new(26) { |index| row.merge(id: (index + 1).to_s) }, { "0" => row } ].each do |requests|
       post_action(bulk_path("cancel"), user: @admin, requests: requests)
       assert_response :bad_request
     end
@@ -631,8 +702,8 @@ class WebPreview::RequestsTest < ActionDispatch::IntegrationTest
   end
 
   test "an administrator demoted after reading the page can no longer act in bulk" do
-    rows = bulk_rows(@theirs)
     sign_in_as(@admin)
+    rows = shown_rows(@theirs)
     @admin.update!(role: :user)
     post_action(bulk_path("cancel"), user: @admin, requests: rows)
     assert_response :not_found

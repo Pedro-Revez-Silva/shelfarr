@@ -257,6 +257,8 @@ class Request < ApplicationRecord
       next :not_pending unless post_processing_recovery_pending?
       next :active unless attention_needed?
 
+      yield self if block_given?
+
       download = downloads.completed
         .where.not(post_processing_job_id: [ nil, "" ])
         .order(updated_at: :desc, id: :desc)
@@ -323,6 +325,7 @@ class Request < ApplicationRecord
 
   def cancel!(allow_direct_recovery: false)
     cancelled_download_ids = with_acquisition_transition_lock do
+      yield self if block_given?
       raise CancellationBlockedError, upload_cancellation_blocked_message if upload_cancellation_blocked?
       if post_processing_recovery_pending?
         raise CancellationBlockedError, post_processing_recovery_message
@@ -352,11 +355,12 @@ class Request < ApplicationRecord
     end
 
     # Never hold Shelfarr's SQLite writer lock across a remote-client call.
-    Download.where(id: cancelled_download_ids).includes(:download_client).find_each do |download|
-      remove_download_from_client(download)
+    unconfirmed_client_removals = Download.where(id: cancelled_download_ids).includes(:download_client).find_each.count do |download|
+      remove_download_from_client(download) == false
     end
 
     NotificationService.request_failed(self)
+    unconfirmed_client_removals
   end
 
   # Manual-upload attachment, API cancellation, and destructive web
@@ -439,13 +443,16 @@ class Request < ApplicationRecord
         removed = client.remove_torrent(download.external_id, delete_files: true)
         if removed
           Rails.logger.info "[Request] Removed download #{download.id} from #{download.download_client.name}"
+          true
         else
           Rails.logger.warn "[Request] Client did not confirm removal for download #{download.id}; scheduling cleanup"
           enqueue_stale_client_cleanup(download)
+          false
         end
       rescue => e
         Rails.logger.warn "[Request] Failed to remove download from client: #{e.class}; scheduling cleanup"
         enqueue_stale_client_cleanup(download)
+        false
       end
     end
   end
