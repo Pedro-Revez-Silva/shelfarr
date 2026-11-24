@@ -69,6 +69,20 @@ export function useReadingStatus(id: string) {
   });
 }
 
+export function useRetryPostProcessing() {
+  const { api, keys, guard } = useServices();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.retryPostProcessing(id),
+    onSuccess: () => {
+      if (!guard.isActive()) return;
+      for (const queryKey of [keys.requestsAll, keys.requestAll, keys.acquisitionAll, keys.serverOverview, [...keys.root, "book"]]) {
+        void client.invalidateQueries({ queryKey });
+      }
+    },
+  });
+}
+
 export function useDiscover(query: string | null) {
   const { api, keys } = useServices();
   return useQuery({

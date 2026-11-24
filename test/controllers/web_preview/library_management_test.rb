@@ -1,0 +1,319 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require_relative "../../test_helpers/consumer_test_helper"
+require_relative "../../test_helpers/web_preview_test_helper"
+
+class WebPreview::LibraryManagementTest < ActionDispatch::IntegrationTest
+  include ConsumerTestHelper
+  include WebPreviewTestHelper
+  include ActiveJob::TestHelper
+
+  NOTHING_TO_RETRY = "This book has no post-processing that can be retried now."
+  QUEUED = { "outcome" => "queued", "message" => "Post-processing has been queued for retry." }.freeze
+
+  setup do
+    prepare_consumer_library
+    @previous_enabled = ENV[WebPreview::Access::VARIABLE]
+    @member = users(:one)
+    @admin = users(:two)
+    ENV[WebPreview::Access::VARIABLE] = [ @member, @admin ].map { |user| user.id.to_s }.join(",")
+    Book.where.not(id: [ @ebook.id, @audiobook.id ]).update_all(file_path: nil)
+  end
+
+  teardown do
+    ENV[WebPreview::Access::VARIABLE] = @previous_enabled
+    FileUtils.remove_entry(@root)
+  end
+
+  def as(user)
+    sign_out if @signed_in
+    sign_in_as(user)
+    @signed_in = user
+  end
+
+  def detail(book = @ebook)
+    preview_get "#{web_preview_api_library_path}/#{book.id}", user: @signed_in
+    assert_response :success
+    response.parsed_body.fetch("publication")
+  end
+
+  def management(book = @ebook)
+    detail(book).fetch("management")
+  end
+
+  def retry_post_processing(book = @ebook, headers: account_headers(@signed_in))
+    post "#{web_preview_api_library_path}/#{book.id}/retry_post_processing", params: {}, headers: headers, as: :json
+    response.parsed_body
+  end
+
+  def failed_post_processing(book = @ebook, owner: "failed-owner")
+    request = Request.create!(book: book, user: @member, status: :processing, attention_needed: true, issue_description: "Post-processing failed: the folder could not be written")
+    download = request.downloads.create!(name: "Finished", status: :completed, post_processing_job_id: owner)
+    [ request, download ]
+  end
+
+  def assert_unchanged(request, download)
+    assert request.reload.attention_needed?
+    assert_equal "processing", request.status
+    assert_equal "Post-processing failed: the folder could not be written", request.issue_description
+    assert_equal "failed-owner", download.reload.post_processing_job_id
+  end
+
+  def while_retry_waits(change, &block)
+    original = WebPreview::LibraryManagement.method(:new)
+    waiting = lambda do |book|
+      management = original.call(book)
+      found = management.retry_request
+      management.define_singleton_method(:retry_request) { found.tap { change.call } }
+      management
+    end
+    WebPreview::LibraryManagement.stub(:new, waiting, &block)
+  end
+
+  test "members see no location or attention, and their retry is not found and changes nothing" do
+    request, download = failed_post_processing
+    as(@member)
+    publication = detail
+    assert_not publication.key?("management")
+    assert_not_includes response.body, @root
+    assert_not_includes response.body, "Post-processing failed"
+
+    assert_no_enqueued_jobs do
+      assert_equal({ "error" => "not_found" }, retry_post_processing)
+    end
+    assert_response :not_found
+    assert_unchanged(request, download)
+  end
+
+  test "administrators read the file location and the attention the classic page showed, and nothing else differs" do
+    as(@admin)
+    assert_equal({ "file_location" => @epub_path, "attention" => nil }, management)
+    assert_equal({ "file_location" => @audio_path, "attention" => nil }, management(@audiobook))
+
+    request = Request.create!(book: @ebook, user: @member, status: :processing, attention_needed: true, issue_description: "  ")
+    assert_equal({ "issue" => "This book needs attention.", "retryable" => false }, management.fetch("attention"))
+    request.update!(issue_description: "x" * 900)
+    ownerless = request.downloads.create!(name: "Finished without an owner", status: :completed)
+    assert_equal({ "issue" => "x" * 500, "retryable" => false }, management.fetch("attention"))
+    ownerless.update!(post_processing_job_id: "owner")
+    assert_equal({ "issue" => "x" * 500, "retryable" => true }, management.fetch("attention"))
+
+    administrator_view = detail.except("management")
+    as(@member)
+    assert_equal administrator_view, detail
+  end
+
+  test "the details read checks the role again and leaves out the location for an administrator demoted while it was built" do
+    failed_post_processing
+    as(@admin)
+    original = WebPreview::BookPage.method(:path_for)
+    demote = lambda do |book|
+      @admin.update_column(:role, User.roles.fetch("user"))
+      original.call(book)
+    end
+    WebPreview::BookPage.stub(:path_for, demote) do
+      assert_not detail.key?("management")
+    end
+    assert_not_includes response.body, @root
+    assert_not_includes response.body, "Post-processing failed"
+  end
+
+  test "retry queues the failed post-processing through the domain transition and then has nothing left to retry" do
+    request, download = failed_post_processing
+    as(@admin)
+    assert management.dig("attention", "retryable")
+
+    retry_job = assert_enqueued_with(job: PostProcessingJob, args: ->(args) { args == [ download.id, 0, "failed-owner" ] }) do
+      assert_equal({ "account" => @admin.id.to_s, "retry" => QUEUED, "can_manage" => true }, retry_post_processing)
+    end
+    assert_response :success
+    assert_not request.reload.attention_needed?
+    assert_nil request.issue_description
+    assert_equal "processing", request.status
+    assert_equal retry_job.job_id, download.reload.post_processing_job_id
+    assert_nil management.fetch("attention")
+
+    assert_no_enqueued_jobs do
+      assert_equal({ "error" => "cannot_retry", "message" => NOTHING_TO_RETRY }, retry_post_processing)
+    end
+    assert_response :conflict
+  end
+
+  test "a book with nothing to retry is refused without touching its requests" do
+    as(@admin)
+    assert_equal({ "error" => "cannot_retry", "message" => NOTHING_TO_RETRY }, retry_post_processing)
+    assert_response :conflict
+
+    failed = Request.create!(book: @ebook, user: @member, status: :failed, attention_needed: true, issue_description: "No download finished")
+    ownerless = failed.downloads.create!(name: "Finished without an owner", status: :completed)
+    assert_no_enqueued_jobs do
+      assert_equal({ "error" => "cannot_retry", "message" => NOTHING_TO_RETRY }, retry_post_processing)
+    end
+    assert_response :conflict
+    assert failed.reload.attention_needed?
+    assert_equal "failed", failed.status
+    assert_nil ownerless.reload.post_processing_job_id
+  end
+
+  test "retry that cannot be queued keeps the recovery claim and says the watchdog will retry" do
+    request, download = failed_post_processing(@audiobook)
+    as(@admin)
+    failed_job = PostProcessingJob.new(0)
+    PostProcessingJob.stub(:new, failed_job) do
+      failed_job.stub(:enqueue, false) do
+        assert_equal({ "account" => @admin.id.to_s, "retry" => { "outcome" => "recovery_pending", "message" => "The retry could not be queued now. Shelfarr kept its recovery claim and will retry by itself." },
+          "can_manage" => true }, retry_post_processing(@audiobook))
+      end
+    end
+    assert_response :success
+    assert_not request.reload.attention_needed?
+    assert_equal failed_job.job_id, download.reload.post_processing_job_id
+  end
+
+  test "a caller demoted after the retry was admitted is told the outcome without the book's location or issue" do
+    request, download = failed_post_processing
+    as(@admin)
+    job = PostProcessingJob.new(0)
+    demote_while_enqueuing = lambda do
+      @admin.update_column(:role, User.roles.fetch("user"))
+      true
+    end
+    PostProcessingJob.stub(:new, job) do
+      job.stub(:enqueue, demote_while_enqueuing) do
+        assert_equal({ "account" => @admin.id.to_s, "retry" => QUEUED, "can_manage" => false }, retry_post_processing)
+      end
+    end
+    assert_response :success
+    assert_not_includes response.body, @root
+    assert_not request.reload.attention_needed?
+    assert_equal job.job_id, download.reload.post_processing_job_id
+  end
+
+  test "a session ended after the retry was admitted receives no retry or management data" do
+    request, download = failed_post_processing
+    as(@admin)
+    job = PostProcessingJob.new(0)
+    sign_out_while_enqueuing = lambda do
+      Session.where(user: @admin).delete_all
+      true
+    end
+    PostProcessingJob.stub(:new, job) do
+      job.stub(:enqueue, sign_out_while_enqueuing) do
+        assert_equal({ "error" => "signed_out" }, retry_post_processing)
+      end
+    end
+    assert_response :unauthorized
+    assert_not request.reload.attention_needed?
+    assert_equal job.job_id, download.reload.post_processing_job_id
+  end
+
+  test "a retry another administrator already started while this one waited says so and queues nothing" do
+    request, download = failed_post_processing
+    as(@admin)
+    other = -> { request.update_columns(attention_needed: false, issue_description: nil) }
+    while_retry_waits(other) do
+      assert_no_enqueued_jobs do
+        assert_equal({ "account" => @admin.id.to_s, "retry" => { "outcome" => "active", "message" => "A retry of this book's post-processing has already started. Shelfarr finishes it or retries it by itself." },
+          "can_manage" => true }, retry_post_processing)
+      end
+    end
+    assert_response :success
+    assert_equal "failed-owner", download.reload.post_processing_job_id
+  end
+
+  test "a retry whose administrator is demoted, deactivated or signed out while it waits changes nothing" do
+    request, download = failed_post_processing
+    outcomes = {
+      "demoted" => [ -> { @admin.update_column(:role, User.roles.fetch("user")) }, { "error" => "not_found" }, :not_found ],
+      "deactivated" => [ -> { @admin.update_column(:deleted_at, Time.current) }, { "error" => "not_found" }, :not_found ],
+      "signed out" => [ -> { Session.where(user: @admin).delete_all }, { "error" => "signed_out" }, :unauthorized ],
+      "past its session's maximum age" => [ -> { Session.where(user: @admin).update_all(created_at: 31.days.ago) }, { "error" => "signed_out" }, :unauthorized ]
+    }
+    outcomes.each do |name, (change, error, status)|
+      as(@admin)
+      while_retry_waits(change) do
+        assert_no_enqueued_jobs { assert_equal error, retry_post_processing, name }
+      end
+      assert_response status, name
+      assert_unchanged(request, download)
+      @admin.update_columns(role: User.roles.fetch("admin"), deleted_at: nil)
+    end
+  end
+
+  test "a caller demoted or signed out while another retry starts is refused rather than told it is running" do
+    request, download = failed_post_processing
+    other_retry = -> { request.update_columns(attention_needed: false, issue_description: nil) }
+    outcomes = {
+      "demoted" => [ -> { @admin.update_column(:role, User.roles.fetch("user")) }, { "error" => "not_found" }, :not_found ],
+      "signed out" => [ -> { Session.where(user: @admin).delete_all }, { "error" => "signed_out" }, :unauthorized ]
+    }
+    outcomes.each do |name, (change, error, status)|
+      as(@admin)
+      request.update_columns(attention_needed: true, issue_description: "Post-processing failed: the folder could not be written")
+      while_retry_waits(-> { other_retry.call; change.call }) do
+        assert_no_enqueued_jobs { assert_equal error, retry_post_processing, name }
+      end
+      assert_response status, name
+      assert_equal "failed-owner", download.reload.post_processing_job_id, name
+      @admin.update_columns(role: User.roles.fetch("admin"))
+    end
+  end
+
+  test "a caller demoted while asking about a book with nothing to retry is refused, not told there is nothing to retry" do
+    Request.create!(book: @ebook, user: @member, status: :failed, attention_needed: true, issue_description: "No download finished")
+    as(@admin)
+    while_retry_waits(-> { @admin.update_column(:role, User.roles.fetch("user")) }) do
+      assert_equal({ "error" => "not_found" }, retry_post_processing)
+    end
+    assert_response :not_found
+  end
+
+  test "an older issue on another request does not hide the post-processing that can be retried" do
+    older = Request.create!(book: @ebook, user: @member, status: :not_found, attention_needed: true, issue_description: "No copy was found")
+    request, download = failed_post_processing
+    as(@admin)
+    assert_equal({ "issue" => "Post-processing failed: the folder could not be written", "retryable" => true }, management.fetch("attention"))
+
+    retry_job = assert_enqueued_with(job: PostProcessingJob, args: ->(args) { args == [ download.id, 0, "failed-owner" ] }) do
+      assert_equal({ "account" => @admin.id.to_s, "retry" => QUEUED, "can_manage" => true }, retry_post_processing)
+    end
+    assert_equal retry_job.job_id, download.reload.post_processing_job_id
+    assert_not request.reload.attention_needed?
+    assert older.reload.attention_needed?
+    assert_equal({ "issue" => "No copy was found", "retryable" => false }, management.fetch("attention"))
+  end
+
+  test "another account, a missing token, a demoted administrator and a signed-out session change nothing" do
+    request, download = failed_post_processing
+    as(@admin)
+    assert_equal({ "error" => "account_changed" }, retry_post_processing(headers: account_headers(@member)))
+    assert_response :unauthorized
+
+    with_forgery_protection do
+      assert_equal({ "error" => "invalid_csrf" }, retry_post_processing)
+      assert_response :unprocessable_entity
+    end
+
+    @admin.update!(role: :user)
+    assert_equal({ "error" => "not_found" }, retry_post_processing)
+    assert_response :not_found
+    @admin.update!(role: :admin)
+
+    sign_out
+    assert_equal({ "error" => "signed_out" }, retry_post_processing)
+    assert_response :unauthorized
+    assert_no_enqueued_jobs
+    assert_unchanged(request, download)
+  end
+
+  test "the unified page offers no way to remove a book or its files" do
+    as(@admin)
+    assert_equal %w[attention file_location], management.keys.sort
+
+    post "#{web_preview_api_library_path}/#{@ebook.id}/remove", params: { delete_files: true }, headers: account_headers(@admin), as: :json
+    assert_response :not_found
+    assert Book.exists?(@ebook.id)
+    assert File.exist?(@epub_path)
+  end
+end

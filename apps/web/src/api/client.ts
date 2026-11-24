@@ -3,12 +3,14 @@ import {
   continueSchema,
   errorEnvelopeSchema,
   librarySchema,
+  libraryRetrySchema,
   publicationEnvelopeSchema,
   sessionSchema,
   type Boot,
   type ContinueShelf,
   type LibraryFilters,
   type LibraryPage,
+  type LibraryRetryAnswer,
   type PublicationDetail,
   type ReadingStatus,
   type Session,
@@ -196,6 +198,10 @@ export class ApiClient {
       account: (value) => value.account,
     });
     return envelope.publication;
+  }
+
+  retryPostProcessing(id: string, signal?: AbortSignal): Promise<LibraryRetryAnswer> {
+    return this.request({ path: `/library/${encodeURIComponent(id)}/retry_post_processing`, schema: libraryRetrySchema, method: "POST", body: {}, signal, account: (value) => value.account });
   }
 
   async reader(id: string, signal?: AbortSignal): Promise<ReaderPublication> {
