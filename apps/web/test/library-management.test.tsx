@@ -109,10 +109,55 @@ describe("library file location and post-processing retry on the details page", 
       .on("POST", /retry_post_processing$/, () => ({ body: { account: ACCOUNT, retry: { outcome: "queued", message: QUEUED } } }));
     renderApp({ server, url: "/sub/preview/library/7" });
     await userEvent.setup().click(await screen.findByRole("button", { name: "Retry post-processing" }));
-    await waitFor(() => expect(within(files()).getByRole("status").textContent).toBe(QUEUED));
-    expect(reads).toBeGreaterThan(1);
-    expect(screen.getByRole("heading", { level: 1, name: "The Quiet Library" })).toBeTruthy();
+    await screen.findByText("Your server had a problem", {}, { timeout: 8000 });
+    expect(screen.queryByRole("heading", { level: 1, name: "The Quiet Library" })).toBeNull();
+    expect(screen.getByText(QUEUED).getAttribute("role")).toBe("status");
+    expect(reads).toBeGreaterThan(2);
     expect(writes(server)).toHaveLength(1);
+  }, 15000);
+
+  test("a refused retry stays explained when the book cannot be read again afterwards", async () => {
+    let reads = 0;
+    const server = adminServer(() => detail({ management: retryable() }))
+      .on("GET", /\/api\/v1\/library\/7$/, () => {
+        reads += 1;
+        return reads === 1 ? { body: { account: ACCOUNT, publication: detail({ management: retryable() }) } } : { status: 503, body: { error: "unavailable" } };
+      })
+      .on("POST", /retry_post_processing$/, () => ({ status: 409, body: { error: "cannot_retry", message: "This book has no post-processing that can be retried now." } }));
+    renderApp({ server, url: "/sub/preview/library/7" });
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Retry post-processing" }));
+    await screen.findByText("Your server had a problem", {}, { timeout: 8000 });
+    expect(screen.queryByRole("heading", { level: 1, name: "The Quiet Library" })).toBeNull();
+    expect(screen.getByText("This book has no post-processing that can be retried now.").getAttribute("role")).toBe("alert");
+  }, 15000);
+
+  test("the retry's re-read never replaces a reading status saved while it was on its way", async () => {
+    let status: PublicationDetail["reading_status"] = "unread";
+    let reads = 0;
+    const late = deferred<{ body: unknown }>();
+    const server = adminServer(() => detail({ reading_status: status, management: retryable() }))
+      .on("GET", /\/api\/v1\/library\/7$/, () => {
+        reads += 1;
+        if (reads === 1) return { body: { account: ACCOUNT, publication: detail({ reading_status: status, management: retryable() }) } };
+        const reading = { body: { account: ACCOUNT, publication: detail({ reading_status: status, management: management() }) } };
+        return reads === 2 ? late.promise.then(() => reading) : reading;
+      })
+      .on("POST", /retry_post_processing$/, () => ({ body: { account: ACCOUNT, retry: { outcome: "queued", message: QUEUED } } }))
+      .on("PUT", /\/library\/7\/reading_status$/, (request) => {
+        status = (request.body as { status: PublicationDetail["reading_status"] }).status;
+        return { body: { account: ACCOUNT, publication: detail({ reading_status: status, management: retryable() }) } };
+      });
+    renderApp({ server, url: "/sub/preview/library/7" });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Retry post-processing" }));
+    await waitFor(() => expect(reads).toBe(2));
+    await user.selectOptions(screen.getByLabelText("Reading status"), "finished");
+    await user.click(screen.getByRole("button", { name: "Save status" }));
+    await screen.findByText("Saved. Your saved place is kept.");
+    late.resolve({ body: null });
+    await waitFor(() => expect(within(files()).getByRole("status").textContent).toBe(QUEUED));
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Needs attention" })).toBeNull());
+    expect((screen.getByLabelText("Reading status") as HTMLSelectElement).value).toBe("finished");
   });
 
   test("each outcome the server reports is shown as it said it", async () => {

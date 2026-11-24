@@ -69,28 +69,22 @@ export function useReadingStatus(id: string) {
   });
 }
 
-export function useRetryPostProcessing(id: string) {
+export function useRetryPostProcessing() {
   const { api, keys, guard } = useServices();
   const client = useQueryClient();
-  const refreshRequests = () => {
-    for (const queryKey of [keys.requestsAll, keys.requestAll, keys.acquisitionAll, keys.serverOverview, [...keys.root, "book"]]) {
-      void client.invalidateQueries({ queryKey });
-    }
-  };
   return useMutation({
-    mutationFn: () => api.retryPostProcessing(id),
-    onSuccess: async () => {
+    mutationFn: (id: string) => api.retryPostProcessing(id),
+    onSettled: async (_answer, _error, id) => {
       if (!guard.isActive()) return;
-      refreshRequests();
+      for (const queryKey of [keys.requestsAll, keys.requestAll, keys.acquisitionAll, keys.serverOverview, [...keys.root, "book"]]) {
+        void client.invalidateQueries({ queryKey });
+      }
+      const key = keys.publication(id);
+      const seen = client.getQueryState(key)?.dataUpdatedAt;
       const publication = await api.publication(id).catch(() => null);
       if (!guard.isActive()) return;
-      if (publication) client.setQueryData(keys.publication(id), publication);
-      else void client.invalidateQueries({ queryKey: keys.publication(id), refetchType: "none" });
-    },
-    onError: async () => {
-      if (!guard.isActive()) return;
-      refreshRequests();
-      await client.invalidateQueries({ queryKey: keys.publication(id) }).catch(() => undefined);
+      if (publication && client.getQueryState(key)?.dataUpdatedAt === seen) client.setQueryData(key, publication);
+      else void client.invalidateQueries({ queryKey: key });
     },
   });
 }

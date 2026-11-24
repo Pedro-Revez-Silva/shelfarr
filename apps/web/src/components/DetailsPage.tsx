@@ -2,7 +2,7 @@ import { getRouteApi, Link, useRouter } from "@tanstack/react-router";
 import type { PublicationDetail } from "../contract";
 import { publicationReaderHref } from "../reader/links";
 import { failureKind } from "../api/errors";
-import { usePublication } from "../queries";
+import { usePublication, useRetryPostProcessing } from "../queries";
 import { useServices } from "../services";
 import { usePageTitle } from "../title";
 import { Cover } from "./Cover";
@@ -11,13 +11,14 @@ import { ReadingStatusForm } from "./ReadingStatusForm";
 import { ErrorPanel, Loading } from "./States";
 import { OfflineNotSavable, SaveForOffline } from "../offline/SaveForOffline";
 import { SendToKobo, sendsToKobo } from "../devices/kobo/SendToKobo";
-import { LibraryFileManagement } from "./LibraryManagement";
+import { LibraryFileManagement, RetryOutcome, type Retry } from "./LibraryManagement";
 
 const routeApi = getRouteApi("/library/$publicationId");
 
 export function DetailsPage() {
   const { publicationId } = routeApi.useParams();
   const publication = usePublication(publicationId);
+  const retry = useRetryPostProcessing();
   usePageTitle(publication.data?.title ?? (publication.isError ? "Book not found" : "Loading book"));
 
   if (publication.isPending) {
@@ -47,11 +48,12 @@ export function DetailsPage() {
         ) : (
           <ErrorPanel error={publication.error} onRetry={() => void publication.refetch()} />
         )}
+        <RetryOutcome publicationId={publicationId} retry={retry} />
       </section>
     );
   }
 
-  return <Details publication={publication.data} />;
+  return <Details publication={publication.data} retry={retry} />;
 }
 
 function BackToLibrary() {
@@ -84,7 +86,7 @@ function savableEpub(publication: PublicationDetail): string | null {
   return (epubs.find((file) => file.id === publication.progress?.asset_id) ?? epubs[0])?.id ?? null;
 }
 
-function Details({ publication }: { publication: PublicationDetail }) {
+function Details({ publication, retry }: { publication: PublicationDetail; retry: Retry }) {
   const available = publication.availability === "available";
   const services = useServices();
   const { mode, api } = services;
@@ -186,7 +188,7 @@ function Details({ publication }: { publication: PublicationDetail }) {
               </table>
             </div>
           ) : null}
-          {management ? <LibraryFileManagement key={publication.id} publicationId={publication.id} management={management} /> : null}
+          {management ? <LibraryFileManagement publicationId={publication.id} management={management} retry={retry} /> : null}
         </section>
       ) : null}
     </article>

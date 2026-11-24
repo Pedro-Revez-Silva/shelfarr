@@ -223,6 +223,15 @@ class WebPreview::LibraryManagementTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "a caller demoted while asking about a book with nothing to retry is refused, not told there is nothing to retry" do
+    Request.create!(book: @ebook, user: @member, status: :failed, attention_needed: true, issue_description: "No download finished")
+    as(@admin)
+    while_retry_waits(-> { @admin.update_column(:role, User.roles.fetch("user")) }) do
+      assert_equal({ "error" => "not_found" }, retry_post_processing)
+    end
+    assert_response :not_found
+  end
+
   test "an older issue on another request does not hide the post-processing that can be retried" do
     older = Request.create!(book: @ebook, user: @member, status: :not_found, attention_needed: true, issue_description: "No copy was found")
     request, download = failed_post_processing

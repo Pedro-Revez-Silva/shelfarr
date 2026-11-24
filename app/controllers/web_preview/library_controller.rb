@@ -48,10 +48,8 @@ class WebPreview::LibraryController < WebPreview::APIController
   def retry_post_processing
     book = web_book(params[:id])
     request = WebPreview::LibraryManagement.new(book).retry_request
-    return render_error("cannot_retry", :conflict, message: NOTHING_TO_RETRY) unless request
-
     admitted = false
-    transition = request.retry_post_processing_now! { admitted = confirm_still_admin! }
+    transition = request&.retry_post_processing_now! { admitted = confirm_still_admin! }
     confirm_still_admin! unless admitted
     outcome, message = RETRY_OUTCOMES[transition]
     return render_error("cannot_retry", :conflict, message: NOTHING_TO_RETRY) unless outcome
