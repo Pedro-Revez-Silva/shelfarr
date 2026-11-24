@@ -557,7 +557,10 @@ class WebPreview::AdminSettingsTest < ActionDispatch::IntegrationTest
     SettingsService.set(:allow_user_uploads, true)
     sign_in_as(@member)
     preview_get web_preview_api_session_path, user: @member
-    assert_equal({ "administrator" => false, "can_upload" => true, "single_sign_on" => false, "hardcover_personal_access" => false }, response.parsed_body.fetch("capabilities"))
+    assert_equal({ "administrator" => false, "can_upload" => true, "single_sign_on" => false, "hardcover_personal_access" => false, "hardcover_browse" => true }, response.parsed_body.fetch("capabilities"))
+    SettingsService.set(:hardcover_enabled, false)
+    preview_get web_preview_api_session_path, user: @member
+    assert_equal false, response.parsed_body.dig("capabilities", "hardcover_browse")
     SettingsService.set(:allow_user_uploads, false)
     preview_get web_preview_api_session_path, user: @member
     assert_equal false, response.parsed_body.dig("capabilities", "can_upload")
