@@ -36,7 +36,7 @@ module OidcProviderTestHelper
     Rack::Utils.parse_query(authorization.query)
   end
 
-  def provider_answers(authorization, subject, prefix: "", secret: CLIENT_SECRET, follow: true, cookie: nil)
+  def provider_answers(authorization, subject, prefix: "", secret: CLIENT_SECRET, follow: true, cookie: nil, extra: {})
     token = JSON::JWT.new(
       iss: ISSUER, sub: subject, aud: CLIENT_ID,
       exp: 5.minutes.from_now.to_i, iat: Time.now.to_i, nonce: authorization.fetch("nonce")
@@ -48,7 +48,7 @@ module OidcProviderTestHelper
       headers: { "Content-Type" => "application/json" },
       body: { sub: subject, email: "#{subject}@example.test", name: "Provider Person" }.to_json
     )
-    get "#{prefix}/auth/oidc/callback", params: { code: "code-#{subject}", state: authorization.fetch("state") }, headers: cookie ? { "Cookie" => cookie } : {}
+    get "#{prefix}/auth/oidc/callback", params: { code: "code-#{subject}", state: authorization.fetch("state"), **extra }, headers: cookie ? { "Cookie" => cookie } : {}
     follow_link_result if follow
   end
 

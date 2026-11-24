@@ -8,6 +8,7 @@ class CreateOidcLinkAttempts < ActiveRecord::Migration[8.1]
       t.string :state_digest
       t.string :nonce
       t.string :receipt_digest
+      t.integer :outcome_session_id
       t.string :provider_fingerprint, null: false
       t.string :status, null: false, default: "waiting"
       t.string :reason
@@ -18,5 +19,6 @@ class CreateOidcLinkAttempts < ActiveRecord::Migration[8.1]
     add_index :oidc_link_attempts, :state_digest, unique: true
     add_index :oidc_link_attempts, :receipt_digest, unique: true
     add_index :oidc_link_attempts, :expires_at
+    add_index :oidc_link_attempts, :outcome_session_id
   end
 end

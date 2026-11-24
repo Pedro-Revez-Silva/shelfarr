@@ -2,6 +2,8 @@
 
 class ProfilesController < ApplicationController
   def show
+    link_outcome = OidcLinkFlow.take_outcome(Current.session, SettingsService.get(:oidc_provider_name, default: "SSO"))
+    flash.now[link_outcome[:tone] == "success" ? :notice : :alert] = link_outcome[:message] if link_outcome
     @user = Current.user
     @api_tokens = @user.api_tokens.order(created_at: :desc)
     @stats = {

@@ -7,14 +7,12 @@ class OidcLinkFlow
   LINK_PATH = "/auth/oidc/link"
   SIGN_IN_PATH = "/auth/oidc"
   SIGN_IN_HINT_KEY = "oidc_sign_in_state"
-  OUTCOME_KEY = "oidc_link_outcome"
   LEGACY_KEY = "pending_oidc_link_user_id"
+  LEGACY_REFUSAL = 0
   ATTEMPT_ENV = "shelfarr.oidc_link_attempt"
   STALE_RETURN = "csrf_detected"
   STALE_LINK = OidcLinkAttempt::STALE
   REASON = /\A[a-z_]{1,64}\z/
-  OUTCOME_TTL = 10.minutes
-  MESSAGE_LIMIT = 300
   REFUSALS = {
     "signed_out" => "%{provider} was not linked because you are no longer signed in. Sign in and start linking again.",
     "other_sign_in" => "%{provider} was not linked because this browser is now signed in differently from when linking started. Nothing was changed.",
@@ -29,13 +27,16 @@ class OidcLinkFlow
   Result = Data.define(:outcome, :receipt)
 
   def self.request_path?(env)
-    request = Rack::Request.new(env)
-    [ SIGN_IN_PATH, LINK_PATH ].any? { |path| request.path.casecmp("#{request.script_name}#{path}").zero? }
+    [ SIGN_IN_PATH, LINK_PATH ].any? { |path| on_path?(env, path) }
   end
 
   def self.link_request?(env)
+    on_path?(env, LINK_PATH)
+  end
+
+  def self.on_path?(env, path)
     request = Rack::Request.new(env)
-    request.path.casecmp("#{request.script_name}#{LINK_PATH}").zero?
+    request.path.downcase.delete_suffix("/").casecmp("#{request.script_name}#{path}").zero?
   end
 
   def self.keep_session_unwritten(env)
@@ -64,6 +65,7 @@ class OidcLinkFlow
     if attempt
       raise StaleRequest, STALE_LINK unless attempt.leave_for_provider!(state: state, nonce: session["omniauth.nonce"])
     elsif session.key?(LEGACY_KEY)
+      session[LEGACY_KEY] = LEGACY_REFUSAL
       session[SIGN_IN_HINT_KEY] = OidcLinkAttempt.digest(state)
     end
     state
@@ -71,10 +73,13 @@ class OidcLinkFlow
 
   def self.route_callback(env)
     session = env["rack.session"]
-    returned = Rack::Request.new(env).GET["state"]
+    query = Rack::Request.new(env).GET
+    returned = query["state"]
     attempt = OidcLinkAttempt.by_state(returned)
-    if attempt
+    if attempt || query.key?(PARAM)
       keep_session_unwritten(env)
+      raise StaleRequest, STALE_RETURN if attempt.nil? || query.key?("nonce")
+
       session["omniauth.state"] = returned
       session["omniauth.nonce"] = attempt.nonce
       env[ATTEMPT_ENV] = attempt
@@ -109,6 +114,14 @@ class OidcLinkFlow
     reason = env["omniauth.error.type"].to_s
     reason = "unknown_error" unless reason.match?(REASON)
     (state && attempt.conclude!(to: "failed", reason: reason)) || attempt.mark_stale!
+  end
+
+  def self.take_outcome(login, provider)
+    attempt = OidcLinkAttempt.take_outcome(login)
+    return unless attempt
+
+    tone, message = message_for(attempt, provider)
+    { tone: tone == :notice ? "success" : "error", message: message }
   end
 
   def self.message_for(attempt, provider)
@@ -154,18 +167,6 @@ class OidcLinkFlow
       OidcLinkAttempt.void_pending_for!(user)
       user.unlink_oidc_identity!
     end
-  end
-
-  def remember_outcome(user, tone, message)
-    @session[OUTCOME_KEY] = { "user_id" => user.id, "tone" => tone, "message" => message.to_s.truncate(MESSAGE_LIMIT), "expires_at" => OUTCOME_TTL.from_now.to_i }
-  end
-
-  def take_outcome(user)
-    outcome = @session.delete(OUTCOME_KEY)
-    return unless outcome.is_a?(Hash) && outcome["user_id"] == user.id
-    return if outcome["expires_at"].to_i < Time.current.to_i
-
-    { tone: outcome["tone"].to_s, message: outcome["message"].to_s }
   end
 
   private

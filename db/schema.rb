@@ -566,6 +566,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_120000) do
     t.datetime "expires_at", null: false
     t.string "nonce"
     t.string "origin", null: false
+    t.integer "outcome_session_id"
     t.string "provider_fingerprint", null: false
     t.string "reason"
     t.string "receipt_digest"
@@ -576,6 +577,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_120000) do
     t.datetime "updated_at", null: false
     t.integer "user_id", null: false
     t.index ["expires_at"], name: "index_oidc_link_attempts_on_expires_at"
+    t.index ["outcome_session_id"], name: "index_oidc_link_attempts_on_outcome_session_id"
     t.index ["receipt_digest"], name: "index_oidc_link_attempts_on_receipt_digest", unique: true
     t.index ["state_digest"], name: "index_oidc_link_attempts_on_state_digest", unique: true
     t.index ["token_digest"], name: "index_oidc_link_attempts_on_token_digest", unique: true

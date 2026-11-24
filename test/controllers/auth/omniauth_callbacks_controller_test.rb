@@ -187,6 +187,7 @@ class Auth::OmniauthCallbacksControllerTest < ActionDispatch::IntegrationTest
     provider_answers(authorization, "linked-user-uid")
 
     assert_redirected_to profile_path
+    follow_redirect!
     assert_match(/now linked/i, flash[:notice])
     assert_equal "oidc", user.reload.oidc_provider
     assert_equal "linked-user-uid", user.oidc_uid
@@ -204,6 +205,7 @@ class Auth::OmniauthCallbacksControllerTest < ActionDispatch::IntegrationTest
     provider_answers(leave_from_classic_link_page, "shared-uid")
 
     assert_redirected_to profile_path
+    follow_redirect!
     assert_match(/already linked to another/i, flash[:alert])
     assert_nil user.reload.oidc_uid
   end
@@ -234,6 +236,7 @@ class Auth::OmniauthCallbacksControllerTest < ActionDispatch::IntegrationTest
     follow_redirect!
 
     assert_redirected_to profile_path
+    follow_redirect!
     assert_match(/invalid_credentials/i, flash[:alert])
     assert_equal [ "failed", "invalid_credentials" ], OidcLinkAttempt.sole.values_at(:status, :reason)
   end

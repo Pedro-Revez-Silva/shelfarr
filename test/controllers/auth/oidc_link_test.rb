@@ -178,7 +178,7 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
     assert_nobody_signed_in_or_created { provider_answers(authorization, "brand-new-uid") }
 
     assert_redirected_to new_session_path(local: 1)
-    assert_equal "Pocket ID was not linked because you are no longer signed in. Sign in and start linking again.", flash[:alert]
+    assert_not session_cookie_written?
     assert_nil @member.reload.oidc_uid
   end
 
@@ -372,7 +372,7 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
     fresh_form = css_select("form[method=post]").map { |form| form["action"] }.find { |path| path.start_with?("/auth/oidc") }
     assert_equal SIGN_IN, fresh_form
     fresh = leave_for_provider(fresh_form)
-    change_cookie_session { |data| assert_equal @member.id, data["pending_oidc_link_user_id"] }
+    change_cookie_session { |data| assert_equal OidcLinkFlow::LEGACY_REFUSAL, data["pending_oidc_link_user_id"], "a rolled-back release must not find the pre-release account here" }
     assert_difference("Session.count", 1) { provider_answers(fresh, "member-uid") }
     assert_redirected_to root_path
     assert_equal "Signed in via Pocket ID", flash[:notice]
@@ -435,6 +435,73 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
     assert_difference("Session.count", 1) { provider_answers(sign_in, "other-uid") }
     assert_redirected_to root_path
     assert_equal @other.id, Session.order(:id).last.user_id
+  end
+
+  test "a late link result page carrying an older cookie publishes nothing and leaves a newer ordinary sign-in usable" do
+    @other.update!(oidc_provider: "oidc", oidc_uid: "other-uid")
+    sign_in_as(@member)
+    link = leave_from_warm_account(@member)
+    provider_answers(link, "member-uid", follow: false)
+    result = response.location
+    get WARM_RETURN.delete_suffix("#single-sign-on")
+    before_sign_in = request.env["HTTP_COOKIE"]
+    sign_in = leave_for_provider(SIGN_IN)
+
+    get result, headers: { "Cookie" => before_sign_in }
+    assert_redirected_to WARM_RETURN
+    assert_not session_cookie_written?, "a link result must not publish its older session"
+    preview_get web_preview_api_account_oidc_outcome_path, user: @member, headers: { "Cookie" => before_sign_in }
+    assert_equal "Pocket ID is now linked to your account.", response.parsed_body.dig("outcome", "message")
+    assert_not session_cookie_written?, "reading the result must not publish an older session"
+
+    assert_difference("Session.count", 1) { provider_answers(sign_in, "other-uid") }
+    assert_redirected_to root_path
+    assert_equal @other.id, Session.order(:id).last.user_id
+  end
+
+  test "a successful link is announced only to the sign-in that started it" do
+    sign_in_as(@member)
+    provider_answers(leave_from_warm_account(@member), "member-uid", follow: false)
+    result = response.location
+    delete session_path
+    sign_in_as(@other)
+
+    get result
+    assert_redirected_to WARM_RETURN
+    assert_nil warm_outcome(@other)
+    assert_equal "member-uid", @member.reload.oidc_uid
+  end
+
+  test "a link return that names its own nonce, or a link hand-off without a provider state, is refused" do
+    SettingsService.set(:oidc_auto_create_users, true)
+    sign_in_as(@member)
+    authorization = leave_from_warm_account(@member)
+    elsewhere = authorization.merge("nonce" => "nonce-of-another-authorization")
+    assert_nobody_signed_in_or_created { provider_answers(elsewhere, "member-uid", extra: { nonce: elsewhere.fetch("nonce") }) }
+    assert_nil @member.reload.oidc_uid
+    assert_equal "failed", OidcLinkAttempt.sole.status
+
+    OmniAuth.config.test_mode = true
+    OmniAuth.config.mock_auth[:oidc] = OmniAuth::AuthHash.new(provider: "oidc", uid: "mock-uid", info: { email: "mock@example.test", name: "Mock" })
+    request_phase = provider_request_from(start_warm_link(@member))
+    delete session_path
+    assert_nobody_signed_in_or_created do
+      post request_phase
+      follow_redirect! while response.redirect? && response.location.include?("/auth/oidc/callback")
+    end
+    assert_nil User.find_by(oidc_uid: "mock-uid")
+  ensure
+    OmniAuth.config.test_mode = false
+    OmniAuth.config.mock_auth[:oidc] = nil
+  end
+
+  test "the sign-in and link request paths accept a trailing slash like the base release" do
+    sign_in_as(@member)
+    leave_for_provider("/auth/oidc/?oidc_sign_in=1")
+    linked = leave_for_provider(provider_request_from(start_warm_link(@member)).sub("/auth/oidc/link?", "/auth/oidc/link/?"))
+    assert_nobody_signed_in_or_created { provider_answers(linked, "member-uid") }
+    assert_returned_to_warm_account
+    assert_equal "member-uid", @member.reload.oidc_uid
   end
 
   test "a duplicate return cannot replace the cancellation its first redirect will show" do
@@ -517,6 +584,7 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
     provider_answers(leave_for_provider(request_phase), "member-uid")
 
     assert_redirected_to profile_path
+    follow_redirect!
     assert_equal "Pocket ID is now linked to your account.", flash[:notice]
     assert_equal "member-uid", @member.reload.oidc_uid
   end
@@ -540,16 +608,19 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
     post link_oidc_profile_path
     provider_answers(leave_for_provider(classic_request_phase), "taken-uid")
     assert_redirected_to profile_path
+    follow_redirect!
     assert_equal "That OIDC account is already linked to another Shelfarr user.", flash[:alert]
 
     post link_oidc_profile_path
     provider_cancels(leave_for_provider(classic_request_phase))
     assert_redirected_to profile_path
+    follow_redirect!
     assert_equal "Linking Pocket ID was cancelled. Nothing was changed.", flash[:alert]
 
     post link_oidc_profile_path
     provider_answers(leave_for_provider(classic_request_phase), "member-uid")
     assert_redirected_to profile_path
+    follow_redirect!
     assert_equal "Pocket ID is now linked to your account.", flash[:notice]
     assert_equal "member-uid", @member.reload.oidc_uid
   end

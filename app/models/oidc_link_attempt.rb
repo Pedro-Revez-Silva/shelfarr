@@ -54,6 +54,21 @@ class OidcLinkAttempt < ApplicationRecord
     attempt if attempt && where(id: attempt.id, receipt_digest: attempt.receipt_digest).update_all(receipt_digest: nil) == 1
   end
 
+  def self.take_outcome(login)
+    return unless login
+
+    attempt = where(outcome_session_id: login.id).order(:updated_at, :id).last
+    attempt if attempt && where(outcome_session_id: login.id).update_all(outcome_session_id: nil).positive?
+  end
+
+  def announce_to!(login)
+    update_columns(outcome_session_id: login.id)
+  end
+
+  def linked?
+    status == "linked"
+  end
+
   def warm?
     origin == "warm"
   end
