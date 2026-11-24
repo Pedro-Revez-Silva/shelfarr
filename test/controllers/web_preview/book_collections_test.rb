@@ -130,7 +130,8 @@ class WebPreview::BookCollectionsTest < ActionDispatch::IntegrationTest
     sign_in_as(@member)
     token = handoff_token
     body = nil
-    calls = expanding((1..5).map { |number| issue(number) }) { body = collection_json(metadata: token) }
+    no_lookup = ->(*, **) { flunk "the search hand-off already names the series" }
+    calls = ComicVineClient.stub(:details, no_lookup) { expanding((1..5).map { |number| issue(number) }) { body = collection_json(metadata: token) } }
 
     assert_response :success
     assert_equal [ { source: "comic_vine", collection_id: "4050-9", collection_title: "Saga", content_kind: "graphic", limit: 501 } ], calls
