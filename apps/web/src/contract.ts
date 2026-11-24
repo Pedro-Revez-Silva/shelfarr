@@ -403,6 +403,11 @@ export const storeOfferSchema = z.object({
 });
 export type StoreOffer = z.infer<typeof storeOfferSchema>;
 
+export const libraryMatchConfidences = ["likely", "possible"] as const;
+export const requestLibraryMatchSchema = z.object({ confidence: z.enum(libraryMatchConfidences), library_id: z.string() });
+export type RequestLibraryMatch = z.infer<typeof requestLibraryMatchSchema>;
+export const requestBulkEligibilitySchema = z.object({ retry: z.boolean(), cancel: z.boolean() });
+
 export const requestSummarySchema = z.object({
   id: identifier,
   status: z.enum(requestStatuses),
@@ -419,6 +424,8 @@ export const requestSummarySchema = z.object({
   library: requestLibrarySchema.nullable(),
   requested_by: z.object({ name: z.string(), self: z.boolean() }).optional(),
   book_page: bookAddressSchema.nullable().optional(),
+  library_match: requestLibraryMatchSchema.nullable().optional().catch(null),
+  bulk: requestBulkEligibilitySchema.optional(),
 });
 export type RequestSummary = z.infer<typeof requestSummarySchema>;
 
@@ -448,9 +455,24 @@ export const requestListSchema = z
     total: z.number().int().nonnegative(),
     total_pages: z.number().int().positive(),
     items: z.array(requestSummarySchema),
+    bulk: z.object({ retry_all: z.number().int().nonnegative() }).optional(),
   })
-  .refine((list) => list.scope === "all" || list.items.every((item) => item.requested_by === undefined), "A member's list must not name requesters");
+  .refine((list) => list.scope === "all" || list.items.every((item) => item.requested_by === undefined), "A member's list must not name requesters")
+  .refine((list) => list.scope === "all" || list.items.every((item) => item.library_match === undefined), "A member's list must not describe the server's library")
+  .refine((list) => list.scope === "all" || (list.bulk === undefined && list.items.every((item) => item.bulk === undefined)), "A member's list must not offer bulk actions");
 export type RequestList = z.infer<typeof requestListSchema>;
+
+export const requestBulkActions = ["retry", "cancel", "retry_all"] as const;
+export type RequestBulkAction = (typeof requestBulkActions)[number];
+export const requestBulkOutcomes = ["done", "refused", "changed", "missing", "failed"] as const;
+export type RequestBulkOutcome = (typeof requestBulkOutcomes)[number];
+export const requestBulkAnswerSchema = z.object({
+  account: identifier,
+  action: z.enum(requestBulkActions),
+  results: z.array(z.object({ id: identifier, title: z.string().optional(), outcome: z.enum(requestBulkOutcomes), message: z.string().optional() })),
+});
+export type RequestBulkAnswer = z.infer<typeof requestBulkAnswerSchema>;
+export type RequestBulkRow = { id: string; updated_at: string };
 
 export const requestEnvelopeSchema = z.object({ account: identifier, request: requestDetailSchema });
 

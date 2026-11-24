@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import type { ManualLink, RequestCopyChoice, RequestWithdrawal } from "./api/client";
+import type { RequestBulkAction, RequestBulkRow } from "./contract";
 import { useServices } from "./services";
 
 function useRequestChange<V, T>(requestId: string, send: (variables: V) => Promise<T>, onSuccess?: (answer: T) => void) {
@@ -58,4 +59,18 @@ export function useChooseRequestCopy(requestId: string) {
 export function useManualLink(requestId: string) {
   const { api } = useServices();
   return useRequestChange(requestId, (link: ManualLink) => api.addManualLink(requestId, link));
+}
+
+export function useBulkRequests() {
+  const { api, keys, guard } = useServices();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ action, rows }: { action: RequestBulkAction; rows: RequestBulkRow[] }) => api.bulkRequests(action, rows),
+    onSettled: () => {
+      if (!guard.isActive()) return;
+      for (const queryKey of [keys.requestsAll, keys.requestAll, keys.libraryAll, keys.continueAll, keys.catalogueAll, keys.serverOverview, [...keys.root, "book"]]) {
+        void client.invalidateQueries({ queryKey });
+      }
+    },
+  });
 }

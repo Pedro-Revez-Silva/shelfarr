@@ -243,6 +243,9 @@ Rails.application.routes.draw do
       get "books/:source/:source_id", to: "books#show", as: :book
       post "books/:source/:source_id/requests", to: "books#create_request", as: :book_requests
     end
+    post "requests/bulk/retry", to: "requests#bulk_retry", as: :requests_bulk_retry
+    post "requests/bulk/cancel", to: "requests#bulk_cancel", as: :requests_bulk_cancel
+    post "requests/bulk/retry_all", to: "requests#bulk_retry_all", as: :requests_bulk_retry_all
     post "requests/:id/selection", to: "requests#selection", as: :request_selection
     post "requests/:id/search", to: "requests#search", as: :request_search
     post "requests/:id/cancel", to: "requests#cancel", as: :request_cancel

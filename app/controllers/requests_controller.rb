@@ -4,14 +4,6 @@ class RequestsController < ApplicationController
   include LibraryFileDownload
 
   UnscopedLibraryMatch = Data.define(:match, :book_types)
-  LIBRARY_ID_SETTING_KEYS = %i[
-    audiobookshelf_audiobook_library_id
-    audiobookshelf_ebook_library_id
-    audiobookshelf_comicbook_library_id
-    audiobookshelf_audiobook_scan_library_ids
-    audiobookshelf_ebook_scan_library_ids
-    audiobookshelf_comicbook_scan_library_ids
-  ].freeze
 
   before_action :set_request, only: [ :show, :destroy, :retry, :manual_magnet, :manual_nzb ]
   before_action :set_request_for_download, only: [ :download ]
@@ -28,58 +20,25 @@ class RequestsController < ApplicationController
     @requests_total_count = listing.total_count
     @requests_total_pages = listing.total_pages
 
-    # Preload library matches for admin (used for "In Library" pill on each card).
-    # Scope candidates to the library IDs configured for each book type so an
-    # ebook copy doesn't mark an audiobook request as "In Library".
-    # Deduplicate by book_id to avoid re-matching the same book across multiple requests.
-    @library_matches_by_book = if Current.user&.admin? && LibraryItem.available_for_matching.exists?
-      matcher = AudiobookshelfLibraryMatcherService.new
-      @requests.map(&:book).uniq.each_with_object({}) do |book, hash|
-        hash[book.id] = matcher.matches_for(
-          title: book.title,
-          author: book.author,
-          limit: 1,
-          library_ids: library_ids_for_book_type(book.book_type)
-        )
-      end
-    else
-      {}
-    end
+    @library_matches_by_book = Current.user&.admin? ? library_matches.best_by_book(@requests.map(&:book)) : {}
+  end
+
+  def library_matches
+    @library_matches ||= RequestLibraryMatches.new
   end
 
   def library_ids_for_book_type(book_type)
-    settings = library_id_settings
-    return nil if settings.values.all?(&:empty?) # Preserve all-library matching after auto-discovery.
-
-    library_ids = case book_type.to_s
-    when "audiobook"
-      settings[:audiobookshelf_audiobook_library_id] + settings[:audiobookshelf_audiobook_scan_library_ids]
-    when "comicbook"
-      delivery_ids = settings[:audiobookshelf_comicbook_library_id].presence ||
-                     settings[:audiobookshelf_ebook_library_id]
-      delivery_ids + settings[:audiobookshelf_comicbook_scan_library_ids]
-    else
-      settings[:audiobookshelf_ebook_library_id] + settings[:audiobookshelf_ebook_scan_library_ids]
-    end
-
-    library_ids.uniq.sort
+    library_matches.library_ids_for(book_type)
   end
 
   def library_id_settings
-    @library_id_settings ||= LIBRARY_ID_SETTING_KEYS.index_with do |key|
-      SettingsService.get(key).to_s.split(",").map(&:strip).filter_map(&:presence).uniq
-    end
+    library_matches.settings
   end
 
   def explicitly_assigned_library_ids_by_book_type
-    settings = library_id_settings
-    {
-      "audiobook" => settings[:audiobookshelf_audiobook_library_id] + settings[:audiobookshelf_audiobook_scan_library_ids],
-      "ebook" => settings[:audiobookshelf_ebook_library_id] + settings[:audiobookshelf_ebook_scan_library_ids],
-      "comicbook" => settings[:audiobookshelf_comicbook_library_id] + settings[:audiobookshelf_comicbook_scan_library_ids]
-    }.transform_values { |ids| ids.uniq.sort }
+    library_matches.explicitly_assigned_by_book_type
   end
-  private :library_ids_for_book_type, :library_id_settings, :explicitly_assigned_library_ids_by_book_type
+  private :library_matches, :library_ids_for_book_type, :library_id_settings, :explicitly_assigned_library_ids_by_book_type
 
   def show
     @request_events = Current.user.admin? ? @request.request_events.recent.limit(10) : RequestEvent.none
