@@ -34,7 +34,8 @@ module WebPreview
       address = address.to_s
       return [] unless sensitive_address?(address)
 
-      [ address, address.strip, address[%r{://(.*)@}m, 1] ].compact.flat_map { |value| [ value, value.inspect[1..-2] ] }
+      userinfo, separator = address.partition("://").last.rpartition("@")
+      [ address, address.strip, (userinfo unless separator.empty?) ].compact.flat_map { |value| [ value, value.inspect[1..-2] ] }
     end
 
     def self.redact(text, extra_secrets = [])
