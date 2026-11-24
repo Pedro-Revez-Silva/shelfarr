@@ -538,6 +538,11 @@ class WebPreview::RequestsTest < ActionDispatch::IntegrationTest
     assert_equal theirs.dig("bulk", "revision"), shown_rows(@theirs).sole.fetch(:revision)
     @theirs.update!(issue_description: "Still no copies")
     assert_not_equal theirs.dig("bulk", "revision"), shown_rows(@theirs).sole.fetch(:revision)
+    client = DownloadClient.create!(name: "Revision client", client_type: :qbittorrent, url: "http://127.0.0.1:9", username: "u", password: "p", enabled: true, priority: 0)
+    @theirs.downloads.create!(name: "Revision", status: :failed, external_id: "d" * 40, download_client: client)
+    with_client = shown_rows(@theirs).sole.fetch(:revision)
+    client.update!(url: "http://127.0.0.1:10")
+    assert_not_equal with_client, shown_rows(@theirs).sole.fetch(:revision)
 
     sign_out
     sign_in_as(@member)
@@ -563,10 +568,10 @@ class WebPreview::RequestsTest < ActionDispatch::IntegrationTest
     assert_equal @admin.id.to_s, body.fetch("account")
     assert_equal "retry", body.fetch("action")
     assert_equal [
-      { "id" => @theirs.id.to_s, "title" => "Someone Else's Book", "book_type" => "audiobook", "outcome" => "done" },
-      { "id" => stale.id.to_s, "title" => "Changed Meanwhile", "book_type" => "ebook", "outcome" => "changed", "message" => WebPreview::RequestBulk::CHANGED },
-      { "id" => settled.id.to_s, "title" => "Settled Meanwhile", "book_type" => "ebook", "outcome" => "changed", "message" => WebPreview::RequestBulk::SETTLED },
-      { "id" => finished.id.to_s, "title" => "Finished Meanwhile", "book_type" => "ebook", "outcome" => "changed", "message" => WebPreview::RequestBulk::CHANGED },
+      { "id" => @theirs.id.to_s, "title" => "Someone Else's Book", "book_type" => "audiobook", "requested_by" => "Admin User", "outcome" => "done" },
+      { "id" => stale.id.to_s, "title" => "Changed Meanwhile", "book_type" => "ebook", "requested_by" => "User One", "outcome" => "changed", "message" => WebPreview::RequestBulk::CHANGED },
+      { "id" => settled.id.to_s, "title" => "Settled Meanwhile", "book_type" => "ebook", "requested_by" => "User One", "outcome" => "changed", "message" => WebPreview::RequestBulk::SETTLED },
+      { "id" => finished.id.to_s, "title" => "Finished Meanwhile", "book_type" => "ebook", "requested_by" => "User One", "outcome" => "changed", "message" => WebPreview::RequestBulk::CHANGED },
       { "id" => gone.id.to_s, "outcome" => "missing", "message" => WebPreview::RequestBulk::MISSING }
     ], body.fetch("results")
     assert_equal [ "pending", false ], [ @theirs.reload.status, @theirs.attention_needed ]
@@ -586,24 +591,26 @@ class WebPreview::RequestsTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_equal "cancel", body.fetch("action")
     assert_equal [
-      { "id" => @theirs.id.to_s, "title" => "Someone Else's Book", "book_type" => "audiobook", "outcome" => "done" },
-      { "id" => blocked.id.to_s, "title" => "Finishing Import", "book_type" => "ebook", "outcome" => "refused", "message" => blocked.post_processing_recovery_message },
-      { "id" => restarted.id.to_s, "title" => "Restarted Meanwhile", "book_type" => "ebook", "outcome" => "changed", "message" => WebPreview::RequestBulk::SETTLED }
+      { "id" => @theirs.id.to_s, "title" => "Someone Else's Book", "book_type" => "audiobook", "requested_by" => "Admin User", "outcome" => "done" },
+      { "id" => blocked.id.to_s, "title" => "Finishing Import", "book_type" => "ebook", "requested_by" => "User One", "outcome" => "refused", "message" => blocked.post_processing_recovery_message },
+      { "id" => restarted.id.to_s, "title" => "Restarted Meanwhile", "book_type" => "ebook", "requested_by" => "User One", "outcome" => "changed", "message" => WebPreview::RequestBulk::SETTLED }
     ], body.fetch("results")
     assert_equal [ "failed", false ], [ @theirs.reload.status, @theirs.attention_needed ]
     assert_equal [ "processing", true ], [ blocked.reload.status, blocked.attention_needed ]
     assert_equal "pending", restarted.reload.status
   end
 
-  test "a cancelled row whose download the client did not confirm removing says so, and one it confirmed does not" do
-    unconfirmed = attention_request("Client Kept It", status: :downloading)
+  test "a cancelled row says when its download could not be removed from the client or scheduled for removal, and says nothing when the client confirmed it" do
+    kept = attention_request("Client Kept It", status: :downloading)
     confirmed = attention_request("Client Removed It", status: :downloading)
-    { unconfirmed => false, confirmed => true }.each do |request, answer|
-      client = DownloadClient.create!(name: "Client #{answer}", client_type: :qbittorrent, url: "http://127.0.0.1:9", username: "u", password: "p", enabled: true, priority: 0)
-      request.downloads.create!(name: request.book.title, status: :downloading, external_id: answer.to_s * 8, download_client: client)
+    orphaned = attention_request("Client Deleted", status: :downloading)
+    { kept => false, confirmed => true, orphaned => true }.each do |request, answer|
+      client = DownloadClient.create!(name: "Client #{request.id} #{answer}", client_type: :qbittorrent, url: "http://127.0.0.1:9", username: "u", password: "p", enabled: true, priority: 0)
+      request.downloads.create!(name: request.book.title, status: :downloading, external_id: "#{request.id}#{answer}" * 4, download_client: client)
     end
+    orphaned.downloads.sole.download_client.destroy!
     sign_in_as(@admin)
-    rows = shown_rows(unconfirmed, confirmed)
+    rows = shown_rows(kept, confirmed, orphaned)
 
     original = DownloadClient.instance_method(:client_instance)
     begin
@@ -615,9 +622,82 @@ class WebPreview::RequestsTest < ActionDispatch::IntegrationTest
     ensure
       DownloadClient.define_method(:client_instance, original)
     end
-    assert_equal [ [ "done", WebPreview::RequestBulk::CLIENT_UNCONFIRMED ], [ "done", nil ] ], body.fetch("results").map { |row| row.values_at("outcome", "message") }
-    assert_equal %w[failed failed], [ unconfirmed.reload.status, confirmed.reload.status ]
+    assert_equal [ [ "done", WebPreview::RequestBulk::CLIENT_UNCONFIRMED ], [ "done", nil ], [ "done", WebPreview::RequestBulk::CLIENT_LEFT ] ],
+      body.fetch("results").map { |row| row.values_at("outcome", "message") }
+    assert_equal %w[failed failed failed], [ kept, confirmed, orphaned ].map { |request| request.reload.status }
     assert_enqueued_jobs 1, only: StaleClientDispatchCleanupJob
+  end
+
+  test "a selection read before its download client was pointed elsewhere is not cancelled against the new client" do
+    moved = attention_request("Client Moved", status: :downloading)
+    client = DownloadClient.create!(name: "Movable client", client_type: :qbittorrent, url: "http://127.0.0.1:9", username: "u", password: "p", enabled: true, priority: 0)
+    moved.downloads.create!(name: "Client Moved", status: :downloading, external_id: "c" * 40, download_client: client)
+    sign_in_as(@admin)
+    rows = shown_rows(moved)
+    client.update!(url: "http://127.0.0.1:10")
+
+    body = post_action(bulk_path("cancel"), user: @admin, requests: rows)
+    assert_equal [ [ "changed", WebPreview::RequestBulk::CHANGED ] ], body.fetch("results").map { |row| row.values_at("outcome", "message") }
+    assert_equal [ "downloading", "downloading" ], [ moved.reload.status, moved.downloads.sole.status ]
+  end
+
+  test "a retry whose next step could not be queued reports what the row shows: unfinished after a committed claim, unchanged otherwise" do
+    import = attention_request("Queue Down Import", status: :processing)
+    import.downloads.create!(name: "Queue Down Import", status: :completed, post_processing_job_id: "handled-owner")
+    copy = attention_request("Queue Down Copy", status: :failed)
+    chosen = copy.search_results.create!(guid: "ok", title: "Queue Down Copy.epub", source: SearchResult::SOURCE_PROWLARR, magnet_url: "magnet:?xt=urn:btih:#{"e" * 40}", status: :selected)
+    copy.downloads.create!(name: chosen.title, search_result: chosen, status: :failed, configuration_failure: true)
+    after = attention_request("After The Queue")
+    sign_in_as(@admin)
+    rows = shown_rows(import, copy, after)
+
+    original = PostProcessingJob.instance_method(:enqueue)
+    begin
+      PostProcessingJob.define_method(:enqueue) { |*| raise SolidQueue::Job::EnqueueError, "queue down" }
+      body = DownloadJob.stub(:perform_later, ->(*) { raise SolidQueue::Job::EnqueueError, "queue down" }) do
+        post_action(bulk_path("retry"), user: @admin, requests: rows)
+      end
+    ensure
+      PostProcessingJob.define_method(:enqueue, original)
+    end
+    assert_response :success
+    results = body.fetch("results").map { |row| row.values_at("outcome", "message") }
+    assert_equal [ "unconfirmed", WebPreview::RequestBulk::UNCONFIRMED ], results.first
+    assert_equal [ "processing", false ], [ import.reload.status, import.attention_needed ]
+    assert_not_equal "handled-owner", import.downloads.sole.post_processing_job_id
+    copy_state = [ copy.reload.status, copy.downloads.order(:id).pluck(:status) ]
+    assert_equal(copy_state == [ "failed", [ "failed" ] ] ? [ "failed", WebPreview::RequestBulk::NOT_SAVED ] : [ "unconfirmed", WebPreview::RequestBulk::UNCONFIRMED ], results.second)
+    assert_equal [ "done", nil ], results.third
+    assert_equal "pending", after.reload.status
+  end
+
+  test "a fallback copy that cannot be queued is rolled back exactly as a single retry rolls it back" do
+    SettingsService.set(:auto_select_enabled, true)
+    SettingsService.set(:auto_select_confidence_threshold, 50)
+    SettingsService.set(:auto_select_min_seeders, 1)
+    %i[ebook_approved_formats ebook_rejected_formats ebook_preferred_formats].each { |key| SettingsService.set(key, []) }
+    outcomes = [ :bulk, :single ].map do |path|
+      request = attention_request("Fallback #{path}", status: :failed)
+      failed = request.search_results.create!(guid: "failed-#{path}", title: "Fallback #{path} A.epub", source: SearchResult::SOURCE_PROWLARR, magnet_url: "magnet:?xt=urn:btih:#{"a" * 40}", status: :selected, confidence_score: 95)
+      fallback = request.search_results.create!(guid: "next-#{path}", title: "Fallback #{path} B.epub", source: SearchResult::SOURCE_PROWLARR, magnet_url: "magnet:?xt=urn:btih:#{"b" * 40}", status: :rejected, confidence_score: 95, seeders: 50, detected_language: "en")
+      request.downloads.create!(name: failed.title, search_result: failed, status: :failed)
+      [ path, request, fallback ]
+    end
+    sign_in_as(@admin)
+    rows = shown_rows(outcomes.first.second)
+    connection = Request.connection
+    connection.execute("CREATE TRIGGER refuse_new_downloads BEFORE INSERT ON downloads BEGIN SELECT RAISE(ABORT, 'downloads refused'); END")
+    begin
+      body = post_action(bulk_path("retry"), user: @admin, requests: rows)
+      outcomes.second.second.retry_now!
+    ensure
+      connection.execute("DROP TRIGGER refuse_new_downloads")
+    end
+
+    assert_equal "done", body.fetch("results").sole.fetch("outcome")
+    states = outcomes.map { |_path, request, fallback| [ request.reload.status, fallback.reload.status, request.downloads.count ] }
+    assert_equal states.second, states.first
+    assert_not_equal "selected", states.first.second
   end
 
   test "a retry the model refuses is reported for its row while the rows after it still retry" do

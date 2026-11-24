@@ -355,12 +355,12 @@ class Request < ApplicationRecord
     end
 
     # Never hold Shelfarr's SQLite writer lock across a remote-client call.
-    unconfirmed_client_removals = Download.where(id: cancelled_download_ids).includes(:download_client).find_each.count do |download|
-      remove_download_from_client(download) == false
+    client_removals = Download.where(id: cancelled_download_ids).includes(:download_client).find_each.filter_map do |download|
+      remove_download_from_client(download)
     end
 
     NotificationService.request_failed(self)
-    unconfirmed_client_removals
+    client_removals
   end
 
   # Manual-upload attachment, API cancellation, and destructive web
@@ -437,23 +437,22 @@ class Request < ApplicationRecord
   end
 
   def remove_download_from_client(download)
-    if download.external_id.present? && download.download_client.present?
-      begin
-        client = download.download_client.client_instance
-        removed = client.remove_torrent(download.external_id, delete_files: true)
-        if removed
-          Rails.logger.info "[Request] Removed download #{download.id} from #{download.download_client.name}"
-          true
-        else
-          Rails.logger.warn "[Request] Client did not confirm removal for download #{download.id}; scheduling cleanup"
-          enqueue_stale_client_cleanup(download)
-          false
-        end
-      rescue => e
-        Rails.logger.warn "[Request] Failed to remove download from client: #{e.class}; scheduling cleanup"
+    return if download.external_id.blank?
+    return :client_missing if download.download_client.nil?
+
+    begin
+      client = download.download_client.client_instance
+      removed = client.remove_torrent(download.external_id, delete_files: true)
+      if removed
+        Rails.logger.info "[Request] Removed download #{download.id} from #{download.download_client.name}"
+        :removed
+      else
+        Rails.logger.warn "[Request] Client did not confirm removal for download #{download.id}; scheduling cleanup"
         enqueue_stale_client_cleanup(download)
-        false
       end
+    rescue => e
+      Rails.logger.warn "[Request] Failed to remove download from client: #{e.class}; scheduling cleanup"
+      enqueue_stale_client_cleanup(download)
     end
   end
 
@@ -1139,9 +1138,10 @@ class Request < ApplicationRecord
   end
 
   def enqueue_stale_client_cleanup(download)
-    StaleClientDispatchCleanupJob.perform_later(download.download_client_id, download.external_id)
+    StaleClientDispatchCleanupJob.perform_later(download.download_client_id, download.external_id) ? :cleanup_scheduled : :cleanup_unscheduled
   rescue StandardError => e
     Rails.logger.error "[Request] Failed to enqueue stale client cleanup for download #{download.id}: #{e.class}"
+    :cleanup_unscheduled
   end
 
   def set_default_language

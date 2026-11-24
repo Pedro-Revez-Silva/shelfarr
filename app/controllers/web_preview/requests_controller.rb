@@ -27,7 +27,7 @@ class WebPreview::RequestsController < WebPreview::APIController
     status = params[:status].presence
     return render_error("invalid_request", :bad_request) unless status.nil? || FILTER_STATUSES.include?(status)
 
-    listing = RequestListing.new(user: Current.user, status: status, attention: params[:attention], query: params[:q], page: params[:page], includes: [ :book, :downloads ])
+    listing = RequestListing.new(user: Current.user, status: status, attention: params[:attention], query: params[:q], page: params[:page], includes: [ :book, { downloads: :download_client } ])
     bulk = Current.user.admin? && params[:attention] == "true"
     render json: {
       account: web_preview_account_id,

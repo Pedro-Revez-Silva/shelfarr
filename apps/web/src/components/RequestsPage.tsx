@@ -7,7 +7,7 @@ import { usePageTitle } from "../title";
 import { Cover } from "./Cover";
 import { FindTabs } from "./FindRequests";
 import { PageHeading } from "./PageHeading";
-import { BulkActions, rowName, selectable } from "./RequestBulk";
+import { BulkActions, selectable, summaryName } from "./RequestBulk";
 import { coverOf, StatusBadges, Time } from "./requestText";
 import { EmptyState, ErrorPanel, Loading } from "./States";
 
@@ -261,7 +261,7 @@ function RequestCard({ request, selection }: { request: RequestSummary; selectio
         <span className="request-select">
           <input id={selectId} type="checkbox" checked={selection.checked} onChange={(event) => selection.onChange(event.currentTarget.checked)} />
           <label htmlFor={selectId}>
-            <span className="sr-only">Select {rowName(request.title, request.book_type)}</span>
+            <span className="sr-only">Select {summaryName(request)}</span>
           </label>
         </span>
       ) : null}

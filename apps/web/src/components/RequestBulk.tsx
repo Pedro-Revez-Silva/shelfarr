@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { RequestBulkAction, RequestBulkAnswer, RequestBulkOutcome, RequestList, RequestSummary } from "../contract";
 import { useBulkRequests } from "../requestActions";
@@ -10,8 +11,17 @@ export function selectable(request: RequestSummary): boolean {
   return Boolean(request.bulk && (request.bulk.retry || request.bulk.cancel));
 }
 
-export function rowName(title: string, bookType: RequestSummary["book_type"] | undefined): string {
-  return bookType ? `${title} (${BOOK_TYPE_LABELS[bookType]})` : title;
+export function rowName(title: string, bookType: RequestSummary["book_type"] | undefined, requester?: string): string {
+  const named = bookType ? `${title} (${BOOK_TYPE_LABELS[bookType]})` : title;
+  return requester ? `${named}, requested by ${requester}` : named;
+}
+
+function requesterOf(row: RequestSummary): string | undefined {
+  return row.requested_by ? row.requested_by.name || "an account without a name" : undefined;
+}
+
+export function summaryName(row: RequestSummary): string {
+  return rowName(row.title, row.book_type, requesterOf(row));
 }
 
 type Asking = { kind: "cancel"; rows: RequestSummary[]; seen: string } | { kind: "retry_all"; seen: string } | null;
@@ -26,6 +36,7 @@ const OUTCOME_WORDS: Record<Exclude<RequestBulkOutcome, "done" | "refused">, str
   changed: "Left as it is",
   missing: "No longer exists",
   failed: "Not changed",
+  unconfirmed: "Not finished",
 };
 
 function versions(rows: RequestSummary[]): string {
@@ -102,10 +113,10 @@ export function BulkActions({ offer, rows, choosable, query, onSelectAll, onFini
           confirm={bulk.isPending ? "Cancelling…" : `Yes, cancel ${count(confirming.length)}`}
           onConfirm={() => send("cancel", confirming)}
         >
-          <p>Each one stops for good and its requester sees it as cancelled. If a download is running, Shelfarr asks the download client to remove it and its files, and says so for any request whose client did not confirm it. Files already in the library stay.</p>
+          <p>Each one stops and moves to Cancelled, where it can still be retried. If a download is running, Shelfarr asks the download client to remove it and its files, and says so for any request whose client did not confirm it. Files already in the library stay.</p>
           <ul className="bulk-titles">
             {confirming.map((row) => (
-              <li key={row.id}>{rowName(row.title, row.book_type)}</li>
+              <li key={row.id}>{summaryName(row)}</li>
             ))}
           </ul>
         </Ask>
@@ -179,7 +190,14 @@ function Report({ answer }: { answer: RequestBulkAnswer }) {
         <ul className="bulk-results">
           {answer.results.map((row) => (
             <li key={row.id} className={`bulk-result bulk-result--${row.outcome}`}>
-              <strong>{row.outcome === "done" ? words.done : row.outcome === "refused" ? words.refused : OUTCOME_WORDS[row.outcome]}</strong>: {row.title ? rowName(row.title, row.book_type) : `Request ${row.id}`}
+              <strong>{row.outcome === "done" ? words.done : row.outcome === "refused" ? words.refused : OUTCOME_WORDS[row.outcome]}</strong>:{" "}
+              {row.outcome === "missing" ? (
+                `Request ${row.id}`
+              ) : (
+                <Link to="/requests/$requestId" params={{ requestId: row.id }}>
+                  {row.title ? rowName(row.title, row.book_type, row.requested_by) : `Request ${row.id}`}
+                </Link>
+              )}
               {row.message ? <span className="bulk-reason"> {row.message}</span> : null}
             </li>
           ))}

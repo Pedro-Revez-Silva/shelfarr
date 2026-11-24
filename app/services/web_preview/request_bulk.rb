@@ -15,7 +15,10 @@ module WebPreview
     MISSING = "This request no longer exists."
     NOT_RETRYABLE = "This request can't be retried in its current state."
     NOT_SAVED = "This request could not be changed. Nothing was changed for it; try again."
-    CLIENT_UNCONFIRMED = "The download client did not confirm removing its download and files. Shelfarr keeps trying to remove them."
+    UNCONFIRMED = "Shelfarr could not finish this request's step, and the request is no longer as the page showed it. Open it to check where it is."
+    CLIENT_UNCONFIRMED = "The download client did not confirm removing its download and files. Shelfarr scheduled another attempt."
+    CLIENT_LEFT = "Shelfarr could not ask the download client to remove its download and files, or schedule that for later. Remove them in the download client."
+    CLIENT_LEFT_OUTCOMES = %i[client_missing cleanup_unscheduled].freeze
     RETRY_REFUSALS = {
       active: "A recovery for this request is already running.",
       superseded: "Another recovery attempt took over this request."
@@ -39,8 +42,13 @@ module WebPreview
 
     def self.revision(request)
       shown = [ request.id, request.user_id, request.status, request.attention_needed, request.issue_description, request.search_generation,
-        request.downloads.sort_by(&:id).map { |download| [ download.id, download.status ] } ]
+        request.downloads.sort_by(&:id).map { |download| download_facts(download) } ]
       Digest::SHA256.hexdigest(shown.to_json).first(32)
+    end
+
+    def self.download_facts(download)
+      client = download.download_client
+      [ download.id, download.status, download.external_id, download.download_client_id, client&.client_type, client&.url, client&.updated_at&.iso8601(6) ]
     end
 
     def self.eligibility(request)
@@ -68,9 +76,10 @@ module WebPreview
     private
 
     def attempt(id)
-      request = Request.includes(:book).find_by(id: id)
+      request = Request.includes(:book, :user).find_by(id: id)
       return missing(id) unless request
 
+      before = self.class.revision(request)
       yield request
     rescue ActiveRecord::RecordNotFound
       missing(id)
@@ -78,9 +87,19 @@ module WebPreview
       outcome(request, "changed", error.message)
     rescue Refused, ArgumentError, Request::CancellationBlockedError, Request::SearchRefreshBlockedError => error
       outcome(request, "refused", error.message.first(MESSAGE_LIMIT))
-    rescue ActiveRecord::ActiveRecordError => error
-      Rails.logger.warn("[RequestBulk] request #{id} was not changed: #{error.class}")
-      request ? outcome(request, "failed", NOT_SAVED) : { id: id.to_s, outcome: "failed", message: NOT_SAVED }
+    rescue StandardError => error
+      request ? unfinished(request, before, error) : { id: id.to_s, outcome: "failed", message: NOT_SAVED }
+    end
+
+    def unfinished(request, before, error)
+      Rails.logger.warn("[RequestBulk] request #{request.id} did not finish: #{error.class}")
+      now = Request.includes(:book, downloads: :download_client).find_by(id: request.id)
+      return missing(request.id) unless now
+      return outcome(request, "failed", NOT_SAVED) if self.class.revision(now) == before
+
+      outcome(request, "unconfirmed", UNCONFIRMED)
+    rescue StandardError
+      outcome(request, "unconfirmed", UNCONFIRMED)
     end
 
     def admit_shown(locked, row)
@@ -100,7 +119,7 @@ module WebPreview
         raise Changed, CHANGED if locked.post_processing_recovery_pending?
         raise Refused, NOT_RETRYABLE unless locked.can_retry?
 
-        locked.retry_now!
+        Request.transaction(requires_new: true, joinable: false) { locked.retry_now! }
       end
       outcome(request, "done", nil)
     end
@@ -117,8 +136,13 @@ module WebPreview
     end
 
     def cancel_one(request, &admission)
-      unconfirmed = request.cancel!(&admission)
-      outcome(request, "done", unconfirmed.positive? ? CLIENT_UNCONFIRMED : nil)
+      removals = request.cancel!(&admission)
+      message = if removals.intersect?(CLIENT_LEFT_OUTCOMES)
+        CLIENT_LEFT
+      elsif removals.include?(:cleanup_scheduled)
+        CLIENT_UNCONFIRMED
+      end
+      outcome(request, "done", message)
     end
 
     def missing(id)
@@ -126,7 +150,7 @@ module WebPreview
     end
 
     def outcome(request, kind, message)
-      { id: request.id.to_s, title: request.book&.title.to_s, book_type: request.book&.book_type.to_s, outcome: kind, message: message }.compact
+      { id: request.id.to_s, title: request.book&.title.to_s, book_type: request.book&.book_type.to_s, requested_by: request.user&.name.to_s, outcome: kind, message: message }.compact
     end
   end
 end

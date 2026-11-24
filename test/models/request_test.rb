@@ -310,23 +310,30 @@ class RequestTest < ActiveSupport::TestCase
     assert_equal [ "not_found", true, "No copies" ], request.reload.values_at(:status, :attention_needed, :issue_description)
   end
 
-  test "cancel! answers how many running downloads the client did not confirm removing" do
+  test "cancel! answers what happened to each running download's removal from its client" do
     request = Request.create!(book: Book.create!(title: "Client removal", book_type: :ebook), user: users(:one), status: :downloading)
-    client = DownloadClient.create!(name: "Unreachable client", client_type: :qbittorrent, url: "http://127.0.0.1:9", username: "u", password: "p", enabled: true, priority: 0)
-    request.downloads.create!(name: "Client removal", status: :downloading, external_id: "a" * 40, download_client: client)
+    client = DownloadClient.create!(name: "Refusing client", client_type: :qbittorrent, url: "http://127.0.0.1:9", username: "u", password: "p", enabled: true, priority: 0)
+    request.downloads.create!(name: "Refused", status: :downloading, external_id: "a" * 40, download_client: client)
     request.downloads.create!(name: "Without a client job", status: :queued)
+    gone = DownloadClient.create!(name: "Deleted client", client_type: :qbittorrent, url: "http://127.0.0.1:9", username: "u", password: "p", enabled: true, priority: 1)
+    request.downloads.create!(name: "Orphaned", status: :downloading, external_id: "b" * 40, download_client: gone)
+    gone.destroy!
     refusing = Object.new
     refusing.define_singleton_method(:remove_torrent) { |*, **| false }
     original = DownloadClient.instance_method(:client_instance)
     begin
       DownloadClient.define_method(:client_instance) { refusing }
-      unconfirmed = request.cancel!
+      removals = request.cancel!
+      unscheduled = StaleClientDispatchCleanupJob.stub(:perform_later, ->(*) { raise SolidQueue::Job::EnqueueError, "queue down" }) do
+        request.remove_download_from_client(request.downloads.find_by!(name: "Refused"))
+      end
     ensure
       DownloadClient.define_method(:client_instance, original)
     end
 
-    assert_equal 1, unconfirmed
-    assert_equal 0, Request.create!(book: Book.create!(title: "No downloads", book_type: :ebook), user: users(:one), status: :not_found).cancel!
+    assert_equal %i[cleanup_scheduled client_missing], removals
+    assert_equal :cleanup_unscheduled, unscheduled
+    assert_equal [], Request.create!(book: Book.create!(title: "No downloads", book_type: :ebook), user: users(:one), status: :not_found).cancel!
   end
 
   test "retry_post_processing_now! asks its admission under the lock and keeps the recovery claim when the admission refuses" do

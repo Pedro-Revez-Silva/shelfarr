@@ -1677,7 +1677,8 @@ thead th {
   font-weight: 600;
 }
 .bulk-result--refused,
-.bulk-result--failed {
+.bulk-result--failed,
+.bulk-result--unconfirmed {
   color: var(--danger);
 }
 .bulk-reason {

@@ -464,13 +464,13 @@ export type RequestList = z.infer<typeof requestListSchema>;
 
 export const requestBulkActions = ["retry", "cancel", "retry_all"] as const;
 export type RequestBulkAction = (typeof requestBulkActions)[number];
-export const requestBulkOutcomes = ["done", "refused", "changed", "missing", "failed"] as const;
+export const requestBulkOutcomes = ["done", "refused", "changed", "missing", "failed", "unconfirmed"] as const;
 export type RequestBulkOutcome = (typeof requestBulkOutcomes)[number];
 export const requestBulkAnswerSchema = z.object({
   account: identifier,
   action: z.enum(requestBulkActions),
   results: z.array(
-    z.object({ id: identifier, title: z.string().optional(), book_type: z.enum(requestBookTypes).optional().catch(undefined), outcome: z.enum(requestBulkOutcomes), message: z.string().optional() }),
+    z.object({ id: identifier, title: z.string().optional(), book_type: z.enum(requestBookTypes).optional().catch(undefined), requested_by: z.string().optional(), outcome: z.enum(requestBulkOutcomes), message: z.string().optional() }),
   ),
 });
 export type RequestBulkAnswer = z.infer<typeof requestBulkAnswerSchema>;
