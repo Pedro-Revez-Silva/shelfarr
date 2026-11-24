@@ -54,8 +54,10 @@ function ManagementFailure({ error, fallback }: { error: unknown; fallback: stri
   );
 }
 
-function requestWords(count: number): string {
-  return count === 1 ? "Its request is removed too" : `Its ${count} requests are removed too`;
+function requestConsequence(count: number): string {
+  if (count === 0) return "";
+  if (count === 1) return " Its request is removed too, and any download-client job for it is stopped.";
+  return ` Its ${count} requests are removed too, and any download-client jobs for them are stopped.`;
 }
 
 function RemoveFromLibrary({ publication, management, onRemoved }: Props) {
@@ -113,7 +115,7 @@ function RemoveFromLibrary({ publication, management, onRemoved }: Props) {
           <div id={consequenceId} className="withdraw-consequence">
             <p>
               The book leaves everyone's library.
-              {requests > 0 ? ` ${requestWords(requests)}, and their download-client jobs are stopped.` : ""}
+              {requestConsequence(requests)}
             </p>
             <div className="check-field">
               <input id={filesId} type="checkbox" checked={deleteFiles} disabled={remove.isPending} aria-describedby={filesHintId} onChange={(event) => setDeleteFiles(event.currentTarget.checked)} />

@@ -87,7 +87,7 @@ describe("library file management on the details page", () => {
     const server = adminServer(() => detail({ management: management() })).on("POST", /\/library\/7\/remove$/, () => ({ body: { account: ACCOUNT, removed: { id: "7", files_deleted: false } } }));
     renderApp({ server, url: "/sub/preview/library/7", csrf: "csrf-remove" });
     const { user, group } = await openRemoval();
-    expect(within(group).getByText(/The book leaves everyone's library\. Its 2 requests are removed too, and their download-client jobs are stopped\./)).toBeTruthy();
+    expect(within(group).getByText("The book leaves everyone's library. Its 2 requests are removed too, and any download-client jobs for them are stopped.")).toBeTruthy();
     const files = within(group).getByRole("checkbox", { name: "Also delete its files from disk" }) as HTMLInputElement;
     expect(files.checked).toBe(false);
     expect(within(group).getByText("Only the library record is removed. The files stay on disk at the location above.")).toBeTruthy();
@@ -110,7 +110,7 @@ describe("library file management on the details page", () => {
     }));
     renderApp({ server, url: "/sub/preview/library/7" });
     const { user, group } = await openRemoval();
-    expect(within(group).getByText(/Its request is removed too/)).toBeTruthy();
+    expect(within(group).getByText("The book leaves everyone's library. Its request is removed too, and any download-client job for it is stopped.")).toBeTruthy();
     expect(within(group).getByText("Only the library record is removed. The files stay on disk at the location above and in Audiobookshelf.")).toBeTruthy();
     await user.click(within(group).getByRole("checkbox", { name: "Also delete its files from disk and from Audiobookshelf" }));
     expect(
@@ -125,9 +125,10 @@ describe("library file management on the details page", () => {
   });
 
   test("Keep it closes the question, forgets the choice and returns focus without writing", async () => {
-    const server = adminServer(() => detail({ management: management() }));
+    const server = adminServer(() => detail({ management: management({ removal: { requests: 0, library_platform: null } }) }));
     renderApp({ server, url: "/sub/preview/library/7" });
     const { user, group } = await openRemoval();
+    expect(within(group).getByText("The book leaves everyone's library.").tagName).toBe("P");
     await user.click(within(group).getByRole("checkbox", { name: "Also delete its files from disk" }));
     await user.click(within(group).getByRole("button", { name: "Keep it" }));
     const ask = screen.getByRole("button", { name: /^Remove from the library/ });
