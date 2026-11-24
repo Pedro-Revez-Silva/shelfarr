@@ -170,54 +170,114 @@ class WebPreview::FollowingTest < ActionDispatch::IntegrationTest
     assert_equal "following_changed", response.parsed_body["error"]
   end
 
-  test "a preview shown for one Hardcover account cannot confirm or request the books of the account connected since" do
+  test "a preview shown for one Hardcover account cannot confirm the account connected since, nor request its books" do
     create_hardcover_connection(@member, hardcover_user_id: 4242)
     shelf = create_hardcover_subscription(@member, kind: "want_to_read", status: "draft")
-    shown = read(web_preview_api_following_item_path(shelf)).dig("subscription", "version")
+    old_item = create_hardcover_item(shelf, book_id: 8, title: "Old account's book")
+    shown = read(web_preview_api_following_item_path(shelf))
     shelf.restart_preview_for!(account_id: 5151, username: "other_reader")
     shelf.update!(snapshot_state: "ready")
     replacement = create_hardcover_item(shelf, book_id: 9, title: "Other account's book")
 
-    write(web_preview_api_following_confirm_path(shelf), book_types: [ "ebook" ], automatic: true, item_ids: [], select_all: true, version: shown)
+    write(web_preview_api_following_confirm_path(shelf), book_types: [ "ebook" ], automatic: true, item_ids: shown.dig("every_released", "item_ids"),
+      version: shown.dig("subscription", "version"))
 
     assert_equal [ 409, "following_changed" ], [ response.status, response.parsed_body["error"] ]
     assert shelf.reload.draft?
     assert_equal "known", replacement.reload.state
-    write(web_preview_api_following_confirm_path(shelf), book_types: [ "ebook" ], automatic: false, item_ids: [], select_all: true)
+    assert_not HardcoverSubscriptionItem.exists?(old_item.id)
+    write(web_preview_api_following_confirm_path(shelf), book_types: [ "ebook" ], automatic: false, item_ids: [])
     assert_response :unprocessable_entity
 
     shelf.update!(status: "active")
-    write(web_preview_api_following_request_path(shelf), book_types: [ "ebook" ], item_ids: [], select_all: true, version: shown)
-    assert_equal [ 409, "following_changed" ], [ response.status, response.parsed_body["error"] ]
+    write(web_preview_api_following_request_path(shelf), book_types: [ "ebook" ], item_ids: shown.dig("every_released", "item_ids"))
+    assert_equal [ 422, "invalid_request" ], [ response.status, response.parsed_body["error"] ]
     assert_equal "known", replacement.reload.state
   end
 
-  test "select every book confirms only the preview that was shown, not one Hardcover refreshed since" do
+  test "a preview Hardcover refreshed after the page was shown is not confirmed" do
     subscription = create_hardcover_subscription(@member, kind: "list", target_id: 77, status: "draft")
     shown_item = create_hardcover_item(subscription, book_id: 1)
-    shown = read(web_preview_api_following_item_path(subscription)).dig("subscription", "version")
+    shown = read(web_preview_api_following_item_path(subscription))
     subscription.update!(snapshot_completed_at: 1.minute.from_now)
     added = create_hardcover_item(subscription, book_id: 2, title: "Added after the page was shown")
 
-    write(web_preview_api_following_confirm_path(subscription), book_types: [ "ebook" ], automatic: false, item_ids: [], select_all: true, version: shown)
+    write(web_preview_api_following_confirm_path(subscription), book_types: [ "ebook" ], automatic: false, item_ids: shown.dig("every_released", "item_ids"),
+      version: shown.dig("subscription", "version"))
 
     assert_equal [ 409, "following_changed" ], [ response.status, response.parsed_body["error"] ]
     assert subscription.reload.draft?
     assert_equal [ "known", "known" ], [ shown_item, added ].map { |item| item.reload.state }
   end
 
-  test "requesting every released book covers only the books the page showed, not ones a check added since" do
+  test "every released book requests exactly the books the page listed, even after a check saved more and then failed" do
+    configure_hardcover_instance_token
     subscription = create_hardcover_subscription(@member, kind: "list", target_id: 77)
     shown_item = create_hardcover_item(subscription, book_id: 1, state: "pending")
-    shown = read(web_preview_api_following_item_path(subscription)).dig("subscription", "version")
-    added = create_hardcover_item(subscription, book_id: 2, state: "pending", title: "Saved by a check that later failed")
-    subscription.record_sync_failure!("page two failed")
+    shown = read(web_preview_api_following_item_path(subscription))
+    calls = 0
+    stub_hardcover_graphql("ShelfarrPublicListBooksSince" => ->(variables) do
+      calls += 1
+      next [ 503, { "errors" => [ { "message" => "Service temporarily unavailable" } ] } ] if calls > 1
 
-    write(web_preview_api_following_request_path(subscription), book_types: [ "ebook" ], item_ids: [], select_all: true, version: shown)
+      rows = (100..(99 + variables["limit"])).map { |id| hardcover_list_book_row(hardcover_book(id: id), id: id, date_added: 1.minute.ago.iso8601) }
+      { "list_books" => rows }
+    end)
+    HardcoverSubscriptionSyncJob.perform_now(subscription.id, mode: "manual")
+    saved = subscription.items.where.not(id: shown_item.id)
+    assert_operator saved.count, :>, 0, "the first page was saved before the check failed"
+    assert subscription.reload.last_error.present?
 
-    assert_equal [ 409, "following_changed" ], [ response.status, response.parsed_body["error"] ]
-    assert_equal [ "pending", "pending" ], [ shown_item, added ].map { |item| item.reload.state }
-    assert_not_equal shown, read(web_preview_api_following_item_path(subscription)).dig("subscription", "version")
+    body = write(web_preview_api_following_request_path(subscription), book_types: [ "ebook" ], item_ids: shown.dig("every_released", "item_ids"))
+
+    assert_equal [ shown_item.id.to_s ], shown.dig("every_released", "item_ids")
+    assert_equal "Queued 1 book for request.", body["notice"]
+    assert_equal [ shown_item.id ], subscription.items.where(state: "queued").pluck(:id)
+    assert_equal [ "pending" ], saved.distinct.pluck(:state)
+  end
+
+  test "a submission never grows: select_all is ignored, an empty set queues nothing, and a retry queues nothing new" do
+    subscription = create_hardcover_subscription(@member, kind: "list", target_id: 77, status: "draft")
+    first = create_hardcover_item(subscription, book_id: 1)
+    other = create_hardcover_item(subscription, book_id: 2)
+    version = read(web_preview_api_following_item_path(subscription)).dig("subscription", "version")
+
+    body = write(web_preview_api_following_confirm_path(subscription), book_types: [ "ebook" ], automatic: false, item_ids: [], select_all: true, version: version)
+    assert_equal "Following Subscription list. New additions will be listed here for you to review.", body["notice"]
+    assert_equal [ "known", "known" ], [ first, other ].map { |item| item.reload.state }
+
+    write(web_preview_api_following_request_path(subscription), book_types: [ "ebook" ], item_ids: [], select_all: true)
+    assert_equal [ 422, "invalid_request" ], [ response.status, response.parsed_body["error"] ]
+    write(web_preview_api_following_request_path(subscription), book_types: [ "ebook" ], item_ids: [ first.id.to_s ])
+    assert_equal "Queued 1 book for request.", response.parsed_body["notice"]
+    write(web_preview_api_following_request_path(subscription), book_types: [ "ebook" ], item_ids: [ first.id.to_s ])
+    assert_equal "Nothing to request.", response.parsed_body["notice"]
+    assert_equal [ "queued", "known" ], [ first, other ].map { |item| item.reload.state }
+  end
+
+  test "every released book is bounded at 1,000 explicit ids across pages, and a larger submission is refused" do
+    subscription = create_hardcover_subscription(@member, kind: "list", target_id: 77)
+    now = Time.current
+    HardcoverSubscriptionItem.insert_all((1..1_005).map { |id| { hardcover_subscription_id: subscription.id, hardcover_book_id: id, title: "Book #{id}", state: "known",
+      first_seen_at: now, entry_added_at: now, created_at: now, updated_at: now } })
+    create_hardcover_item(subscription, book_id: 5_000, state: "upcoming", release_date: 1.month.from_now.to_date)
+    create_hardcover_item(subscription, book_id: 5_001, state: "ignored")
+
+    body = read(web_preview_api_following_item_path(subscription, filter: "all", page: "3"))
+
+    eligible = body["every_released"]
+    assert_equal [ 1_000, 1_000, true ], [ eligible["item_ids"].size, eligible["limit"], eligible["capped"] ]
+    assert_equal subscription.items.where(state: "known").order(:id).limit(1_000).pluck(:id).map(&:to_s), eligible["item_ids"]
+    assert_equal [ 3, 21, 1_007 ], body.values_at("page", "pages", "total")
+    assert_equal 48, body["items"].size
+
+    write(web_preview_api_following_request_path(subscription), book_types: [ "ebook" ], item_ids: [ *eligible["item_ids"], "999999" ])
+    assert_response :unprocessable_entity
+    assert_equal 0, subscription.items.where(state: "queued").count
+
+    from_page_three = body["items"].first(3).map { |item| item["id"] }
+    write(web_preview_api_following_request_path(subscription), book_types: [ "ebook" ], item_ids: from_page_three)
+    assert_equal from_page_three.sort, subscription.items.where(state: "queued").pluck(:id).map(&:to_s).sort
   end
 
   test "a preview whose account was disconnected after the page was shown is not confirmed" do
@@ -287,22 +347,23 @@ class WebPreview::FollowingTest < ActionDispatch::IntegrationTest
     assert_response :conflict
   end
 
-  test "requesting selected books, or every released one, queues them once" do
+  test "requesting selected books, or every released one the page listed, queues them once" do
     subscription = create_hardcover_subscription(@member, kind: "list", target_id: 77)
     first = create_hardcover_item(subscription, book_id: 1, state: "pending")
     second = create_hardcover_item(subscription, book_id: 2, state: "known")
     done = create_hardcover_item(subscription, book_id: 3, state: "requested")
 
-    version = -> { read(web_preview_api_following_item_path(subscription)).dig("subscription", "version") }
-    body = write(web_preview_api_following_request_path(subscription), book_types: [ "ebook" ], item_ids: [ first.id.to_s, done.id.to_s ], version: version.call)
+    body = write(web_preview_api_following_request_path(subscription), book_types: [ "ebook" ], item_ids: [ first.id.to_s, done.id.to_s ])
     assert_equal "Queued 1 book for request.", body["notice"]
     assert_equal [ "queued", "known", "requested" ], [ first, second, done ].map { |item| item.reload.state }
 
-    body = write(web_preview_api_following_request_path(subscription), book_types: [ "ebook" ], item_ids: [], select_all: true, version: version.call)
+    listed = read(web_preview_api_following_item_path(subscription)).dig("every_released", "item_ids")
+    assert_equal [ second.id.to_s ], listed
+    body = write(web_preview_api_following_request_path(subscription), book_types: [ "ebook" ], item_ids: listed)
     assert_equal "Queued 1 book for request.", body["notice"]
     assert_equal "queued", second.reload.state
 
-    write(web_preview_api_following_request_path(subscription), book_types: [ "ebook" ], item_ids: [], version: version.call)
+    write(web_preview_api_following_request_path(subscription), book_types: [ "ebook" ], item_ids: [])
     assert_response :unprocessable_entity
   end
 

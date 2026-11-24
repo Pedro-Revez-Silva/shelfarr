@@ -178,11 +178,13 @@ module Hardcover
       :done
     end
 
+    def eligible_items(subscription)
+      subscription.items.where(state: HardcoverSubscriptionItem::REQUESTABLE_STATES - %w[ignored])
+        .order(:id).limit(MAX_SELECTION).to_a.select(&:requestable?)
+    end
+
     def selected_items(subscription, ids:, select_all:)
-      if select_all
-        return subscription.items.where(state: HardcoverSubscriptionItem::REQUESTABLE_STATES - %w[ignored])
-          .order(:id).limit(MAX_SELECTION).to_a.select(&:requestable?)
-      end
+      return eligible_items(subscription) if select_all
 
       ids = Array(ids).filter_map { |value| Integer(value.to_s, exception: false) }.uniq.first(MAX_SELECTION)
       return [] if ids.empty?

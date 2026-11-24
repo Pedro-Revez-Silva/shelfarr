@@ -52,11 +52,13 @@ class WebPreview::FollowingController < WebPreview::APIController
   def confirm
     book_types = permitted_book_types
     automatic = flag("automatic")
-    selection = selection_params
+    ids = chosen_ids
+    version = body["version"]
+    invalid unless version.is_a?(String)
     return if performed?
     return invalid(NO_FORMATS) if book_types.empty?
 
-    queued = shown_preview(draft: true) { following.confirm(@subscription, book_types: book_types, automatic: automatic, **selection) }
+    queued = locked(draft: true, version: version) { following.confirm(@subscription, book_types: book_types, automatic: automatic, ids: ids, select_all: false) }
     return if performed?
 
     notice = "Following #{@subscription.title}."
@@ -83,11 +85,11 @@ class WebPreview::FollowingController < WebPreview::APIController
 
   def request_items
     book_types = permitted_book_types
-    selection = selection_params
+    ids = chosen_ids
     return if performed?
 
-    queued = shown_preview(draft: false) do
-      items = following.selected_items(@subscription, **selection)
+    queued = locked(draft: false) do
+      items = following.selected_items(@subscription, ids: ids, select_all: false)
       next invalid(NOTHING_SELECTED) if book_types.empty? || items.empty?
 
       following.request(@subscription, items: items, book_types: book_types)
@@ -165,18 +167,17 @@ class WebPreview::FollowingController < WebPreview::APIController
     invalid
   end
 
-  def selection_params
+  def chosen_ids
     ids = body["item_ids"]
-    select_all = body.fetch("select_all", false)
-    return invalid unless ids.is_a?(Array) && ids.all?(String) && (select_all == true || select_all == false) && body["version"].is_a?(String)
+    return invalid unless ids.is_a?(Array) && ids.all?(String) && ids.size <= Hardcover::Following::MAX_SELECTION
 
-    { ids: ids, select_all: select_all }
+    ids
   end
 
-  def shown_preview(draft:)
+  def locked(draft:, version: nil)
     @subscription.with_lock do
       next refuse("following_changed", draft ? CHANGED : NOT_CONFIRMED) unless @subscription.draft? == draft
-      next refuse("following_changed", CHANGED) unless body["version"] == WebPreview::FollowingJson.version(@subscription)
+      next refuse("following_changed", CHANGED) unless version.nil? || version == WebPreview::FollowingJson.version(@subscription)
 
       yield
     end

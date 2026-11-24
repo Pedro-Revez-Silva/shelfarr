@@ -109,6 +109,7 @@ function detail(overrides: Partial<FollowDetail["subscription"]> = {}, items: Fo
     total: items.length,
     formats: ["ebook", "audiobook"],
     items,
+    every_released: { item_ids: items.filter((entry) => entry.selectable && !entry.unreleased).map((entry) => entry.id), limit: 1000, capped: false },
     ...extra,
   };
 }
@@ -292,7 +293,7 @@ describe("Following in the warm interface", () => {
     expect(screen.getByText("1 book selected on this page")).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Follow and request selected" }));
     await waitFor(() => expect(server.called("POST", /confirm/)).toHaveLength(1));
-    expect(server.called("POST", /confirm/)[0]?.body).toEqual({ book_types: ["ebook", "audiobook"], automatic: false, item_ids: ["1"], select_all: false, version: "a".repeat(24) });
+    expect(server.called("POST", /confirm/)[0]?.body).toEqual({ book_types: ["ebook", "audiobook"], automatic: false, item_ids: ["1"], version: "a".repeat(24) });
     expect(await screen.findByText("Following Space Opera. Queued 1 book for request. New additions will be listed here for you to review.")).toBeTruthy();
   });
 
@@ -310,7 +311,7 @@ describe("Following in the warm interface", () => {
     await waitFor(() => expect((screen.getByRole("checkbox", { name: "Select First" }) as HTMLInputElement).checked).toBe(false));
     await userEvent.click(screen.getByRole("button", { name: "Follow and request selected" }));
     await waitFor(() => expect(server.called("POST", /confirm/)).toHaveLength(1));
-    expect(server.called("POST", /confirm/)[0]?.body).toEqual({ book_types: ["ebook"], automatic: false, item_ids: [], select_all: false, version: "b".repeat(24) });
+    expect(server.called("POST", /confirm/)[0]?.body).toEqual({ book_types: ["ebook"], automatic: false, item_ids: [], version: "b".repeat(24) });
   });
 
   test("a followed list requests selected books, dismisses one and pauses", async () => {
@@ -323,7 +324,7 @@ describe("Following in the warm interface", () => {
     await userEvent.click(await screen.findByRole("checkbox", { name: "Select all on this page" }));
     await userEvent.click(screen.getByRole("button", { name: "Request selected" }));
     await waitFor(() => expect(server.called("POST", /request$/)).toHaveLength(1));
-    expect(server.called("POST", /request$/)[0]?.body).toEqual({ book_types: ["ebook"], item_ids: ["1", "2"], select_all: false, version: "a".repeat(24) });
+    expect(server.called("POST", /request$/)[0]?.body).toEqual({ book_types: ["ebook"], item_ids: ["1", "2"] });
     expect(await screen.findByText("Queued 2 books for request.")).toBeTruthy();
 
     await userEvent.click(screen.getByRole("button", { name: "Dismiss Second" }));
@@ -359,6 +360,36 @@ describe("Following in the warm interface", () => {
     await userEvent.click(within(screen.getByRole("navigation", { name: "Filter books" })).getByRole("link", { name: "New 2" }));
     await waitFor(() => expect(router.state.location.search).toEqual({ filter: "new" }));
     await waitFor(() => expect(current()).toEqual(["New 2"]));
+  });
+
+  test("every released book sends the ids the server listed when it was ticked, never ones a later refresh added", async () => {
+    let listed = ["1", "2"];
+    const server = hardcoverServer()
+      .on("GET", /\/api\/v1\/following\/5/, () => ({ body: detail({}, [item("1", "First"), item("2", "Second")], { every_released: { item_ids: listed, limit: 1000, capped: false } }) }))
+      .on("POST", /\/following\/5\/request/, () => ({ body: { account: ACCOUNT, subscription: summary(), notice: "Queued 2 books for request." } }));
+    const { services } = renderApp({ server, url: "/sub/preview/find/following/5" });
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Select First" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Every released book not yet requested" }));
+    expect(screen.getByText("2 books, across all pages of this follow. Books found after you tick this are not included.")).toBeTruthy();
+    listed = ["1", "2", "77"];
+    await services.queryClient.invalidateQueries();
+    await waitFor(() => expect(server.called("GET", /following\/5/).length).toBeGreaterThan(1));
+    await userEvent.click(screen.getByRole("button", { name: "Request selected" }));
+    await waitFor(() => expect(server.called("POST", /request$/)).toHaveLength(1));
+    expect(server.called("POST", /request$/)[0]?.body).toEqual({ book_types: ["ebook"], item_ids: ["1", "2"] });
+  });
+
+  test("a preview's every-released choice explains a capped set and sends exactly that set", async () => {
+    const ids = Array.from({ length: 1000 }, (_, index) => String(index + 1));
+    const server = hardcoverServer()
+      .on("GET", /\/api\/v1\/following\/5/, () => ({ body: detail({ status: "draft" }, undefined, { pages: 30, total: 1400, every_released: { item_ids: ids, limit: 1000, capped: true } }) }))
+      .on("POST", /\/following\/5\/confirm/, () => ({ body: { account: ACCOUNT, subscription: summary(), notice: "Following Space Opera." } }));
+    renderApp({ server, url: "/sub/preview/find/following/5" });
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Request every released book in this preview that is not already in Shelfarr" }));
+    expect(screen.getByText("1000 books, the first 1000 by when Shelfarr found them. Books found after you tick this are not included.")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Follow and request selected" }));
+    await waitFor(() => expect(server.called("POST", /confirm/)).toHaveLength(1));
+    expect(server.called("POST", /confirm/)[0]?.body).toEqual({ book_types: ["ebook"], automatic: false, item_ids: ids, version: "a".repeat(24) });
   });
 
   test("settings refuse an empty format choice before asking the server", async () => {

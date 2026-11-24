@@ -8,7 +8,7 @@ import { EmptyState, Loading } from "../components/States";
 import { ConfirmAction } from "../devices/kobo/KoboParts";
 import { Said, useSay } from "../server/extras";
 import { usePageTitle } from "../title";
-import type { FollowChange, Selection } from "./api";
+import type { FollowChange } from "./api";
 import { BrowseFrame, FollowButton, followFailure, HardcoverProblem, Pager, plural } from "./BrowseParts";
 import type { FollowDetail, FollowingFilter, FollowItem, FollowKind, FollowSummary, ItemChange, ItemState } from "./contract";
 import { useFollowChange, useFollowDetail, useFollowing } from "./queries";
@@ -342,7 +342,7 @@ function Books({ detail, busy, send }: { detail: FollowDetail; busy: boolean; se
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const [formats, setFormats] = useState<string[]>(follow.book_types.length > 0 ? follow.book_types : ["ebook"]);
   const [automatic, setAutomatic] = useState(false);
-  const [everything, setEverything] = useState(false);
+  const [everything, setEverything] = useState<readonly string[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const selectable = detail.items.filter((item) => item.selectable);
   const allChosen = selectable.length > 0 && selectable.every((item) => chosen.has(item.id));
@@ -352,18 +352,20 @@ function Books({ detail, busy, send }: { detail: FollowDetail; busy: boolean; se
   }, [allChosen, chosen]);
   const formId = useId();
   const headingId = useId();
-  const selection = (): Selection => ({ item_ids: [...chosen], select_all: everything, version: follow.version });
+  const everyId = useId();
+  const itemIds = () => (everything ? [...everything] : [...chosen]);
+  const takeEverything = (on: boolean) => setEverything(on ? detail.every_released.item_ids : null);
   const clear = () => {
     setChosen(new Set());
-    setEverything(false);
+    setEverything(null);
   };
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (formats.length === 0) return setProblem("Choose at least one format to request.");
-    if (!draft && chosen.size === 0 && !everything) return setProblem("Select at least one book and one format.");
+    if (!draft && itemIds().length === 0) return setProblem("Select at least one book and one format.");
     setProblem(null);
     if (busy) return;
-    send(draft ? { kind: "confirm", book_types: formats, automatic, selection: selection() } : { kind: "request", book_types: formats, selection: selection() }, clear);
+    send(draft ? { kind: "confirm", book_types: formats, automatic, item_ids: itemIds(), version: follow.version } : { kind: "request", book_types: formats, item_ids: itemIds() }, clear);
   };
   const toggle = (id: string, on: boolean) =>
     setChosen((current) => {
@@ -386,9 +388,10 @@ function Books({ detail, busy, send }: { detail: FollowDetail; busy: boolean; se
             {automaticLabel(follow.kind)}
           </label>
           <label className="follow-check">
-            <input type="checkbox" name="select_all" checked={everything} onChange={(event) => setEverything(event.target.checked)} />
+            <input type="checkbox" name="select_all" checked={everything !== null} aria-describedby={everyId} onChange={(event) => takeEverything(event.target.checked)} />
             Request every released book in this preview that is not already in Shelfarr
           </label>
+          <EveryReleased id={everyId} chosen={everything} every={detail.every_released} />
           {problem ? <p className="field-error">{problem}</p> : null}
           <p className="form-actions">
             <button type="submit" className="button button--primary" aria-disabled={busy || !ready ? true : undefined} disabled={!ready}>
@@ -441,13 +444,14 @@ function Books({ detail, busy, send }: { detail: FollowDetail; busy: boolean; se
                 Select all on this page
               </label>
             ) : null}
-            {draft || (chosen.size === 0 && !everything) ? null : (
+            {draft || (chosen.size === 0 && everything === null) ? null : (
               <div className="follow-request" role="group" aria-label="Request the selected books">
                 <FormatChoice formats={detail.formats} chosen={formats} onChange={setFormats} legend="Formats" />
                 <label className="follow-check">
-                  <input type="checkbox" name="select_all" checked={everything} onChange={(event) => setEverything(event.target.checked)} />
+                  <input type="checkbox" name="select_all" checked={everything !== null} aria-describedby={everyId} onChange={(event) => takeEverything(event.target.checked)} />
                   Every released book not yet requested
                 </label>
+                <EveryReleased id={everyId} chosen={everything} every={detail.every_released} />
                 {problem ? <p className="field-error">{problem}</p> : null}
                 <button type="submit" className="button button--primary" aria-disabled={busy ? true : undefined}>
                   Request selected
@@ -466,6 +470,16 @@ function Books({ detail, busy, send }: { detail: FollowDetail; busy: boolean; se
         </>
       )}
     </form>
+  );
+}
+
+function EveryReleased({ id, chosen, every }: { id: string; chosen: readonly string[] | null; every: FollowDetail["every_released"] }) {
+  const count = chosen ? chosen.length : every.item_ids.length;
+  const scope = every.capped ? `the first ${every.limit} by when Shelfarr found them` : "across all pages of this follow";
+  return (
+    <p id={id} className="muted">
+      {count === 0 ? "No released book here is waiting to be requested." : `${plural(count, "book")}, ${scope}. Books found after you tick this are not included.`}
+    </p>
   );
 }
 

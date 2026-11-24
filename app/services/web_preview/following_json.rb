@@ -7,8 +7,7 @@ module WebPreview
     CHECK_FAILED = "The last check of Hardcover did not finish. Use Check now to try again."
 
     def self.version(subscription)
-      items = subscription.items.pick(Arel.sql("COUNT(*)"), Arel.sql("MAX(id)"), Arel.sql("MAX(updated_at)"))
-      parts = [ subscription.id, subscription.status, subscription.sync_generation, subscription.snapshot_completed_at&.utc&.iso8601(6), *items ]
+      parts = [ subscription.id, subscription.status, subscription.sync_generation, subscription.snapshot_completed_at&.utc&.iso8601(6) ]
       Digest::SHA256.hexdigest(parts.join(":")).first(24)
     end
 
@@ -66,6 +65,12 @@ module WebPreview
     end
 
     def detail(subscription, filter:, page:)
+      HardcoverSubscription.transaction { coherent_detail(subscription.reload, filter, page) }
+    end
+
+    private
+
+    def coherent_detail(subscription, filter, page)
       scope = Hardcover::Following.items(subscription, filter)
       total = scope.count
       pages = [ (total.to_f / PER_PAGE).ceil, 1 ].max
@@ -86,11 +91,15 @@ module WebPreview
         pages: pages,
         total: total,
         formats: RequestOptionPolicy.book_types_for(ContentKinds::BOOK),
-        items: items.map { |item| item(subscription, item) }
+        items: items.map { |item| item(subscription, item) },
+        every_released: every_released(subscription)
       }
     end
 
-    private
+    def every_released(subscription)
+      ids = Hardcover::Following.new(@user).eligible_items(subscription).map { |item| item.id.to_s }
+      { item_ids: ids, limit: Hardcover::Following::MAX_SELECTION, capped: ids.size >= Hardcover::Following::MAX_SELECTION }
+    end
 
     def filter_counts(by_state)
       Hardcover::Following::FILTERS.to_h do |filter, states|

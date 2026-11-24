@@ -156,6 +156,7 @@ export const followDetailSchema = z.object({
   total: z.number().int().nonnegative(),
   formats: z.array(z.enum(bookTypes)),
   items: z.array(followItemSchema),
+  every_released: z.object({ item_ids: z.array(identifier).max(1000), limit: z.number().int().positive(), capped: z.boolean() }),
 });
 export type FollowDetail = z.infer<typeof followDetailSchema>;
 
