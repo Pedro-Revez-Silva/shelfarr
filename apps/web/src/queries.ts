@@ -8,7 +8,7 @@ import {
 } from "@tanstack/react-query";
 import type { AccountAnswer, BookLocation, MetadataAnswer, RequestChoice } from "./api/client";
 import { ApiError, failureKind, isApiError, unconfirmed } from "./api/errors";
-import type { Acquisition, Book, LibraryFilters, MetadataChange, MetadataSettings, LibraryPage, Profile, PublicationDetail, ReadingStatus, RequestFilters, RequestSummary, Session } from "./contract";
+import type { Acquisition, Book, CatalogueKind, LibraryFilters, MetadataChange, MetadataSettings, LibraryPage, Profile, PublicationDetail, ReadingStatus, RequestFilters, RequestSummary, Session } from "./contract";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useServices } from "./services";
 
@@ -374,11 +374,11 @@ export function bookRefreshInterval(book: Book | undefined): number | false {
   return false;
 }
 
-export function useCatalogue(query: string | null) {
+export function useCatalogue(query: string | null, kind: CatalogueKind) {
   const { api, keys } = useServices();
   return useQuery({
-    queryKey: keys.catalogue(query),
-    queryFn: ({ signal }) => api.catalogue(query ?? "", signal),
+    queryKey: keys.catalogue(query, kind),
+    queryFn: ({ signal }) => api.catalogue(query ?? "", kind, signal),
     enabled: query !== null,
     staleTime: 5 * 60_000,
     retry: false,
@@ -431,6 +431,30 @@ export function useRequestBook(location: BookLocation) {
       }
       await client.cancelQueries({ queryKey: keys.catalogueAll });
       if (guard.isActive()) void client.invalidateQueries({ queryKey: keys.catalogueAll });
+    },
+  });
+}
+
+export function useBookCollection(location: BookLocation, enabled: boolean) {
+  const { api, keys } = useServices();
+  return useQuery({
+    queryKey: keys.bookCollection(location.source, location.id, location.metadata ?? null),
+    queryFn: ({ signal }) => api.bookCollection(location, signal),
+    enabled,
+    staleTime: 60_000,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+}
+
+export function useRequestCollection(location: BookLocation) {
+  const { api, keys, guard } = useServices();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ choice, items }: { choice: RequestChoice; items: readonly string[] }) => api.requestCollection(location, choice, items),
+    onSettled: () => {
+      if (!guard.isActive()) return;
+      for (const queryKey of [keys.requestsAll, keys.catalogueAll]) void client.invalidateQueries({ queryKey });
     },
   });
 }

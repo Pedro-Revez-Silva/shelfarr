@@ -305,10 +305,10 @@ describe("Discover in the Rails preview", () => {
     renderApp({ server, url: "/sub/preview/discover?q=middlemarch" });
     const link = await screen.findByRole("link", { name: "Middlemarch" });
     expect(link.getAttribute("href")).toBe(`/sub/preview/books/openlibrary/OL900W?q=middlemarch&metadata=${"b".repeat(32)}`);
-    expect(server.called("GET", /discover/)[0]?.path).toBe("/sub/preview/api/v1/discover?q=middlemarch");
+    expect(server.called("GET", /discover/)[0]?.path).toBe("/sub/preview/api/v1/discover?q=middlemarch&kind=all");
     expect(screen.getByRole("list", { name: "On this server" }).textContent).toBe("Ebook: in libraryAudiobook: not in library");
     expect(screen.getByRole("status").textContent).toBe("1 result for “middlemarch” from Open Library.");
-    expect(screen.getByRole("link", { name: "Use the classic search (opens the classic Shelfarr app)" }).getAttribute("href")).toBe("/sub/search");
+    expect(screen.queryByText(/classic search/i)).toBeNull();
   });
 
   test("says when some catalogues could not be reached, so results may be incomplete", async () => {

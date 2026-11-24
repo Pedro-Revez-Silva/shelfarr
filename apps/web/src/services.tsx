@@ -3,7 +3,7 @@ import { createContext, useContext, useSyncExternalStore, type ReactNode } from 
 import { AccountGuard, type GuardState } from "./api/account-guard";
 import { ApiClient, type MutationLifecycle } from "./api/client";
 import { isApiError } from "./api/errors";
-import type { Boot, LibraryFilters, RequestFilters, Session } from "./contract";
+import type { Boot, CatalogueKind, LibraryFilters, RequestFilters, Session } from "./contract";
 
 export type Mode = "rails" | "go";
 
@@ -43,10 +43,12 @@ export function createQueryKeys(account: string) {
     serverOverview: [...root, "admin", "overview"] as const,
     notifications: [...root, "notifications"] as const,
     discoverAll: [...root, "discover"] as const,
-    catalogue: (query: string | null) => [...root, "catalogue", query] as const,
+    catalogue: (query: string | null, kind: CatalogueKind) => [...root, "catalogue", query, kind] as const,
     catalogueAll: [...root, "catalogue"] as const,
     book: (source: string, id: string, handoff: string | null) => [...root, "book", source, id, handoff] as const,
     bookAll: (source: string, id: string) => [...root, "book", source, id] as const,
+    bookCollection: (source: string, id: string, handoff: string | null) => [...root, "book-collection", source, id, handoff] as const,
+    bookCollectionAll: [...root, "book-collection"] as const,
   };
 }
 

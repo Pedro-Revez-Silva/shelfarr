@@ -2,7 +2,7 @@ import { getRouteApi, Link, useRouter } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { failureKind } from "../api/errors";
 import type { BookLocation } from "../api/client";
-import { workSources, type Book, type BookCopy, type BookFormat, type BookRequest, type PublicationSummary, type Session } from "../contract";
+import { workSources, type Book, type BookCopy, type BookFormat, type BookRequest, type BookSearch, type PublicationSummary, type Session } from "../contract";
 import { useBook, useCancelRequest, useChooseCopy, useRequestBook, useSearchAgain, useSession } from "../queries";
 import { OfflineChoice } from "../offline/SaveForOffline";
 import { SendToKobo, sendsToKobo } from "../devices/kobo/SendToKobo";
@@ -13,7 +13,9 @@ import { Cover } from "./Cover";
 import { PageHeading } from "./PageHeading";
 import { CopyTable } from "./CopyTable";
 import { actionFailure, Time } from "./requestText";
-import { choiceFor, FALLBACK_OPTIONS, NO_EXTRAS, offered, RejectedFormats, RequestExtrasFields, requestLabel, requestPlan, type RequestFormat } from "./RequestChoices";
+import { BookSeries } from "./BookSeries";
+import { FORMAT_NAMES } from "./formatNames";
+import { choiceFor, FALLBACK_OPTIONS, NO_EXTRAS, NOUNS, offered, RejectedFormats, RequestExtrasFields, requestLabel, requestPlan, type RequestFormat } from "./RequestChoices";
 import { EmptyState, ErrorPanel, Loading } from "./States";
 
 const routeApi = getRouteApi("/books/$source/$sourceId");
@@ -45,7 +47,7 @@ function BookLoader({ location: { source, id } }: { location: Pick<BookLocation,
   if (book.isPending) {
     return (
       <section className="book-page" aria-busy="true">
-        <BackLink query={search.q} />
+        <BackLink search={search} />
         <Loading label="Loading this book…" />
       </section>
     );
@@ -53,7 +55,7 @@ function BookLoader({ location: { source, id } }: { location: Pick<BookLocation,
   if (book.isError) {
     return (
       <section className="book-page">
-        <BackLink query={search.q} />
+        <BackLink search={search} />
         {failureKind(book.error) === "not_found" ? (
           <EmptyState title="This book page is not available">
             <p>The address may be incomplete. Search for the book again from Discover.</p>
@@ -64,11 +66,12 @@ function BookLoader({ location: { source, id } }: { location: Pick<BookLocation,
       </section>
     );
   }
-  return <BookView book={book.data} location={location} session={session.data} query={search.q} />;
+  return <BookView book={book.data} location={location} session={session.data} search={search} />;
 }
 
-function BackLink({ query }: { query: string | undefined }) {
+function BackLink({ search }: { search: BookSearch }) {
   const router = useRouter();
+  const query = search.q;
   const fromDiscover = query !== undefined;
   const goBack = (event: MouseEvent<HTMLAnchorElement>) => {
     if (!router.history.canGoBack()) return;
@@ -76,7 +79,7 @@ function BackLink({ query }: { query: string | undefined }) {
     router.history.back();
   };
   return fromDiscover ? (
-    <Link to="/find" search={{ q: query }} className="back-link" onClick={goBack}>
+    <Link to="/find" search={search.kind ? { q: query, kind: search.kind } : { q: query }} className="back-link" onClick={goBack}>
       <span aria-hidden="true">← </span>Find<span className="sr-only">: results for “{query}”</span>
     </Link>
   ) : (
@@ -86,18 +89,16 @@ function BackLink({ query }: { query: string | undefined }) {
   );
 }
 
-const FORMAT_NAMES: Record<BookFormat["book_type"], string> = { ebook: "Ebook", audiobook: "Audiobook" };
-
 function panelId(bookType: BookFormat["book_type"]): string {
   return bookType === "ebook" ? "choose-copy" : `choose-copy-${bookType}`;
 }
 
-function BookView({ book, location, session, query }: { book: Book; location: BookLocation; session: Session | undefined; query: string | undefined }) {
+function BookView({ book, location, session, search }: { book: Book; location: BookLocation; session: Session | undefined; search: BookSearch }) {
   const admin = session?.admin !== undefined;
   const title = book.title ?? "Details not available";
   return (
     <article className="book-page" aria-labelledby="book-heading">
-      <BackLink query={query} />
+      <BackLink search={search} />
       <div className="book-hero">
         <Cover publication={{ title, author: book.author, book_type: "ebook", cover: book.cover }} large />
         <div className="book-title-block">
@@ -128,6 +129,8 @@ function BookView({ book, location, session, query }: { book: Book; location: Bo
       {book.formats.map((format) => (
         <FormatProgress key={format.book_type} format={format} location={location} admin={admin} />
       ))}
+
+      <BookSeries book={book} location={location} search={search} />
 
       {book.description && book.description !== firstParagraph(book.description) ? (
         <section className="about" aria-labelledby="about-heading">
@@ -373,7 +376,7 @@ function FormatProgress({ format, location, admin }: { format: BookFormat; locat
 
 function FormatPanel({ format, location, admin }: { format: BookFormat; location: BookLocation; admin: boolean }) {
   const headingId = format.book_type === "ebook" ? "copy-panel-heading" : `copy-panel-heading-${format.book_type}`;
-  const noun = format.book_type;
+  const noun = NOUNS[format.book_type];
   if (format.state === "in_library" && format.publication && format.book_type === "ebook") return <OpenPanel publication={format.publication} />;
   if (format.state === "requested_by_someone") {
     return (
@@ -464,10 +467,10 @@ function RequestPanel({ request, location, admin, bookType, headingId }: { reque
   const ebook = bookType === "ebook";
   return (
     <section className="copy-panel" id={panelId(bookType)} aria-labelledby={headingId} tabIndex={-1}>
-      <h2 id={headingId}>{choosing ? (ebook ? "Choose a copy" : `Choose a copy of the ${bookType}`) : `${FORMAT_NAMES[bookType]} request`}</h2>
+      <h2 id={headingId}>{choosing ? (ebook ? "Choose a copy" : `Choose a copy of the ${NOUNS[bookType]}`) : `${FORMAT_NAMES[bookType]} request`}</h2>
       <div role="status" className="request-stage">
         <p>
-          {stageSentence(request, admin, bookType)}
+          {stageSentence(request, admin, NOUNS[bookType])}
           {retrying && request.next_retry_at ? (
             <>
               {" "}

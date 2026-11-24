@@ -30,6 +30,7 @@ const webUrl = z.string().refine((value) => {
 export const coverStyles = ["clay", "moss", "slate", "oat", "plum", "stone"] as const;
 export const readingStatuses = ["unread", "in_progress", "finished"] as const;
 export const publicationTypes = ["ebook", "audiobook"] as const;
+export const contentKinds = ["book", "graphic"] as const;
 export const librarySorts = ["recent", "title"] as const;
 
 export const readingStatusSchema = z.enum(readingStatuses);
@@ -304,6 +305,13 @@ export const discoverSearchSchema = z.object({
   q: z.string().optional().catch(undefined),
 });
 export type DiscoverSearch = z.infer<typeof discoverSearchSchema>;
+
+export const catalogueKinds = ["all", "book", "graphic"] as const;
+export type CatalogueKind = (typeof catalogueKinds)[number];
+export const findSearchSchema = discoverSearchSchema.extend({
+  kind: z.enum(catalogueKinds).optional().catch(undefined),
+});
+export type FindSearch = z.infer<typeof findSearchSchema>;
 
 export const libraryFiltersSchema = z.object({
   q: z.string().max(200).optional().catch(undefined),
@@ -635,7 +643,7 @@ export type MetadataRejection = z.infer<typeof metadataRejectionSchema>;
 
 export type MetadataChange = { enabled?: boolean; search_limit?: number };
 
-export const bookFormatTypes = ["ebook", "audiobook"] as const;
+export const bookFormatTypes = ["ebook", "audiobook", "comicbook"] as const;
 export const bookFormatStates = ["requestable", "requested", "requested_by_someone", "in_library"] as const;
 export const bookRequestStages = ["queued", "searching", "not_found", "awaiting_purchase", "downloading", "processing", "available", "completed", "failed"] as const;
 
@@ -712,6 +720,8 @@ export const catalogueItemSchema = z.object({
   year: z.number().int().nullable(),
   cover: z.object({ url: httpsUrl.nullable(), style: z.enum(coverStyles) }),
   source_name: z.string(),
+  content_kind: z.enum(contentKinds).optional(),
+  series: z.string().nullable().optional(),
   formats: z.array(z.object({ book_type: z.enum(bookFormatTypes), state: z.enum(bookFormatStates) })),
 });
 export type CatalogueItem = z.infer<typeof catalogueItemSchema>;
@@ -723,12 +733,39 @@ export const catalogueSchema = z.object({
   unavailable: z.array(z.string()),
   items: z.array(catalogueItemSchema),
   request_options: requestOptionsSchema.optional(),
+  graphic_request_options: requestOptionsSchema.optional(),
 });
 export type CatalogueAnswer = z.infer<typeof catalogueSchema>;
+
+export const bookCollectionItemSchema = z.object({
+  book: bookAddressSchema,
+  title: z.string(),
+  cover: z.object({ url: httpsUrl.nullable(), style: z.enum(coverStyles) }),
+  position: z.string().nullable(),
+  released: z.string().nullable(),
+  formats: z.array(z.object({ book_type: z.enum(bookFormatTypes), state: z.enum(bookFormatStates) })),
+});
+export type BookCollectionItem = z.infer<typeof bookCollectionItemSchema>;
+
+export const bookCollectionSchema = z.object({
+  source: z.enum(["comic_vine", "hardcover"]),
+  id: z.string().min(1),
+  title: z.string().nullable(),
+  content_kind: z.enum(contentKinds),
+  formats: z.array(z.enum(bookFormatTypes)),
+  truncated: z.boolean(),
+  items: z.array(bookCollectionItemSchema),
+  request_options: requestOptionsSchema,
+});
+export type BookCollection = z.infer<typeof bookCollectionSchema>;
+export const bookCollectionEnvelopeSchema = z.object({ account: identifier, collection: bookCollectionSchema.nullable() });
+export const collectionRequestOutcomeSchema = z.object({ account: identifier, outcome: z.literal("queued"), book_types: z.array(z.enum(bookFormatTypes)), count: z.number().int().positive() });
+export type CollectionRequestOutcome = z.infer<typeof collectionRequestOutcomeSchema>;
 
 export const bookSearchSchema = z.object({
   metadata: z.string().max(64).optional().catch(undefined),
   q: z.string().max(200).optional().catch(undefined),
+  kind: z.enum(catalogueKinds).optional().catch(undefined),
 });
 export type BookSearch = z.infer<typeof bookSearchSchema>;
 

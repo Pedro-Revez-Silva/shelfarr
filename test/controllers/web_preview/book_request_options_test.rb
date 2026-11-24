@@ -202,13 +202,14 @@ class WebPreview::BookRequestOptionsTest < ActionDispatch::IntegrationTest
     assert_equal [ [ @member, "audiobook", "en", nil, "web", "pending" ], [ @member, "ebook", "en", nil, "web", "pending" ] ], created_rows
   end
 
-  test "a comic's Book page offers no book format, and asking for one anyway is refused" do
+  test "a comic's Book page offers only the comic format, refuses a book format, and requests the comic" do
     sign_in_as(@member)
     found = BookMetadataLookupService.stub(:call, DETAILS) do
       preview_get web_preview_api_book_path(source: "comic_vine", source_id: "4000-77"), user: @member
       response.parsed_body.fetch("book")
     end
-    assert_equal [], found.dig("request_options", "formats")
+    assert_equal [ [ "comicbook" ], [ { "book_type" => "comicbook", "state" => "requestable", "publication" => nil, "request" => nil } ] ],
+      [ found.dig("request_options", "formats"), found.fetch("formats") ]
     [ {}, { book_type: "ebook" }, { book_type: "audiobook" }, { book_type: "both" } ].each do |body|
       BookMetadataLookupService.stub(:call, DETAILS) do
         post web_preview_api_book_requests_path(source: "comic_vine", source_id: "4000-77"), params: body, headers: account_headers(@member), as: :json
@@ -216,6 +217,15 @@ class WebPreview::BookRequestOptionsTest < ActionDispatch::IntegrationTest
       assert_equal [ 422, { "error" => "invalid_request" } ], [ response.status, response.parsed_body ], body.inspect
     end
     assert_equal 0, Request.count - @requests_before
+
+    answer = BookMetadataLookupService.stub(:call, DETAILS) do
+      post web_preview_api_book_requests_path(source: "comic_vine", source_id: "4000-77"), params: { book_type: "comicbook" }, headers: account_headers(@member), as: :json
+      response.parsed_body
+    end
+    assert_response :created
+    assert_equal [ { "book_type" => "comicbook", "outcome" => "created" } ], answer.fetch("results")
+    assert_equal [ "comicbook", "requested" ], answer.dig("book", "formats", 0).values_at("book_type", "state")
+    assert_equal [ [ "comicbook", "graphic", "77", "single" ] ], new_requests.map { |request| [ request.book.book_type, request.book.content_kind, request.book.comic_vine_id.to_s.delete_prefix("4000-"), request.request_scope ] }
   end
 
   test "an administrator demoted while the request is made gets the member's answer, and a session ended meanwhile is told it is signed out" do
@@ -243,7 +253,7 @@ class WebPreview::BookRequestOptionsTest < ActionDispatch::IntegrationTest
     assert_equal [ 401, { "error" => "signed_out" } ], [ response.status, response.parsed_body ]
   end
 
-  test "a stored graphic work offers no book format whatever catalogue address it has, and Find leaves it out" do
+  test "a stored graphic work offers only the comic format whatever catalogue address it has, and Find's book search leaves it out" do
     Book.create!(title: "Middlemarch: The Graphic Novel", book_type: :comicbook, content_kind: :graphic, open_library_work_id: "OL900W")
     sign_in_as(@member)
     found = OpenLibraryClient::SearchResult.new(work_id: "OL900W", title: "Middlemarch", author: "George Eliot", first_publish_year: 1871, cover_id: nil, edition_count: 3)
@@ -253,7 +263,7 @@ class WebPreview::BookRequestOptionsTest < ActionDispatch::IntegrationTest
       MetadataService.stub(:each_provider_search, search) { preview_get web_preview_api_discover_path(q: "middlemarch"), user: @member }
     end
     assert_equal [ 200, [] ], [ response.status, response.parsed_body.fetch("items") ]
-    assert_equal [], BookMetadataLookupService.stub(:call, DETAILS) { book_json }.dig("request_options", "formats")
+    assert_equal [ "comicbook" ], BookMetadataLookupService.stub(:call, DETAILS) { book_json }.dig("request_options", "formats")
     assert_no_difference("Request.count") { request_book(body: { book_type: "audiobook" }) }
     assert_equal [ 422, { "error" => "invalid_request" } ], [ response.status, response.parsed_body ]
   end

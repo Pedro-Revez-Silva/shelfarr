@@ -10,6 +10,33 @@ class WebPreview::BooksController < WebPreview::APIController
     render json: { account: web_preview_account_id, book: book_representation(book_page) }
   end
 
+  def collection
+    found = work_collection(book_page)
+    return render json: { account: web_preview_account_id, collection: nil } unless found.identity
+
+    render json: { account: web_preview_account_id, collection: found.representation.merge(request_options: collection_options(found).representation) }
+  rescue WebPreview::WorkCollection::Unavailable
+    render_error("collection_unavailable", :service_unavailable)
+  end
+
+  def create_collection_request
+    page = book_page
+    found = work_collection(page)
+    return render_error("not_found", :not_found) unless found.identity
+
+    choice = collection_options(found).choice(params)
+    items = chosen_items(params[:items])
+    return render_error("invalid_request", :unprocessable_entity) unless choice && items
+
+    result = RequestCreationService.call(user: Current.user, work_id: page.work_ids.first, source_work_ids: page.work_ids.drop(1), book_types: choice.book_types,
+      metadata_attrs: collection_metadata(page, found), language: choice.language, notes: choice.notes, collection_item_ids: items, origin: { created_via: "web" })
+    return render_error("request_rejected", :unprocessable_entity, message: rejection(result.errors.first)) unless result.queued?
+
+    render json: { account: web_preview_account_id, outcome: "queued", book_types: choice.book_types, count: items.size }, status: :accepted
+  rescue WebPreview::WorkCollection::Unavailable
+    render_error("collection_unavailable", :service_unavailable)
+  end
+
   def create_request
     outcome = CREATION_LOCK.synchronize do
       API::Consumer::V1::RequestsController.creation_lock(Current.user.id).synchronize { request_chosen_formats(book_page) }
@@ -68,16 +95,41 @@ class WebPreview::BooksController < WebPreview::APIController
     error.to_s.first(300).presence || "The request could not be made."
   end
 
+  def work_collection(page)
+    WebPreview::WorkCollection.new(page: page, details: book_details, user: Current.user)
+  end
+
+  def collection_options(found)
+    WebPreview::RequestOptions.new(content_kind: found.content_kind)
+  end
+
+  def chosen_items(value)
+    return unless value.is_a?(Array) && value.size.between?(1, WebPreview::WorkCollection::MAX_ITEMS)
+    return unless value.all? { |item| item.is_a?(String) && item.match?(WebPreview::BookPage::WORK_ID) }
+
+    value.uniq
+  end
+
+  def collection_metadata(page, found)
+    identity = found.identity
+    page.metadata.slice(:title, :author, :cover_url).merge(title: page.metadata[:title].presence || identity.title, content_kind: found.content_kind, series: identity.title,
+      request_scope: "collection", collection_source: identity.source, collection_id: identity.id, collection_title: identity.title)
+  end
+
   def book_representation(page)
     page.representation.merge(request_options: request_options(page).representation)
   end
 
   def book_page
-    work_id = WebPreview::BookPage.work_id(params[:source], params[:source_id])
-    raise ActiveRecord::RecordNotFound unless work_id
+    WebPreview::BookPage.new(user: Current.user, work_id: book_work_id, links: book_details[:links], details: book_details, publication: ->(book) { publication_summary(book) })
+  end
 
-    details = WebPreview::BookHandoff.fetch(user: Current.user, token: params[:metadata], work_id: work_id)
-    WebPreview::BookPage.new(user: Current.user, work_id: work_id, links: details[:links], details: details, publication: ->(book) { publication_summary(book) })
+  def book_details
+    @book_details ||= WebPreview::BookHandoff.fetch(user: Current.user, token: params[:metadata], work_id: book_work_id)
+  end
+
+  def book_work_id
+    WebPreview::BookPage.work_id(params[:source], params[:source_id]) || raise(ActiveRecord::RecordNotFound)
   end
 
   def publication_summary(book)
