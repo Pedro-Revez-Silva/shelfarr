@@ -100,7 +100,7 @@ export type PublicationDetail = z.infer<typeof publicationDetailSchema>;
 export const libraryRetrySchema = z.object({
   account: identifier,
   retry: z.object({ outcome: z.enum(["queued", "recovery_pending", "active", "superseded"]), message: z.string().min(1) }),
-  management: libraryManagementSchema,
+  management: libraryManagementSchema.optional(),
 });
 export type LibraryRetryAnswer = z.infer<typeof libraryRetrySchema>;
 

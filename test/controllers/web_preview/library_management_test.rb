@@ -171,6 +171,25 @@ class WebPreview::LibraryManagementTest < ActionDispatch::IntegrationTest
     assert_equal failed_job.job_id, download.reload.post_processing_job_id
   end
 
+  test "a caller demoted after the retry was admitted is told the outcome without the book's location or issue" do
+    request, download = failed_post_processing
+    as(@admin)
+    job = PostProcessingJob.new(0)
+    demote_while_enqueuing = lambda do
+      @admin.update_column(:role, User.roles.fetch("user"))
+      true
+    end
+    PostProcessingJob.stub(:new, job) do
+      job.stub(:enqueue, demote_while_enqueuing) do
+        assert_equal({ "account" => @admin.id.to_s, "retry" => QUEUED }, retry_post_processing)
+      end
+    end
+    assert_response :success
+    assert_not_includes response.body, @root
+    assert_not request.reload.attention_needed?
+    assert_equal job.job_id, download.reload.post_processing_job_id
+  end
+
   test "a retry another administrator already started while this one waited says so and queues nothing" do
     request, download = failed_post_processing
     as(@admin)

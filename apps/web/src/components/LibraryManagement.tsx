@@ -15,7 +15,7 @@ export function LibraryFileManagement({ publicationId, management, retry }: { pu
         <h3>Location on disk</h3>
         <code className="file-path">{management.file_location}</code>
       </div>
-      {management.attention ? <PostProcessingAttention publicationId={publicationId} attention={management.attention} retry={retry} /> : null}
+      {management.attention && !(retry.isSuccess && retry.variables === publicationId) ? <PostProcessingAttention publicationId={publicationId} attention={management.attention} retry={retry} /> : null}
       <RetryOutcome publicationId={publicationId} retry={retry} />
     </div>
   );

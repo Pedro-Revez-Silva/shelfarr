@@ -134,6 +134,36 @@ describe("library file location and post-processing retry on the details page", 
     expect(screen.getByText("Saved. Your saved place is kept.")).toBeTruthy();
   });
 
+  test("an older reading of the book arriving after a confirmed retry does not offer the retry again", async () => {
+    const saved = deferred<{ body: unknown }>();
+    const server = adminServer(() => detail({ management: retryable() }))
+      .on("PUT", /\/library\/7\/reading_status$/, () => saved.promise)
+      .on("POST", /retry_post_processing$/, () => ({ body: { account: ACCOUNT, retry: { outcome: "queued", message: QUEUED }, management: management() } }));
+    renderApp({ server, url: "/sub/preview/library/7" });
+    const user = userEvent.setup();
+    await user.selectOptions(await screen.findByLabelText("Reading status"), "finished");
+    await user.click(screen.getByRole("button", { name: "Save status" }));
+    await user.click(screen.getByRole("button", { name: "Retry post-processing" }));
+    await waitFor(() => expect(within(files()).getByRole("status").textContent).toBe(QUEUED));
+    saved.resolve({ body: { account: ACCOUNT, publication: detail({ reading_status: "finished", management: retryable() }) } });
+    await screen.findByText("Saved. Your saved place is kept.");
+    expect(screen.queryByRole("button", { name: "Retry post-processing" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Needs attention" })).toBeNull();
+    expect(within(files()).getByRole("status").textContent).toBe(QUEUED);
+  });
+
+  test("an answer without the management block re-reads the book as the account now sees it", async () => {
+    let current = detail({ management: retryable() });
+    const server = adminServer(() => current).on("POST", /retry_post_processing$/, () => {
+      current = detail();
+      return { body: { account: ACCOUNT, retry: { outcome: "queued", message: QUEUED } } };
+    });
+    renderApp({ server, url: "/sub/preview/library/7" });
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Retry post-processing" }));
+    await waitFor(() => expect(screen.queryByText(LOCATION)).toBeNull());
+    expect(detailReads(server)).toHaveLength(2);
+  });
+
   test("each outcome the server reports is shown as it said it", async () => {
     const outcomes = [
       ["recovery_pending", "The retry could not be queued now. Shelfarr kept its recovery claim and will retry by itself."],
