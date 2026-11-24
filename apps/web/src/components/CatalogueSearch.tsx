@@ -227,7 +227,7 @@ function Result({ item, query, kind, options, current }: { item: CatalogueItem; 
 }
 
 function ResultRequest({ item, query, kind, options, current }: { item: CatalogueItem; query: string; kind: CatalogueKind; options: RequestOptions; current: boolean }) {
-  const request = useRequestBook({ source: item.book.source, id: item.book.id, metadata: item.book.metadata ?? undefined });
+  const request = useRequestBook({ source: item.book.source, id: item.book.id, metadata: item.book.metadata ?? undefined, contentKind: item.content_kind });
   const [pressed, setPressed] = useState<RequestFormat | null>(null);
   const [extras, setExtras] = useState(NO_EXTRAS);
   const done = useRef<HTMLParagraphElement>(null);

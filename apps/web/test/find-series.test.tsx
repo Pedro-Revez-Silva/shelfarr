@@ -103,7 +103,7 @@ describe("Find with comics", () => {
 
     await userEvent.click(within(comic).getByRole("button", { name: "Request comic of Saga - #1" }));
     await waitFor(() => expect(server.called("POST", /requests/)).toHaveLength(1));
-    expect(server.called("POST", /requests/)[0]).toMatchObject({ path: `/sub/preview/api/v1/books/comic_vine/4000-77/requests?metadata=${"c".repeat(32)}`, body: { book_type: "comicbook" } });
+    expect(server.called("POST", /requests/)[0]).toMatchObject({ path: `/sub/preview/api/v1/books/comic_vine/4000-77/requests?metadata=${"c".repeat(32)}&content_kind=graphic`, body: { book_type: "comicbook" } });
     expect((await within(comic).findByText(/^Comic requested\./)).textContent).toContain("Follow it on its page");
   });
 
