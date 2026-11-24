@@ -97,9 +97,9 @@ class OidcLinkFlow
     jar = ActionDispatch::Request.new(env).cookie_jar
     pending = jar.encrypted[SIGN_IN_COOKIE]
     if pending.is_a?(Hash)
-      jar.delete(SIGN_IN_COOKIE, **sign_in_cookie_options(env).slice(:path))
       raise StaleRequest, STALE_RETURN unless returned.is_a?(String) && ActiveSupport::SecurityUtils.secure_compare(pending["state"].to_s, OidcLinkAttempt.digest(returned))
 
+      jar.delete(SIGN_IN_COOKIE, **sign_in_cookie_options(env).slice(:path))
       session["omniauth.state"] = returned
       session["omniauth.nonce"] = pending["nonce"]
       env[SIGN_IN_ENV] = true

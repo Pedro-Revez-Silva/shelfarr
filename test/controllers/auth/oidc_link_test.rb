@@ -526,6 +526,21 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
     assert_equal @other.id, Session.order(:id).last.user_id
   end
 
+  test "an older ordinary return cannot clear a newer sign-in that is still at the provider" do
+    @other.update!(oidc_provider: "oidc", oidc_uid: "other-uid")
+    older = leave_for_provider(SIGN_IN)
+    older_session = cookie_snapshot.fetch("_shelfarr_session")
+    newer = leave_for_provider(SIGN_IN)
+
+    assert_nobody_signed_in_or_created { provider_answers(older, "other-uid") }
+    assert_match %r{\A/auth/failure\?message=csrf_detected}, response.location
+    cookies["_shelfarr_session"] = older_session
+
+    assert_difference("Session.count", 1) { provider_answers(newer, "other-uid") }
+    assert_redirected_to root_path
+    assert_equal @other.id, Session.order(:id).last.user_id
+  end
+
   test "a link return must come as a plain GET with a signed ID token, and never names its own nonce" do
     sign_in_as(@member)
     authorization = leave_from_warm_account(@member)
