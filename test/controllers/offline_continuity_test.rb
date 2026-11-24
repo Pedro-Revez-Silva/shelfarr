@@ -144,7 +144,7 @@ class OfflineContinuityTest < ActionDispatch::IntegrationTest
     post link_oidc_profile_path
     assert_response :success
     assert_empty continuity_cookies
-    authorization = leave_for_provider(css_select("form[method=post]").map { |form| form["action"] }.find { |path| path.start_with?("/auth/oidc?") })
+    authorization = leave_for_provider(css_select("form[method=post]").map { |form| form["action"] }.find { |path| path.start_with?("/auth/oidc/link?") })
     assert_empty continuity_cookies
     provider_answers(authorization, "linked-uid")
     assert_redirected_to profile_path

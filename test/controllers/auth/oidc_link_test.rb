@@ -66,6 +66,10 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
     assert_equal "http://www.example.com#{WARM_RETURN}", response.location
   end
 
+  def session_cookie_written?
+    Array(response.headers["Set-Cookie"]).join("\n").include?("_shelfarr_session=")
+  end
+
   def offline_markers
     Array(response.headers["Set-Cookie"]).flat_map { |header| header.split("\n") }.select { |line| line.start_with?("#{MARKER}=") }
   end
@@ -75,7 +79,7 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
   end
 
   def classic_request_phase
-    css_select("form[method=post]").map { |form| form["action"] }.find { |path| path.start_with?("/auth/oidc?") }
+    css_select("form[method=post]").map { |form| form["action"] }.find { |path| path.start_with?("/auth/oidc/link?") }
   end
 
   test "a member links from warm Account through the provider, returns there, and reads the result once without a new sign-in or offline marker" do
@@ -84,7 +88,7 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
     handoff = start_warm_link(@member)
     assert_match %r{\A/auth/oidc/link\?oidc_link=[A-Za-z0-9_-]{43}\z}, handoff
     authorization = leave_for_provider(provider_request_from(handoff))
-    assert_equal OidcLinkFlow::LEGACY_REFUSAL, session[:pending_oidc_link_user_id], "a rolled-back release refuses this return as an expired link"
+    assert_not session_cookie_written?, "a link request leaves the browser's session cookie alone"
     attempt = OidcLinkAttempt.sole
     assert_equal [ @member.id, login.id, "warm", "in_flight" ], attempt.values_at(:user_id, :session_id, :origin, :status)
     assert_equal OidcLinkAttempt.digest(authorization.fetch("state")), attempt.state_digest
@@ -110,7 +114,7 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_select "body.entry-app"
     assert_select "h1", "Opening Pocket ID"
-    assert_select "form[method=post][action='/auth/oidc?oidc_link=#{token_of(handoff)}'][data-oidc-redirect-target=form]"
+    assert_select "form[method=post][action=?][data-oidc-redirect-target=form]", "/auth/oidc/link?oidc_link=#{token_of(handoff)}"
     assert_equal "private, no-store", response.headers["Cache-Control"]
     assert_equal "strict-origin", response.headers["Referrer-Policy"]
 
@@ -207,12 +211,11 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
     link = leave_from_warm_account(@member)
     sign_in = leave_for_provider(SIGN_IN)
     assert_nobody_signed_in_or_created { provider_answers(link, "member-uid") }
-    assert_match %r{/auth/failure\?message=csrf_detected}, response.location
-    assert_nil @member.reload.oidc_uid
+    assert_returned_to_warm_account
+    assert_equal "member-uid", @member.reload.oidc_uid
     assert_difference("Session.count", 1) { provider_answers(sign_in, "other-uid") }
     assert_redirected_to root_path
     assert_equal @other.id, Session.order(:id).last.user_id
-    assert_nil @member.reload.oidc_uid
   end
 
   test "a sign-in request that fails its own checks cannot turn a link that is out at the provider into a sign-in" do
@@ -238,12 +241,11 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
     stale_handoff = provider_request_from(start_warm_link(@member))
     newer = leave_from_warm_account(@member)
     assert_nobody_signed_in_or_created { provider_answers(older, "older-uid") }
-    assert_match %r{/auth/failure\?message=csrf_detected}, response.location
-    follow_redirect!
     assert_returned_to_warm_account
     assert_match(/expired or was already used/, warm_outcome(@member).fetch("message"))
     post stale_handoff
-    assert_match %r{/auth/failure\?message=stale_link}, response.location
+    assert_match %r{\A/auth/oidc/link/result\?oidc_link_result=}, response.location
+    assert_not session_cookie_written?
     assert_nil @member.reload.oidc_uid
     assert_nobody_signed_in_or_created { provider_answers(newer, "newer-uid") }
     assert_returned_to_warm_account
@@ -263,7 +265,8 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
     authorization = leave_from_warm_account(@member)
     get "/auth/oidc/callback", params: { error: "access_denied", state: authorization.fetch("state") }
     own_redirect = response.location
-    assert_match(/oidc_link_failure=/, own_redirect)
+    assert_match %r{\A/auth/oidc/link/result\?oidc_link_result=}, own_redirect
+    assert_not session_cookie_written?
 
     get "/auth/failure", params: { message: "access_denied" }
     assert_redirected_to new_session_path
@@ -271,7 +274,8 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
     assert_returned_to_warm_account
     assert_equal "Linking Pocket ID was cancelled. Nothing was changed.", warm_outcome(@member).fetch("message")
     get own_redirect
-    assert_redirected_to new_session_path
+    assert_redirected_to WARM_RETURN
+    assert_nil warm_outcome(@member)
   end
 
   test "a link is written under the account's row lock, so a link that commits first wins" do
@@ -293,7 +297,7 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
     request_phase = provider_request_from(start_warm_link(@member))
     first = leave_for_provider(request_phase)
     post request_phase
-    assert_match %r{/auth/failure\?message=stale_link}, response.location
+    assert_match %r{\A/auth/oidc/link/result\?oidc_link_result=}, response.location
     follow_redirect!
     assert_returned_to_warm_account
     assert_equal "That Pocket ID link has expired or was already used. Nothing was changed; start linking again.", warm_outcome(@member).fetch("message")
@@ -301,13 +305,16 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
     assert_returned_to_warm_account
     assert_equal "first-uid", @member.reload.oidc_uid
     assert_nobody_signed_in_or_created { provider_answers(first, "first-uid") }
-    assert_match %r{/auth/failure\?message=csrf_detected}, response.location
+    assert_returned_to_warm_account
+    assert_match(/expired or was already used/, warm_outcome(@member).fetch("message"))
     @member.update!(oidc_provider: nil, oidc_uid: nil)
 
     start_warm_link(@member)
-    post "/auth/oidc?oidc_link=forged"
-    assert_match %r{/auth/failure\?message=stale_link}, response.location
-    assert_no_match(/oidc_link_failure/, response.location)
+    [ "/auth/oidc/link?oidc_link=forged", "/auth/oidc?oidc_link=forged" ].each do |forged|
+      post forged
+      assert_match %r{\A/auth/failure\?message=stale_link}, response.location
+      assert_not session_cookie_written?
+    end
 
     expiring = leave_from_warm_account(@member)
     travel OidcLinkAttempt::TTL + 1.second do
@@ -365,11 +372,16 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
     fresh_form = css_select("form[method=post]").map { |form| form["action"] }.find { |path| path.start_with?("/auth/oidc") }
     assert_equal SIGN_IN, fresh_form
     fresh = leave_for_provider(fresh_form)
-    change_cookie_session { |data| assert_not data.key?("pending_oidc_link_user_id") }
+    change_cookie_session { |data| assert_equal @member.id, data["pending_oidc_link_user_id"] }
     assert_difference("Session.count", 1) { provider_answers(fresh, "member-uid") }
     assert_redirected_to root_path
     assert_equal "Signed in via Pocket ID", flash[:notice]
     assert_equal @member.id, Session.order(:id).last.user_id
+
+    assert_nobody_signed_in_or_created do
+      post "/auth/oidc"
+      assert_match %r{\A/auth/failure\?message=stale_link}, response.location
+    end
   end
 
   test "an older hand-off still being sent when a newer link reaches the provider publishes nothing and leaves the newer link usable" do
@@ -388,11 +400,41 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
       post older_request, headers: { "Cookie" => older_cookie }
     end
 
-    assert_match %r{\A/auth/failure\?message=stale_link}, response.location
-    assert_not Array(response.headers["Set-Cookie"]).join("\n").include?("_shelfarr_session="), "the delayed request must not publish its older session"
+    assert_match %r{\A/auth/oidc/link/result\?oidc_link_result=}, response.location
+    assert_not session_cookie_written?, "the delayed request must not publish its older session"
     assert_nobody_signed_in_or_created { provider_answers(newer, "newer-uid") }
     assert_returned_to_warm_account
     assert_equal "newer-uid", @member.reload.oidc_uid
+  end
+
+  test "a late older link return carrying its older cookie publishes nothing and leaves the newest authorization usable" do
+    @other.update!(oidc_provider: "oidc", oidc_uid: "other-uid")
+    sign_in_as(@member)
+    older = leave_from_warm_account(@member)
+    get WARM_RETURN.delete_suffix("#single-sign-on")
+    older_cookie = request.env["HTTP_COOKIE"]
+    newer = leave_from_warm_account(@member)
+
+    assert_nobody_signed_in_or_created { provider_answers(older, "older-uid", follow: false, cookie: older_cookie) }
+    assert_not session_cookie_written?, "a link return must not publish its older session"
+    follow_redirect!
+    assert_returned_to_warm_account
+    assert_match(/expired or was already used/, warm_outcome(@member).fetch("message"))
+    assert_nobody_signed_in_or_created { provider_answers(newer, "newer-uid") }
+    assert_returned_to_warm_account
+    assert_equal "newer-uid", @member.reload.oidc_uid
+
+    @member.update!(oidc_provider: nil, oidc_uid: nil)
+    link = leave_from_warm_account(@member)
+    get WARM_RETURN.delete_suffix("#single-sign-on")
+    before_sign_in = request.env["HTTP_COOKIE"]
+    sign_in = leave_for_provider(SIGN_IN)
+    provider_answers(link, "member-uid", follow: false, cookie: before_sign_in)
+    assert_not session_cookie_written?, "a link return must not publish its older session"
+    assert_equal "member-uid", @member.reload.oidc_uid
+    assert_difference("Session.count", 1) { provider_answers(sign_in, "other-uid") }
+    assert_redirected_to root_path
+    assert_equal @other.id, Session.order(:id).last.user_id
   end
 
   test "a duplicate return cannot replace the cancellation its first redirect will show" do
@@ -401,7 +443,7 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
     get "/auth/oidc/callback", params: { error: "access_denied", state: authorization.fetch("state") }
     cancellation = response.location
     get "/auth/oidc/callback", params: { error: "access_denied", state: authorization.fetch("state") }
-    assert_no_match(/oidc_link_failure/, response.location)
+    assert_no_match(/oidc_link_result/, response.location)
 
     get cancellation
     assert_returned_to_warm_account
@@ -415,7 +457,8 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
     SettingsService.stub(:oidc_configured?, -> { raise ActiveRecord::ConnectionTimeoutError, "busy" }) do
       assert_nobody_signed_in_or_created { provider_answers(authorization, "brand-new-uid") }
     end
-    assert_match %r{/auth/failure\?}, response.location
+    assert_returned_to_warm_account
+    assert_equal "Pocket ID did not link your account (busy). Nothing was changed.", warm_outcome(@member).fetch("message")
     assert_nobody_signed_in_or_created { provider_answers(authorization, "brand-new-uid") }
     assert_returned_to_warm_account
     assert_match(/expired or was already used/, warm_outcome(@member).fetch("message"))
@@ -425,9 +468,12 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
     OidcLinkAttempt.stub(:by_state, ->(_) { raise ActiveRecord::ConnectionTimeoutError, "busy" }) do
       assert_nobody_signed_in_or_created { provider_answers(authorization, "brand-new-uid") }
     end
-    assert_redirected_to new_session_path
+    assert_match %r{\A/auth/failure\?message=busy}, response.location
+    assert_not session_cookie_written?
     assert_nobody_signed_in_or_created { provider_answers(authorization, "brand-new-uid") }
-    assert_nil @member.reload.oidc_uid
+    assert_returned_to_warm_account
+    assert_equal "brand-new-uid", @member.reload.oidc_uid
+    @member.update!(oidc_provider: nil, oidc_uid: nil)
 
     authorization = leave_from_warm_account(@member)
     SettingsService.stub(:oidc_configured?, -> { raise ActiveRecord::ConnectionTimeoutError, "busy" }) do
@@ -435,7 +481,7 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
         assert_nobody_signed_in_or_created { provider_answers(authorization, "brand-new-uid") }
       end
     end
-    assert_no_match(/oidc_link_failure/, response.location)
+    assert_no_match(/oidc_link_result/, response.location)
     assert_nobody_signed_in_or_created { provider_answers(authorization, "brand-new-uid") }
     assert_returned_to_warm_account
     assert_equal "brand-new-uid", @member.reload.oidc_uid

@@ -174,7 +174,7 @@ class Auth::OmniauthCallbacksControllerTest < ActionDispatch::IntegrationTest
 
   def leave_from_classic_link_page
     post link_oidc_profile_path
-    leave_for_provider(css_select("form[method=post]").map { |form| form["action"] }.find { |path| path.start_with?("/auth/oidc?") })
+    leave_for_provider(css_select("form[method=post]").map { |form| form["action"] }.find { |path| path.start_with?("/auth/oidc/link?") })
   end
 
   test "OIDC callback links current signed-in user when link flow is pending" do

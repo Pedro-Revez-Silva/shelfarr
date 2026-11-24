@@ -6,6 +6,9 @@ class OidcLinkAttempt < ApplicationRecord
   ORIGINS = %w[warm classic].freeze
   STATUSES = %w[waiting in_flight claimed linked refused failed void].freeze
   PENDING = %w[waiting in_flight].freeze
+  STALE = "stale_link"
+
+  Completion = Data.define(:outcome, :receipt)
 
   belongs_to :user
 
@@ -44,6 +47,13 @@ class OidcLinkAttempt < ApplicationRecord
     find_by(state_digest: digest(state)) if state.is_a?(String)
   end
 
+  def self.take_receipt(marker)
+    return unless marker.is_a?(String)
+
+    attempt = find_by(receipt_digest: digest(marker))
+    attempt if attempt && where(id: attempt.id, receipt_digest: attempt.receipt_digest).update_all(receipt_digest: nil) == 1
+  end
+
   def warm?
     origin == "warm"
   end
@@ -60,20 +70,19 @@ class OidcLinkAttempt < ApplicationRecord
     status == "waiting" && started_by?(login) && !expired?
   end
 
-  def leave_for_provider!(state)
-    move!(from: "waiting", to: "in_flight", state_digest: self.class.digest(state))
+  def leave_for_provider!(state:, nonce:)
+    move!(from: "waiting", to: "in_flight", state_digest: self.class.digest(state), nonce: nonce)
   end
 
-  def refuse!(reason)
-    move!(from: "in_flight", to: "refused", reason: reason)
+  def conclude!(to:, reason:)
+    receipt = SecureRandom.urlsafe_base64(24)
+    receipt if move!(from: "in_flight", to: to, reason: reason, receipt_digest: self.class.digest(receipt))
   end
 
-  def fail!(reason)
-    move!(from: "in_flight", to: "failed", reason: reason)
-  end
-
-  def mark_failure!(marker, reason)
-    self.class.where(id: id, failure_digest: nil).update_all(failure_digest: self.class.digest(marker), reason: reason, updated_at: Time.current) == 1
+  def mark_stale!
+    receipt = SecureRandom.urlsafe_base64(24)
+    stamped = self.class.where(id: id, receipt_digest: nil).update_all(reason: STALE, receipt_digest: self.class.digest(receipt), updated_at: Time.current) == 1
+    receipt if stamped
   end
 
   def claim_and_link!(user, provider:, uid:)
@@ -81,7 +90,7 @@ class OidcLinkAttempt < ApplicationRecord
       if claim!
         link_claimed(user, provider: provider, uid: uid)
       else
-        :used
+        Completion.new(outcome: :used, receipt: nil)
       end
     end
   end
@@ -105,13 +114,16 @@ class OidcLinkAttempt < ApplicationRecord
   def link_claimed(user, provider:, uid:)
     user.lock!
     user.link_oidc_identity!(provider: provider, uid: uid)
-    update_columns(status: "linked")
-    :linked
+    finish_claim(:linked, "linked", nil)
   rescue User::OidcIdentityAlreadyLinkedError
-    update_columns(status: "refused", reason: "identity_taken")
-    :taken
+    finish_claim(:taken, "refused", "identity_taken")
   rescue User::OidcIdentityConflictError
-    update_columns(status: "refused", reason: "identity_conflict")
-    :conflict
+    finish_claim(:conflict, "refused", "identity_conflict")
+  end
+
+  def finish_claim(outcome, status, reason)
+    receipt = SecureRandom.urlsafe_base64(24)
+    update_columns(status: status, reason: reason, receipt_digest: self.class.digest(receipt), updated_at: Time.current)
+    Completion.new(outcome: outcome, receipt: receipt)
   end
 end

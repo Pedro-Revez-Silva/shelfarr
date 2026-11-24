@@ -36,7 +36,7 @@ module OidcProviderTestHelper
     Rack::Utils.parse_query(authorization.query)
   end
 
-  def provider_answers(authorization, subject, prefix: "", secret: CLIENT_SECRET)
+  def provider_answers(authorization, subject, prefix: "", secret: CLIENT_SECRET, follow: true, cookie: nil)
     token = JSON::JWT.new(
       iss: ISSUER, sub: subject, aud: CLIENT_ID,
       exp: 5.minutes.from_now.to_i, iat: Time.now.to_i, nonce: authorization.fetch("nonce")
@@ -48,13 +48,18 @@ module OidcProviderTestHelper
       headers: { "Content-Type" => "application/json" },
       body: { sub: subject, email: "#{subject}@example.test", name: "Provider Person" }.to_json
     )
-    get "#{prefix}/auth/oidc/callback", params: { code: "code-#{subject}", state: authorization.fetch("state") }
+    get "#{prefix}/auth/oidc/callback", params: { code: "code-#{subject}", state: authorization.fetch("state") }, headers: cookie ? { "Cookie" => cookie } : {}
+    follow_link_result if follow
   end
 
   def provider_cancels(authorization, prefix: "")
     get "#{prefix}/auth/oidc/callback", params: { error: "access_denied", state: authorization.fetch("state") }
-    assert_match %r{\A#{prefix}/auth/failure\?message=access_denied}, response.location
+    assert_match %r{\A#{prefix}/auth/(failure\?message=access_denied|oidc/link/result\?)}, response.location
     follow_redirect!
+  end
+
+  def follow_link_result
+    follow_redirect! if response.redirect? && response.location.to_s.include?("/auth/oidc/link/result")
   end
 
   def cookie_snapshot
@@ -78,6 +83,6 @@ module OidcProviderTestHelper
   def provider_request_from(handoff)
     get handoff
     assert_response :success
-    css_select("form[method=post]").map { |form| form["action"] }.find { |path| path.include?("/auth/oidc?") }
+    css_select("form[method=post]").map { |form| form["action"] }.find { |path| path.include?("/auth/oidc") }
   end
 end

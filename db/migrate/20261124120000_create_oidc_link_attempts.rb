@@ -6,7 +6,8 @@ class CreateOidcLinkAttempts < ActiveRecord::Migration[8.1]
       t.string :origin, null: false
       t.string :token_digest, null: false
       t.string :state_digest
-      t.string :failure_digest
+      t.string :nonce
+      t.string :receipt_digest
       t.string :provider_fingerprint, null: false
       t.string :status, null: false, default: "waiting"
       t.string :reason
@@ -15,7 +16,7 @@ class CreateOidcLinkAttempts < ActiveRecord::Migration[8.1]
     end
     add_index :oidc_link_attempts, :token_digest, unique: true
     add_index :oidc_link_attempts, :state_digest, unique: true
-    add_index :oidc_link_attempts, :failure_digest, unique: true
+    add_index :oidc_link_attempts, :receipt_digest, unique: true
     add_index :oidc_link_attempts, :expires_at
   end
 end

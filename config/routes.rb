@@ -8,6 +8,7 @@ Rails.application.routes.draw do
 
   get "auth/oidc/callback", to: "auth/omniauth_callbacks#oidc"
   get "auth/oidc/link", to: "auth/oidc_links#show", as: :oidc_link_handoff
+  get "auth/oidc/link/result", to: "auth/oidc_links#result", as: :oidc_link_result
   get "auth/failure", to: "auth/omniauth_callbacks#failure"
 
   root "dashboard#index"

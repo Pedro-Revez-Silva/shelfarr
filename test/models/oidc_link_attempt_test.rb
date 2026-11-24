@@ -16,7 +16,7 @@ class OidcLinkAttemptTest < ActiveSupport::TestCase
   def in_flight(state = "state")
     token = OidcLinkAttempt.start!(user: @member, login: @login, warm: true)
     attempt = OidcLinkAttempt.by_token(token)
-    assert attempt.leave_for_provider!(state)
+    assert attempt.leave_for_provider!(state: state, nonce: "nonce-#{state}")
     attempt
   end
 
@@ -35,38 +35,44 @@ class OidcLinkAttemptTest < ActiveSupport::TestCase
     assert_not_equal stored.provider_fingerprint, OidcLinkAttempt.provider_fingerprint
   end
 
-  test "an attempt moves to the provider once, and only a link out at the provider can fail, be refused or be claimed" do
+  test "an attempt moves to the provider once, and only a link out at the provider can end, each ending with one receipt" do
     token = OidcLinkAttempt.start!(user: @member, login: @login, warm: true)
     attempt = OidcLinkAttempt.by_token(token)
     assert attempt.waiting_for?(@login)
     assert_not attempt.waiting_for?(users(:two).sessions.create!)
-    assert_not attempt.refuse!("early")
-    assert attempt.leave_for_provider!("state")
-    assert_not attempt.leave_for_provider!("other")
-    assert_equal attempt, OidcLinkAttempt.by_state("state")
-    assert attempt.fail!("access_denied")
-    assert_not attempt.refuse!("late")
-    assert_equal :used, attempt.claim_and_link!(@member, provider: "oidc", uid: "uid")
+    assert_nil attempt.conclude!(to: "refused", reason: "early")
+    assert attempt.leave_for_provider!(state: "state", nonce: "nonce")
+    assert_not attempt.leave_for_provider!(state: "other", nonce: "other")
+    assert_equal [ attempt, "nonce" ], [ OidcLinkAttempt.by_state("state"), OidcLinkAttempt.by_state("state").nonce ]
+    receipt = attempt.conclude!(to: "failed", reason: "access_denied")
+    assert receipt
+    assert_nil attempt.conclude!(to: "refused", reason: "late")
+    assert_nil attempt.mark_stale!
+    assert_equal :used, attempt.claim_and_link!(@member, provider: "oidc", uid: "uid").outcome
     assert_nil @member.reload.oidc_uid
+    assert_equal [ "failed", "access_denied" ], OidcLinkAttempt.take_receipt(receipt).values_at(:status, :reason)
+    assert_nil OidcLinkAttempt.take_receipt(receipt)
+    stale = attempt.mark_stale!
+    assert_equal OidcLinkAttempt::STALE, OidcLinkAttempt.take_receipt(stale).reason
   end
 
   test "a claim links once, and a second claim of the same attempt is refused" do
     attempt = in_flight
-    assert_equal :linked, attempt.claim_and_link!(@member, provider: "oidc", uid: "uid")
-    assert_equal :used, OidcLinkAttempt.find(attempt.id).claim_and_link!(@member, provider: "oidc", uid: "other-uid")
+    assert_equal :linked, attempt.claim_and_link!(@member, provider: "oidc", uid: "uid").outcome
+    assert_equal :used, OidcLinkAttempt.find(attempt.id).claim_and_link!(@member, provider: "oidc", uid: "other-uid").outcome
     assert_equal [ "linked", "uid" ], [ attempt.reload.status, @member.reload.oidc_uid ]
   end
 
   test "a claim made after its Shelfarr session ended or after its deadline links nothing" do
     attempt = in_flight("signed-out")
     @login.destroy!
-    assert_equal :used, attempt.claim_and_link!(@member, provider: "oidc", uid: "uid")
+    assert_equal :used, attempt.claim_and_link!(@member, provider: "oidc", uid: "uid").outcome
     assert_nil @member.reload.oidc_uid
 
     @login = @member.sessions.create!
     attempt = in_flight("late")
     travel OidcLinkAttempt::TTL + 1.second do
-      assert_equal :used, attempt.claim_and_link!(@member, provider: "oidc", uid: "uid")
+      assert_equal :used, attempt.claim_and_link!(@member, provider: "oidc", uid: "uid").outcome
     end
     assert_nil @member.reload.oidc_uid
   end
@@ -81,7 +87,7 @@ class OidcLinkAttemptTest < ActiveSupport::TestCase
 
     OidcLinkFlow.new({}).unlink!(@member)
     assert_equal [ nil, "void" ], [ @member.reload.oidc_uid, attempt.reload.status ]
-    assert_equal :used, attempt.claim_and_link!(@member, provider: "oidc", uid: "second")
+    assert_equal :used, attempt.claim_and_link!(@member, provider: "oidc", uid: "second").outcome
     assert_nil @member.reload.oidc_uid
   end
 
@@ -93,7 +99,7 @@ class OidcLinkAttemptTest < ActiveSupport::TestCase
     results = copies.each_with_index.map do |copy, index|
       Thread.new do
         gate.pop
-        copy.claim_and_link!(users[index], provider: "oidc", uid: "uid-#{index}")
+        copy.claim_and_link!(users[index], provider: "oidc", uid: "uid-#{index}").outcome
       end
     end
     2.times { gate << true }
@@ -105,12 +111,12 @@ class OidcLinkAttemptTest < ActiveSupport::TestCase
   test "an identity held by someone else, or an account already linked differently, refuses the claim and keeps it used" do
     users(:two).update!(oidc_provider: "oidc", oidc_uid: "taken")
     attempt = in_flight("one")
-    assert_equal :taken, attempt.claim_and_link!(@member, provider: "oidc", uid: "taken")
+    assert_equal :taken, attempt.claim_and_link!(@member, provider: "oidc", uid: "taken").outcome
     assert_equal [ "refused", "identity_taken" ], attempt.reload.values_at(:status, :reason)
 
     @member.update!(oidc_provider: "oidc", oidc_uid: "mine")
     attempt = in_flight("two")
-    assert_equal :conflict, attempt.claim_and_link!(@member, provider: "oidc", uid: "different")
+    assert_equal :conflict, attempt.claim_and_link!(@member, provider: "oidc", uid: "different").outcome
     assert_equal "mine", @member.reload.oidc_uid
   end
 

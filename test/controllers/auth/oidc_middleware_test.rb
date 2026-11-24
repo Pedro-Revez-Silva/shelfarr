@@ -57,7 +57,7 @@ class Auth::OidcMiddlewareTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_equal "strict-origin", response.headers["Referrer-Policy"]
     action = css_select("form[method=post]").sole["action"]
-    assert_match %r{\A/books/auth/oidc\?oidc_link=[A-Za-z0-9_-]{43}\z}, action
+    assert_match %r{\A/books/auth/oidc/link\?oidc_link=[A-Za-z0-9_-]{43}\z}, action
     post action
     assert_response :redirect
     authorization = URI.parse(response.location)
@@ -77,6 +77,8 @@ class Auth::OidcMiddlewareTest < ActionDispatch::IntegrationTest
 
       assert_no_difference([ "User.count", "Session.count" ]) do
         get "/books/auth/oidc/callback", params: { code: "link-code", state: params.fetch("state") }
+        assert_match %r{\A/books/auth/oidc/link/result\?oidc_link_result=}, URI.parse(response.location).request_uri
+        follow_redirect!
       end
       assert_response :see_other
       assert_equal "http://www.example.com/books/preview/account/security#single-sign-on", response.location
@@ -85,9 +87,11 @@ class Auth::OidcMiddlewareTest < ActionDispatch::IntegrationTest
       member.update!(oidc_provider: nil, oidc_uid: nil)
       assert_no_difference([ "User.count", "Session.count" ]) do
         get "/books/auth/oidc/callback", params: { code: "link-code", state: params.fetch("state") }
-        assert_match %r{\A/books/auth/failure\?message=csrf_detected}, response.location
         follow_redirect!
       end
+      assert_equal "http://www.example.com/books/preview/account/security#single-sign-on", response.location
+      get "/books/preview/api/v1/account/oidc/outcome", headers: account_headers(member)
+      assert_equal "That SSO link has expired or was already used. Nothing was changed; start linking again.", response.parsed_body.dig("outcome", "message")
       assert_nil member.reload.oidc_uid
     end
   end
@@ -98,7 +102,7 @@ class Auth::OidcMiddlewareTest < ActionDispatch::IntegrationTest
       sign_in_as(member)
       params = leave_for_provider_from_warm_account(member)
       get "/books/auth/oidc/callback", params: { error: "access_denied", state: params.fetch("state") }
-      assert_match %r{\A/books/auth/failure\?message=access_denied}, response.location
+      assert_match %r{\A/books/auth/oidc/link/result\?oidc_link_result=}, response.location
       follow_redirect!
       assert_equal "http://www.example.com/books/preview/account/security#single-sign-on", response.location
       get "/books/preview/api/v1/account/oidc/outcome", headers: account_headers(member)

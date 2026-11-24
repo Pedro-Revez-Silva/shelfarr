@@ -564,10 +564,11 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_120000) do
   create_table "oidc_link_attempts", force: :cascade do |t|
     t.datetime "created_at", null: false
     t.datetime "expires_at", null: false
-    t.string "failure_digest"
+    t.string "nonce"
     t.string "origin", null: false
     t.string "provider_fingerprint", null: false
     t.string "reason"
+    t.string "receipt_digest"
     t.integer "session_id", null: false
     t.string "state_digest"
     t.string "status", default: "waiting", null: false
@@ -575,7 +576,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_24_120000) do
     t.datetime "updated_at", null: false
     t.integer "user_id", null: false
     t.index ["expires_at"], name: "index_oidc_link_attempts_on_expires_at"
-    t.index ["failure_digest"], name: "index_oidc_link_attempts_on_failure_digest", unique: true
+    t.index ["receipt_digest"], name: "index_oidc_link_attempts_on_receipt_digest", unique: true
     t.index ["state_digest"], name: "index_oidc_link_attempts_on_state_digest", unique: true
     t.index ["token_digest"], name: "index_oidc_link_attempts_on_token_digest", unique: true
     t.index ["user_id"], name: "index_oidc_link_attempts_on_user_id"
