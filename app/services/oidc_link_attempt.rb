@@ -7,6 +7,8 @@ class OidcLinkAttempt
   OUTCOME_KEY = "oidc_link_outcome"
   LEGACY_KEY = "pending_oidc_link_user_id"
   PARAM = "oidc_link"
+  FAILURE_PARAM = "oidc_link_failure"
+  STALE_RETURN = "csrf_detected"
   WARM_ORIGIN = "warm"
   CLASSIC_ORIGIN = "classic"
   ID = /\A(?:warm|classic)-[A-Za-z0-9_-]{43}\z/
@@ -14,6 +16,8 @@ class OidcLinkAttempt
   TTL = 10.minutes
   OUTCOME_TTL = 10.minutes
   MESSAGE_LIMIT = 300
+
+  StaleReturn = Class.new(StandardError)
 
   Verdict = Data.define(:status, :warm, :reason) do
     def linkable?
@@ -40,9 +44,16 @@ class OidcLinkAttempt
     state
   end
 
-  def self.note_failure(env)
+  def self.protect_flight(env)
+    new(env["rack.session"]).protect_flight(Rack::Request.new(env).GET["state"])
+  end
+
+  def self.failure_response(env)
     request = Rack::Request.new(env)
-    new(env["rack.session"]).note_failure(state: request.GET["state"], claimed: request.GET[PARAM], reason: env["omniauth.error.type"])
+    marker = new(env["rack.session"]).note_failure(state: request.GET["state"], claimed: request.GET[PARAM], reason: env["omniauth.error.type"])
+    status, headers, body = OmniAuth::FailureEndpoint.new(env).redirect_to_failure
+    headers["Location"] = "#{headers["Location"]}&#{FAILURE_PARAM}=#{marker}" if marker
+    [ status, headers, body ]
   end
 
   def initialize(session)
@@ -50,7 +61,7 @@ class OidcLinkAttempt
   end
 
   def start(user:, login:, warm:)
-    @session.delete(LEGACY_KEY)
+    void_flight
     id = "#{warm ? WARM_ORIGIN : CLASSIC_ORIGIN}-#{SecureRandom.urlsafe_base64(32)}"
     @session[ATTEMPT_KEY] = {
       "id" => id,
@@ -81,6 +92,11 @@ class OidcLinkAttempt
     @session[FLIGHT_KEY] = flight.merge("state" => digest(state))
   end
 
+  def protect_flight(state)
+    flight = @session[FLIGHT_KEY]
+    raise StaleReturn, STALE_RETURN if flight.is_a?(Hash) && !same_state?(flight, state)
+  end
+
   def land(state)
     flight = @session[FLIGHT_KEY]
     if same_state?(flight, state)
@@ -98,20 +114,26 @@ class OidcLinkAttempt
     elsif state.nil? && @session[ATTEMPT_KEY].is_a?(Hash) && claims?(@session[ATTEMPT_KEY], claimed)
       @session.delete(ATTEMPT_KEY)
     end
-    @session[FAILURE_KEY] = failed.merge("reason" => reason.to_s.match?(REASON) ? reason.to_s : "unknown_error") if failed
+    return unless failed
+
+    marker = SecureRandom.urlsafe_base64(24)
+    @session[FAILURE_KEY] = failed.merge("marker" => digest(marker), "reason" => reason.to_s.match?(REASON) ? reason.to_s : "unknown_error")
+    marker
   end
 
-  def take_failure
-    failed = @session.delete(FAILURE_KEY)
-    return unless failed.is_a?(Hash) && started_by?(failed, yield)
+  def take_failure(marker)
+    failed = @session[FAILURE_KEY]
+    return unless failed.is_a?(Hash) && marker.is_a?(String) && ActiveSupport::SecurityUtils.secure_compare(failed["marker"].to_s, digest(marker))
+
+    @session.delete(FAILURE_KEY)
+    return unless started_by?(failed, yield)
 
     Verdict.new(status: :failed, warm: self.class.warm?(failed["id"]), reason: failed["reason"])
   end
 
   def forget
     @session.delete(ATTEMPT_KEY)
-    @session.delete(LEGACY_KEY)
-    @session[FLIGHT_KEY] = @session[FLIGHT_KEY].merge("void" => true) if @session[FLIGHT_KEY].is_a?(Hash)
+    void_flight
   end
 
   def remember_outcome(user, tone, message)
@@ -127,6 +149,10 @@ class OidcLinkAttempt
   end
 
   private
+
+  def void_flight
+    @session[FLIGHT_KEY] = @session[FLIGHT_KEY].merge("void" => true) if @session[FLIGHT_KEY].is_a?(Hash)
+  end
 
   def digest(state)
     Digest::SHA256.hexdigest(state.to_s)

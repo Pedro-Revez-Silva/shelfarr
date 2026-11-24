@@ -38,7 +38,7 @@ module Auth
     def failure
       message = params[:message] || "Unknown error"
       Rails.logger.warn "[OIDC] Authentication failed: #{message}"
-      failed = link_attempts.take_failure { resume_session }
+      failed = link_attempts.take_failure(params[OidcLinkAttempt::FAILURE_PARAM]) { resume_session }
       return return_from_failed_link(failed) if failed
 
       redirect_to oidc_failure_redirect_path, alert: "SSO authentication failed: #{message}"
@@ -55,7 +55,7 @@ module Auth
       return finish_oidc_link(verdict, :alert, "#{provider_name} did not send an identity. Nothing was changed.") unless auth_hash
 
       user = Current.user
-      user.link_oidc_identity!(provider: auth_hash["provider"], uid: auth_hash["uid"])
+      user.with_lock { user.link_oidc_identity!(provider: auth_hash["provider"], uid: auth_hash["uid"]) }
 
       ActivityTracker.track("user.oidc_linked", user: user)
       log_security_event("oidc_link.success", user)

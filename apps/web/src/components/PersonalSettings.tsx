@@ -350,12 +350,17 @@ export function SingleSignOnCard({ settings }: { settings: AccountSettings }) {
   const section = useRef<HTMLElement>(null);
   const hash = useLocation({ select: (location) => location.hash });
   const returned = hash === "single-sign-on";
-  const { said, say } = useSay();
-  const sayRef = useRef(say);
-  sayRef.current = say;
+  const { said, say: announce } = useSay();
+  const spokeHere = useRef(false);
+  const say: Say = (tone, text) => {
+    spokeHere.current = true;
+    announce(tone, text);
+  };
+  const announceRef = useRef(announce);
+  announceRef.current = announce;
   const outcome = useSingleSignOnOutcome(returned).data ?? null;
   useEffect(() => {
-    if (outcome) sayRef.current(outcome.tone, outcome.message);
+    if (outcome && !spokeHere.current) announceRef.current(outcome.tone, outcome.message);
   }, [outcome]);
   const shown = oidc.configured || outcome !== null || said !== null;
   useEffect(() => {

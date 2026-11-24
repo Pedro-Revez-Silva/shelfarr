@@ -73,26 +73,42 @@ class OidcLinkAttemptTest < ActiveSupport::TestCase
     @attempts.leave_for_provider(nil, "new-state")
     assert_equal [ :expired, false ], land("new-state")
     assert_empty @session
+
+    @session[OidcLinkAttempt::LEGACY_KEY] = @member.id
+    @attempts.start(user: @member, login: @login, warm: true)
+    @attempts.forget
+    assert_equal [ :expired, false ], land("old-state")
+  end
+
+  test "starting a link voids one that is still out at the provider, and only a different state is a stale return" do
+    older = @attempts.start(user: @member, login: @login, warm: true)
+    @attempts.leave_for_provider(older, "older-state")
+    @attempts.protect_flight("older-state")
+    @attempts.start(user: @member, login: @login, warm: true)
+    assert_raises(OidcLinkAttempt::StaleReturn) { @attempts.protect_flight("other-state") }
+    assert_equal [ :expired, true ], land("older-state")
+    @attempts.protect_flight("anything")
   end
 
   test "a provider failure is kept only for the link it belongs to and read once by its own sign-in" do
     id = @attempts.start(user: @member, login: @login, warm: true)
     @attempts.leave_for_provider(id, "state")
-    @attempts.note_failure(state: "other-state", claimed: nil, reason: :csrf_detected)
-    assert_nil @attempts.take_failure { @login }
-    @attempts.note_failure(state: "state", claimed: nil, reason: "<b>")
-    assert_nil @attempts.take_failure { users(:two).sessions.create! }
+    assert_nil @attempts.note_failure(state: "other-state", claimed: nil, reason: :csrf_detected)
+    marker = @attempts.note_failure(state: "state", claimed: nil, reason: "<b>")
+    assert_nil @attempts.take_failure(marker) { users(:two).sessions.create! }
 
     id = @attempts.start(user: @member, login: @login, warm: true)
     @attempts.leave_for_provider(id, "state")
-    @attempts.note_failure(state: "state", claimed: nil, reason: :access_denied)
-    verdict = @attempts.take_failure { @login }
+    marker = @attempts.note_failure(state: "state", claimed: nil, reason: :access_denied)
+    assert_nil @attempts.take_failure(nil) { @login }
+    assert_nil @attempts.take_failure("other") { @login }
+    verdict = @attempts.take_failure(marker) { @login }
     assert_equal [ :failed, true, "access_denied" ], [ verdict.status, verdict.warm, verdict.reason ]
-    assert_nil @attempts.take_failure { @login }
+    assert_nil @attempts.take_failure(marker) { @login }
 
     id = @attempts.start(user: @member, login: @login, warm: false)
-    @attempts.note_failure(state: nil, claimed: id, reason: "<script>")
-    verdict = @attempts.take_failure { @login }
+    marker = @attempts.note_failure(state: nil, claimed: id, reason: "<script>")
+    verdict = @attempts.take_failure(marker) { @login }
     assert_equal [ :failed, false, "unknown_error" ], [ verdict.status, verdict.warm, verdict.reason ]
     assert_empty @session
   end

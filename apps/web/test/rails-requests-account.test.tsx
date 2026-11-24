@@ -947,6 +947,32 @@ describe("your account in the Rails preview", () => {
       expect(server.called("POST", /\/account\/oidc\/unlink$/)[0]!.body).toEqual({ current_password: "secret" });
     });
 
+    test("a slow return result that arrives after unlinking does not bring back the linked message", async () => {
+      let release: (value: { body: unknown }) => void = () => {};
+      const late = new Promise<{ body: unknown }>((resolve) => {
+        release = resolve;
+      });
+      const server = railsServer()
+        .on("GET", /\/api\/v1\/account$/, () => ({ body: { account: ACCOUNT, profile: profile({ oidc: { ...settings.oidc, linked: true, link_page: null } }) } }))
+        .on("GET", /\/api\/v1\/account\/oidc\/outcome$/, () => late)
+        .on("POST", /\/account\/oidc\/unlink$/, () => ({ body: { account: ACCOUNT, profile: profile({ oidc: { ...settings.oidc, linked: false } }) } }));
+      const { services } = renderApp({ server, url: "/sub/preview/account/security#single-sign-on" });
+      const card = await screen.findByRole("region", { name: "Single sign-on" });
+      const user = userEvent.setup();
+      await user.click(await within(card).findByRole("button", { name: "Unlink Pocket ID" }));
+      await user.type(within(card).getByLabelText("Your password"), "secret");
+      await user.click(within(card).getAllByRole("button", { name: "Unlink Pocket ID" }).at(-1)!);
+      expect(await within(card).findByText("Pocket ID is no longer linked to your account.")).toBeTruthy();
+      await act(async () => {
+        release({ body: { account: ACCOUNT, outcome: { tone: "success", message: "Pocket ID is now linked to your account." } } });
+        await late;
+      });
+      await waitFor(() => expect(services.queryClient.getQueryData([...services.keys.root, "single-sign-on-outcome"])).toEqual(expect.objectContaining({ tone: "success" })));
+      await act(async () => {});
+      expect(server.called("GET", /\/account\/oidc\/outcome$/)).toHaveLength(1);
+      expect(within(card).getByRole("status").textContent).toBe("Pocket ID is no longer linked to your account.");
+    });
+
     test("a refusal that arrives after single sign-on was turned off is still shown", async () => {
       const server = railsServer()
         .on("GET", /\/api\/v1\/account$/, () => ({ body: { account: ACCOUNT, profile: profile({ oidc: { configured: false, provider: null, linked: false, link_page: null, password_required: true } }) } }))

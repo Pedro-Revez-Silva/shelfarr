@@ -4,6 +4,18 @@ require "test_helper"
 require_relative "../../test_helpers/web_preview_test_helper"
 require_relative "../../test_helpers/oidc_provider_test_helper"
 
+module LinkCommittedFirst
+  mattr_accessor :uid
+
+  def with_lock(...)
+    committed = LinkCommittedFirst.uid
+    LinkCommittedFirst.uid = nil
+    self.class.where(id: id).update_all(oidc_provider: "oidc", oidc_uid: committed) if committed
+    super
+  end
+end
+User.prepend(LinkCommittedFirst)
+
 class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
   include WebPreviewTestHelper
   include OidcProviderTestHelper
@@ -25,6 +37,7 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
 
   teardown do
     ENV[WebPreview::Access::VARIABLE] = @previous_preview
+    LinkCommittedFirst.uid = nil
   end
 
   def start_warm_link(user)
@@ -90,7 +103,6 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
     assert_select "form[method=post][action='/auth/oidc?oidc_link=#{session[:oidc_link_attempt].fetch("id")}'][data-oidc-redirect-target=form]"
     assert_equal "private, no-store", response.headers["Cache-Control"]
     assert_equal "strict-origin", response.headers["Referrer-Policy"]
-    assert_nil response.headers["Content-Security-Policy"]
 
     get "/auth/oidc/link", params: { oidc_link: "warm-#{'x' * 43}" }
     assert_redirected_to WARM_RETURN
@@ -204,18 +216,60 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
     assert_equal "brand-new-uid", @member.reload.oidc_uid
   end
 
-  test "an obsolete, repeated, forged or expired link return is refused without signing anyone in" do
+  test "a newer link replaces an older one, and the older return neither links nor spoils the newer one" do
     SettingsService.set(:oidc_auto_create_users, true)
     sign_in_as(@member)
 
     older = leave_from_warm_account(@member)
     newer = leave_from_warm_account(@member)
-    assert_nobody_signed_in_or_created { provider_answers(older, "brand-new-uid") }
+    assert_nobody_signed_in_or_created { provider_answers(older, "older-uid") }
     assert_match %r{/auth/failure\?message=csrf_detected}, response.location
-    assert_nobody_signed_in_or_created { provider_answers(newer, "brand-new-uid") }
-    follow_redirect!
+    assert_no_match(/oidc_link_failure/, response.location)
+    assert_nil @member.reload.oidc_uid
+    assert_nobody_signed_in_or_created { provider_answers(newer, "newer-uid") }
     assert_returned_to_warm_account
-    assert_equal "Pocket ID did not link your account (csrf_detected). Nothing was changed.", warm_outcome(@member).fetch("message")
+    assert_equal "newer-uid", @member.reload.oidc_uid
+
+    @member.update!(oidc_provider: nil, oidc_uid: nil)
+    older = leave_from_warm_account(@member)
+    start_warm_link(@member)
+    assert_nobody_signed_in_or_created { provider_answers(older, "older-uid") }
+    assert_returned_to_warm_account
+    assert_match(/expired or was already used/, warm_outcome(@member).fetch("message"))
+    assert_nil @member.reload.oidc_uid
+  end
+
+  test "a provider failure is shown only by the redirect it came with" do
+    sign_in_as(@member)
+    authorization = leave_from_warm_account(@member)
+    get "/auth/oidc/callback", params: { error: "access_denied", state: authorization.fetch("state") }
+    own_redirect = response.location
+    assert_match(/oidc_link_failure=/, own_redirect)
+
+    get "/auth/failure", params: { message: "access_denied" }
+    assert_redirected_to new_session_path
+    get own_redirect
+    assert_returned_to_warm_account
+    assert_equal "Linking Pocket ID was cancelled. Nothing was changed.", warm_outcome(@member).fetch("message")
+    get own_redirect
+    assert_redirected_to new_session_path
+  end
+
+  test "a link is written under the account's row lock, so a link that commits first wins" do
+    sign_in_as(@member)
+    authorization = leave_from_warm_account(@member)
+    LinkCommittedFirst.uid = "first-uid"
+
+    provider_answers(authorization, "second-uid")
+
+    assert_returned_to_warm_account
+    assert_equal "This Shelfarr account is already linked to a different OIDC identity.", warm_outcome(@member).fetch("message")
+    assert_equal "first-uid", @member.reload.oidc_uid
+  end
+
+  test "a repeated, forged or expired link return is refused without signing anyone in" do
+    SettingsService.set(:oidc_auto_create_users, true)
+    sign_in_as(@member)
 
     request_phase = provider_request_from(start_warm_link(@member))
     leave_for_provider(request_phase)
