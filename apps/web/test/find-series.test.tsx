@@ -122,6 +122,13 @@ describe("Find with comics", () => {
     await waitFor(() => expect(server.called("GET", /discover\?/).at(-1)?.path).toBe("/sub/preview/api/v1/discover?q=saga&kind=graphic"));
     expect((await screen.findByRole("link", { name: "Saga - #1" })).getAttribute("href")).toBe(`/sub/preview/books/comic_vine/4000-77?q=saga&kind=graphic&metadata=${"c".repeat(32)}`);
   });
+  test("an address with an unknown search kind searches everything", async () => {
+    const server = standardServer().on("GET", /\/api\/v1\/discover\?/, () => ({ body: answer }));
+    renderApp({ server, url: "/sub/preview/find?q=saga&kind=comics" });
+    await screen.findByRole("link", { name: "Saga - #1" });
+    expect(server.called("GET", /discover\?/).map((request) => request.path)).toEqual(["/sub/preview/api/v1/discover?q=saga&kind=all"]);
+    expect(within(screen.getByRole("group", { name: "Search for" })).getByRole("radio", { name: "Everything" })).toHaveProperty("checked", true);
+  });
 });
 
 describe("a series on the Book page", () => {
