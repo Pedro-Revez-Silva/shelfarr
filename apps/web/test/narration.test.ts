@@ -48,8 +48,12 @@ class FakeAudio extends EventTarget {
   defaultPlaybackRate = 1;
   src = "";
   stalled = false;
+  failing = false;
+  loads = 0;
   load() {
-    if (!this.stalled) queueMicrotask(() => this.deliver());
+    this.loads += 1;
+    if (this.failing) queueMicrotask(() => this.dispatchEvent(new Event("error")));
+    else if (!this.stalled) queueMicrotask(() => this.deliver());
   }
   deliver() {
     this.dispatchEvent(new Event("loadedmetadata"));
@@ -349,6 +353,58 @@ describe("read-along in the warm reader", () => {
     await session.toggle();
     await settle();
     expect(audio.currentTime).toBe(2);
+    session.close();
+  });
+
+  test("a place chosen while an earlier choice is still showing replaces it without waiting for the earlier narration", async () => {
+    const { audio, session } = setup();
+    audio.stalled = true;
+    let release: () => void = () => undefined;
+    const first = session.place(heardAt("c2", TWO, 4500, 0.5).locator, null, () => new Promise<void>((resolve) => (release = resolve)));
+    await settle();
+    const shown: string[] = [];
+    const second = session.place({ href: ONE, type: "application/xhtml+xml", locations: { cfi: "epubcfi(/6/2!/4/4/1:0)" } }, null, async () => void shown.push("second"));
+    release();
+    const stalled = new Promise((resolve) => setTimeout(() => resolve("still waiting"), 300));
+    expect(await Promise.race([second, stalled])).toBe(true);
+    expect(await first).toBe(false);
+    expect(shown).toEqual(["second"]);
+    expect(audio.loads).toBe(0);
+    session.close();
+  });
+
+  test("a chosen narration place whose audio fails to load stays chosen, and the next Play resumes from it", async () => {
+    const { audio, text, records, session } = setup();
+    session.readOn();
+    audio.failing = true;
+    expect(await session.place(heardAt("c2", TWO, 4500, 0.5).locator, null, async () => undefined)).toBe(false);
+    expect(records).toEqual([]);
+    audio.failing = false;
+    text.firstCue = 0;
+    await session.toggle();
+    await settle();
+    expect(audio.currentTime).toBe(0);
+    expect(audio.paused).toBe(false);
+    expect(records).toEqual([]);
+    audio.at(5.2);
+    audio.pause();
+    expect(records.map(([place]) => place)).toEqual([heardAt("c2", TWO, 5200, 0.5)]);
+    session.close();
+  });
+
+  test("going back while Play is still loading keeps the narration from starting after the places were saved", async () => {
+    const paired = new FakePaired();
+    const { audio, records, session } = setup({ source: "imported", paired: { id: "9", title: "Spoken", progress: null, session: paired } });
+    audio.stalled = true;
+    const play = session.toggle();
+    await settle();
+    await session.depart(4000);
+    audio.deliver();
+    await play;
+    await settle();
+    expect(audio.paused).toBe(true);
+    expect(records).toEqual([]);
+    expect(paired.records).toEqual([]);
     session.close();
   });
 

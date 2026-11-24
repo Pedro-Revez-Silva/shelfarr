@@ -182,22 +182,23 @@ export class NarrationSession implements NarrationHooks {
     this.unplaced = chosen;
     const run = (async () => {
       await this.placing;
-      if (this.closed || this.unplaced !== chosen) return false;
+      const current = () => !this.closed && this.unplaced === chosen;
+      if (!current()) return false;
       try {
         await chosen.show?.();
-        await this.narrate(chosen.locator, chosen.observedAt);
+        if (!current() || !(await this.narrate(chosen.locator, chosen.observedAt)) || !current()) return false;
       } catch {
         return false;
       }
-      if (this.unplaced === chosen) this.unplaced = null;
+      this.unplaced = null;
       return true;
     })();
     this.placing = run;
     return run;
   }
 
-  private async narrate(locator: Locator | null, observedAt: string | null): Promise<void> {
-    if (this.closed) return;
+  private async narrate(locator: Locator | null, observedAt: string | null): Promise<boolean> {
+    if (this.closed) return false;
     const place = locator ? readAlong.placeFromLocator(this.prepared, locator) : null;
     const paired = this.options.paired;
     const audiobook = paired?.progress;
@@ -211,11 +212,11 @@ export class NarrationSession implements NarrationHooks {
     }
     if (!place) {
       if (locator) this.readSinceHeard = true;
-      return;
+      return true;
     }
-    const prepared = await this.session.prepare(place.track, place.ms);
-    if (prepared === false || this.closed) return;
+    if ((await this.session.prepare(place.track, place.ms)) === false || this.closed) return false;
     this.readSinceHeard = !locator?.locations?.["readAlong"];
+    return true;
   }
 
   async useOffer(): Promise<void> {
@@ -224,7 +225,7 @@ export class NarrationSession implements NarrationHooks {
     this.update({ offer: false });
     if (!place || this.closed) return;
     await this.place(null, null, async () => {
-      await this.session.prepare(place.track, place.ms);
+      if ((await this.session.prepare(place.track, place.ms)) === false) throw new NarrationUnavailable("The audiobook's place couldn't be prepared.");
       this.readSinceHeard = false;
       this.update({ suspended: false });
       await this.options.text.follow(readAlong.hrefOf(this.prepared, place.cue), this.prepared.fragments[place.cue] ?? "", () => true);
@@ -322,7 +323,7 @@ export class NarrationSession implements NarrationHooks {
 
   depart(waitMs: number): Promise<void> {
     this.session.settle();
-    this.session.pause();
+    this.session.hold();
     this.options.flush();
     return this.options.paired?.session.drain(waitMs) ?? Promise.resolve();
   }

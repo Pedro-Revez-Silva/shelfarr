@@ -155,13 +155,14 @@ describe("saving a reading place", () => {
 describe("a place heard by two writers", () => {
   test("keeps the exact observation time it is given, so an ebook and its audiobook record the same moment", async () => {
     const { session, calls } = harness([savedAnswer(2), savedAnswer(3)]);
-    const first = session.record(place(0.2), NOW);
-    expect(first).toBe(new Date(NOW).toISOString());
+    const first = session.record(place(0.2), NOW - 1000);
+    expect(first).toBe(new Date(NOW - 1000).toISOString());
     expect(session.record(place(0.3), NOW, "2026-11-15T12:00:00.000Z")).toBe("2026-11-15T12:00:00.000Z");
     session.flush();
     await settle();
     expect(calls.map((call) => call.body.observed_at)).toEqual(["2026-11-15T12:00:00.000Z"]);
     expect(session.record(place(0.4), NOW)).toBe("2026-11-15T12:00:00.001Z");
+    expect(session.record(place(0.5), NOW, "2026-11-15T11:59:59.000Z")).toBe("2026-11-15T12:00:00.002Z");
   });
 });
 
@@ -447,7 +448,7 @@ function pageAt(page: number): FakeLocation {
   return { start: { cfi: `epubcfi(/6/2!/4/${page * 2}/1:0)`, href: "one.xhtml", index: 0, displayed: { page, total: 4 } } };
 }
 
-function fakeEngine(options: { now: { value: number }; contents?: () => unknown[]; location?: FakeLocation; places?: (target: string | undefined) => FakeLocation | null; slowNext?: (advance: () => void) => Promise<void>; broken?: string }) {
+function fakeEngine(options: { now: { value: number }; contents?: () => unknown[]; location?: FakeLocation; places?: (target: string | undefined) => FakeLocation | null; slowNext?: (advance: () => void) => Promise<void>; broken?: string; lateBroken?: string }) {
   const displayed: (string | undefined)[] = [];
   const listeners: Record<string, Listener> = {};
   const hooks: ((contents: unknown) => void)[] = [];
@@ -459,6 +460,12 @@ function fakeEngine(options: { now: { value: number }; contents?: () => unknown[
       abandoned = null;
       release?.();
       displayed.push(target);
+      if (target !== undefined && target === options.lateBroken) {
+        setTimeout(() => listeners["displayerror"]?.(new Error("missing section")), 20);
+        await new Promise<void>((resolve) => {
+          abandoned = resolve;
+        });
+      }
       if (target !== undefined && target === options.broken) {
         listeners["displayerror"]?.(new Error("missing section"));
         await new Promise<void>((resolve) => {
@@ -749,6 +756,28 @@ describe("EPUB session with read-along narration", () => {
     await session.follow("two.xhtml", "c9", () => true);
     await session.changeTextSize(10);
     expect(displayed.at(-1)).toBe(pageAt(1).start.cfi);
+    session.destroy();
+  });
+
+  test("a narration step whose section fails cannot fail the place chosen after it", async () => {
+    const { engine } = fakeEngine({ now: { value: 0 }, lateBroken: "two.xhtml" });
+    const session = new EpubSession(engine, document.createElement("div"), ASSET, { position: () => undefined, moved: () => undefined, key: () => undefined, failed: () => undefined });
+    await session.open(new ArrayBuffer(1), null, { ink: "#000", surface: "#fff" });
+    const followed = session.follow("two.xhtml", "c9", () => true);
+    const chosen = session.showRemote({ href: "one.xhtml", locations: { cfi: "epubcfi(/6/2!/4/2/1:0)" } });
+    await followed;
+    const stalled = new Promise((resolve) => setTimeout(() => resolve("still waiting"), 500));
+    expect(await Promise.race([chosen, stalled])).toBeUndefined();
+    session.destroy();
+  });
+
+  test("a streamed section that fails to load tells the reader to reload instead of leaving the page silent", async () => {
+    const { engine } = fakeEngine({ now: { value: 0 }, broken: "preview/api/v1/accounts/42/library/8/assets/a/read_along/resources/two.xhtml" });
+    const failures: string[] = [];
+    const session = new EpubSession(engine, document.createElement("div"), ASSET, { position: () => undefined, moved: () => undefined, key: () => undefined, failed: (message) => failures.push(message) });
+    await session.open({ directory: "/preview/api/v1/accounts/42/library/8/assets/a/read_along/resources/" }, null, { ink: "#000", surface: "#fff" });
+    await expect(session.showRemote({ href: "two.xhtml", locations: {} })).rejects.toThrow("missing section");
+    expect(failures).toEqual(["Part of this book couldn't be loaded from the server. Check your connection, then reload the page to keep reading."]);
     session.destroy();
   });
 

@@ -26,6 +26,7 @@ export type EpubColors = { ink: string; surface: string; highlight?: string };
 export const FONT_SIZES = { min: 80, max: 180, step: 10, initial: 105 } as const;
 export const NARRATED_CLASS = "shelfarr-read-along-active";
 const STREAMED_OUT = /^(?:audio|video)\//;
+const STREAMED_SECTION_FAILED = "Part of this book couldn't be loaded from the server. Check your connection, then reload the page to keep reading.";
 
 const SWIPE_DISTANCE = 48;
 const TAP_EDGE = 0.3;
@@ -101,7 +102,10 @@ export class EpubSession {
     rendition.themes.fontSize(`${this.fontSize}%`);
     rendition.on("relocated", (location) => this.relocated(location));
     rendition.on("resized", () => this.reflowed());
-    rendition.on("displayerror", (reason) => this.displayFailed?.(reason));
+    rendition.on("displayerror", (reason) => {
+      this.displayFailed?.(reason);
+      if (this.stream) this.callbacks.failed(STREAMED_SECTION_FAILED);
+    });
     rendition.hooks.content.register((contents) => {
       this.bookInput(contents);
       this.narration?.shown();
@@ -150,9 +154,17 @@ export class EpubSession {
         this.readingAnchor = cfi;
       }
     };
-    const chain = this.reflow.then(run).catch(() => undefined);
-    this.reflow = chain;
+    const chain = this.moves.then(() => this.afterReflow()).then(run).catch(() => undefined);
+    this.moves = chain;
     return chain;
+  }
+
+  private async afterReflow(): Promise<void> {
+    let pending: Promise<unknown>;
+    do {
+      pending = this.reflow;
+      await pending;
+    } while (pending !== this.reflow);
   }
 
   firstCueInView(prepared: PreparedManifest): number {
@@ -385,11 +397,7 @@ export class EpubSession {
     const epoch = this.epoch;
     const run = this.moves.then(async () => {
       try {
-        let pending: Promise<unknown>;
-        do {
-          pending = this.reflow;
-          await pending;
-        } while (pending !== this.reflow);
+        await this.afterReflow();
         if (!this.active || !this.ready || epoch !== this.epoch) return;
         if (this.narration?.playing()) this.narration.browsing();
         const before = this.pageCfi();

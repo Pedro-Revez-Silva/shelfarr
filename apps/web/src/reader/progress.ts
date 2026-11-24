@@ -86,8 +86,9 @@ export class ProgressSession {
 
   record(place: ProgressPlace, at: number = this.options.now(), observedAt?: string): string | null {
     if (!this.writable()) return null;
-    const stamped = observedAt ?? this.stamp(at);
-    if (observedAt) this.latestActivity = Math.max(this.latestActivity ?? 0, Date.parse(observedAt));
+    const exact = observedAt !== undefined && Date.parse(observedAt) > (this.latestActivity ?? Number.NEGATIVE_INFINITY) ? observedAt : null;
+    if (exact) this.latestActivity = Date.parse(exact);
+    const stamped = exact ?? this.stamp(at);
     this.queued = { place, observedAt: stamped };
     if (this.state.kind === "conflict") {
       this.set({ kind: "conflict", remote: this.state.remote, local: place });
