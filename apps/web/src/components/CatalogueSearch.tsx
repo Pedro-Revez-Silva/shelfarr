@@ -1,13 +1,14 @@
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { ApiError, failureKind } from "../api/errors";
-import type { CatalogueAnswer, CatalogueItem, CatalogueKind, RequestOptions } from "../contract";
+import type { BookSearch, CatalogueAnswer, CatalogueItem, CatalogueKind, RequestOptions } from "../contract";
 import { useCatalogue, useRequestBook } from "../queries";
 import { actionFailure } from "./requestText";
 import { choiceFor, NO_EXTRAS, offersLanguage, outcomeSentence, RejectedFormats, RequestExtrasFields, requestLabel, requestPlan, type RequestFormat } from "./RequestChoices";
 import { FORMAT_NAMES, STATE_TEXT } from "./formatNames";
 import { Cover } from "./Cover";
 import { FindTabs, YourRequests } from "./FindRequests";
+import { Shelves } from "../browse/Shelves";
 import { checkQuery, MAX_QUERY_CHARACTERS } from "./DiscoverPage";
 import { PageHeading } from "./PageHeading";
 import { EmptyState, ErrorPanel, Loading } from "./States";
@@ -50,7 +51,12 @@ export function CatalogueSearch() {
         </p>
       ) : null}
       {answer.data ? <Results answer={answer.data} kind={kind} current={!answer.isFetching && !answer.isError} /> : null}
-      {query === null ? <YourRequests /> : null}
+      {query === null ? (
+        <>
+          <YourRequests />
+          <Shelves />
+        </>
+      ) : null}
     </section>
   );
 }
@@ -183,18 +189,18 @@ function Results({ answer, kind, current }: { answer: CatalogueAnswer; kind: Cat
     <ol className="discover-list">
       {answer.items.map((item) => (
         <li key={`${item.book.source}:${item.book.id}`}>
-          <Result item={item} query={answer.query} kind={kind} options={(item.content_kind === "graphic" ? answer.graphic_request_options : answer.request_options) ?? null} current={current} />
+          <CatalogueResult item={item} search={bookSearch(item, answer.query, kind)} options={(item.content_kind === "graphic" ? answer.graphic_request_options : answer.request_options) ?? null} current={current} />
         </li>
       ))}
     </ol>
   );
 }
 
-function bookSearch(item: CatalogueItem, query: string, kind: CatalogueKind) {
+function bookSearch(item: CatalogueItem, query: string, kind: CatalogueKind): BookSearch {
   return { q: query, ...(kind === "all" ? {} : { kind }), ...(item.book.metadata ? { metadata: item.book.metadata } : {}), ...(item.content_kind ? { content_kind: item.content_kind } : {}) };
 }
 
-function Result({ item, query, kind, options, current }: { item: CatalogueItem; query: string; kind: CatalogueKind; options: RequestOptions | null; current: boolean }) {
+export function CatalogueResult({ item, search, options, current, meta }: { item: CatalogueItem; search: BookSearch; options: RequestOptions | null; current: boolean; meta?: string | null }) {
   const titleId = useId();
   const owned = item.formats.some((format) => format.state === "in_library");
   const graphic = item.content_kind === "graphic";
@@ -206,13 +212,13 @@ function Result({ item, query, kind, options, current }: { item: CatalogueItem; 
           <Link
             to="/books/$source/$sourceId"
             params={{ source: item.book.source, sourceId: item.book.id }}
-            search={bookSearch(item, query, kind)}
+            search={search}
           >
             {item.title}
           </Link>
         </h3>
         <p className="book-author">{item.author ?? (graphic ? "Creators not listed" : "Author not listed")}</p>
-        <p className="discover-meta">{[graphic ? "Comic" : null, item.series && item.series !== item.title ? `Part of ${item.series}` : null, item.year !== null ? `First published ${item.year}` : null, `From ${item.source_name}`].filter(Boolean).join(" · ")}</p>
+        <p className="discover-meta">{[graphic ? "Comic" : null, item.series && item.series !== item.title ? `Part of ${item.series}` : null, meta ?? (item.year !== null ? `First published ${item.year}` : null), `From ${item.source_name}`].filter(Boolean).join(" · ")}</p>
         <ul className="discover-formats" aria-label="On this server">
           {item.formats.map((format) => (
             <li key={format.book_type} className={`format-chip format-chip--${format.state}`}>
@@ -220,13 +226,13 @@ function Result({ item, query, kind, options, current }: { item: CatalogueItem; 
             </li>
           ))}
         </ul>
-        {options ? <ResultRequest item={item} query={query} kind={kind} options={options} current={current} /> : null}
+        {options ? <ResultRequest item={item} search={search} options={options} current={current} /> : null}
       </div>
     </article>
   );
 }
 
-function ResultRequest({ item, query, kind, options, current }: { item: CatalogueItem; query: string; kind: CatalogueKind; options: RequestOptions; current: boolean }) {
+function ResultRequest({ item, search, options, current }: { item: CatalogueItem; search: BookSearch; options: RequestOptions; current: boolean }) {
   const request = useRequestBook({ source: item.book.source, id: item.book.id, metadata: item.book.metadata ?? undefined, contentKind: item.content_kind });
   const [pressed, setPressed] = useState<RequestFormat | null>(null);
   const [extras, setExtras] = useState(NO_EXTRAS);
@@ -248,7 +254,7 @@ function ResultRequest({ item, query, kind, options, current }: { item: Catalogu
       {request.isSuccess ? (
         <p ref={done} tabIndex={-1} className="result-request-done">
           {outcomeSentence(request.data.results, request.data.book.formats)}{" "}
-          <Link to="/books/$source/$sourceId" params={{ source: item.book.source, sourceId: item.book.id }} search={bookSearch(item, query, kind)}>
+          <Link to="/books/$source/$sourceId" params={{ source: item.book.source, sourceId: item.book.id }} search={search}>
             Follow it on its page<span className="sr-only">: {item.title}</span>
           </Link>
         </p>

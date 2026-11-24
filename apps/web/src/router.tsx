@@ -10,6 +10,9 @@ import { KoboAccountPage } from "./devices/kobo-accounts/KoboAccountPage";
 import { KoboBookPage } from "./devices/kobo-accounts/KoboBookPage";
 import { KoboSharedPage } from "./devices/kobo-accounts/KoboSharedPage";
 import { DiscoverPage, FindPage } from "./components/DiscoverPage";
+import { browseSearchSchema, followSearchSchema, shelfSearchSchema } from "./browse/contract";
+import { FollowingPage, FollowPage } from "./browse/FollowingPages";
+import { AuthorPage, AuthorsPage, ListPage, ListsPage } from "./browse/ListsAndAuthors";
 import { LibraryPage } from "./components/LibraryPage";
 import { NotificationsPage } from "./components/NotificationsPage";
 import { RequestPage } from "./components/RequestPage";
@@ -125,8 +128,48 @@ const discoverRoute = createRoute({
 const findRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/find",
-  validateSearch: (search: Record<string, unknown>) => findSearchSchema.parse(search),
+  validateSearch: (search: Record<string, unknown>) => findSearchSchema.extend(shelfSearchSchema.shape).parse(search),
   component: FindPage,
+});
+
+const listsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/find/lists",
+  validateSearch: (search: Record<string, unknown>) => browseSearchSchema.parse(search),
+  component: ListsPage,
+});
+
+const listRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/find/lists/$listId",
+  validateSearch: (search: Record<string, unknown>) => browseSearchSchema.pick({ page: true }).parse(search),
+  component: ListPage,
+});
+
+const authorsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/find/authors",
+  validateSearch: (search: Record<string, unknown>) => browseSearchSchema.parse(search),
+  component: AuthorsPage,
+});
+
+const authorRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/find/authors/$authorId",
+  component: AuthorPage,
+});
+
+const followingRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/find/following",
+  component: FollowingPage,
+});
+
+const followRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/find/following/$followId",
+  validateSearch: (search: Record<string, unknown>) => followSearchSchema.parse(search),
+  component: FollowPage,
 });
 
 const bookRoute = createRoute({
@@ -213,7 +256,7 @@ const personRoute = createRoute({
   component: PersonPage,
 });
 
-const routeTree = rootRoute.addChildren([indexRoute, libraryRoute, uploadsRoute, publicationRoute, accountRoute, accountSectionRoute, koboReaderRoute, koboAccountRoute, koboSharedRoute, koboBookRoute, discoverRoute, findRoute, bookRoute, requestsRoute, requestRoute, notificationsRoute, adminRoute, serverSettingsRoute, serverRoute, serverSetupRoute, legacySetupRoute, serverCategoryRoute, activityRoute, newPersonRoute, personRoute]);
+const routeTree = rootRoute.addChildren([indexRoute, libraryRoute, uploadsRoute, publicationRoute, accountRoute, accountSectionRoute, koboReaderRoute, koboAccountRoute, koboSharedRoute, koboBookRoute, discoverRoute, findRoute, listsRoute, listRoute, authorsRoute, authorRoute, followingRoute, followRoute, bookRoute, requestsRoute, requestRoute, notificationsRoute, adminRoute, serverSettingsRoute, serverRoute, serverSetupRoute, legacySetupRoute, serverCategoryRoute, activityRoute, newPersonRoute, personRoute]);
 
 export function createAppRouter(options: { basepath: string; history?: RouterHistory }) {
   return createRouter({

@@ -137,6 +137,16 @@ const FAILURE_BY_CODE: Record<string, FailureKind> = {
   kobo_limit_reached: "conflict",
   kobo_account_removed: "conflict",
   invalid_kobo_account: "invalid",
+  hardcover_off: "conflict",
+  hardcover_needs_access: "conflict",
+  hardcover_not_found: "not_found",
+  hardcover_rate_limited: "rate_limited",
+  hardcover_refused: "busy",
+  hardcover_unreachable: "busy",
+  hardcover_connection_required: "conflict",
+  hardcover_other_account: "conflict",
+  following_changed: "conflict",
+  following_not_ready: "conflict",
 };
 
 export class ApiClient {

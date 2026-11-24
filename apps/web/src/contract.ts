@@ -121,7 +121,7 @@ export const sessionSchema = z.object({
   admin: z.object({ url: sitePath }).optional(),
   notifications: z.object({ url: sitePath, unread: z.number().int().nonnegative() }).optional(),
   capabilities: z
-    .object({ administrator: z.boolean(), can_upload: z.boolean(), single_sign_on: z.boolean(), hardcover_personal_access: z.boolean() })
+    .object({ administrator: z.boolean(), can_upload: z.boolean(), single_sign_on: z.boolean(), hardcover_personal_access: z.boolean(), hardcover_browse: z.boolean().optional() })
     .optional(),
 });
 export type Session = z.infer<typeof sessionSchema>;
