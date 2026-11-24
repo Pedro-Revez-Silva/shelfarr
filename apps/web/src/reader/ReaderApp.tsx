@@ -11,7 +11,7 @@ import { AudioPlayer } from "./AudioPlayer";
 import { EpubReader, type NarrationSetup } from "./EpubReader";
 import { isPageFormat } from "./pages";
 import { PagesReader } from "./PagesReader";
-import { ProgressSession } from "./progress";
+import { LEAVE_WAIT_MS, ProgressSession } from "./progress";
 import { ReaderFrame } from "./ReaderFrame";
 import { readerPublicationId } from "./links";
 import { SaveStatus } from "./SaveStatus";
@@ -82,8 +82,6 @@ function ActiveReader({ id, engine, pageEngine }: { id: string } & Engines) {
   return <OpenReader key={reader.data.id} publication={reader.data} engine={engine} pageEngine={pageEngine} />;
 }
 
-const LEAVE_WAIT_MS = 4000;
-
 const OPENING_ORDER: Record<ReaderPublication["content_kind"], readonly string[]> = { graphic: ["cbz", "pdf", "epub"], book: ["epub", "pdf", "cbz"] };
 
 export function chosenAsset(publication: ReaderPublication): ReaderAsset | null {
@@ -133,7 +131,7 @@ function OpenReader({ publication, engine, pageEngine }: { publication: ReaderPu
   const showPlace = useRef<((progress: StoredProgress) => void) | null>(null);
   const [opening, setOpening] = useState(() => firstOpening(publication));
   const [remoteNote, setRemoteNote] = useState<string | null>(null);
-  const leaving = useRef<(() => void) | null>(null);
+  const leaving = useRef<(() => void | Promise<void>) | null>(null);
   const state = useSyncExternalStore(session.subscribe, session.getState, session.getState);
 
   useEffect(() => {
@@ -161,12 +159,11 @@ function OpenReader({ publication, engine, pageEngine }: { publication: ReaderPu
   const registerPlace = useCallback((show: ((progress: StoredProgress) => void) | null) => {
     showPlace.current = show;
   }, []);
-  const registerLeave = useCallback((leave: (() => void) | null) => {
+  const registerLeave = useCallback((leave: (() => void | Promise<void>) | null) => {
     leaving.current = leave;
   }, []);
   const beforeLeave = useCallback(async () => {
-    leaving.current?.();
-    await session.drain(LEAVE_WAIT_MS);
+    await Promise.all([leaving.current?.(), session.drain(LEAVE_WAIT_MS)]);
   }, [session]);
   const listening = publication.book_type === "audiobook";
   const goToRemotePlace = () => {

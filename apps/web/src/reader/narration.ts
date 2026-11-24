@@ -1,6 +1,8 @@
+import type { AccountGuard } from "../api/account-guard";
 import type { Locator, ProgressPlace, ReadAlongSummary, StoredProgress } from "../contract";
 import type { EpubSession, NarrationHooks } from "./epub";
 import { NARRATED_CLASS } from "./epub";
+import { ReaderFailure, refusalCode, refusalMessage, sessionEnded } from "./media";
 import type { ProgressSession } from "./progress";
 import { ListeningCheckpoints, readAlong, type CueDetail, type ListeningPlace, type NarrationPlace, type PreparedManifest, type SessionState } from "./shared";
 
@@ -27,7 +29,7 @@ export type NarrationOptions = {
   audio: HTMLAudioElement;
   text: EpubSession;
   assetId: string;
-  record: (place: ProgressPlace, at: number) => void;
+  record: (place: ProgressPlace, at: number) => string | null | void;
   flush: (options?: { keepalive?: boolean }) => void;
   paired: PairedAudiobook | null;
   storage?: Pick<Storage, "getItem" | "setItem"> | null;
@@ -35,6 +37,7 @@ export type NarrationOptions = {
 };
 
 type ManifestFetch = (input: string, init: RequestInit) => Promise<Response>;
+type ChosenPlace = { locator: Locator | null; observedAt: string | null; show: (() => Promise<void>) | null };
 
 export class NarrationUnavailable extends Error {}
 
@@ -65,9 +68,17 @@ export function describeNarration(prepared: PreparedManifest, paired: { title: s
   return [source, readAlong.describeCoverage(prepared.coverage)].filter(Boolean).join(" ");
 }
 
-export async function loadManifest(summary: { manifest_url: string; generation: string }, assetId: string, signal: AbortSignal, fetcher: ManifestFetch = fetch): Promise<PreparedManifest> {
+export async function loadManifest(
+  summary: { manifest_url: string; generation: string },
+  assetId: string,
+  guard: AccountGuard,
+  signal: AbortSignal,
+  fetcher: ManifestFetch = fetch,
+): Promise<PreparedManifest> {
   const url = new URL(summary.manifest_url, window.location.href);
   if (url.origin !== window.location.origin) throw new NarrationUnavailable("This book's read-along data must come from this server.");
+  guard.assertActive();
+  const askedAt = Date.now();
   let response: Response;
   try {
     response = await fetcher(url.pathname, { credentials: "same-origin", cache: "no-store", redirect: "error", referrerPolicy: "no-referrer", signal, headers: { Accept: "application/json" } });
@@ -75,7 +86,11 @@ export async function loadManifest(summary: { manifest_url: string; generation: 
     if (error instanceof DOMException && error.name === "AbortError") throw error;
     throw new NarrationUnavailable("This book's narration couldn't be loaded. Check your connection, then reload the page.");
   }
-  if (!response.ok) throw new NarrationUnavailable("This book's read-along data is unavailable. Reload the page or sign in again.");
+  if (!response.ok) {
+    const code = await refusalCode(response, guard, askedAt);
+    if (sessionEnded(code)) throw new ReaderFailure(refusalMessage(code) ?? "Your session ended, so the book was not opened.");
+    throw new NarrationUnavailable("This book's read-along data is unavailable. Reload the page or sign in again.");
+  }
   try {
     return readAlong.prepareManifest(await response.json(), { assetId, generation: summary.generation });
   } catch (error) {
@@ -91,7 +106,6 @@ export class NarrationSession implements NarrationHooks {
   private readonly options: NarrationOptions;
   private readonly prepared: PreparedManifest;
   private readonly session: InstanceType<typeof readAlong.ReadAlongSession>;
-  private readonly checkpoints: ListeningCheckpoints;
   private readonly listeners = new Set<() => void>();
   private readonly now: () => number;
   private snapshot: NarrationState;
@@ -99,6 +113,8 @@ export class NarrationSession implements NarrationHooks {
   private finished = false;
   private resuming = false;
   private closed = false;
+  private placing: Promise<boolean> | null = null;
+  private unplaced: ChosenPlace | null = null;
   private offered: NarrationPlace | null = null;
   private highlighted: Element | null = null;
   private highlightedCue: number | null = null;
@@ -111,7 +127,6 @@ export class NarrationSession implements NarrationHooks {
     this.now = options.now ?? (() => Date.now());
     this.snapshot = { state: "paused", follow: this.storedFollow(), suspended: false, started: false, rate: 1, offer: false, problem: null, pairedConflict: false };
     const checkpoints = new ListeningCheckpoints({ record: (place) => this.heard(place) });
-    this.checkpoints = checkpoints;
     options.audio.defaultPlaybackRate = 1;
     options.audio.playbackRate = 1;
     this.session = new readAlong.ReadAlongSession({
@@ -154,14 +169,35 @@ export class NarrationSession implements NarrationHooks {
 
   readOn(): void {
     this.readSinceHeard = true;
+    this.unplaced = null;
   }
 
   shown(): void {
     if (this.highlightedCue !== null) this.highlight(this.highlightedCue);
   }
 
-  async restored(locator: Locator | null, observedAt: string | null): Promise<void> {
-    if (this.closed || this.session.playing) return;
+  place(locator: Locator | null, observedAt: string | null, show: (() => Promise<void>) | null = null): Promise<boolean> {
+    if (show) this.holdForPlace();
+    const chosen = { locator, observedAt, show };
+    this.unplaced = chosen;
+    const run = (async () => {
+      await this.placing;
+      if (this.closed || this.unplaced !== chosen) return false;
+      try {
+        await chosen.show?.();
+        await this.narrate(chosen.locator, chosen.observedAt);
+      } catch {
+        return false;
+      }
+      if (this.unplaced === chosen) this.unplaced = null;
+      return true;
+    })();
+    this.placing = run;
+    return run;
+  }
+
+  private async narrate(locator: Locator | null, observedAt: string | null): Promise<void> {
+    if (this.closed) return;
     const place = locator ? readAlong.placeFromLocator(this.prepared, locator) : null;
     const paired = this.options.paired;
     const audiobook = paired?.progress;
@@ -173,7 +209,10 @@ export class NarrationSession implements NarrationHooks {
       this.offered = heard;
       this.update({ offer: true });
     }
-    if (!place) return;
+    if (!place) {
+      if (locator) this.readSinceHeard = true;
+      return;
+    }
     const prepared = await this.session.prepare(place.track, place.ms);
     if (prepared === false || this.closed) return;
     this.readSinceHeard = !locator?.locations?.["readAlong"];
@@ -184,10 +223,12 @@ export class NarrationSession implements NarrationHooks {
     this.offered = null;
     this.update({ offer: false });
     if (!place || this.closed) return;
-    await this.session.prepare(place.track, place.ms);
-    this.readSinceHeard = false;
-    this.update({ suspended: false });
-    await this.options.text.follow(readAlong.hrefOf(this.prepared, place.cue), this.prepared.fragments[place.cue] ?? "", () => true);
+    await this.place(null, null, async () => {
+      await this.session.prepare(place.track, place.ms);
+      this.readSinceHeard = false;
+      this.update({ suspended: false });
+      await this.options.text.follow(readAlong.hrefOf(this.prepared, place.cue), this.prepared.fragments[place.cue] ?? "", () => true);
+    });
   }
 
   dismissOffer(): void {
@@ -203,6 +244,7 @@ export class NarrationSession implements NarrationHooks {
     this.resuming = true;
     this.update({ problem: null });
     try {
+      if (!(await this.placed()) || this.closed) return;
       if (this.readSinceHeard || session.track < 0 || this.finished) {
         this.finished = false;
         const cue = this.options.text.firstCueInView(this.prepared);
@@ -223,8 +265,20 @@ export class NarrationSession implements NarrationHooks {
   }
 
   holdForPlace(): void {
-    this.checkpoints.active = false;
-    this.session.pause();
+    this.session.hold();
+  }
+
+  private async placed(): Promise<boolean> {
+    let current: Promise<boolean> | null;
+    do {
+      current = this.placing;
+      await current;
+    } while (current !== this.placing);
+    const retry = this.unplaced;
+    if (!retry) return true;
+    const again = await this.place(retry.locator, retry.observedAt, retry.show);
+    if (!again) this.update({ problem: "The chosen place couldn't be opened, so narration stays paused. Try Play again." });
+    return again;
   }
 
   back(): void {
@@ -264,6 +318,13 @@ export class NarrationSession implements NarrationHooks {
     this.session.settle();
     this.options.flush({ keepalive: true });
     this.options.paired?.session.flush({ keepalive: true });
+  }
+
+  depart(waitMs: number): Promise<void> {
+    this.session.settle();
+    this.session.pause();
+    this.options.flush();
+    return this.options.paired?.session.drain(waitMs) ?? Promise.resolve();
   }
 
   close(): void {
@@ -315,15 +376,16 @@ export class NarrationSession implements NarrationHooks {
     const prepared = this.prepared;
     const cue = readAlong.cueReached(prepared, track, ms);
     const at = this.now();
+    let observedAt: string | undefined;
     if (cue >= 0) {
       const href = readAlong.hrefOf(prepared, cue);
       const element = this.options.text.elementFor(href, prepared.fragments[cue] ?? "");
       const locator = readAlong.locatorFor(prepared, track, ms, { cfi: element ? this.options.text.elementCfi(href, element) : undefined, totalProgression: this.options.text.totalProgression(href) });
-      if (locator) this.options.record({ asset_id: this.options.assetId, locator }, at);
+      if (locator) observedAt = this.options.record({ asset_id: this.options.assetId, locator }, at) ?? undefined;
       this.readSinceHeard = false;
     }
     const audioAsset = prepared.audio[track]?.asset_id;
-    if (this.options.paired && audioAsset) this.options.paired.session.record({ asset_id: audioAsset, position_seconds: Math.max(0, seconds) }, at);
+    if (this.options.paired && audioAsset) this.options.paired.session.record({ asset_id: audioAsset, position_seconds: Math.max(0, seconds) }, at, observedAt);
   }
 
   private changed(state: SessionState): void {

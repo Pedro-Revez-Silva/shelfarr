@@ -139,13 +139,14 @@ export class EpubSession {
       let element = this.elementFor(href, fragment);
       if (element && this.elementVisible(element)) return;
       if (!element) {
-        await this.showPlace(this.bookTarget(href));
+        await this.settled(() => this.showPlace(this.bookTarget(href)));
         element = this.elementFor(href, fragment);
         this.narration?.shown();
       }
       const cfi = element && !this.elementVisible(element) ? this.elementCfi(href, element) : undefined;
-      if (cfi && this.active && this.rendition) {
-        await this.rendition.display(cfi);
+      const rendition = this.rendition;
+      if (cfi && this.active && rendition) {
+        await this.settled(() => rendition.display(cfi));
         this.readingAnchor = cfi;
       }
     };
@@ -209,7 +210,7 @@ export class EpubSession {
 
   showRemote(locator: Locator): Promise<void> {
     this.forgetMoves();
-    const shown = this.moves.then(() => this.restore(locator));
+    const shown = this.moves.then(() => this.settled(() => this.restore(locator))).then(() => undefined);
     this.moves = shown.catch(() => undefined);
     return shown;
   }
@@ -405,14 +406,16 @@ export class EpubSession {
   private settled(step: () => Promise<unknown> | undefined): Promise<unknown> {
     const marker = { failed: false };
     this.failedStep = marker;
+    let failed: ((reason: unknown) => void) | null = null;
     return new Promise((resolve, reject) => {
-      this.displayFailed = (reason) => {
+      failed = (reason) => {
         marker.failed = true;
         reject(reason);
       };
+      this.displayFailed = failed;
       Promise.resolve(step()).then(resolve, reject);
     }).finally(() => {
-      this.displayFailed = null;
+      if (this.displayFailed === failed) this.displayFailed = null;
       if (this.failedStep === marker) this.failedStep = null;
     });
   }

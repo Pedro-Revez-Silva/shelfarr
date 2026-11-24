@@ -31,6 +31,7 @@ export type ProgressSessionOptions = {
 };
 
 const SEND_DELAY_MS = 1500;
+export const LEAVE_WAIT_MS = 4000;
 const MAX_REBASES = 5;
 
 function randomUuid(): string {
@@ -83,14 +84,17 @@ export class ProgressSession {
     };
   };
 
-  record(place: ProgressPlace, at: number = this.options.now()): void {
-    if (!this.writable()) return;
-    this.queued = { place, observedAt: this.stamp(at) };
+  record(place: ProgressPlace, at: number = this.options.now(), observedAt?: string): string | null {
+    if (!this.writable()) return null;
+    const stamped = observedAt ?? this.stamp(at);
+    if (observedAt) this.latestActivity = Math.max(this.latestActivity ?? 0, Date.parse(observedAt));
+    this.queued = { place, observedAt: stamped };
     if (this.state.kind === "conflict") {
       this.set({ kind: "conflict", remote: this.state.remote, local: place });
-      return;
+      return stamped;
     }
     this.schedule(this.options.delayMs);
+    return stamped;
   }
 
   flush(options: { keepalive?: boolean } = {}): void {

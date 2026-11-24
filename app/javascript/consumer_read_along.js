@@ -248,6 +248,18 @@ export class ReadAlongSession {
 
   pause() { if (!this.audio.paused) this.audio.pause() }
 
+  hold() {
+    this.playWhenReady = false
+    const pending = this.pending
+    if (pending) {
+      Object.assign(pending, { autoplay: false, deliberate: false, continued: false, restored: true })
+      pending.resolve?.(false)
+      pending.resolve = null
+    }
+    this.checkpoints.active = false
+    this.pause()
+  }
+
   toggle() { return this.audio.paused ? this.resume() : this.pause() }
 
   // Leaving or hiding the page saves the place heard at once.

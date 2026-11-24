@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { AccountGuard } from "../src/api/account-guard";
 import type { ProgressPlace, StoredProgress } from "../src/contract";
 import type { EpubSession } from "../src/reader/epub";
 import { NARRATED_CLASS } from "../src/reader/epub";
-import { describeNarration, FOLLOW_PREFERENCE, narratedSummary, narrationNote, NarrationSession, type PairedAudiobook } from "../src/reader/narration";
+import { ReaderFailure } from "../src/reader/media";
+import { describeNarration, FOLLOW_PREFERENCE, loadManifest, narratedSummary, narrationNote, NarrationSession, NarrationUnavailable, type PairedAudiobook } from "../src/reader/narration";
 import type { ProgressSession } from "../src/reader/progress";
 import { readAlong, type PreparedManifest } from "../src/reader/shared";
 
@@ -45,8 +47,12 @@ class FakeAudio extends EventTarget {
   playbackRate = 1;
   defaultPlaybackRate = 1;
   src = "";
+  stalled = false;
   load() {
-    queueMicrotask(() => this.dispatchEvent(new Event("loadedmetadata")));
+    if (!this.stalled) queueMicrotask(() => this.deliver());
+  }
+  deliver() {
+    this.dispatchEvent(new Event("loadedmetadata"));
   }
   async play() {
     this.paused = false;
@@ -102,10 +108,15 @@ class FakeText {
 }
 
 class FakePaired {
-  readonly records: [ProgressPlace, number][] = [];
+  readonly records: [ProgressPlace, number, string | undefined][] = [];
+  readonly drains: number[] = [];
   flushes = 0;
-  record(place: ProgressPlace, at: number) {
-    this.records.push([place, at]);
+  record(place: ProgressPlace, at: number, observedAt?: string) {
+    this.records.push([place, at, observedAt]);
+  }
+  drain(waitMs: number) {
+    this.drains.push(waitMs);
+    return Promise.resolve();
   }
   flush() {
     this.flushes += 1;
@@ -131,7 +142,10 @@ function setup(options: { source?: "media_overlay" | "imported"; paired?: Omit<P
     audio: audio as unknown as HTMLAudioElement,
     text: text as unknown as EpubSession,
     assetId: ASSET,
-    record: (place, at) => records.push([place, at]),
+    record: (place, at) => {
+      records.push([place, at]);
+      return new Date(at).toISOString();
+    },
     flush: () => {
       flushes += 1;
     },
@@ -172,7 +186,7 @@ describe("read-along in the warm reader", () => {
 
   test("restoring a read-along place prepares the narration without saving, and the genuine resume rewinds five seconds once", async () => {
     const { audio, records, session, flushes } = setup();
-    await session.restored(heardAt("c2", TWO, 4500, 0.5).locator, "2026-11-24T09:00:00.000Z");
+    await session.place(heardAt("c2", TWO, 4500, 0.5).locator, "2026-11-24T09:00:00.000Z");
     await settle();
     expect(audio.currentTime).toBe(4.5);
     expect(records).toEqual([]);
@@ -185,7 +199,7 @@ describe("read-along in the warm reader", () => {
 
   test("a page read while paused makes the next Play start with the narration on that page, saved at once", async () => {
     const { audio, text, records, session } = setup();
-    await session.restored(heardAt("c0", ONE, 600, 0).locator, null);
+    await session.place(heardAt("c0", ONE, 600, 0).locator, null);
     await settle();
     session.readOn();
     text.firstCue = 2;
@@ -223,7 +237,7 @@ describe("read-along in the warm reader", () => {
     session.holdForPlace();
     expect(audio.paused).toBe(true);
     expect(records).toHaveLength(saved);
-    await session.restored({ href: ONE, type: "application/xhtml+xml", locations: { fragments: ["c1"] } }, null);
+    await session.place({ href: ONE, type: "application/xhtml+xml", locations: { fragments: ["c1"] } }, null);
     await settle();
     expect(audio.currentTime).toBe(2);
     expect(records).toHaveLength(saved);
@@ -248,7 +262,7 @@ describe("read-along in the warm reader", () => {
     const paired = new FakePaired();
     const later: StoredProgress = { asset_id: AUDIO, locator: null, position_seconds: 4.5, version: 3, observed_at: "2026-11-24T09:30:00.000Z", updated_at: "2026-11-24T09:30:01.000Z", client_mutation_id: "x" };
     const { audio, text, records, session } = setup({ source: "imported", paired: { id: "9", title: "The Narrated Garden (audio)", progress: later, session: paired } });
-    await session.restored(heardAt("c0", ONE, 600, 0).locator, "2026-11-24T09:00:00.000Z");
+    await session.place(heardAt("c0", ONE, 600, 0).locator, "2026-11-24T09:00:00.000Z");
     await settle();
     expect(session.getState().offer).toBe(true);
     expect(records).toEqual([]);
@@ -265,8 +279,113 @@ describe("read-along in the warm reader", () => {
     audio.pause();
     const [ebook, at] = records.at(-1) ?? [];
     expect(ebook).toEqual(heardAt("c2", TWO, 5000, 0.5));
-    expect(paired.records.at(-1)).toEqual([{ asset_id: AUDIO, position_seconds: 5 }, at as number]);
+    expect(paired.records.at(-1)).toEqual([{ asset_id: AUDIO, position_seconds: 5 }, at as number, new Date(at as number).toISOString()]);
     session.close();
+  });
+
+  test("Play pressed while the narration is still loading never starts or saves it once another place is chosen", async () => {
+    const { audio, records, session } = setup();
+    audio.stalled = true;
+    const play = session.toggle();
+    await settle();
+    const shown: string[] = [];
+    const chosen = session.place(heardAt("c2", TWO, 4500, 0.5).locator, null, async () => void shown.push("text"));
+    audio.deliver();
+    await settle();
+    audio.deliver();
+    await play;
+    expect(await chosen).toBe(true);
+    expect(shown).toEqual(["text"]);
+    expect(audio.paused).toBe(true);
+    expect(audio.currentTime).toBe(4.5);
+    expect(records).toEqual([]);
+    session.close();
+  });
+
+  test("Play waits for a chosen place that is still being shown, then resumes from it", async () => {
+    const { audio, records, session } = setup();
+    let release: () => void = () => undefined;
+    const shown = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    void session.place(heardAt("c2", TWO, 4500, 0.5).locator, null, () => shown);
+    const play = session.toggle();
+    await settle();
+    expect(audio.paused).toBe(true);
+    release();
+    await play;
+    await settle();
+    expect(audio.paused).toBe(false);
+    expect(audio.currentTime).toBe(0);
+    expect(records).toEqual([]);
+    session.close();
+  });
+
+  test("a chosen place that fails to show keeps narration paused, and the next Play tries it again before playing", async () => {
+    const { audio, session } = setup();
+    let attempts = 0;
+    const show = async () => {
+      attempts += 1;
+      if (attempts === 1) throw new Error("section failed");
+    };
+    expect(await session.place(heardAt("c2", TWO, 4500, 0.5).locator, null, show)).toBe(false);
+    expect(audio.src).toBe("");
+    await session.toggle();
+    await settle();
+    expect(attempts).toBe(2);
+    expect(audio.currentTime).toBe(0);
+    expect(audio.paused).toBe(false);
+    session.close();
+  });
+
+  test("after listening, another device's ordinary reading place makes the next Play start with the narration on that page", async () => {
+    const { audio, text, session } = setup();
+    await session.toggle();
+    await settle();
+    audio.at(4.5);
+    session.holdForPlace();
+    await session.place({ href: ONE, type: "application/xhtml+xml", locations: { cfi: "epubcfi(/6/2!/4/4/1:0)", progression: 0.4 } }, null, async () => undefined);
+    text.firstCue = 1;
+    await session.toggle();
+    await settle();
+    expect(audio.currentTime).toBe(2);
+    session.close();
+  });
+
+  test("a narration held for another place saves nothing when the reader closes", async () => {
+    const { audio, records, session } = setup();
+    await session.toggle();
+    await settle();
+    audio.at(4.5);
+    const saved = records.length;
+    session.holdForPlace();
+    session.close();
+    expect(records).toHaveLength(saved);
+  });
+
+  test("going back settles the narration heard and waits for the audiobook's place too", async () => {
+    const paired = new FakePaired();
+    const { audio, records, session } = setup({ source: "imported", paired: { id: "9", title: "Spoken", progress: null, session: paired } });
+    await session.toggle();
+    await settle();
+    audio.at(4.5);
+    await session.depart(4000);
+    expect(audio.paused).toBe(true);
+    expect(records.at(-1)?.[0]).toEqual(heardAt("c2", TWO, 4500, 0.5));
+    expect(paired.records.at(-1)?.[0]).toEqual({ asset_id: AUDIO, position_seconds: 4.5 });
+    expect(paired.drains).toEqual([4000]);
+    session.close();
+  });
+
+  test("a manifest refused because the session ended locks the reader instead of reading on without narration", async () => {
+    const guard = new AccountGuard("42");
+    const summary = { manifest_url: BASE, generation: GENERATION };
+    const refused = async () => new Response(JSON.stringify({ error: "signed_out" }), { status: 401, headers: { "Content-Type": "application/json" } });
+    expect(loadManifest(summary, ASSET, guard, new AbortController().signal, refused)).rejects.toBeInstanceOf(ReaderFailure);
+    await settle();
+    expect(guard.isActive()).toBe(false);
+    const missing = async () => new Response(JSON.stringify({ error: "read_along_stale" }), { status: 409, headers: { "Content-Type": "application/json" } });
+    expect(loadManifest(summary, ASSET, new AccountGuard("42"), new AbortController().signal, missing)).rejects.toBeInstanceOf(NarrationUnavailable);
   });
 
   test("the reader names the narration, its coverage and why read-along is not offered", () => {

@@ -8,7 +8,7 @@ import { pageKey, playKey } from "./keys";
 import { fetchBook, ReaderFailure } from "./media";
 import { NarrationControls, NarrationPill } from "./NarrationControls";
 import { describeNarration, loadManifest, narratedSummary, narrationNote, NarrationSession, NarrationUnavailable } from "./narration";
-import { ProgressSession } from "./progress";
+import { LEAVE_WAIT_MS, ProgressSession } from "./progress";
 import type { PreparedManifest } from "./shared";
 
 export const WEB_EBOOK_LIMIT = 32 * 1024 * 1024;
@@ -18,13 +18,13 @@ type Props = {
   start: Locator | null;
   savedElsewhere: boolean;
   engine: string;
-  record: (place: ProgressPlace, at?: number) => void;
+  record: (place: ProgressPlace, at?: number) => string | null | void;
   registerPlace: (show: ((progress: StoredProgress) => void) | null) => void;
   source?: (signal: AbortSignal) => Promise<ArrayBuffer>;
   offer?: OfferedPlace | null;
   narration?: NarrationSetup | null;
   flush?: (options?: { keepalive?: boolean }) => void;
-  registerLeave?: (leave: (() => void) | null) => void;
+  registerLeave?: (leave: (() => void | Promise<void>) | null) => void;
 };
 
 export type NarrationSetup = {
@@ -95,7 +95,7 @@ export function EpubReader({ asset, start, savedElsewhere, engine, record, regis
     const bookSource = async (): Promise<{ input: EpubSource; prepared: PreparedManifest | null }> => {
       if (plan.summary) {
         try {
-          const prepared = await loadManifest(plan.summary, assetId, controller.signal);
+          const prepared = await loadManifest(plan.summary, assetId, guard, controller.signal);
           return { input: { directory: prepared.resourcesUrl }, prepared };
         } catch (error) {
           if (!(error instanceof NarrationUnavailable) || assetSize > WEB_EBOOK_LIMIT) throw error;
@@ -140,12 +140,11 @@ export function EpubReader({ asset, start, savedElsewhere, engine, record, regis
           storage: safeStorage(),
         });
         opened.attach(narration);
-        await narration.restored(initial, plan.setup?.observedAt ?? null);
-        if (cancelled) return;
         setNarrated({ session: narration, description: describeNarration(prepared, audiobook) });
       }
       setChapters(list);
       setPhase("ready");
+      void narration?.place(initial, plan.setup?.observedAt ?? null);
     };
     open().catch((error: unknown) => {
       if (cancelled || (error instanceof DOMException && error.name === "AbortError")) return;
@@ -156,7 +155,8 @@ export function EpubReader({ asset, start, savedElsewhere, engine, record, regis
       cancelled = true;
       controller.abort();
       narration?.close();
-      paired?.stop();
+      const departing = paired;
+      void departing?.drain(LEAVE_WAIT_MS).finally(() => departing.stop());
       opened?.destroy();
       session.current = null;
       setNarrated(null);
@@ -175,10 +175,7 @@ export function EpubReader({ asset, start, savedElsewhere, engine, record, regis
     if (!narrator) return;
     const leave = () => narrator.leave();
     window.addEventListener("pagehide", leave);
-    registerLeave?.(() => {
-      narrator.settle();
-      narrator.pause();
-    });
+    registerLeave?.(() => narrator.depart(LEAVE_WAIT_MS));
     return () => {
       window.removeEventListener("pagehide", leave);
       registerLeave?.(null);
@@ -187,17 +184,21 @@ export function EpubReader({ asset, start, savedElsewhere, engine, record, regis
 
   useEffect(() => {
     registerPlace((progress) => {
+      narrator?.holdForPlace();
       session.current?.forgetMoves();
       if (progress.asset_id !== assetId || !progress.locator) return;
-      const locator = progress.locator;
-      narrator?.holdForPlace();
-      session.current
-        ?.showRemote(locator)
-        .then(() => narrator?.restored(locator, progress.observed_at))
-        .catch(() => setFailure("Couldn't open the other device's place."));
+      showChosen(progress.locator, progress.observed_at, "Couldn't open the other device's place.");
     });
     return () => registerPlace(null);
   }, [registerPlace, assetId, narrator]);
+
+  const showChosen = (locator: Locator, observedAt: string | null, failed: string) => {
+    const text = session.current;
+    if (!text) return;
+    const show = () => text.showRemote(locator);
+    const shown = narrator ? narrator.place(locator, observedAt, show) : show().then(() => true);
+    void shown.then((ok) => (ok ? undefined : setFailure(failed)), () => setFailure(failed));
+  };
 
   const ready = phase === "ready";
   const notice = openingNotice(savedElsewhere);
@@ -241,11 +242,7 @@ export function EpubReader({ asset, start, savedElsewhere, engine, record, regis
             className="button"
             onClick={() => {
               setTaken(offered);
-              narrator?.holdForPlace();
-              session.current
-                ?.showRemote(offered.locator)
-                .then(() => narrator?.restored(offered.locator, null))
-                .catch(() => setFailure("Couldn't open the place saved on this device."));
+              showChosen(offered.locator, null, "Couldn't open the place saved on this device.");
             }}
           >
             {offered.action}

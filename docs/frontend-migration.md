@@ -247,7 +247,8 @@ server is unreachable, exactly as after a Go rollback; the first page or API ans
 
 Read-along narration plays in this reader when it is online and the EPUB's summary is `available` within the 32 MiB text
 limit, with the classic reader's controls, highlight, page-follow and saved-place rules (`docs/read-along.md`); offline
-copies read without narration, and the Go runtime, which sends no summary, keeps the link to `/read/:id`.
+copies read without narration. A Rails EPUB without an available summary keeps the link to `/read/:id`; the Go runtime
+sends no summary and no `classic_reader`, so its reader is unchanged.
 
 Not ported yet (each says so on screen and links to `/read/:id` or `/read/downloads`): choosing among a book's several files, offline audiobooks, PDFs and comics, and showing the `/read` downloads in the new Downloads
 list. The reader still lives under

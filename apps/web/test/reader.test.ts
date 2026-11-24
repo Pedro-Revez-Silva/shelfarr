@@ -152,6 +152,19 @@ describe("saving a reading place", () => {
   });
 });
 
+describe("a place heard by two writers", () => {
+  test("keeps the exact observation time it is given, so an ebook and its audiobook record the same moment", async () => {
+    const { session, calls } = harness([savedAnswer(2), savedAnswer(3)]);
+    const first = session.record(place(0.2), NOW);
+    expect(first).toBe(new Date(NOW).toISOString());
+    expect(session.record(place(0.3), NOW, "2026-11-15T12:00:00.000Z")).toBe("2026-11-15T12:00:00.000Z");
+    session.flush();
+    await settle();
+    expect(calls.map((call) => call.body.observed_at)).toEqual(["2026-11-15T12:00:00.000Z"]);
+    expect(session.record(place(0.4), NOW)).toBe("2026-11-15T12:00:00.001Z");
+  });
+});
+
 describe("the progress contract", () => {
   test("a 409 answer is a conflict even though its body also carries a progress object", async () => {
     const remote = stored({ version: 2 });
@@ -713,6 +726,29 @@ describe("EPUB session with read-along narration", () => {
     await settle();
     expect(moved.map(progressionOf)).toEqual([pageAt(3).start.cfi]);
     expect(paused.calls).toEqual(["readOn"]);
+    session.destroy();
+  });
+
+  test("another place whose section fails to load is refused instead of stalling later page turns", async () => {
+    const { engine } = fakeEngine({ now: { value: 0 }, broken: "two.xhtml" });
+    const moved: unknown[] = [];
+    const session = new EpubSession(engine, document.createElement("div"), ASSET, { position: () => undefined, moved: (value) => moved.push(value), key: () => undefined, failed: () => undefined });
+    await session.open(new ArrayBuffer(1), null, { ink: "#000", surface: "#fff" });
+    const stalled = new Promise((resolve) => setTimeout(() => resolve("still waiting"), 500));
+    await expect(Promise.race([session.showRemote({ href: "two.xhtml", locations: {} }), stalled])).rejects.toThrow("missing section");
+    session.next();
+    await settle();
+    expect(moved.map(progressionOf)).toEqual([pageAt(2).start.cfi]);
+    session.destroy();
+  });
+
+  test("a narration step whose section fails to load does not stall later layout", async () => {
+    const { engine, displayed } = fakeEngine({ now: { value: 0 }, broken: "two.xhtml" });
+    const session = new EpubSession(engine, document.createElement("div"), ASSET, { position: () => undefined, moved: () => undefined, key: () => undefined, failed: () => undefined });
+    await session.open(new ArrayBuffer(1), null, { ink: "#000", surface: "#fff" });
+    await session.follow("two.xhtml", "c9", () => true);
+    await session.changeTextSize(10);
+    expect(displayed.at(-1)).toBe(pageAt(1).start.cfi);
     session.destroy();
   });
 

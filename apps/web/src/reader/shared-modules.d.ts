@@ -212,6 +212,7 @@ declare module "*/app/javascript/consumer_read_along.js" {
     playFrom(cue: number): Promise<void>;
     skip(seconds: number): void;
     pause(): void;
+    hold(): void;
     settle(): void;
     close(): void;
   }
