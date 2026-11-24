@@ -16,6 +16,7 @@ module WebPreview
     NOT_RETRYABLE = "This request can't be retried in its current state."
     NOT_SAVED = "This request could not be changed. Nothing was changed for it; try again."
     UNCONFIRMED = "Shelfarr could not finish this request's step, and the request is no longer as the page showed it. Open it to check where it is."
+    UNREAD = "Shelfarr could not finish this request's step and could not read the request back to see whether anything changed. Open it to check where it is."
     CLIENT_UNCONFIRMED = "The download client did not confirm removing its download and files. Shelfarr scheduled another attempt."
     CLIENT_LEFT = "Shelfarr could not ask the download client to remove its download and files, or schedule that for later. Remove them in the download client."
     CLIENT_LEFT_OUTCOMES = %i[client_missing cleanup_unscheduled].freeze
@@ -44,6 +45,10 @@ module WebPreview
       shown = [ request.id, request.user_id, request.status, request.attention_needed, request.issue_description, request.search_generation,
         request.downloads.sort_by(&:id).map { |download| download_facts(download) } ]
       Digest::SHA256.hexdigest(shown.to_json).first(32)
+    end
+
+    def self.footprint(request)
+      [ revision(request), request.search_results.order(:id).pluck(:id, :status, :blocklisted_at) ]
     end
 
     def self.download_facts(download)
@@ -79,7 +84,7 @@ module WebPreview
       request = Request.includes(:book, :user).find_by(id: id)
       return missing(id) unless request
 
-      before = self.class.revision(request)
+      before = self.class.footprint(request)
       yield request
     rescue ActiveRecord::RecordNotFound
       missing(id)
@@ -95,11 +100,11 @@ module WebPreview
       Rails.logger.warn("[RequestBulk] request #{request.id} did not finish: #{error.class}")
       now = Request.includes(:book, downloads: :download_client).find_by(id: request.id)
       return missing(request.id) unless now
-      return outcome(request, "failed", NOT_SAVED) if self.class.revision(now) == before
+      return outcome(request, "failed", NOT_SAVED) if self.class.footprint(now) == before
 
       outcome(request, "unconfirmed", UNCONFIRMED)
     rescue StandardError
-      outcome(request, "unconfirmed", UNCONFIRMED)
+      outcome(request, "unconfirmed", UNREAD)
     end
 
     def admit_shown(locked, row)
@@ -112,20 +117,7 @@ module WebPreview
     end
 
     def retry_one(request, &admission)
-      return retry_import(request, &admission) if request.post_processing_recovery_pending?
-
-      request.with_acquisition_transition_lock do |locked|
-        admission.call(locked)
-        raise Changed, CHANGED if locked.post_processing_recovery_pending?
-        raise Refused, NOT_RETRYABLE unless locked.can_retry?
-
-        Request.transaction(requires_new: true, joinable: false) { locked.retry_now! }
-      end
-      outcome(request, "done", nil)
-    end
-
-    def retry_import(request, &admission)
-      result = request.retry_post_processing_now! do |locked|
+      result = request.retry_now! do |locked|
         admission.call(locked)
         raise Refused, NOT_RETRYABLE unless locked.can_retry?
       end

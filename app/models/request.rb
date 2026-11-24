@@ -210,15 +210,16 @@ class Request < ApplicationRecord
   # If a selected release already failed, keep it blocklisted and try the next
   # eligible candidate before falling back to a fresh search. A configuration
   # failure is retried on that same release instead.
-  def retry_now!
+  def retry_now!(&admission)
     if post_processing_recovery_pending?
-      return retry_post_processing_now!
+      return retry_post_processing_now!(&admission)
     end
 
     selected_result = search_results.selected.first
     failed_download = selected_result && downloads.where(status: :failed, search_result: selected_result).order(created_at: :desc, id: :desc).first
 
     if selected_result && failed_download
+      with_acquisition_transition_lock(&admission) if admission
       # The confirmation to replace an acquired file belongs to this attempt.
       # Retrying it, including a fallback result, has to keep that choice.
       replacing = failed_download.replace_library_file?
@@ -236,6 +237,7 @@ class Request < ApplicationRecord
     end
 
     with_search_transition_lock do
+      admission&.call(self)
       # A retry starts a fresh provider search. Do not keep showing purchase
       # options quoted by the previous search while that retry is queued.
       queue_fresh_search_under_lock!(

@@ -336,6 +336,20 @@ class RequestTest < ActiveSupport::TestCase
     assert_equal [], Request.create!(book: Book.create!(title: "No downloads", book_type: :ebook), user: users(:one), status: :not_found).cancel!
   end
 
+  test "retry_now! asks its admission under the lock before a fresh search or a failed copy's blocklist, and changes nothing when it refuses" do
+    fresh = Request.create!(book: Book.create!(title: "Fresh admission", book_type: :ebook), user: users(:one), status: :not_found, attention_needed: true, issue_description: "No copies")
+    copy = Request.create!(book: Book.create!(title: "Copy admission", book_type: :ebook), user: users(:one), status: :failed, attention_needed: true, issue_description: "Download failed")
+    chosen = copy.search_results.create!(guid: "copy-admission", title: "Copy admission.epub", source: SearchResult::SOURCE_PROWLARR, magnet_url: "magnet:?xt=urn:btih:#{"f" * 40}", status: :selected)
+    copy.downloads.create!(name: chosen.title, search_result: chosen, status: :failed)
+    generation = fresh.search_generation
+
+    [ fresh, copy ].each { |request| assert_raises(RuntimeError) { request.retry_now! { raise "changed" } } }
+
+    assert_equal [ "not_found", true, generation ], fresh.reload.values_at(:status, :attention_needed, :search_generation)
+    assert_equal [ "failed", true ], copy.reload.values_at(:status, :attention_needed)
+    assert_not chosen.reload.blocklisted?
+  end
+
   test "retry_post_processing_now! asks its admission under the lock and keeps the recovery claim when the admission refuses" do
     request = Request.create!(book: Book.create!(title: "Import admission", book_type: :ebook), user: users(:one), status: :processing, attention_needed: true, issue_description: "Import failed")
     download = request.downloads.create!(name: "Import admission", status: :completed, post_processing_job_id: "handled-owner")

@@ -713,20 +713,21 @@ class WebPreview::RequestsTest < ActionDispatch::IntegrationTest
     assert refused.attention_needed
   end
 
-  test "a retry that fails in the database rolls back everything it did to that row, including a blocklisted release" do
+  test "a retry that fails in the database after blocklisting its release reports the row as unfinished, and one that changed nothing as not changed" do
     failing = attention_request("Failed Download", status: :failed)
     chosen = failing.search_results.create!(guid: "bad", title: "Failed Download.epub", source: SearchResult::SOURCE_GUTENBERG, download_url: "https://files.example.test/f.epub", status: :selected)
     failing.downloads.create!(name: chosen.title, search_result: chosen, status: :failed)
+    untouched = attention_request("Untouched By The Failure")
     after = attention_request("After The Failure")
     sign_in_as(@admin)
-    rows = shown_rows(failing, after)
+    rows = shown_rows(failing, untouched, after)
 
     original = Request.instance_method(:with_search_transition_lock)
     calls = 0
     begin
       Request.define_method(:with_search_transition_lock) do |&block|
         calls += 1
-        raise ActiveRecord::StatementTimeout, "database is locked" if calls == 1
+        raise ActiveRecord::StatementTimeout, "database is locked" if calls <= 2
 
         original.bind_call(self, &block)
       end
@@ -734,9 +735,11 @@ class WebPreview::RequestsTest < ActionDispatch::IntegrationTest
     ensure
       Request.define_method(:with_search_transition_lock, original)
     end
-    assert_equal [ [ "failed", WebPreview::RequestBulk::NOT_SAVED ], [ "done", nil ] ], body.fetch("results").map { |row| row.values_at("outcome", "message") }
+    assert_equal [ [ "unconfirmed", WebPreview::RequestBulk::UNCONFIRMED ], [ "failed", WebPreview::RequestBulk::NOT_SAVED ], [ "done", nil ] ],
+      body.fetch("results").map { |row| row.values_at("outcome", "message") }
     assert_equal [ "failed", true ], [ failing.reload.status, failing.attention_needed ]
-    assert_not chosen.reload.blocklisted?
+    assert chosen.reload.blocklisted?
+    assert_equal [ "not_found", true ], [ untouched.reload.status, untouched.attention_needed ]
     assert_equal "pending", after.reload.status
   end
 

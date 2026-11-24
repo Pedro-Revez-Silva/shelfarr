@@ -11,9 +11,9 @@ export function selectable(request: RequestSummary): boolean {
   return Boolean(request.bulk && (request.bulk.retry || request.bulk.cancel));
 }
 
-export function rowName(title: string, bookType: RequestSummary["book_type"] | undefined, requester?: string): string {
+function rowName(id: string, title: string, bookType: RequestSummary["book_type"] | undefined, requester?: string): string {
   const named = bookType ? `${title} (${BOOK_TYPE_LABELS[bookType]})` : title;
-  return requester ? `${named}, requested by ${requester}` : named;
+  return `${requester ? `${named}, requested by ${requester}` : named}, request ${id}`;
 }
 
 function requesterOf(row: RequestSummary): string | undefined {
@@ -21,7 +21,7 @@ function requesterOf(row: RequestSummary): string | undefined {
 }
 
 export function summaryName(row: RequestSummary): string {
-  return rowName(row.title, row.book_type, requesterOf(row));
+  return rowName(row.id, row.title, row.book_type, requesterOf(row));
 }
 
 type Asking = { kind: "cancel"; rows: RequestSummary[]; seen: string } | { kind: "retry_all"; seen: string } | null;
@@ -195,7 +195,7 @@ function Report({ answer }: { answer: RequestBulkAnswer }) {
                 `Request ${row.id}`
               ) : (
                 <Link to="/requests/$requestId" params={{ requestId: row.id }}>
-                  {row.title ? rowName(row.title, row.book_type, row.requested_by) : `Request ${row.id}`}
+                  {row.title ? rowName(row.id, row.title, row.book_type, row.requested_by) : `Request ${row.id}`}
                 </Link>
               )}
               {row.message ? <span className="bulk-reason"> {row.message}</span> : null}

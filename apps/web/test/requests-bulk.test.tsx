@@ -94,8 +94,8 @@ describe("the unified Requests list for administrators", () => {
     });
     renderApp({ server, url: ATTENTION });
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("checkbox", { name: "Select The Dispossessed (Ebook), requested by Rae" }));
-    await user.click(screen.getByRole("checkbox", { name: "Select Kindred (Ebook), requested by Sam" }));
+    await user.click(await screen.findByRole("checkbox", { name: "Select The Dispossessed (Ebook), requested by Rae, request 7" }));
+    await user.click(screen.getByRole("checkbox", { name: "Select Kindred (Ebook), requested by Sam, request 9" }));
     expect(screen.getByText("2 requests selected on this page: 2 can be retried, 2 can be cancelled.")).toBeTruthy();
     expect((screen.getByRole("checkbox", { name: "Select every request on this page (3)" }) as HTMLInputElement).indeterminate).toBe(true);
 
@@ -103,8 +103,8 @@ describe("the unified Requests list for administrators", () => {
     const status = await screen.findByText("Retried 1 of 2 requests selected.");
     const report = status.closest("[role=status]") as HTMLElement;
     expect(within(report).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
-      "Retried: The Dispossessed (Ebook)",
-      "Left as it is: Kindred (Ebook) This request changed after the page was read, so it was left as it is now.",
+      "Retried: The Dispossessed (Ebook), request 7",
+      "Left as it is: Kindred (Ebook), request 9 This request changed after the page was read, so it was left as it is now.",
     ]);
     expect(server.called("POST", /bulk\/retry$/).map((call) => call.body)).toEqual([
       {
@@ -133,7 +133,7 @@ describe("the unified Requests list for administrators", () => {
 
     await user.click(screen.getByRole("button", { name: "Cancel selected (2)" }));
     const question = screen.getByRole("group", { name: "Cancel 2 requests?" });
-    expect(within(question).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["The Dispossessed (Ebook), requested by Rae", "Kindred (Ebook), requested by Sam"]);
+    expect(within(question).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["The Dispossessed (Ebook), requested by Rae, request 7", "Kindred (Ebook), requested by Sam, request 9"]);
     expect(within(question).getByText(/asks the download client to remove it and its files/)).toBeTruthy();
     expect(document.activeElement).toBe(within(question).getByRole("button", { name: "Keep them" }));
     await user.click(within(question).getByRole("button", { name: "Keep them" }));
@@ -143,7 +143,7 @@ describe("the unified Requests list for administrators", () => {
     await user.click(screen.getByRole("button", { name: "Cancel selected (2)" }));
     await user.click(screen.getByRole("button", { name: "Yes, cancel 2 requests" }));
     expect(await screen.findByText("Cancelled 1 of 2 requests selected.")).toBeTruthy();
-    expect(screen.getByText("Not cancelled", { exact: false }).closest("li")?.textContent).toBe("Not cancelled: Kindred (Ebook) This request is being finished on the server and can't be cancelled now.");
+    expect(screen.getByText("Not cancelled", { exact: false }).closest("li")?.textContent).toBe("Not cancelled: Kindred (Ebook), request 9 This request is being finished on the server and can't be cancelled now.");
     expect(server.called("POST", /bulk\/cancel$/).map((call) => call.body)).toEqual([
       {
         requests: [
@@ -159,7 +159,7 @@ describe("the unified Requests list for administrators", () => {
     const server = adminServer(() => listed);
     const { services } = renderApp({ server, url: ATTENTION });
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("checkbox", { name: "Select Kindred (Ebook), requested by Sam" }));
+    await user.click(await screen.findByRole("checkbox", { name: "Select Kindred (Ebook), requested by Sam, request 9" }));
     await user.click(screen.getByRole("button", { name: "Cancel selected (1)" }));
     expect(screen.getByRole("group", { name: "Cancel 1 request?" })).toBeTruthy();
 
@@ -171,7 +171,7 @@ describe("the unified Requests list for administrators", () => {
     expect(screen.getByRole("button", { name: "Cancel selected (1)" })).toBeTruthy();
   });
 
-  test("two requests with the same title are told apart by their format when choosing and in the report", async () => {
+  test("two requests with the same title are told apart by their format and number when choosing and in the report", async () => {
     const twins = [request({ id: "7", title: "Dune", book_type: "ebook", bulk: { retry: true, cancel: true, revision: "a".repeat(32) } }), request({ id: "8", title: "Dune", book_type: "audiobook", bulk: { retry: true, cancel: true, revision: "b".repeat(32) } })];
     const server = adminServer(() => list(twins, { bulk: { retry_all: 2 } })).on("POST", /\/api\/v1\/requests\/bulk\/cancel$/, () => ({
       body: answer("cancel", [
@@ -181,13 +181,13 @@ describe("the unified Requests list for administrators", () => {
     }));
     renderApp({ server, url: ATTENTION });
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("checkbox", { name: "Select Dune (Ebook)" }));
-    await user.click(screen.getByRole("checkbox", { name: "Select Dune (Audiobook)" }));
+    await user.click(await screen.findByRole("checkbox", { name: "Select Dune (Ebook), request 7" }));
+    await user.click(screen.getByRole("checkbox", { name: "Select Dune (Audiobook), request 8" }));
     await user.click(screen.getByRole("button", { name: "Cancel selected (2)" }));
-    expect(within(screen.getByRole("group", { name: "Cancel 2 requests?" })).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Dune (Ebook)", "Dune (Audiobook)"]);
+    expect(within(screen.getByRole("group", { name: "Cancel 2 requests?" })).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Dune (Ebook), request 7", "Dune (Audiobook), request 8"]);
     await user.click(screen.getByRole("button", { name: "Yes, cancel 2 requests" }));
     const status = await screen.findByText("Cancelled 1 of 2 requests selected.");
-    expect(within(status.closest("[role=status]") as HTMLElement).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Cancelled: Dune (Ebook)", "Not cancelled: Dune (Audiobook) Cannot cancel request in completed status"]);
+    expect(within(status.closest("[role=status]") as HTMLElement).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Cancelled: Dune (Ebook), request 7", "Not cancelled: Dune (Audiobook), request 8 Cannot cancel request in completed status"]);
   });
 
   test("retry all says it reaches every page and requests a search hides, and asks before sending", async () => {
@@ -209,13 +209,13 @@ describe("the unified Requests list for administrators", () => {
     await user.click(within(question).getByRole("button", { name: "Yes, retry 4 requests" }));
     const status = await screen.findByText("Retried 2 of 5 requests that needed attention.");
     expect(within(status.closest("[role=status]") as HTMLElement).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
-      "Retried: The Dispossessed (Ebook)",
-      "Retried: Beloved (Audiobook), requested by Rae The retry could not be queued now. Shelfarr kept its recovery claim and will retry by itself.",
-      "Not changed: Emma This request could not be changed. Nothing was changed for it; try again.",
+      "Retried: The Dispossessed (Ebook), request 7",
+      "Retried: Beloved (Audiobook), requested by Rae, request 11 The retry could not be queued now. Shelfarr kept its recovery claim and will retry by itself.",
+      "Not changed: Emma, request 12 This request could not be changed. Nothing was changed for it; try again.",
       "No longer exists: Request 13 This request no longer exists.",
-      "Not finished: Dune (Ebook) Shelfarr could not finish this request's step, and the request is no longer as the page showed it. Open it to check where it is.",
+      "Not finished: Dune (Ebook), request 14 Shelfarr could not finish this request's step, and the request is no longer as the page showed it. Open it to check where it is.",
     ]);
-    expect(screen.getByRole("link", { name: "Beloved (Audiobook), requested by Rae" }).getAttribute("href")).toBe("/sub/preview/requests/11");
+    expect(screen.getByRole("link", { name: "Beloved (Audiobook), requested by Rae, request 11" }).getAttribute("href")).toBe("/sub/preview/requests/11");
     expect(server.called("POST", /bulk\/retry_all$/).map((call) => call.body)).toEqual([{}]);
   });
 
@@ -223,7 +223,7 @@ describe("the unified Requests list for administrators", () => {
     const server = adminServer(() => list(attentionRows, { bulk: { retry_all: 3 } })).on("POST", /\/api\/v1\/requests\/bulk\/retry$/, () => ({ status: 502, body: { error: "bad_gateway" } }));
     renderApp({ server, url: ATTENTION });
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("checkbox", { name: "Select Kindred (Ebook), requested by Sam" }));
+    await user.click(await screen.findByRole("checkbox", { name: "Select Kindred (Ebook), requested by Sam, request 9" }));
     const reads = server.called("GET", /\/api\/v1\/requests\?/).length;
     await user.click(screen.getByRole("button", { name: "Retry selected (1)" }));
     expect((await screen.findByRole("alert")).textContent).toBe("The server did not confirm this. The page now shows the current state; try again only if nothing changed.");
@@ -238,7 +238,7 @@ describe("the unified Requests list for administrators", () => {
     });
     const { services } = renderApp({ server, url: ATTENTION });
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("checkbox", { name: "Select Kindred (Ebook), requested by Sam" }));
+    await user.click(await screen.findByRole("checkbox", { name: "Select Kindred (Ebook), requested by Sam, request 9" }));
     await user.click(screen.getByRole("button", { name: "Cancel selected (1)" }));
     await user.click(screen.getByRole("button", { name: "Yes, cancel 1 request" }));
     await act(async () => services.revalidate());
