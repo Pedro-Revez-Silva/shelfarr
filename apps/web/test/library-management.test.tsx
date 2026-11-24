@@ -87,6 +87,34 @@ describe("library file location and post-processing retry on the details page", 
     expect(detailReads(server)).toHaveLength(2);
   });
 
+  test("focus moves to the outcome when a successful retry takes the button away", async () => {
+    let current = detail({ management: retryable() });
+    const server = adminServer(() => current).on("POST", /retry_post_processing$/, () => {
+      current = detail({ management: management() });
+      return { body: { account: ACCOUNT, retry: { outcome: "queued", message: QUEUED } } };
+    });
+    renderApp({ server, url: "/sub/preview/library/7" });
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Retry post-processing" }));
+    await waitFor(() => expect(document.activeElement).toBe(within(files()).getByRole("status")));
+    expect(document.activeElement?.textContent).toBe(QUEUED);
+  });
+
+  test("a confirmed retry stays reported when the book cannot be read again afterwards", async () => {
+    let reads = 0;
+    const server = adminServer(() => detail({ management: retryable() }))
+      .on("GET", /\/api\/v1\/library\/7$/, () => {
+        reads += 1;
+        return reads === 1 ? { body: { account: ACCOUNT, publication: detail({ management: retryable() }) } } : { status: 503, body: { error: "unavailable" } };
+      })
+      .on("POST", /retry_post_processing$/, () => ({ body: { account: ACCOUNT, retry: { outcome: "queued", message: QUEUED } } }));
+    renderApp({ server, url: "/sub/preview/library/7" });
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Retry post-processing" }));
+    await waitFor(() => expect(within(files()).getByRole("status").textContent).toBe(QUEUED));
+    expect(reads).toBeGreaterThan(1);
+    expect(screen.getByRole("heading", { level: 1, name: "The Quiet Library" })).toBeTruthy();
+    expect(writes(server)).toHaveLength(1);
+  });
+
   test("each outcome the server reports is shown as it said it", async () => {
     const outcomes = [
       ["recovery_pending", "The retry could not be queued now. Shelfarr kept its recovery claim and will retry by itself."],

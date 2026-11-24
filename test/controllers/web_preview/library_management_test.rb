@@ -171,13 +171,14 @@ class WebPreview::LibraryManagementTest < ActionDispatch::IntegrationTest
     assert_equal failed_job.job_id, download.reload.post_processing_job_id
   end
 
-  test "a retry another administrator already started while this one waited reports it as running and queues nothing" do
+  test "a retry another administrator already started while this one waited says so and queues nothing" do
     request, download = failed_post_processing
     as(@admin)
     other = -> { request.update_columns(attention_needed: false, issue_description: nil) }
     while_retry_waits(other) do
       assert_no_enqueued_jobs do
-        assert_equal({ "account" => @admin.id.to_s, "retry" => { "outcome" => "active", "message" => "Post-processing recovery is already running." } }, retry_post_processing)
+        assert_equal({ "account" => @admin.id.to_s, "retry" => { "outcome" => "active", "message" => "A retry of this book's post-processing has already started. Shelfarr finishes it or retries it by itself." } },
+          retry_post_processing)
       end
     end
     assert_response :success
@@ -189,7 +190,8 @@ class WebPreview::LibraryManagementTest < ActionDispatch::IntegrationTest
     outcomes = {
       "demoted" => [ -> { @admin.update_column(:role, User.roles.fetch("user")) }, { "error" => "not_found" }, :not_found ],
       "deactivated" => [ -> { @admin.update_column(:deleted_at, Time.current) }, { "error" => "not_found" }, :not_found ],
-      "signed out" => [ -> { Session.where(user: @admin).delete_all }, { "error" => "signed_out" }, :unauthorized ]
+      "signed out" => [ -> { Session.where(user: @admin).delete_all }, { "error" => "signed_out" }, :unauthorized ],
+      "past its session's maximum age" => [ -> { Session.where(user: @admin).update_all(created_at: 31.days.ago) }, { "error" => "signed_out" }, :unauthorized ]
     }
     outcomes.each do |name, (change, error, status)|
       as(@admin)
@@ -200,6 +202,40 @@ class WebPreview::LibraryManagementTest < ActionDispatch::IntegrationTest
       assert_unchanged(request, download)
       @admin.update_columns(role: User.roles.fetch("admin"), deleted_at: nil)
     end
+  end
+
+  test "a caller demoted or signed out while another retry starts is refused rather than told it is running" do
+    request, download = failed_post_processing
+    other_retry = -> { request.update_columns(attention_needed: false, issue_description: nil) }
+    outcomes = {
+      "demoted" => [ -> { @admin.update_column(:role, User.roles.fetch("user")) }, { "error" => "not_found" }, :not_found ],
+      "signed out" => [ -> { Session.where(user: @admin).delete_all }, { "error" => "signed_out" }, :unauthorized ]
+    }
+    outcomes.each do |name, (change, error, status)|
+      as(@admin)
+      request.update_columns(attention_needed: true, issue_description: "Post-processing failed: the folder could not be written")
+      while_retry_waits(-> { other_retry.call; change.call }) do
+        assert_no_enqueued_jobs { assert_equal error, retry_post_processing, name }
+      end
+      assert_response status, name
+      assert_equal "failed-owner", download.reload.post_processing_job_id, name
+      @admin.update_columns(role: User.roles.fetch("admin"))
+    end
+  end
+
+  test "an older issue on another request does not hide the post-processing that can be retried" do
+    older = Request.create!(book: @ebook, user: @member, status: :not_found, attention_needed: true, issue_description: "No copy was found")
+    request, download = failed_post_processing
+    as(@admin)
+    assert_equal({ "issue" => "Post-processing failed: the folder could not be written", "retryable" => true }, management.fetch("attention"))
+
+    retry_job = assert_enqueued_with(job: PostProcessingJob, args: ->(args) { args == [ download.id, 0, "failed-owner" ] }) do
+      assert_equal({ "account" => @admin.id.to_s, "retry" => QUEUED }, retry_post_processing)
+    end
+    assert_equal retry_job.job_id, download.reload.post_processing_job_id
+    assert_not request.reload.attention_needed?
+    assert older.reload.attention_needed?
+    assert_equal({ "issue" => "No copy was found", "retryable" => false }, management.fetch("attention"))
   end
 
   test "another account, a missing token, a demoted administrator and a signed-out session change nothing" do

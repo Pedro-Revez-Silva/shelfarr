@@ -9,7 +9,7 @@ class WebPreview::LibraryController < WebPreview::APIController
   RETRY_OUTCOMES = {
     post_processing_queued: [ "queued", "Post-processing has been queued for retry." ],
     post_processing_recovery_pending: [ "recovery_pending", "The retry could not be queued now. Shelfarr kept its recovery claim and will retry by itself." ],
-    active: [ "active", "Post-processing recovery is already running." ],
+    active: [ "active", "A retry of this book's post-processing has already started. Shelfarr finishes it or retries it by itself." ],
     superseded: [ "superseded", "Another post-processing recovery attempt took over this book." ]
   }.freeze
   NOTHING_TO_RETRY = "This book has no post-processing that can be retried now."
@@ -50,7 +50,10 @@ class WebPreview::LibraryController < WebPreview::APIController
     request = WebPreview::LibraryManagement.new(book).retry_request
     return render_error("cannot_retry", :conflict, message: NOTHING_TO_RETRY) unless request
 
-    outcome, message = RETRY_OUTCOMES[request.retry_post_processing_now! { confirm_still_admin! }]
+    admitted = false
+    transition = request.retry_post_processing_now! { admitted = confirm_still_admin! }
+    confirm_still_admin! unless admitted
+    outcome, message = RETRY_OUTCOMES[transition]
     return render_error("cannot_retry", :conflict, message: NOTHING_TO_RETRY) unless outcome
 
     render json: { account: web_preview_account_id, retry: { outcome: outcome, message: message } }
@@ -63,8 +66,15 @@ class WebPreview::LibraryController < WebPreview::APIController
   end
 
   def confirm_still_admin!
-    raise SessionEnded unless Current.session && Session.exists?(Current.session.id)
+    raise SessionEnded unless session_current?
     raise RoleChanged unless administrator_now?
+
+    true
+  end
+
+  def session_current?
+    oldest = SettingsService.get(:session_max_age_days, default: 30).days.ago
+    Current.session.present? && Session.where(id: Current.session.id, created_at: oldest..).exists?
   end
 
   def administrator_now?

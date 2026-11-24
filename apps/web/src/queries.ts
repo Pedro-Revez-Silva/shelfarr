@@ -72,13 +72,24 @@ export function useReadingStatus(id: string) {
 export function useRetryPostProcessing(id: string) {
   const { api, keys, guard } = useServices();
   const client = useQueryClient();
+  const refreshRequests = () => {
+    for (const queryKey of [keys.requestsAll, keys.requestAll, keys.acquisitionAll, keys.serverOverview, [...keys.root, "book"]]) {
+      void client.invalidateQueries({ queryKey });
+    }
+  };
   return useMutation({
     mutationFn: () => api.retryPostProcessing(id),
-    onSettled: async () => {
+    onSuccess: async () => {
       if (!guard.isActive()) return;
-      for (const queryKey of [keys.requestsAll, keys.requestAll, keys.acquisitionAll, keys.serverOverview, [...keys.root, "book"]]) {
-        void client.invalidateQueries({ queryKey });
-      }
+      refreshRequests();
+      const publication = await api.publication(id).catch(() => null);
+      if (!guard.isActive()) return;
+      if (publication) client.setQueryData(keys.publication(id), publication);
+      else void client.invalidateQueries({ queryKey: keys.publication(id), refetchType: "none" });
+    },
+    onError: async () => {
+      if (!guard.isActive()) return;
+      refreshRequests();
       await client.invalidateQueries({ queryKey: keys.publication(id) }).catch(() => undefined);
     },
   });

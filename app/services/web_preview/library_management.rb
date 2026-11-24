@@ -28,11 +28,19 @@ module WebPreview
     end
 
     def attention_request
-      @attention_request ||= Request.where(book_id: @book.id, attention_needed: true).order(:id).first
+      @attention_request ||= attention_requests.where(id: owned_completed_downloads.select(:request_id)).first || attention_requests.first
+    end
+
+    def attention_requests
+      Request.where(book_id: @book.id, attention_needed: true).order(:id)
     end
 
     def retryable?(request)
-      request.downloads.completed.where.not(post_processing_job_id: [ nil, "" ]).exists?
+      owned_completed_downloads.where(request_id: request.id).exists?
+    end
+
+    def owned_completed_downloads
+      Download.completed.where.not(post_processing_job_id: [ nil, "" ])
     end
   end
 end
