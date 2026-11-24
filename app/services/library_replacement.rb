@@ -284,6 +284,15 @@ class LibraryReplacement
       end
     end
 
+    def metadata_only_cancellation?(download)
+      plan = load(download)
+      return true if plan.nil?
+      return false unless plan.is_a?(Publication)
+
+      book = download.request&.book
+      book.present? && publication_retained?(download, book)
+    end
+
     # Removes a partial publish that can be tied to this download, or reports
     # that the published files could not be established. A committed swap is
     # left for finish_cleanup! so the previous file is not dropped.

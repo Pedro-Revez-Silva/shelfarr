@@ -25,6 +25,23 @@ class UploadImportFileService
   FILESYSTEM_OWNER_SETTING_KEY = "internal_filesystem_owner_token"
   FILESYSTEM_OWNER_TOKEN_PATTERN = /\A[0-9a-f]{32}\z/
   MAX_CANDIDATES = 10_000
+  IngressIdentity = Data.define(:path, :parent_device, :parent_inode, :device, :inode) do
+    def self.capture(path, parent_stat, file_stat)
+      new(
+        path: path,
+        parent_device: parent_stat.dev,
+        parent_inode: parent_stat.ino,
+        device: file_stat.dev,
+        inode: file_stat.ino
+      )
+    end
+
+    def matches?(parent_stat, file_stat)
+      [ parent_stat.dev, parent_stat.ino, file_stat.dev, file_stat.ino ] ==
+        [ parent_device, parent_inode, device, inode ]
+    end
+  end
+
   attr_reader :upload, :source_path
 
   class << self
@@ -111,16 +128,13 @@ class UploadImportFileService
     # ingress directory. Upload rows can outlive configuration changes and may
     # eventually point at durable staging or library paths; model cleanup must
     # never turn such a persisted pathname into an unrestricted unlink.
-    def discard_ingress!(raw_path)
-      return false if raw_path.blank?
-
-      root = Pathname(Rails.root.join("tmp")).expand_path
-      upload_directory_path = root.join("uploads")
-      candidate = Pathname(raw_path).expand_path
-      return false unless candidate.parent == upload_directory_path
+    def discard_ingress!(raw_path, expected: nil)
+      candidate = private_ingress_candidate(raw_path)
+      return false unless candidate
+      return false if expected && expected.path != candidate.to_s
 
       removed = false
-      with_pinned_absolute_directory(root.realpath) do |root_directory|
+      with_pinned_absolute_directory(ingress_root.realpath) do |root_directory|
         with_pinned_relative_directory(
           root_directory,
           Pathname("uploads"),
@@ -129,6 +143,10 @@ class UploadImportFileService
         ) do |upload_directory|
           with_pinned_child(upload_directory, candidate.basename.to_s) do |file|
             identity = file.stat
+            if expected && !expected.matches?(upload_directory.stat, identity)
+              raise Error, "The private upload file was replaced before cleanup"
+            end
+
             quarantine = ".shelfarr-discard-#{identity.dev.to_s(16)}-" \
               "#{identity.ino.to_s(16)}-#{SecureRandom.hex(16)}.tmp"
             renamed = native_rename_noreplace(
@@ -164,6 +182,24 @@ class UploadImportFileService
       Rails.logger.warn(
         "[UploadImportFileService] Refused unsafe ingress cleanup: #{error.class}"
       )
+      RemoteResult::Failed.new(error)
+    end
+
+    def capture_ingress_identity(raw_path)
+      candidate = private_ingress_candidate(raw_path)
+      return RemoteResult::Empty.new unless candidate
+
+      with_pinned_absolute_directory(ingress_root.realpath) do |root_directory|
+        upload_directory = open_pinned_directory_child(root_directory, "uploads")
+        with_pinned_child(upload_directory, candidate.basename.to_s) do |file|
+          IngressIdentity.capture(candidate.to_s, upload_directory.stat, file.stat)
+        end
+      ensure
+        upload_directory&.close
+      end
+    rescue Errno::ENOENT
+      RemoteResult::Empty.new
+    rescue SystemCallError, Error => error
       RemoteResult::Failed.new(error)
     end
 
@@ -570,6 +606,17 @@ class UploadImportFileService
         unique_by: :index_settings_on_key
       )
       Setting.find_by!(key: FILESYSTEM_OWNER_SETTING_KEY).value
+    end
+
+    def private_ingress_candidate(raw_path)
+      return if raw_path.blank?
+
+      candidate = Pathname(raw_path).expand_path
+      candidate if candidate.parent == ingress_root.join("uploads")
+    end
+
+    def ingress_root
+      Pathname(Rails.root.join("tmp")).expand_path
     end
 
     def with_pinned_file(path, flags: File::RDONLY | File::NOFOLLOW | File::NONBLOCK)

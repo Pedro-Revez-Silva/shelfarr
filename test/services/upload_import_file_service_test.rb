@@ -59,6 +59,47 @@ class UploadImportFileServiceTest < ActiveSupport::TestCase
     FileUtils.rm_f(path) if path
   end
 
+  test "bound discard removes only the captured ingress file and parent" do
+    path, = UploadImportFileService.stage_ingress!(
+      StringIO.new("captured ingress"), "ingress-bound-#{SecureRandom.hex(8)}.epub", max_bytes: 1.megabyte
+    )
+    captured = UploadImportFileService.capture_ingress_identity(path)
+    stale_parent = captured.with(parent_inode: captured.parent_inode + 1)
+
+    assert RemoteResult.failed?(UploadImportFileService.discard_ingress!(path, expected: stale_parent))
+    assert_equal "captured ingress", File.binread(path)
+    assert_equal false, UploadImportFileService.discard_ingress!("#{path}.other", expected: captured)
+
+    File.unlink(path)
+    File.binwrite(path, "replacement ingress")
+
+    assert RemoteResult.failed?(UploadImportFileService.discard_ingress!(path, expected: captured))
+    assert_equal "replacement ingress", File.binread(path)
+
+    replacement = UploadImportFileService.capture_ingress_identity(path)
+    assert_equal true, UploadImportFileService.discard_ingress!(path, expected: replacement)
+    assert_not File.exist?(path)
+  ensure
+    FileUtils.rm_f(path) if path
+  end
+
+  test "ingress capture ignores paths outside private ingress and reports unreadable ones" do
+    outside = Dir.mktmpdir("ingress-capture-outside")
+    library_file = File.join(outside, "library.epub")
+    File.binwrite(library_file, "library bytes")
+    missing = Rails.root.join("tmp", "uploads", "missing-#{SecureRandom.hex(8)}.epub").to_s
+    directory = Rails.root.join("tmp", "uploads", "directory-#{SecureRandom.hex(8)}").to_s
+    FileUtils.mkdir_p(directory)
+
+    assert_equal RemoteResult::Empty.new, UploadImportFileService.capture_ingress_identity(library_file)
+    assert_equal RemoteResult::Empty.new, UploadImportFileService.capture_ingress_identity(missing)
+    assert RemoteResult.failed?(UploadImportFileService.capture_ingress_identity(directory))
+    assert_equal "library bytes", File.binread(library_file)
+  ensure
+    FileUtils.rm_rf(outside) if outside
+    FileUtils.rm_rf(directory) if directory
+  end
+
   test "discard ingress never deletes a same-name replacement swapped before quarantine" do
     basename = "ingress-swap-#{SecureRandom.hex(8)}.epub"
     path, = UploadImportFileService.stage_ingress!(

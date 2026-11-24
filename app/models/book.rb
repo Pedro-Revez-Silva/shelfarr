@@ -354,6 +354,8 @@ class Book < ApplicationRecord
   # Library files are deleted only after that cleanup succeeds, and only inside
   # a managed library root.
   def remove_from_library_as_admin!(delete_files:, user:)
+    return remove_record_from_library_as_admin!(user: user) unless delete_files
+
     message = library_admin_removal_blocked_message
     raise Request::CancellationBlockedError, message if message
 
@@ -376,6 +378,9 @@ class Book < ApplicationRecord
       destroy!
     end
   end
+
+  RecordRemovalAdmission = Data.define(:file_path, :request_ids)
+  RECORD_REMOVAL_CHANGED_MESSAGE = "This book changed while it was being removed. Refresh the page and try again."
 
   def library_admin_removal_blocked_message(after_neutralize: false)
     if owned_media_recovery_pending?
@@ -407,6 +412,49 @@ class Book < ApplicationRecord
   end
 
   private
+
+  def remove_record_from_library_as_admin!(user:)
+    message = record_removal_blocked_message
+    raise Request::CancellationBlockedError, message if message
+
+    admission = RecordRemovalAdmission.new(file_path: file_path, request_ids: requests.ids.sort)
+    jobs = requests.flat_map { |request| request.neutralize_for_admin_removal!(record_only: true) }
+    Request.remove_download_client_jobs!(jobs)
+
+    transaction do
+      lock_admitted_record_removal!(admission)
+      ActivityTracker.track("book.deleted", trackable: self, user: user)
+      requests.find_each do |request|
+        request.finish_admin_removal!(preserve_reference_roots: false)
+      end
+      requests.reset
+      destroy!
+    end
+  end
+
+  def record_removal_blocked_message
+    message = library_admin_removal_blocked_message
+    return message if message
+    return "An acquisition still owns a recovery reservation for this book" if acquisition_reserved?
+
+    requests.each do |request|
+      message = request.record_removal_blocked_message
+      return message if message
+    end
+    nil
+  end
+
+  def lock_admitted_record_removal!(admission)
+    locked = Book.where(id: id).update_all(updated_at: Time.current)
+    raise ActiveRecord::RecordNotFound, "Book is no longer available" unless locked == 1
+
+    reload
+    current = RecordRemovalAdmission.new(file_path: file_path, request_ids: requests.ids.sort)
+    raise Request::CancellationBlockedError, RECORD_REMOVAL_CHANGED_MESSAGE unless current == admission
+
+    message = record_removal_blocked_message || library_admin_removal_blocked_message(after_neutralize: true)
+    raise Request::CancellationBlockedError, message if message
+  end
 
   def post_processing_owner_ids
     Download.completed

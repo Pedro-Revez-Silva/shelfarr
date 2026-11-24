@@ -215,6 +215,79 @@ class UploadTest < ActiveSupport::TestCase
     FileUtils.rm_f(path) if path
   end
 
+  test "a rolled back destroy keeps the private ingress file and its row" do
+    path, upload = create_staged_upload("rolled back ingress")
+
+    Upload.transaction do
+      upload.destroy!
+      raise ActiveRecord::Rollback
+    end
+
+    assert Upload.exists?(upload.id)
+    assert_equal "rolled back ingress", File.binread(path)
+  ensure
+    FileUtils.rm_f(path) if path
+  end
+
+  test "destroy inside a transaction discards ingress only after the outer commit" do
+    path, upload = create_staged_upload("outer commit ingress")
+
+    Upload.transaction do
+      upload.destroy!
+      assert_equal "outer commit ingress", File.binread(path)
+    end
+
+    assert_not Upload.exists?(upload.id)
+    assert_not File.exist?(path)
+  ensure
+    FileUtils.rm_f(path) if path
+  end
+
+  test "a failed ingress capture or discard keeps the input and still commits every removal" do
+    retained_path, retained = create_staged_upload("uncaptured ingress")
+    failing_path, failing = create_staged_upload("failing discard ingress")
+    other_path, other = create_staged_upload("other ingress")
+    real_capture = UploadImportFileService.method(:capture_ingress_identity)
+    capture = lambda do |path|
+      next RemoteResult::Failed.new(Errno::EIO.new) if path == retained_path
+
+      real_capture.call(path)
+    end
+    real_discard = UploadImportFileService.method(:discard_ingress!)
+    discard = lambda do |path, **options|
+      raise Errno::EIO if path == failing_path
+
+      real_discard.call(path, **options)
+    end
+    logged = capture_warnings do
+      UploadImportFileService.stub(:capture_ingress_identity, capture) do
+        UploadImportFileService.stub(:discard_ingress!, discard) do
+          Upload.transaction { [ retained, failing, other ].each(&:destroy!) }
+        end
+      end
+    end
+
+    assert_not Upload.exists?(id: [ retained.id, failing.id, other.id ])
+    assert_equal "uncaptured ingress", File.binread(retained_path)
+    assert_equal "failing discard ingress", File.binread(failing_path)
+    assert_not File.exist?(other_path)
+    assert_includes logged, "[Upload] Retained private input for removed upload ##{retained.id}: Errno::EIO"
+    assert_includes logged, "[Upload] Retained private input for removed upload ##{failing.id}: Errno::EIO"
+  ensure
+    [ retained_path, failing_path, other_path ].compact.each { |path| FileUtils.rm_f(path) }
+  end
+
+  test "destroy keeps the staged file of a completed upload" do
+    path, upload = create_staged_upload("completed ingress")
+    upload.update!(status: :completed)
+
+    upload.destroy!
+
+    assert_equal "completed ingress", File.binread(path)
+  ensure
+    FileUtils.rm_f(path) if path
+  end
+
   test "destroy never unlinks an unreserved non-ingress pathname" do
     root = Dir.mktmpdir("upload-model-library")
     library_path = File.join(root, "library.epub")
@@ -284,6 +357,26 @@ class UploadTest < ActiveSupport::TestCase
   end
 
   private
+
+  def create_staged_upload(content)
+    path, size = UploadImportFileService.stage_ingress!(
+      StringIO.new(content), "upload-model-#{SecureRandom.hex(8)}.epub", max_bytes: 1.megabyte
+    )
+    upload = Upload.create!(user: users(:one), original_filename: "staged.epub",
+      file_path: path, file_size: size, status: :pending)
+    [ path, upload ]
+  end
+
+  def capture_warnings
+    output = StringIO.new
+    logger = ActiveSupport::Logger.new(output)
+    logger.level = Logger::WARN
+    Rails.logger.broadcast_to(logger)
+    yield
+    output.string
+  ensure
+    Rails.logger.stop_broadcasting_to(logger)
+  end
 
   def create_manual_match(status: :failed)
     upload = Upload.create!(user: users(:two), original_filename: "manual.epub", status: :failed)

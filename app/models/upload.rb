@@ -27,7 +27,8 @@ class Upload < ApplicationRecord
 
   before_destroy :prevent_unsafe_destruction
   before_destroy :prune_manual_match_before_destroy
-  before_destroy :remove_unprocessed_file
+  before_destroy :capture_unprocessed_ingress
+  after_destroy_commit :discard_captured_ingress
 
   scope :recent, -> { order(created_at: :desc) }
   scope :pending_or_processing, -> { where(status: [ :pending, :processing ]) }
@@ -182,10 +183,32 @@ class Upload < ApplicationRecord
     end
   end
 
-  def remove_unprocessed_file
-    return if completed?
-    return if file_path.blank?
+  def capture_unprocessed_ingress
+    @captured_ingress = nil
+    return if completed? || file_path.blank?
 
-    UploadImportFileService.discard_ingress!(file_path)
+    captured = UploadImportFileService.capture_ingress_identity(file_path)
+    if RemoteResult.failed?(captured)
+      log_retained_ingress(captured.error)
+    elsif captured.is_a?(UploadImportFileService::IngressIdentity)
+      @captured_ingress = captured
+    end
+  end
+
+  def discard_captured_ingress
+    captured = @captured_ingress
+    @captured_ingress = nil
+    return unless captured
+
+    discarded = UploadImportFileService.discard_ingress!(captured.path, expected: captured)
+    log_retained_ingress(discarded.error) if RemoteResult.failed?(discarded)
+  rescue StandardError => error
+    log_retained_ingress(error)
+  end
+
+  def log_retained_ingress(error)
+    Rails.logger.warn(
+      "[Upload] Retained private input for removed upload ##{id}: #{error.class}"
+    )
   end
 end
