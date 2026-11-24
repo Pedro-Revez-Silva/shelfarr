@@ -4,6 +4,7 @@ module Hardcover
   class Following
     MANUAL_REFRESH_COOLDOWN = 5.minutes
     MAX_SELECTION = 1_000
+    RELEASED_STATES = HardcoverSubscriptionItem::REQUESTABLE_STATES - %w[ignored]
     DEFAULT_BOOK_TYPES = [ "ebook" ].freeze
     ACCOUNT_LISTS_TTL = 10.minutes
     FILTERS = {
@@ -105,7 +106,7 @@ module Hardcover
       Started.new(subscription: subscription, existing: false)
     end
 
-    def confirm(subscription, book_types:, automatic:, ids:, select_all:)
+    def confirm(subscription, book_types:, automatic:, ids:, select_all:, released_only: false)
       raise Refused, :not_ready unless subscription.snapshot_ready?
 
       queued = 0
@@ -122,7 +123,7 @@ module Hardcover
           consecutive_failures: 0,
           last_error: nil
         )
-        queued = queue(selected_items(subscription, ids: ids, select_all: select_all), book_types)
+        queued = queue(selected_items(subscription, ids: ids, select_all: select_all, released_only: released_only), book_types)
       end
       HardcoverImportJob.perform_later if queued.positive?
       queued
@@ -179,13 +180,17 @@ module Hardcover
     end
 
     def eligible_items(subscription)
-      subscription.items.where(state: HardcoverSubscriptionItem::REQUESTABLE_STATES - %w[ignored])
-        .order(:id).limit(MAX_SELECTION).to_a.select(&:requestable?)
+      subscription.items.where(state: RELEASED_STATES).order(:id).limit(MAX_SELECTION).to_a.select(&:requestable?)
     end
 
-    def selected_items(subscription, ids:, select_all:)
+    def selected_items(subscription, ids:, select_all:, released_only: false)
       return eligible_items(subscription) if select_all
+      return chosen_items(subscription, ids).select { |item| item.state.in?(RELEASED_STATES) && item.requestable? } if released_only
 
+      chosen_items(subscription, ids)
+    end
+
+    def chosen_items(subscription, ids)
       ids = Array(ids).filter_map { |value| Integer(value.to_s, exception: false) }.uniq.first(MAX_SELECTION)
       return [] if ids.empty?
 

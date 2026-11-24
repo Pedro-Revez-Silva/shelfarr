@@ -342,7 +342,7 @@ function Books({ detail, busy, send }: { detail: FollowDetail; busy: boolean; se
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const [formats, setFormats] = useState<string[]>(follow.book_types.length > 0 ? follow.book_types : ["ebook"]);
   const [automatic, setAutomatic] = useState(false);
-  const [everything, setEverything] = useState<readonly string[] | null>(null);
+  const [everything, setEverything] = useState<FollowDetail["every_released"] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const selectable = detail.items.filter((item) => item.selectable);
   const allChosen = selectable.length > 0 && selectable.every((item) => chosen.has(item.id));
@@ -353,8 +353,8 @@ function Books({ detail, busy, send }: { detail: FollowDetail; busy: boolean; se
   const formId = useId();
   const headingId = useId();
   const everyId = useId();
-  const itemIds = () => (everything ? [...everything] : [...chosen]);
-  const takeEverything = (on: boolean) => setEverything(on ? detail.every_released.item_ids : null);
+  const itemIds = () => (everything ? [...everything.item_ids] : [...chosen]);
+  const takeEverything = (on: boolean) => setEverything(on ? detail.every_released : null);
   const clear = () => {
     setChosen(new Set());
     setEverything(null);
@@ -365,7 +365,7 @@ function Books({ detail, busy, send }: { detail: FollowDetail; busy: boolean; se
     if (!draft && itemIds().length === 0) return setProblem("Select at least one book and one format.");
     setProblem(null);
     if (busy) return;
-    send(draft ? { kind: "confirm", book_types: formats, automatic, item_ids: itemIds(), version: follow.version } : { kind: "request", book_types: formats, item_ids: itemIds() }, clear);
+    send(draft ? { kind: "confirm", book_types: formats, automatic, item_ids: itemIds(), released_only: everything !== null, version: follow.version } : { kind: "request", book_types: formats, item_ids: itemIds(), released_only: everything !== null }, clear);
   };
   const toggle = (id: string, on: boolean) =>
     setChosen((current) => {
@@ -473,12 +473,13 @@ function Books({ detail, busy, send }: { detail: FollowDetail; busy: boolean; se
   );
 }
 
-function EveryReleased({ id, chosen, every }: { id: string; chosen: readonly string[] | null; every: FollowDetail["every_released"] }) {
-  const count = chosen ? chosen.length : every.item_ids.length;
-  const scope = every.capped ? `the first ${every.limit} by when Shelfarr found them` : "across all pages of this follow";
+function EveryReleased({ id, chosen, every }: { id: string; chosen: FollowDetail["every_released"] | null; every: FollowDetail["every_released"] }) {
+  const shown = chosen ?? every;
+  const count = shown.item_ids.length;
+  const scope = shown.capped ? `the first ${shown.limit} by when Shelfarr found them` : "across all pages of this follow";
   return (
     <p id={id} className="muted">
-      {count === 0 ? "No released book here is waiting to be requested." : `${plural(count, "book")}, ${scope}. Books found after you tick this are not included.`}
+      {count === 0 ? "No released book here is waiting to be requested." : `${plural(count, "book")}, ${scope}. Books found after you tick this, or dismissed or postponed since, are not included.`}
     </p>
   );
 }

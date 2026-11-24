@@ -53,12 +53,13 @@ class WebPreview::FollowingController < WebPreview::APIController
     book_types = permitted_book_types
     automatic = flag("automatic")
     ids = chosen_ids
+    released_only = released_only?
     version = body["version"]
     invalid unless version.is_a?(String)
     return if performed?
     return invalid(NO_FORMATS) if book_types.empty?
 
-    queued = locked(draft: true, version: version) { following.confirm(@subscription, book_types: book_types, automatic: automatic, ids: ids, select_all: false) }
+    queued = locked(draft: true, version: version) { following.confirm(@subscription, book_types: book_types, automatic: automatic, ids: ids, select_all: false, released_only: released_only) }
     return if performed?
 
     notice = "Following #{@subscription.title}."
@@ -86,10 +87,11 @@ class WebPreview::FollowingController < WebPreview::APIController
   def request_items
     book_types = permitted_book_types
     ids = chosen_ids
+    released_only = released_only?
     return if performed?
 
     queued = locked(draft: false) do
-      items = following.selected_items(@subscription, ids: ids, select_all: false)
+      items = following.selected_items(@subscription, ids: ids, select_all: false, released_only: released_only)
       next invalid(NOTHING_SELECTED) if book_types.empty? || items.empty?
 
       following.request(@subscription, items: items, book_types: book_types)
@@ -162,6 +164,13 @@ class WebPreview::FollowingController < WebPreview::APIController
 
   def flag(name)
     value = body[name]
+    return value if value == true || value == false
+
+    invalid
+  end
+
+  def released_only?
+    value = body.fetch("released_only", false)
     return value if value == true || value == false
 
     invalid

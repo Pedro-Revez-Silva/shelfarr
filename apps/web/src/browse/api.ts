@@ -67,9 +67,9 @@ export function followDetail(api: ApiClient, id: string, filter: FollowingFilter
 }
 
 export type FollowChange =
-  | { kind: "confirm"; book_types: string[]; automatic: boolean; item_ids: string[]; version: string }
+  | { kind: "confirm"; book_types: string[]; automatic: boolean; item_ids: string[]; released_only: boolean; version: string }
   | { kind: "settings"; book_types: string[]; automatic: boolean }
-  | { kind: "request"; book_types: string[]; item_ids: string[] }
+  | { kind: "request"; book_types: string[]; item_ids: string[]; released_only: boolean }
   | { kind: "check" | "pause" | "resume" | "stop" }
   | { kind: "item"; itemId: string; change: ItemChange };
 
@@ -77,11 +77,11 @@ export function change(api: ApiClient, id: string, change: FollowChange): Promis
   const root = `/following/${encodeURIComponent(id)}`;
   switch (change.kind) {
     case "confirm":
-      return api.request({ path: `${root}/confirm`, method: "POST", body: { book_types: change.book_types, automatic: change.automatic, item_ids: change.item_ids, version: change.version }, schema: followWriteSchema, account });
+      return api.request({ path: `${root}/confirm`, method: "POST", body: { book_types: change.book_types, automatic: change.automatic, item_ids: change.item_ids, released_only: change.released_only, version: change.version }, schema: followWriteSchema, account });
     case "settings":
       return api.request({ path: `${root}/settings`, method: "PUT", body: { book_types: change.book_types, automatic: change.automatic }, schema: followWriteSchema, account });
     case "request":
-      return api.request({ path: `${root}/request`, method: "POST", body: { book_types: change.book_types, item_ids: change.item_ids }, schema: followWriteSchema, account });
+      return api.request({ path: `${root}/request`, method: "POST", body: { book_types: change.book_types, item_ids: change.item_ids, released_only: change.released_only }, schema: followWriteSchema, account });
     case "item":
       return api.request({ path: `${root}/items/${encodeURIComponent(change.itemId)}`, method: "POST", body: { change: change.change }, schema: followWriteSchema, account });
     default:

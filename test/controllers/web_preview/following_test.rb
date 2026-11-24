@@ -255,6 +255,41 @@ class WebPreview::FollowingTest < ActionDispatch::IntegrationTest
     assert_equal [ "queued", "known" ], [ first, other ].map { |item| item.reload.state }
   end
 
+  test "every released book drops captured books dismissed or postponed since, while ticked books keep the classic rules" do
+    subscription = create_hardcover_subscription(@member, kind: "list", target_id: 77)
+    kept = create_hardcover_item(subscription, book_id: 1, state: "pending")
+    dismissed = create_hardcover_item(subscription, book_id: 2, state: "pending")
+    postponed = create_hardcover_item(subscription, book_id: 3, state: "known")
+    captured = read(web_preview_api_following_item_path(subscription)).dig("every_released", "item_ids")
+    assert_equal [ kept, dismissed, postponed ].map { |item| item.id.to_s }, captured
+    write(web_preview_api_following_book_path(subscription, item_id: dismissed.id), change: "ignore")
+    postponed.update!(state: "upcoming", release_date: 1.month.from_now.to_date)
+
+    body = write(web_preview_api_following_request_path(subscription), book_types: [ "ebook" ], item_ids: captured, released_only: true)
+
+    assert_equal "Queued 1 book for request.", body["notice"]
+    assert_equal [ [ "queued", true ], [ "ignored", false ], [ "upcoming", false ] ], [ kept, dismissed, postponed ].map { |item| item.reload.slice(:state, :wanted).values }
+
+    write(web_preview_api_following_request_path(subscription), book_types: [ "ebook" ], item_ids: [ postponed.id.to_s ])
+    assert_equal [ "upcoming", true ], postponed.reload.slice(:state, :wanted).values, "a book the reader ticked is still marked to request on release"
+    write(web_preview_api_following_request_path(subscription), book_types: [ "ebook" ], item_ids: captured, released_only: "yes")
+    assert_response :unprocessable_entity
+  end
+
+  test "a preview confirmed with every released book leaves out a book dismissed after it was captured" do
+    subscription = create_hardcover_subscription(@member, kind: "list", target_id: 77, status: "draft")
+    kept = create_hardcover_item(subscription, book_id: 1)
+    dismissed = create_hardcover_item(subscription, book_id: 2)
+    shown = read(web_preview_api_following_item_path(subscription))
+    write(web_preview_api_following_book_path(subscription, item_id: dismissed.id), change: "ignore")
+
+    write(web_preview_api_following_confirm_path(subscription), book_types: [ "ebook" ], automatic: false, item_ids: shown.dig("every_released", "item_ids"), released_only: true,
+      version: shown.dig("subscription", "version"))
+
+    assert_response :success
+    assert_equal [ "queued", "ignored" ], [ kept, dismissed ].map { |item| item.reload.state }
+  end
+
   test "every released book is bounded at 1,000 explicit ids across pages, and a larger submission is refused" do
     subscription = create_hardcover_subscription(@member, kind: "list", target_id: 77)
     now = Time.current
