@@ -80,8 +80,7 @@ class WebPreview::AccountSecurityController < WebPreview::APIController
     return render_error("oidc_not_linked", :conflict) unless user.oidc_user?
     return render_error("invalid_password", :unprocessable_entity) unless SettingsService.auth_disabled? || password_confirmed?(user, :current_password)
 
-    user.unlink_oidc_identity!
-    OidcLinkFlow.new(session).forget(user)
+    OidcLinkFlow.new(session).unlink!(user)
     ActivityTracker.track("user.oidc_unlinked", user: user)
     render_account
   end

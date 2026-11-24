@@ -74,8 +74,7 @@ class ProfilesController < ApplicationController
       return
     end
 
-    @user.unlink_oidc_identity!
-    OidcLinkFlow.new(session).forget(@user)
+    OidcLinkFlow.new(session).unlink!(@user)
 
     ActivityTracker.track("user.oidc_unlinked", user: @user)
     redirect_to profile_path, notice: "OIDC sign-in has been removed from your account."

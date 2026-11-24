@@ -73,12 +73,12 @@ class OidcLinkAttempt < ApplicationRecord
   end
 
   def mark_failure!(marker, reason)
-    update_columns(failure_digest: self.class.digest(marker), reason: reason, updated_at: Time.current)
+    self.class.where(id: id, failure_digest: nil).update_all(failure_digest: self.class.digest(marker), reason: reason, updated_at: Time.current) == 1
   end
 
   def claim_and_link!(user, provider:, uid:)
     self.class.transaction do
-      if move!(from: "in_flight", to: "claimed")
+      if claim!
         link_claimed(user, provider: provider, uid: uid)
       else
         :used
@@ -87,6 +87,14 @@ class OidcLinkAttempt < ApplicationRecord
   end
 
   private
+
+  def claim!
+    live = self.class.where(id: id, status: "in_flight", expires_at: Time.current..)
+      .where(session_id: Session.where(user_id: user_id).select(:id))
+    claimed = live.update_all(status: "claimed", updated_at: Time.current) == 1
+    reload if claimed
+    claimed
+  end
 
   def move!(from:, to:, **changes)
     moved = self.class.where(id: id, status: from).update_all(status: to, updated_at: Time.current, **changes) == 1

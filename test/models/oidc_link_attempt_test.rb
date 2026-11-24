@@ -57,6 +57,34 @@ class OidcLinkAttemptTest < ActiveSupport::TestCase
     assert_equal [ "linked", "uid" ], [ attempt.reload.status, @member.reload.oidc_uid ]
   end
 
+  test "a claim made after its Shelfarr session ended or after its deadline links nothing" do
+    attempt = in_flight("signed-out")
+    @login.destroy!
+    assert_equal :used, attempt.claim_and_link!(@member, provider: "oidc", uid: "uid")
+    assert_nil @member.reload.oidc_uid
+
+    @login = @member.sessions.create!
+    attempt = in_flight("late")
+    travel OidcLinkAttempt::TTL + 1.second do
+      assert_equal :used, attempt.claim_and_link!(@member, provider: "oidc", uid: "uid")
+    end
+    assert_nil @member.reload.oidc_uid
+  end
+
+  test "unlinking removes the identity and voids pending links together or not at all" do
+    attempt = in_flight
+    @member.update!(oidc_provider: "oidc", oidc_uid: "first")
+    OidcLinkAttempt.stub(:void_pending_for!, ->(_) { raise ActiveRecord::StatementInvalid, "busy" }) do
+      assert_raises(ActiveRecord::StatementInvalid) { OidcLinkFlow.new({}).unlink!(@member) }
+    end
+    assert_equal [ "first", "in_flight" ], [ @member.reload.oidc_uid, attempt.reload.status ]
+
+    OidcLinkFlow.new({}).unlink!(@member)
+    assert_equal [ nil, "void" ], [ @member.reload.oidc_uid, attempt.reload.status ]
+    assert_equal :used, attempt.claim_and_link!(@member, provider: "oidc", uid: "second")
+    assert_nil @member.reload.oidc_uid
+  end
+
   test "two claims at the same moment link at most once" do
     attempt = in_flight
     copies = [ OidcLinkAttempt.find(attempt.id), OidcLinkAttempt.find(attempt.id) ]

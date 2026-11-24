@@ -2,10 +2,12 @@
 
 class OidcLinkFlow
   PARAM = "oidc_link"
+  SIGN_IN_PARAM = "oidc_sign_in"
   FAILURE_PARAM = "oidc_link_failure"
   HINT_KEY = "oidc_link_state"
   OUTCOME_KEY = "oidc_link_outcome"
   LEGACY_KEY = "pending_oidc_link_user_id"
+  LEGACY_REFUSAL = 0
   ATTEMPT_ENV = "shelfarr.oidc_link_attempt"
   STALE_RETURN = "csrf_detected"
   STALE_LINK = "stale_link"
@@ -22,8 +24,13 @@ class OidcLinkFlow
   end
 
   def self.guard_request(env)
-    claimed = Rack::Request.new(env).GET[PARAM]
-    return if claimed.nil?
+    query = Rack::Request.new(env).GET
+    claimed = query[PARAM]
+    if claimed.nil?
+      return if query[SIGN_IN_PARAM] == "1" || !env["rack.session"].key?(LEGACY_KEY)
+
+      raise StaleRequest, STALE_LINK
+    end
 
     attempt = OidcLinkAttempt.by_token(claimed)
     login = Session.find_by(id: ActionDispatch::Request.new(env).cookie_jar.signed[:session_id])
@@ -34,7 +41,12 @@ class OidcLinkFlow
 
   def self.provider_state(env)
     state = SecureRandom.hex(16)
-    new(env["rack.session"]).leave_for_provider(env[ATTEMPT_ENV], state)
+    attempt = env[ATTEMPT_ENV]
+    if attempt && !attempt.leave_for_provider!(state)
+      ActionDispatch::Request.new(env).session_options[:skip] = true
+      raise StaleRequest, STALE_LINK
+    end
+    new(env["rack.session"]).mark_provider_request(linking: attempt.present?, state: state)
     state
   end
 
@@ -70,8 +82,7 @@ class OidcLinkFlow
     reason = "unknown_error" unless reason.match?(REASON)
     reason = STALE_LINK unless state.nil? || attempt.fail!(reason)
     marker = SecureRandom.urlsafe_base64(24)
-    attempt.mark_failure!(marker, reason)
-    marker
+    marker if attempt.mark_failure!(marker, reason)
   end
 
   def initialize(session)
@@ -82,15 +93,10 @@ class OidcLinkFlow
     OidcLinkAttempt.start!(user: user, login: login, warm: warm)
   end
 
-  def waiting?(token, login)
-    OidcLinkAttempt.by_token(token)&.waiting_for?(login) || false
-  end
-
-  def leave_for_provider(attempt, state)
-    if attempt
-      attempt.leave_for_provider!(state)
+  def mark_provider_request(linking:, state:)
+    if linking
       @session[HINT_KEY] = OidcLinkAttempt.digest(state)
-      @session[LEGACY_KEY] = attempt.user_id
+      @session[LEGACY_KEY] = LEGACY_REFUSAL
     else
       @session.delete(HINT_KEY)
       @session.delete(LEGACY_KEY)
@@ -125,8 +131,11 @@ class OidcLinkFlow
     Verdict.new(status: :failed, warm: attempt.warm?, reason: attempt.reason, attempt: attempt)
   end
 
-  def forget(user)
-    OidcLinkAttempt.void_pending_for!(user)
+  def unlink!(user)
+    user.with_lock do
+      OidcLinkAttempt.void_pending_for!(user)
+      user.unlink_oidc_identity!
+    end
   end
 
   def remember_outcome(user, tone, message)

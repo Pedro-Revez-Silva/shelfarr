@@ -210,7 +210,7 @@ class WarmEntryTest < ActionDispatch::IntegrationTest
         token = form.at_css("input[name=authenticity_token]")["value"]
         assert form.at_css("input[name=username][autocomplete=username][required]")
         assert form.at_css("input[name=password][type=password][autocomplete=current-password][maxlength='72'][required]")
-        assert_select "form[action='/auth/oidc']", false
+        assert_select "form[action^='/auth/oidc']", false
 
         post session_path, params: { username: @member.username, password: PASSWORD }
         assert_response :unprocessable_entity
@@ -283,7 +283,7 @@ class WarmEntryTest < ActionDispatch::IntegrationTest
     with_warm_entry { get new_session_path }
 
     assert_warm_page
-    assert_select "form.entry-sso-form[action='/auth/oidc'][method=post] button", /Sign in with Pocket ID/
+    assert_select "form.entry-sso-form[action=?][method=post] button", "/auth/oidc?oidc_sign_in=1", /Sign in with Pocket ID/
     assert_select "form.auth-form input[name=password]"
     assert_equal "same-origin", response.headers["Referrer-Policy"]
   end
@@ -295,7 +295,7 @@ class WarmEntryTest < ActionDispatch::IntegrationTest
       get new_session_path
       assert_warm_page
       assert_select "h1", "Redirecting to Pocket ID"
-      assert_select "[data-controller=oidc-redirect] form[action='/auth/oidc'][method=post][data-oidc-redirect-target=form]"
+      assert_select "[data-controller=oidc-redirect] form[action='/auth/oidc?oidc_sign_in=1'][method=post][data-oidc-redirect-target=form]"
       assert_select "a[href=?]", new_session_path(local: 1), text: "use local sign-in instead"
       assert_select "input[name=username]", false
 
@@ -320,7 +320,7 @@ class WarmEntryTest < ActionDispatch::IntegrationTest
       assert_select "[data-entry-auth-off]"
       assert_select "form.auth-form input[name=username]"
       assert_select "input[name=password]", false
-      assert_select "form[action='/auth/oidc']", false
+      assert_select "form[action^='/auth/oidc']", false
 
       @member.update!(locked_until: 10.minutes.from_now)
       post session_path, params: { username: @member.username }
