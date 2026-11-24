@@ -258,6 +258,27 @@ class WebPreview::LibraryManagementTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "a file that moves while download-client jobs are being stopped is neither deleted nor followed" do
+    Request.create!(book: @ebook, user: @member, status: :completed)
+    as(@admin)
+    revision = management.fetch("revision")
+    moved_path = File.join(@root, "Moved.epub")
+    write_consumer_epub(moved_path)
+    move = ->(_jobs) { Book.where(id: @ebook.id).update_all(file_path: moved_path) }
+    Request.stub(:remove_download_client_jobs!, move) do
+      [ true, false ].each do |delete_files|
+        Book.where(id: @ebook.id).update_all(file_path: @epub_path)
+        body = remove(delete_files: delete_files, revision: revision)
+        assert_equal({ "error" => "cannot_remove", "message" => "This book's file changed while it was being removed. The book and its files were kept; check the page and remove it again." }, body)
+        assert_response :conflict
+      end
+    end
+    assert File.exist?(@epub_path)
+    assert File.exist?(moved_path)
+    assert Book.exists?(@ebook.id)
+    assert_not ActivityLog.where(action: "book.deleted", trackable_id: @ebook.id).exists?
+  end
+
   test "a second removal of the same reading is not found and a forged revision is refused" do
     as(@admin)
     revision = management.fetch("revision")

@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
 class LibraryRemoval
-  def self.call(book, delete_files:, user:)
-    new(book, delete_files: delete_files, user: user).call
+  def self.call(book, delete_files:, user:, &admission)
+    new(book, delete_files: delete_files, user: user).call(&admission)
   end
 
   def initialize(book, delete_files:, user:)
@@ -11,8 +11,8 @@ class LibraryRemoval
     @user = user
   end
 
-  def call
-    @book.remove_from_library_as_admin!(delete_files: @delete_files, user: @user)
+  def call(&admission)
+    @book.remove_from_library_as_admin!(delete_files: @delete_files, user: @user, &admission)
     delete_from_library_platform if @delete_files
   end
 
