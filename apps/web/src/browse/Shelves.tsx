@@ -64,7 +64,7 @@ function ShelfBrowser() {
       {waitingForGenre ? <p>Pick a genre to see popular books in it.</p> : null}
       {shelf.isPending ? <Loading label="Loading books from Hardcover…" /> : null}
       {shelf.isError ? <HardcoverProblem error={shelf.error} onRetry={() => void shelf.refetch()} /> : null}
-      {shelf.data && !waitingForGenre ? (
+      {shelf.data && !shelf.isError && !waitingForGenre ? (
         <>
           <BookResults items={shelf.data.items} options={shelf.data.request_options} current={!shelf.isFetching} empty="Hardcover returned no books for this shelf." />
           <Pager page={shelf.data.page} hasMore={shelf.data.has_more} onPage={(page) => go({ shelf: view, period: search.period, genre: search.genre, page: String(page) })} />

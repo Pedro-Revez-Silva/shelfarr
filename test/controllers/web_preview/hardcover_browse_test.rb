@@ -95,6 +95,58 @@ class WebPreview::HardcoverBrowseTest < ActionDispatch::IntegrationTest
     assert_equal [ [ "501", "Ada Writer", 3, [ "First" ] ] ], authors["authors"].map { |author| author.values_at("id", "name", "books", "top_titles") }
   end
 
+  test "a list search hit marked private is never shown or shared through the cache" do
+    with_hardcover_memory_cache do
+      stub_hardcover_graphql("ShelfarrSearch" => { "search" => { "results" => { "hits" => [ PRIVATE_LIST, PUBLIC_LIST ].map { |document| { "document" => document } } } } })
+
+      first = browse(web_preview_api_find_lists_path(q: "picks"))
+      second = browse(web_preview_api_find_lists_path(q: "picks"), user: @member)
+
+      assert_equal [ "88" ], first["lists"].map { |list| list["id"] }
+      assert_equal first["lists"], second["lists"]
+      assert_not_includes response.body, "secret shelf"
+    end
+  end
+
+  test "a list made private after it was cached is refused to the next reader" do
+    with_hardcover_memory_cache do
+      visible = PUBLIC_LIST.merge("id" => 77)
+      stub_hardcover_graphql(
+        "ShelfarrPublicList" => ->(_variables) { { "lists" => [ visible ] } },
+        "ShelfarrPublicListBooks" => { "list_books" => [ hardcover_list_book_row(hardcover_book(id: 9_001, title: "Once public book"), id: 1) ] }
+      )
+      assert_equal [ "Once public book" ], browse(web_preview_api_find_list_path(77))["items"].map { |item| item["title"] }
+
+      visible = PRIVATE_LIST
+      body = browse(web_preview_api_find_list_path(77))
+
+      assert_equal [ 404, "hardcover_not_found" ], [ response.status, body["error"] ]
+      assert_not_includes response.body, "Once public book"
+    end
+  end
+
+  test "a book with a release date Hardcover sent malformed keeps its shelf" do
+    stub_hardcover_graphql(
+      "ShelfarrTrending" => { "books_trending" => { "ids" => [ 1, 2 ], "error" => nil } },
+      "ShelfarrBooksByIds" => { "books" => [ hardcover_book(id: 1, title: "Good"), hardcover_book(id: 2, title: "Odd date", release_date: "unknown") ] }
+    )
+
+    body = browse(web_preview_api_find_shelves_path)
+
+    assert_response :success
+    assert_equal [ [ "Good", "2021-04-06" ], [ "Odd date", nil ] ], body["items"].map { |item| item.values_at("title", "released") }
+  end
+
+  test "a page that is not a number is read as the first, and the last supported page offers no next one" do
+    stub_hardcover_graphql("ShelfarrPopularLists" => { "lists" => Array.new(Hardcover::Discovery::PER_PAGE) { |index| PUBLIC_LIST.merge("id" => 100 + index) } })
+
+    get web_preview_api_find_lists_path, params: { page: { "a" => "b" } }, headers: account_headers(@member)
+    assert_equal [ 200, 1, true ], [ response.status, response.parsed_body["page"], response.parsed_body["has_more"] ]
+
+    last = browse(web_preview_api_find_lists_path(page: Hardcover::Discovery::MAX_PAGE.to_s))
+    assert_equal [ Hardcover::Discovery::MAX_PAGE, false ], last.values_at("page", "has_more")
+  end
+
   test "an author search without a name asks Hardcover nothing" do
     stub_hardcover_graphql({})
 

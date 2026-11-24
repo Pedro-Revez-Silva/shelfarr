@@ -22,8 +22,8 @@ module WebPreview
         book: { source: SOURCE, id: entry.id.to_s, metadata: handoff(entry, work_id) },
         title: entry.title.to_s,
         author: entry.author.presence,
-        year: entry.first_publish_year,
-        released: entry.release_date&.iso8601,
+        year: year(entry),
+        released: released(entry)&.iso8601,
         cover: cover(entry.cover_url, work_id),
         source_name: "Hardcover",
         content_kind: page.content_kind,
@@ -71,9 +71,17 @@ module WebPreview
 
     private
 
+    def released(entry)
+      entry.release_date if entry.release_date.is_a?(Date)
+    end
+
+    def year(entry)
+      entry.release_year.is_a?(Integer) ? entry.release_year : released(entry)&.year
+    end
+
     def handoff(entry, work_id)
       series = Series.new(collection_source: SOURCE, collection_id: entry.series_id.to_s, collection_title: entry.series_name)
-      WebPreview::BookHandoff.store(user: @user, details: { work_id: work_id, links: [], title: entry.title, author: entry.author, year: entry.first_publish_year,
+      WebPreview::BookHandoff.store(user: @user, details: { work_id: work_id, links: [], title: entry.title, author: entry.author, year: year(entry),
         description: entry.description.to_s.first(2_000).presence, cover_url: entry.cover_url, content_kind: ContentKinds::BOOK,
         **WebPreview::WorkCollection.handoff_details(series) })
     end

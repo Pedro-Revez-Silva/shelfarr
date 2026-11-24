@@ -23,10 +23,11 @@ const following = z.object({ id: identifier, status: z.enum(followStatuses) }).n
 export const browseBookSchema = catalogueItemSchema.extend({ released: day.nullable() });
 export type BrowseBook = z.infer<typeof browseBookSchema>;
 
-const browseEnvelope = { account: identifier, page, request_options: requestOptionsSchema };
+const browseEnvelope = { account: identifier, page };
+const bookEnvelope = { ...browseEnvelope, request_options: requestOptionsSchema };
 
 export const shelfSchema = z.object({
-  ...browseEnvelope,
+  ...bookEnvelope,
   view: z.enum(shelfViews),
   period: z.string(),
   genre: z.string().nullable(),
@@ -52,7 +53,7 @@ export type ListSummary = z.infer<typeof listSummarySchema>;
 export const listsSchema = z.object({ ...browseEnvelope, query: z.string().nullable(), has_more: z.boolean(), lists: z.array(listSummarySchema) });
 export type Lists = z.infer<typeof listsSchema>;
 
-export const listSchema = z.object({ ...browseEnvelope, list: listSummarySchema, has_more: z.boolean(), items: z.array(browseBookSchema), following });
+export const listSchema = z.object({ ...bookEnvelope, list: listSummarySchema, has_more: z.boolean(), items: z.array(browseBookSchema), following });
 export type ListAnswer = z.infer<typeof listSchema>;
 
 export const authorSummarySchema = z.object({
@@ -73,7 +74,7 @@ const hiddenSchema = z.array(z.object({ reason: z.string(), count: z.number().in
 
 export const authorSchema = z.union([
   z.object({ ...browseEnvelope, moved_to: identifier }),
-  z.object({ ...browseEnvelope, author: authorSummarySchema, items: z.array(browseBookSchema), hidden: hiddenSchema, truncated: z.boolean(), following }),
+  z.object({ ...bookEnvelope, author: authorSummarySchema, items: z.array(browseBookSchema), hidden: hiddenSchema, truncated: z.boolean(), following }),
 ]);
 export type AuthorAnswer = z.infer<typeof authorSchema>;
 
@@ -90,6 +91,7 @@ export const followSummarySchema = z.object({
   problem: z.string().nullable(),
   catching_up: z.boolean(),
   checked_at: timestamp.nullable(),
+  generation: z.string().regex(/^\d{1,19}$/),
 });
 export type FollowSummary = z.infer<typeof followSummarySchema>;
 

@@ -9,7 +9,7 @@ import { ConfirmAction } from "../devices/kobo/KoboParts";
 import { Said, useSay } from "../server/extras";
 import { usePageTitle } from "../title";
 import type { FollowChange, Selection } from "./api";
-import { BrowseFrame, FollowButton, followFailure, HardcoverProblem } from "./BrowseParts";
+import { BrowseFrame, FollowButton, followFailure, HardcoverProblem, Pager, plural } from "./BrowseParts";
 import type { FollowDetail, FollowingFilter, FollowItem, FollowKind, FollowSummary, ItemChange, ItemState } from "./contract";
 import { useFollowChange, useFollowDetail, useFollowing } from "./queries";
 
@@ -31,10 +31,7 @@ const ITEM_LABELS: Record<ItemState, string> = {
 const FILTER_LABELS: Record<FollowingFilter, string> = { all: "All", new: "New", upcoming: "Upcoming", requested: "Requested", attention: "Failed", not_requested: "Not requested" };
 const COUNT_LABELS = { pending: "new", upcoming: "upcoming", queued: "queued", requested: "requested", failed: "failed" } as const;
 const CHANGE_LABELS: Record<ItemChange, string> = { retry: "Retry", ignore: "Dismiss", restore: "Restore" };
-
-function plural(count: number, word: string): string {
-  return `${count} ${count === 1 ? word : `${word}s`}`;
-}
+const CHECK_WATCH_MS = 60_000;
 
 function formatList(types: readonly string[]): string {
   const names = types.map((type) => (FORMAT_LABELS[type] ?? type).toLowerCase());
@@ -113,9 +110,11 @@ export function FollowingPage() {
                     {data.connection.state === "needs_reconnecting" ? "Reconnect Hardcover" : "Connect Hardcover"}
                   </Link>
                 </p>
-                <p className="muted">
-                  You can still follow public lists and authors from <Link to="/find/lists">Lists</Link> and <Link to="/find/authors">Authors</Link>.
-                </p>
+                {data.catalogue ? (
+                  <p className="muted">
+                    You can still follow public lists and authors from <Link to="/find/lists">Lists</Link> and <Link to="/find/authors">Authors</Link>.
+                  </p>
+                ) : null}
               </div>
             )}
           </section>
@@ -162,7 +161,8 @@ export function FollowingPage() {
 export function FollowPage() {
   const { followId } = followRoute.useParams();
   const { filter, page } = followRoute.useSearch();
-  const detail = useFollowDetail(followId, filter, page);
+  const [watchUntil, setWatchUntil] = useState(0);
+  const detail = useFollowDetail(followId, filter, page, watchUntil);
   const data = detail.data;
   usePageTitle(data?.subscription.title ?? "Following");
   const gone = detail.isError && failureKind(detail.error) === "not_found";
@@ -183,12 +183,12 @@ export function FollowPage() {
       ) : detail.isError ? (
         <HardcoverProblem error={detail.error} onRetry={() => void detail.refetch()} />
       ) : null}
-      {data ? <Follow key={followId} detail={data} /> : null}
+      {data && !detail.isError ? <Follow key={followId} detail={data} onChecking={() => setWatchUntil(Date.now() + CHECK_WATCH_MS)} /> : null}
     </BrowseFrame>
   );
 }
 
-function Follow({ detail }: { detail: FollowDetail }) {
+function Follow({ detail, onChecking }: { detail: FollowDetail; onChecking: () => void }) {
   const follow = detail.subscription;
   const change = useFollowChange(follow.id);
   const navigate = useNavigate();
@@ -199,6 +199,7 @@ function Follow({ detail }: { detail: FollowDetail }) {
     change.mutate(input, {
       onSuccess: (answer) => {
         if (answer.notice) say("success", answer.notice);
+        if (answer.outcome === "checking") onChecking();
         after?.();
       },
       onError: (error) => say("error", followFailure(error)),
@@ -254,7 +255,7 @@ function Follow({ detail }: { detail: FollowDetail }) {
         </p>
       ) : follow.snapshot === "failed" ? (
         <p className="form-error" role="alert">
-          Hardcover could not be read: {follow.problem ?? "unknown error"}. Use “Check now” to try again.
+          {follow.problem ?? "Hardcover could not be read."} Use “Check now” to try again.
         </p>
       ) : null}
       {follow.truncated ? (
@@ -351,7 +352,7 @@ function Books({ detail, busy, send }: { detail: FollowDetail; busy: boolean; se
   }, [allChosen, chosen]);
   const formId = useId();
   const headingId = useId();
-  const selection = (): Selection => ({ item_ids: [...chosen], select_all: everything });
+  const selection = (): Selection => ({ item_ids: [...chosen], select_all: everything, generation: follow.generation });
   const clear = () => {
     setChosen(new Set());
     setEverything(false);
@@ -461,27 +462,7 @@ function Books({ detail, busy, send }: { detail: FollowDetail; busy: boolean; se
               </li>
             ))}
           </ul>
-          {detail.pages > 1 ? (
-            <nav className="browse-pager" aria-label="Pages">
-              {detail.page > 1 ? (
-                <button type="button" className="button" onClick={() => goTo({ filter: detail.filter, page: String(detail.page - 1) })}>
-                  Previous page
-                </button>
-              ) : (
-                <span />
-              )}
-              <span className="muted">
-                Page {detail.page} of {detail.pages}
-              </span>
-              {detail.page < detail.pages ? (
-                <button type="button" className="button" onClick={() => goTo({ filter: detail.filter, page: String(detail.page + 1) })}>
-                  Next page
-                </button>
-              ) : (
-                <span />
-              )}
-            </nav>
-          ) : null}
+          {detail.pages > 1 ? <Pager page={detail.page} pages={detail.pages} hasMore={detail.page < detail.pages} onPage={(next) => goTo({ filter: detail.filter, page: String(next) })} /> : null}
         </>
       )}
     </form>

@@ -4,6 +4,11 @@ module WebPreview
   class FollowingJson
     PER_PAGE = 48
     COUNTED_STATES = %w[pending upcoming queued requested failed].freeze
+    CHECK_FAILED = "The last check of Hardcover did not finish. Shelfarr tries again by itself; Check now tries sooner."
+
+    def self.page_number(raw)
+      raw.is_a?(String) ? raw.to_i : 1
+    end
 
     def initialize(user)
       @user = user
@@ -47,7 +52,8 @@ module WebPreview
         automatic: subscription.automatic?,
         book_types: subscription.book_types,
         snapshot: subscription.snapshot_state,
-        problem: subscription.last_error.to_s.first(500).presence,
+        problem: subscription.last_error.present? ? CHECK_FAILED : nil,
+        generation: subscription.sync_generation.to_s,
         catching_up: subscription.catching_up?,
         checked_at: subscription.last_synced_at&.iso8601(3)
       }

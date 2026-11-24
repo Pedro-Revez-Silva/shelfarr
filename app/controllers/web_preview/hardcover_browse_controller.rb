@@ -14,14 +14,14 @@ class WebPreview::HardcoverBrowseController < WebPreview::APIController
     period = Hardcover::Discovery::TRENDING_PERIODS.key?(params[:period]) ? params[:period] : "month"
     genre = text_param(:genre, MAX_GENRE)
     result = with_catalog { |credential| Hardcover::Discovery.books(view: view, credential: credential, page: @page, period: period, genre: genre) }
-    render json: answer(view: view, period: period, genre: genre.presence, has_more: result.has_more, items: json.books(result.entries),
+    render json: answer(view: view, period: period, genre: genre.presence, has_more: more?(result.has_more), request_options: request_options, items: json.books(result.entries),
       periods: Hardcover::Discovery::TRENDING_PERIODS.map { |key, label| { id: key, label: label } }, genres: Hardcover::Discovery::GENRES)
   end
 
   def lists
     query = text_param(:q, MAX_QUERY)
     result = with_catalog { |credential| Hardcover::Discovery.lists(credential: credential, query: query, page: @page) }
-    render json: answer(query: query.presence, has_more: result.has_more, lists: result.entries.map { |list| json.list(list) })
+    render json: answer(query: query.presence, has_more: more?(result.has_more), lists: result.entries.map { |list| json.list(list) })
   end
 
   def list
@@ -29,13 +29,14 @@ class WebPreview::HardcoverBrowseController < WebPreview::APIController
     return render_error("hardcover_not_found", :not_found, message: WebPreviewHardcoverAnswers::NOT_FOUND) unless id
 
     view = with_catalog { |credential| Hardcover::Discovery.list(id, credential: credential, page: @page) }
-    render json: answer(list: json.list(view.list), has_more: view.has_more, items: json.books(view.books), following: following("list", view.list.id))
+    render json: answer(list: json.list(view.list), has_more: more?(view.has_more), request_options: request_options, items: json.books(view.books),
+      following: following("list", view.list.id))
   end
 
   def authors
     query = text_param(:q, MAX_QUERY)
     result = with_catalog { |credential| Hardcover::Discovery.authors(query, credential: credential, page: @page) }
-    render json: answer(query: query.presence, has_more: result.has_more, authors: result.entries.map { |author| json.author(author) })
+    render json: answer(query: query.presence, has_more: more?(result.has_more), authors: result.entries.map { |author| json.author(author) })
   end
 
   def author
@@ -46,8 +47,8 @@ class WebPreview::HardcoverBrowseController < WebPreview::APIController
     canonical = view.author.canonical_id
     return render(json: answer(moved_to: canonical.to_s)) if canonical.present? && canonical != id
 
-    render json: answer(author: json.author(view.author), items: json.books(view.books), hidden: json.hidden(view.excluded), truncated: view.truncated == true,
-      following: following("author", id))
+    render json: answer(author: json.author(view.author), request_options: request_options, items: json.books(view.books), hidden: json.hidden(view.excluded),
+      truncated: view.truncated == true, following: following("author", id))
   end
 
   private
@@ -59,7 +60,15 @@ class WebPreview::HardcoverBrowseController < WebPreview::APIController
   end
 
   def set_page
-    @page = params[:page].to_i.clamp(1, Hardcover::Discovery::MAX_PAGE)
+    @page = WebPreview::FollowingJson.page_number(params[:page]).clamp(1, Hardcover::Discovery::MAX_PAGE)
+  end
+
+  def more?(has_more)
+    has_more == true && @page < Hardcover::Discovery::MAX_PAGE
+  end
+
+  def request_options
+    WebPreview::RequestOptions.new.representation
   end
 
   def text_param(name, limit)
@@ -81,6 +90,6 @@ class WebPreview::HardcoverBrowseController < WebPreview::APIController
   end
 
   def answer(**body)
-    { account: web_preview_account_id, page: @page, request_options: WebPreview::RequestOptions.new.representation, **body }
+    { account: web_preview_account_id, page: @page, **body }
   end
 end

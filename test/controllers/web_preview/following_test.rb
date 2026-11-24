@@ -154,7 +154,8 @@ class WebPreview::FollowingTest < ActionDispatch::IntegrationTest
 
     body = nil
     assert_enqueued_with(job: HardcoverImportJob) do
-      body = write(web_preview_api_following_confirm_path(subscription), book_types: [ "ebook", "audiobook" ], automatic: true, item_ids: [ chosen.id.to_s, soon.id.to_s ])
+      body = write(web_preview_api_following_confirm_path(subscription), book_types: [ "ebook", "audiobook" ], automatic: true, item_ids: [ chosen.id.to_s, soon.id.to_s ],
+        generation: subscription.sync_generation.to_s)
     end
 
     assert_response :success
@@ -164,24 +165,67 @@ class WebPreview::FollowingTest < ActionDispatch::IntegrationTest
     assert soon.wanted?
     assert_equal %w[ebook audiobook], chosen.book_types
 
-    write(web_preview_api_following_confirm_path(subscription), book_types: [ "ebook" ], automatic: false, item_ids: [])
+    write(web_preview_api_following_confirm_path(subscription), book_types: [ "ebook" ], automatic: false, item_ids: [], generation: subscription.sync_generation.to_s)
     assert_response :conflict
     assert_equal "following_changed", response.parsed_body["error"]
+  end
+
+  test "a preview shown for one Hardcover account cannot confirm or request the books of the account connected since" do
+    create_hardcover_connection(@member, hardcover_user_id: 4242)
+    shelf = create_hardcover_subscription(@member, kind: "want_to_read", status: "draft")
+    shown = read(web_preview_api_following_item_path(shelf)).dig("subscription", "generation")
+    shelf.restart_preview_for!(account_id: 5151, username: "other_reader")
+    shelf.update!(snapshot_state: "ready")
+    replacement = create_hardcover_item(shelf, book_id: 9, title: "Other account's book")
+
+    write(web_preview_api_following_confirm_path(shelf), book_types: [ "ebook" ], automatic: true, item_ids: [], select_all: true, generation: shown)
+
+    assert_equal [ 409, "following_changed" ], [ response.status, response.parsed_body["error"] ]
+    assert shelf.reload.draft?
+    assert_equal "known", replacement.reload.state
+    write(web_preview_api_following_confirm_path(shelf), book_types: [ "ebook" ], automatic: false, item_ids: [], select_all: true)
+    assert_response :unprocessable_entity
+
+    shelf.update!(status: "active")
+    write(web_preview_api_following_request_path(shelf), book_types: [ "ebook" ], item_ids: [], select_all: true, generation: shown)
+    assert_equal [ 409, "following_changed" ], [ response.status, response.parsed_body["error"] ]
+    assert_equal "known", replacement.reload.state
+  end
+
+  test "a failed check is reported without the provider's own words" do
+    subscription = create_hardcover_subscription(@member, kind: "list", target_id: 77)
+    subscription.update!(last_error: "GraphQL error: synthetic-private-marker field users.email")
+
+    body = read(web_preview_api_following_item_path(subscription))
+    overview = read(web_preview_api_following_path)
+
+    assert_equal WebPreview::FollowingJson::CHECK_FAILED, body.dig("subscription", "problem")
+    assert_equal WebPreview::FollowingJson::CHECK_FAILED, overview["subscriptions"].sole["problem"]
+    assert_not_includes response.body, "synthetic-private-marker"
+  end
+
+  test "a page that is not a number is read as the first page" do
+    subscription = create_hardcover_subscription(@member, kind: "list", target_id: 77)
+
+    get web_preview_api_following_item_path(subscription), params: { page: [ "2" ], filter: { "x" => "y" } }, headers: account_headers(@member)
+
+    assert_response :success
+    assert_equal [ 1, "all" ], response.parsed_body.values_at("page", "filter")
   end
 
   test "a preview that is still loading, or a submission without formats, is not confirmed" do
     subscription = create_hardcover_subscription(@member, kind: "list", target_id: 77, status: "draft")
     subscription.update!(snapshot_state: "loading")
 
-    write(web_preview_api_following_confirm_path(subscription), book_types: [ "ebook" ], automatic: false, item_ids: [])
+    write(web_preview_api_following_confirm_path(subscription), book_types: [ "ebook" ], automatic: false, item_ids: [], generation: subscription.sync_generation.to_s)
     assert_equal [ 409, "following_not_ready" ], [ response.status, response.parsed_body["error"] ]
 
     subscription.update!(snapshot_state: "ready")
-    write(web_preview_api_following_confirm_path(subscription), book_types: [], automatic: false, item_ids: [])
+    write(web_preview_api_following_confirm_path(subscription), book_types: [], automatic: false, item_ids: [], generation: subscription.sync_generation.to_s)
     assert_equal [ 422, "invalid_request" ], [ response.status, response.parsed_body["error"] ]
-    write(web_preview_api_following_confirm_path(subscription), book_types: [ "paperback" ], automatic: false, item_ids: [])
+    write(web_preview_api_following_confirm_path(subscription), book_types: [ "paperback" ], automatic: false, item_ids: [], generation: subscription.sync_generation.to_s)
     assert_response :unprocessable_entity
-    write(web_preview_api_following_confirm_path(subscription), book_types: [ "ebook" ], automatic: "yes", item_ids: [])
+    write(web_preview_api_following_confirm_path(subscription), book_types: [ "ebook" ], automatic: "yes", item_ids: [], generation: subscription.sync_generation.to_s)
     assert_response :unprocessable_entity
     assert subscription.reload.draft?
   end
@@ -207,15 +251,16 @@ class WebPreview::FollowingTest < ActionDispatch::IntegrationTest
     second = create_hardcover_item(subscription, book_id: 2, state: "known")
     done = create_hardcover_item(subscription, book_id: 3, state: "requested")
 
-    body = write(web_preview_api_following_request_path(subscription), book_types: [ "ebook" ], item_ids: [ first.id.to_s, done.id.to_s ])
+    generation = subscription.sync_generation.to_s
+    body = write(web_preview_api_following_request_path(subscription), book_types: [ "ebook" ], item_ids: [ first.id.to_s, done.id.to_s ], generation: generation)
     assert_equal "Queued 1 book for request.", body["notice"]
     assert_equal [ "queued", "known", "requested" ], [ first, second, done ].map { |item| item.reload.state }
 
-    body = write(web_preview_api_following_request_path(subscription), book_types: [ "ebook" ], item_ids: [], select_all: true)
+    body = write(web_preview_api_following_request_path(subscription), book_types: [ "ebook" ], item_ids: [], select_all: true, generation: generation)
     assert_equal "Queued 1 book for request.", body["notice"]
     assert_equal "queued", second.reload.state
 
-    write(web_preview_api_following_request_path(subscription), book_types: [ "ebook" ], item_ids: [])
+    write(web_preview_api_following_request_path(subscription), book_types: [ "ebook" ], item_ids: [], generation: generation)
     assert_response :unprocessable_entity
   end
 

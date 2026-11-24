@@ -130,7 +130,11 @@ export function NameSearch({ label, hint, initial, onSearch }: { label: string; 
   );
 }
 
-export function Pager({ page, hasMore, onPage }: { page: number; hasMore: boolean; onPage: (page: number) => void }) {
+export function plural(count: number, word: string): string {
+  return `${count} ${count === 1 ? word : `${word}s`}`;
+}
+
+export function Pager({ page, hasMore, pages, onPage }: { page: number; hasMore: boolean; pages?: number; onPage: (page: number) => void }) {
   if (page <= 1 && !hasMore) return null;
   return (
     <nav className="browse-pager" aria-label="Pages">
@@ -141,7 +145,7 @@ export function Pager({ page, hasMore, onPage }: { page: number; hasMore: boolea
       ) : (
         <span />
       )}
-      <span className="muted">Page {page}</span>
+      <span className="muted">{pages ? `Page ${page} of ${pages}` : `Page ${page}`}</span>
       {hasMore ? (
         <button type="button" className="button" onClick={() => onPage(page + 1)}>
           Next page

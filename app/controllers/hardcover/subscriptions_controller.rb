@@ -162,7 +162,7 @@ module Hardcover
     end
 
     def confirm_draft(book_types, automatic)
-      queued = following.confirm(@subscription, book_types: book_types, automatic: automatic, items: selected_items)
+      queued = following.confirm(@subscription, book_types: book_types, automatic: automatic, ids: params[:item_ids], select_all: params[:select_all] == "1")
       message = "Following #{@subscription.title}."
       message += " Queued #{helpers.pluralize(queued, 'book')} for request." if queued.positive?
       message += automatic ? " New additions will be requested automatically." : " New additions will be listed here for you to review."

@@ -4,6 +4,7 @@ class WebPreview::FollowingController < WebPreview::APIController
   include WebPreviewHardcoverAnswers
 
   CONFIRMED = "This follow was already confirmed. Review it and try again."
+  CHANGED = "This follow changed after the page was shown, for example because another Hardcover account was connected. Review it and try again."
   NOT_CONFIRMED = "Confirm the preview first."
   NOT_READY = "Wait for the preview to finish loading."
   NO_FORMATS = "Choose at least one format to request."
@@ -46,7 +47,7 @@ class WebPreview::FollowingController < WebPreview::APIController
 
   def show
     filter = Hardcover::Following::FILTERS.key?(params[:filter]) ? params[:filter] : Hardcover::Following.default_filter(@subscription)
-    render json: { account: web_preview_account_id, **json.detail(@subscription, filter: filter, page: params[:page].to_i) }
+    render json: { account: web_preview_account_id, **json.detail(@subscription, filter: filter, page: WebPreview::FollowingJson.page_number(params[:page])) }
   end
 
   def confirm
@@ -54,11 +55,13 @@ class WebPreview::FollowingController < WebPreview::APIController
 
     book_types = permitted_book_types
     automatic = flag("automatic")
-    items = selected_items
+    selection = selection_params
     return if performed?
     return invalid(NO_FORMATS) if book_types.empty?
 
-    queued = following.confirm(@subscription, book_types: book_types, automatic: automatic, items: items)
+    queued = shown_preview { following.confirm(@subscription, book_types: book_types, automatic: automatic, **selection) }
+    return if performed?
+
     notice = "Following #{@subscription.title}."
     notice += " Queued #{queued_books(queued)} for request." if queued.positive?
     notice += automatic ? " New additions will be requested automatically." : " New additions will be listed here for you to review."
@@ -85,11 +88,17 @@ class WebPreview::FollowingController < WebPreview::APIController
     return refuse("following_changed", NOT_CONFIRMED) if @subscription.draft?
 
     book_types = permitted_book_types
-    items = selected_items
+    selection = selection_params
     return if performed?
-    return invalid(NOTHING_SELECTED) if book_types.empty? || items.empty?
 
-    queued = following.request(@subscription, items: items, book_types: book_types)
+    queued = shown_preview do
+      items = following.selected_items(@subscription, **selection)
+      next invalid(NOTHING_SELECTED) if book_types.empty? || items.empty?
+
+      following.request(@subscription, items: items, book_types: book_types)
+    end
+    return if performed?
+
     written(queued.positive? ? "Queued #{queued_books(queued)} for request." : "Nothing to request.")
   end
 
@@ -161,12 +170,20 @@ class WebPreview::FollowingController < WebPreview::APIController
     invalid
   end
 
-  def selected_items
+  def selection_params
     ids = body["item_ids"]
     select_all = body.fetch("select_all", false)
-    return invalid unless ids.is_a?(Array) && ids.all?(String) && (select_all == true || select_all == false)
+    return invalid unless ids.is_a?(Array) && ids.all?(String) && (select_all == true || select_all == false) && body["generation"].is_a?(String)
 
-    following.selected_items(@subscription, ids: ids, select_all: select_all)
+    { ids: ids, select_all: select_all }
+  end
+
+  def shown_preview
+    @subscription.with_lock do
+      next refuse("following_changed", CHANGED) unless body["generation"] == @subscription.sync_generation.to_s
+
+      yield
+    end
   end
 
   def queued_books(count)

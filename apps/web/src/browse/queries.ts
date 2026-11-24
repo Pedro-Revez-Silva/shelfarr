@@ -10,7 +10,7 @@ const LOADING_POLL_MS = 3_000;
 export function useBrowseKeys() {
   const { keys } = useServices();
   return useMemo(() => {
-    const root = [...keys.root, "hardcover-browse"] as const;
+    const root = [...keys.catalogueAll, "hardcover-browse"] as const;
     const follows = [...keys.root, "following"] as const;
     return {
       root,
@@ -22,7 +22,6 @@ export function useBrowseKeys() {
       author: (id: string) => [...root, "author", id] as const,
       following: [...follows, "index"] as const,
       detail: (id: string, filter: FollowingFilter | undefined, page: string | undefined) => [...follows, "detail", id, filter ?? "", page ?? "1"] as const,
-      detailAll: (id: string) => [...follows, "detail", id] as const,
     };
   }, [keys]);
 }
@@ -68,7 +67,7 @@ function stillLoading(detail: FollowDetail | undefined): boolean {
   return detail?.subscription.snapshot === "pending" || detail?.subscription.snapshot === "loading";
 }
 
-export function useFollowDetail(id: string, filter: FollowingFilter | undefined, page: string | undefined) {
+export function useFollowDetail(id: string, filter: FollowingFilter | undefined, page: string | undefined, watchUntil: number) {
   const { api: client } = useServices();
   return useQuery({
     queryKey: useBrowseKeys().detail(id, filter, page),
@@ -76,7 +75,7 @@ export function useFollowDetail(id: string, filter: FollowingFilter | undefined,
     staleTime: 0,
     retry: keepTrying,
     refetchOnWindowFocus: true,
-    refetchInterval: ({ state }) => (stillLoading(state.data) ? LOADING_POLL_MS : false),
+    refetchInterval: ({ state }) => (stillLoading(state.data) || Date.now() < watchUntil ? LOADING_POLL_MS : false),
   });
 }
 
@@ -86,7 +85,7 @@ function useAfterFollowWrite() {
   const client = useQueryClient();
   return () => {
     if (!guard.isActive()) return;
-    for (const queryKey of [browse.follows, browse.root, keys.requestsAll, keys.catalogueAll]) void client.invalidateQueries({ queryKey });
+    for (const queryKey of [browse.follows, keys.requestsAll, keys.catalogueAll]) void client.invalidateQueries({ queryKey });
   };
 }
 

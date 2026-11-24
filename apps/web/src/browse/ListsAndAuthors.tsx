@@ -2,7 +2,7 @@ import { getRouteApi, Link, Navigate, useNavigate } from "@tanstack/react-router
 import { useId } from "react";
 import { EmptyState, Loading } from "../components/States";
 import { usePageTitle } from "../title";
-import { BookResults, BrowseFrame, FollowButton, HardcoverProblem, NameSearch, Pager } from "./BrowseParts";
+import { BookResults, BrowseFrame, FollowButton, HardcoverProblem, NameSearch, Pager, plural } from "./BrowseParts";
 import type { AuthorSummary, ListSummary } from "./contract";
 import { useAuthor, useAuthors, useList, useLists } from "./queries";
 
@@ -10,10 +10,6 @@ const listsRoute = getRouteApi("/find/lists");
 const listRoute = getRouteApi("/find/lists/$listId");
 const authorsRoute = getRouteApi("/find/authors");
 const authorRoute = getRouteApi("/find/authors/$authorId");
-
-function plural(count: number, word: string): string {
-  return `${count} ${count === 1 ? word : `${word}s`}`;
-}
 
 function OnHardcover({ url, subject }: { url: string | null; subject: string }) {
   if (!url) return null;
@@ -35,7 +31,7 @@ export function ListsPage() {
       <h2 className="browse-subheading">{q ? `Lists matching “${q}”` : "Popular public lists"}</h2>
       {lists.isPending ? <Loading label="Loading lists from Hardcover…" /> : null}
       {lists.isError ? <HardcoverProblem error={lists.error} onRetry={() => void lists.refetch()} /> : null}
-      {lists.data ? (
+      {lists.data && !lists.isError ? (
         lists.data.lists.length === 0 ? (
           <EmptyState title="No lists found">
             <p>Try fewer words, or a broader topic.</p>
@@ -91,7 +87,7 @@ export function ListPage() {
     <BrowseFrame eyebrow="Hardcover list" title={answer.data?.list.name ?? "Hardcover list"} lede={answer.data ? listMeta(answer.data.list) : "Loading the list…"}>
       {answer.isPending ? <Loading label="Loading the list from Hardcover…" /> : null}
       {answer.isError ? <HardcoverProblem error={answer.error} onRetry={() => void answer.refetch()} back={back} /> : null}
-      {answer.data ? (
+      {answer.data && !answer.isError ? (
         <>
           <div className="browse-summary">
             {answer.data.list.description ? <p>{answer.data.list.description}</p> : null}
@@ -124,7 +120,7 @@ export function AuthorsPage() {
       ) : null}
       {q !== undefined && authors.isPending ? <Loading label="Searching Hardcover for authors…" /> : null}
       {authors.isError ? <HardcoverProblem error={authors.error} onRetry={() => void authors.refetch()} /> : null}
-      {authors.data ? (
+      {authors.data && !authors.isError ? (
         authors.data.authors.length === 0 ? (
           <EmptyState title="No authors found">
             <p>Check the spelling, or try only the surname.</p>
@@ -178,7 +174,7 @@ export function AuthorPage() {
   const { authorId } = authorRoute.useParams();
   const answer = useAuthor(authorId);
   const data = answer.data;
-  const author = data && "author" in data ? data : null;
+  const author = data && "author" in data && !answer.isError ? data : null;
   usePageTitle(author?.author.name ?? "Author");
   if (data && "moved_to" in data) return <Navigate to="/find/authors/$authorId" params={{ authorId: data.moved_to }} replace />;
   const back = (

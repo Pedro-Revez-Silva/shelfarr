@@ -105,7 +105,7 @@ module Hardcover
       Started.new(subscription: subscription, existing: false)
     end
 
-    def confirm(subscription, book_types:, automatic:, items:)
+    def confirm(subscription, book_types:, automatic:, ids:, select_all:)
       raise Refused, :not_ready unless subscription.snapshot_ready?
 
       queued = 0
@@ -122,7 +122,7 @@ module Hardcover
           consecutive_failures: 0,
           last_error: nil
         )
-        queued = queue(items, book_types)
+        queued = queue(selected_items(subscription, ids: ids, select_all: select_all), book_types)
       end
       HardcoverImportJob.perform_later if queued.positive?
       queued

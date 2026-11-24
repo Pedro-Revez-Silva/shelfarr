@@ -69,6 +69,7 @@ function summary(overrides: Partial<FollowSummary> = {}): FollowSummary {
     problem: null,
     catching_up: false,
     checked_at: null,
+    generation: "3",
     ...overrides,
   };
 }
@@ -159,6 +160,22 @@ describe("Find with Hardcover", () => {
     await userEvent.click(within(screen.getByRole("link", { name: "Fresh" }).closest("article") as HTMLElement).getByRole("button", { name: "Request ebook of Fresh" }));
     await waitFor(() => expect(server.called("POST", /requests/)).toHaveLength(1));
     expect(server.called("POST", /requests/)[0]).toMatchObject({ path: `/sub/preview/api/v1/books/hardcover/103/requests?metadata=${TOKEN}&content_kind=book`, body: { book_type: "ebook" } });
+  });
+
+  test("a book requested from a shelf shows its new state on the shelf", async () => {
+    let requested = false;
+    const server = hardcoverServer()
+      .on("GET", /\/find\/shelves/, () => ({ body: shelf({ items: [book("103", "Fresh", { formats: [{ book_type: "ebook", state: requested ? "requested" : "requestable" }] }) as Shelf["items"][number]] }) }))
+      .on("POST", /\/books\/hardcover\/103\/requests/, () => {
+        requested = true;
+        return {
+          status: 201,
+          body: { account: ACCOUNT, outcome: "created", results: [{ book_type: "ebook", outcome: "created" }], book: { id: "hardcover:103", also: [], details: "catalogue", title: "Fresh", author: null, year: null, description: null, cover: { url: null, style: "clay" }, source: { name: "Hardcover", url: null }, formats: [{ book_type: "ebook", state: "requested", publication: null, request: null }] } },
+        };
+      });
+    renderApp({ server, url: "/sub/preview/find" });
+    await userEvent.click(await screen.findByRole("button", { name: "Request ebook of Fresh" }));
+    await waitFor(() => expect(within(screen.getByRole("link", { name: "Fresh" }).closest("article") as HTMLElement).getByRole("list", { name: "On this server" }).textContent).toBe("Ebook: requested"));
   });
 
   test("without Hardcover access the page says how to get it, and an administrator is pointed at Server", async () => {
@@ -275,7 +292,7 @@ describe("Following in the warm interface", () => {
     expect(screen.getByText("1 book selected on this page")).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Follow and request selected" }));
     await waitFor(() => expect(server.called("POST", /confirm/)).toHaveLength(1));
-    expect(server.called("POST", /confirm/)[0]?.body).toEqual({ book_types: ["ebook", "audiobook"], automatic: false, item_ids: ["1"], select_all: false });
+    expect(server.called("POST", /confirm/)[0]?.body).toEqual({ book_types: ["ebook", "audiobook"], automatic: false, item_ids: ["1"], select_all: false, generation: "3" });
     expect(await screen.findByText("Following Space Opera. Queued 1 book for request. New additions will be listed here for you to review.")).toBeTruthy();
   });
 
@@ -289,7 +306,7 @@ describe("Following in the warm interface", () => {
     await userEvent.click(await screen.findByRole("checkbox", { name: "Select all on this page" }));
     await userEvent.click(screen.getByRole("button", { name: "Request selected" }));
     await waitFor(() => expect(server.called("POST", /request$/)).toHaveLength(1));
-    expect(server.called("POST", /request$/)[0]?.body).toEqual({ book_types: ["ebook"], item_ids: ["1", "2"], select_all: false });
+    expect(server.called("POST", /request$/)[0]?.body).toEqual({ book_types: ["ebook"], item_ids: ["1", "2"], select_all: false, generation: "3" });
     expect(await screen.findByText("Queued 2 books for request.")).toBeTruthy();
 
     await userEvent.click(screen.getByRole("button", { name: "Dismiss Second" }));
@@ -353,6 +370,32 @@ describe("Following in the warm interface", () => {
     await userEvent.click(within(screen.getByRole("group", { name: "Stop following Space Opera? Requests already created are kept." })).getByRole("button", { name: "Stop following" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/find/following"));
   });
+
+  test("a follow stopped in another tab drops its books and controls when the page reads it again", async () => {
+    let gone = false;
+    const server = hardcoverServer().on("GET", /\/api\/v1\/following\/5/, () => (gone ? { status: 404, body: { error: "not_found" } } : { body: detail() }));
+    const { services } = renderApp({ server, url: "/sub/preview/find/following/5" });
+    expect(await screen.findByRole("checkbox", { name: "Select First" })).toBeTruthy();
+    gone = true;
+    await services.queryClient.invalidateQueries();
+    expect(await screen.findByRole("heading", { name: "This follow is not here any more" })).toBeTruthy();
+    expect(screen.queryByRole("checkbox", { name: "Select First" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Pause" })).toBeNull();
+  });
+
+  test("Check now keeps reading the follow until the queued check has had time to finish", async () => {
+    let checked: string | null = null;
+    const server = hardcoverServer()
+      .on("GET", /\/api\/v1\/following\/5/, () => ({ body: detail({ checked_at: checked }) }))
+      .on("POST", /\/following\/5\/check/, () => ({ body: { account: ACCOUNT, subscription: summary(), notice: "Checking Hardcover for changes.", outcome: "checking" } }));
+    renderApp({ server, url: "/sub/preview/find/following/5" });
+    await userEvent.click(await screen.findByRole("button", { name: "Check now" }));
+    expect(await screen.findByText("Checking Hardcover for changes.")).toBeTruthy();
+    const reads = server.called("GET", /following\/5/).length;
+    checked = new Date().toISOString();
+    await waitFor(() => expect(server.called("GET", /following\/5/).length).toBeGreaterThan(reads + 1), { timeout: 8000 });
+    expect(await screen.findByText(/^Checked/)).toBeTruthy();
+  }, 15000);
 
   test("a follow that was stopped elsewhere, or belongs to someone else, says so", async () => {
     const server = hardcoverServer().on("GET", /\/api\/v1\/following\/9/, () => ({ status: 404, body: { error: "not_found" } }));
