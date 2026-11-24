@@ -265,7 +265,6 @@ class WebPreview::LibraryManagementTest < ActionDispatch::IntegrationTest
   test "a file that moves or a platform connected while download-client jobs are being stopped stops the removal" do
     Request.create!(book: @ebook, user: @member, status: :completed)
     as(@admin)
-    revision = management.fetch("revision")
     moved_path = File.join(@root, "Moved.epub")
     write_consumer_epub(moved_path)
     platform_calls = []
@@ -279,7 +278,7 @@ class WebPreview::LibraryManagementTest < ActionDispatch::IntegrationTest
           [ true, false ].each do |delete_files|
             Book.where(id: @ebook.id).update_all(file_path: @epub_path)
             SettingsService.set(:audiobookshelf_api_key, "")
-            assert_equal({ "error" => "cannot_remove", "message" => CHANGED }, remove(delete_files: delete_files, revision: revision))
+            assert_equal({ "error" => "cannot_remove", "message" => CHANGED }, remove(delete_files: delete_files))
             assert_response :conflict
           end
         end
@@ -316,7 +315,6 @@ class WebPreview::LibraryManagementTest < ActionDispatch::IntegrationTest
     revision = -> { management.fetch("revision") }
     outcomes = {
       "a request added" => [ -> { Request.create!(book: @ebook, user: @member, status: :pending) }, "cannot_remove", :conflict ],
-      "another removal admitted first" => [ -> { Book.where(id: @ebook.id).update_all(updated_at: 1.minute.from_now) }, "cannot_remove", :conflict ],
       "the file replaced in place" => [ -> { File.rename(@epub_path, "#{@epub_path}.aside") && write_consumer_epub(@epub_path) }, "cannot_remove", :conflict ],
       "the administrator demoted" => [ -> { @admin.update_column(:role, User.roles.fetch("user")) }, "not_found", :not_found ],
       "the session signed out" => [ -> { Session.where(user: @admin).delete_all }, "signed_out", :unauthorized ]
@@ -336,6 +334,53 @@ class WebPreview::LibraryManagementTest < ActionDispatch::IntegrationTest
       FileUtils.rm_f("#{@epub_path}.aside")
     end
     assert_not ActivityLog.where(action: "book.deleted", trackable_id: @ebook.id).exists?
+  end
+
+  test "two removals confirmed from the same reading admit only the first, even when clean-up touches the book" do
+    request = Request.create!(book: @ebook, user: @member, status: :failed)
+    download = request.downloads.create!(name: "Stopped direct", status: :failed, download_type: "direct", direct_reservation_token: "stopped")
+    @ebook.update_columns(acquisition_reservation_token: "stopped", acquisition_reservation_owner_type: "Download", acquisition_reservation_owner_id: download.id)
+    as(@admin)
+    revision = management.fetch("revision")
+    same_reading = WebPreview::LibraryManagement.facts(@ebook)
+    second = nil
+    competing = ->(_jobs) { second = WebPreview::LibraryManagement.claim!(same_reading) if second.nil? }
+    Request.stub(:remove_download_client_jobs!, competing) do
+      assert_equal({ "id" => @ebook.id.to_s, "files_deleted" => true }, remove(delete_files: true, revision: revision).fetch("removed"))
+    end
+    assert_response :success
+    assert_equal false, second
+    assert_not Book.exists?(@ebook.id)
+    assert_not File.exist?(@epub_path)
+    assert_equal({ "error" => "not_found" }, remove(delete_files: false, revision: revision))
+  end
+
+  test "a removal confirmed while another removal already holds the book is refused before clean-up" do
+    as(@admin)
+    revision = management.fetch("revision")
+    WebPreview::LibraryManagement.claim!(WebPreview::LibraryManagement.facts(@ebook))
+    cleaned = false
+    Request.stub(:remove_download_client_jobs!, ->(_jobs) { cleaned = true }) do
+      assert_equal({ "error" => "library_changed", "message" => CHANGED }, remove(delete_files: false, revision: revision))
+    end
+    assert_not cleaned
+    assert Book.exists?(@ebook.id)
+  end
+
+  test "retry whose session ends while it waits for the lock is signed out and changes nothing" do
+    request, download = failed_post_processing
+    as(@admin)
+    original = WebPreview::LibraryManagement.method(:new)
+    ends = lambda do |book|
+      Session.where(user: @admin).delete_all
+      original.call(book)
+    end
+    WebPreview::LibraryManagement.stub(:new, ends) do
+      assert_no_enqueued_jobs { assert_equal({ "error" => "signed_out" }, retry_post_processing) }
+    end
+    assert_response :unauthorized
+    assert request.reload.attention_needed?
+    assert_equal "failed-owner", download.reload.post_processing_job_id
   end
 
   test "a removal whose book another administrator removed during client clean-up is not found" do

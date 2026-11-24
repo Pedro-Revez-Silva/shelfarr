@@ -184,7 +184,7 @@ describe("library file management on the details page", () => {
     const stillAsking = screen.getByRole("group", { name: "Remove “The Quiet Library” from the library?" });
     await user.click(within(stillAsking).getByRole("checkbox"));
     await user.click(within(stillAsking).getByRole("button", { name: "Yes, remove it" }));
-    expect((await screen.findByRole("alert")).textContent).toBe("This book is no longer in the library, or this account can no longer manage it. Nothing was changed.");
+    expect((await screen.findByRole("alert")).textContent).toBe("This book is no longer in the library, or this account can no longer manage it. The page now shows what this account can see.");
   });
 
   test("a second click while the removal is pending sends nothing more, and a late answer after leaving is not shown", async () => {

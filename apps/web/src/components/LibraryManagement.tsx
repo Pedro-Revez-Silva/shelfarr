@@ -46,7 +46,7 @@ function PostProcessingAttention({ attention, retry }: { attention: NonNullable<
 }
 
 function ManagementFailure({ error, fallback }: { error: unknown; fallback: string }) {
-  const text = failureKind(error) === "not_found" ? "This book is no longer in the library, or this account can no longer manage it. Nothing was changed." : actionFailure(error, fallback);
+  const text = failureKind(error) === "not_found" ? "This book is no longer in the library, or this account can no longer manage it. The page now shows what this account can see." : actionFailure(error, fallback);
   return (
     <p className="field-error" role="alert">
       {text}
@@ -142,7 +142,7 @@ function RemoveFromLibrary({ publication, management, onRemoved }: Props) {
         </button>
       )}
       {lapsed && !remove.isError ? <p role="status">This book changed while you were deciding. Check what removing it does now and ask again.</p> : null}
-      {remove.isError ? <ManagementFailure error={remove.error} fallback="The book could not be removed. Nothing was changed." /> : null}
+      {remove.isError ? <ManagementFailure error={remove.error} fallback="The book was not removed. The page now shows it as it is." /> : null}
     </section>
   );
 }

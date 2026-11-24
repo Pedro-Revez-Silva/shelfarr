@@ -66,7 +66,8 @@ class WebPreview::LibraryController < WebPreview::APIController
     book = web_book(params[:id])
     confirm_still_admin!
     confirmed = WebPreview::LibraryManagement.facts(book)
-    return render_error("library_changed", :conflict, message: LIBRARY_CHANGED) unless revision == confirmed.revision
+    admitted = revision == confirmed.revision && WebPreview::LibraryManagement.claim!(confirmed)
+    return render_error("library_changed", :conflict, message: LIBRARY_CHANGED) unless admitted
 
     LibraryRemoval.call(book, delete_files: delete_files, user: Current.user) { |removing| admit_removal!(removing, confirmed) }
     render json: { account: web_preview_account_id, removed: { id: book.id.to_s, files_deleted: delete_files } }
@@ -90,8 +91,7 @@ class WebPreview::LibraryController < WebPreview::APIController
 
   def admit_removal!(book, confirmed)
     confirm_still_admin!
-    admitted = WebPreview::LibraryManagement.facts(book).target == confirmed.target && WebPreview::LibraryManagement.claim!(confirmed)
-    raise Request::CancellationBlockedError, LIBRARY_CHANGED unless admitted
+    raise Request::CancellationBlockedError, LIBRARY_CHANGED unless WebPreview::LibraryManagement.facts(book).target == confirmed.target
   end
 
   def summary(book, representation)
