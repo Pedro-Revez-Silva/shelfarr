@@ -417,7 +417,7 @@ function Books({ detail, busy, send }: { detail: FollowDetail; busy: boolean; se
                   className="filter-link"
                   aria-current={detail.filter === key ? "page" : undefined}
                   activeProps={{}}
-                  activeOptions={{ includeSearch: false }}
+                  activeOptions={{ exact: true, includeSearch: true }}
                 >
                   {FILTER_LABELS[key]} <span className="filter-count">{detail.counts[key]}</span>
                 </Link>

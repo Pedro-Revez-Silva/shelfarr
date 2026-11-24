@@ -268,3 +268,6 @@
 .follow-state--queued {
   outline: 1px solid var(--accent);
 }
+.browse .form-actions {
+  align-items: center;
+}

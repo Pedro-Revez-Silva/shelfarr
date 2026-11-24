@@ -314,6 +314,19 @@ describe("Following in the warm interface", () => {
     expect(down.called("GET", /find\/lists/)).toHaveLength(1);
   });
 
+  test("exactly one book filter is current, whether the server or the address chose it", async () => {
+    const server = hardcoverServer().on("GET", /\/api\/v1\/following\/5/, (request) => ({
+      body: detail({}, undefined, { filter: request.path.includes("filter=new") ? "new" : "all", counts: { all: 2, new: 2, upcoming: 0, requested: 0, attention: 0, not_requested: 1 } }),
+    }));
+    const { router } = renderApp({ server, url: "/sub/preview/find/following/5" });
+    await screen.findByRole("navigation", { name: "Filter books" });
+    const current = () => within(screen.getByRole("navigation", { name: "Filter books" })).getAllByRole("link").filter((link) => link.getAttribute("aria-current") === "page").map((link) => link.textContent);
+    await waitFor(() => expect(current()).toEqual(["All 2"]));
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Filter books" })).getByRole("link", { name: "New 2" }));
+    await waitFor(() => expect(router.state.location.search).toEqual({ filter: "new" }));
+    await waitFor(() => expect(current()).toEqual(["New 2"]));
+  });
+
   test("settings refuse an empty format choice before asking the server", async () => {
     const server = hardcoverServer().on("GET", /\/api\/v1\/following\/5/, () => ({ body: detail() }));
     renderApp({ server, url: "/sub/preview/find/following/5" });
