@@ -69,80 +69,53 @@ describe("library file location and post-processing retry on the details page", 
     expect(screen.queryByRole("button", { name: /Remove/ })).toBeNull();
   });
 
-  test("retry sends one account-bound write, reports the server's outcome and re-reads the book", async () => {
-    let current = detail({ management: retryable() });
-    const server = adminServer(() => current).on("POST", /\/library\/7\/retry_post_processing$/, () => {
-      current = detail({ management: management() });
-      return { body: { account: ACCOUNT, retry: { outcome: "queued", message: QUEUED } } };
-    });
+  test("retry sends one account-bound write and shows the outcome and the state the server answered with, without reading the book again", async () => {
+    const server = adminServer(() => detail({ management: retryable() })).on("POST", /\/library\/7\/retry_post_processing$/, () => ({
+      body: { account: ACCOUNT, retry: { outcome: "queued", message: QUEUED }, management: management() },
+    }));
     renderApp({ server, url: "/sub/preview/library/7", csrf: "csrf-retry" });
     await userEvent.setup().click(await screen.findByRole("button", { name: "Retry post-processing" }));
     await waitFor(() => expect(within(files()).getByRole("status").textContent).toBe(QUEUED));
-    await waitFor(() => expect(screen.queryByRole("heading", { name: "Needs attention" })).toBeNull());
-    expect(within(files()).getByRole("status").textContent).toBe(QUEUED);
+    expect(screen.queryByRole("heading", { name: "Needs attention" })).toBeNull();
+    expect(within(files()).getByText(LOCATION)).toBeTruthy();
     expect(writes(server)).toHaveLength(1);
     expect(writes(server)[0]).toMatchObject({ path: "/sub/preview/api/v1/library/7/retry_post_processing", body: {} });
     expect(writes(server)[0]?.headers["x-csrf-token"]).toBe("csrf-retry");
     expect(writes(server)[0]?.headers["x-shelfarr-account"]).toBe(ACCOUNT);
-    expect(detailReads(server)).toHaveLength(2);
+    expect(detailReads(server)).toHaveLength(1);
   });
 
   test("focus moves to the outcome when a successful retry takes the button away", async () => {
-    let current = detail({ management: retryable() });
-    const server = adminServer(() => current).on("POST", /retry_post_processing$/, () => {
-      current = detail({ management: management() });
-      return { body: { account: ACCOUNT, retry: { outcome: "queued", message: QUEUED } } };
-    });
+    const server = adminServer(() => detail({ management: retryable() })).on("POST", /retry_post_processing$/, () => ({
+      body: { account: ACCOUNT, retry: { outcome: "queued", message: QUEUED }, management: management() },
+    }));
     renderApp({ server, url: "/sub/preview/library/7" });
     await userEvent.setup().click(await screen.findByRole("button", { name: "Retry post-processing" }));
     await waitFor(() => expect(document.activeElement).toBe(within(files()).getByRole("status")));
     expect(document.activeElement?.textContent).toBe(QUEUED);
   });
 
-  test("a confirmed retry stays reported when the book cannot be read again afterwards", async () => {
+  test("a slow or failing details server cannot hold back or hide a confirmed retry", async () => {
     let reads = 0;
+    const stalled = deferred<{ body: unknown }>();
     const server = adminServer(() => detail({ management: retryable() }))
       .on("GET", /\/api\/v1\/library\/7$/, () => {
         reads += 1;
-        return reads === 1 ? { body: { account: ACCOUNT, publication: detail({ management: retryable() }) } } : { status: 503, body: { error: "unavailable" } };
+        return reads === 1 ? { body: { account: ACCOUNT, publication: detail({ management: retryable() }) } } : stalled.promise;
       })
-      .on("POST", /retry_post_processing$/, () => ({ body: { account: ACCOUNT, retry: { outcome: "queued", message: QUEUED } } }));
+      .on("POST", /retry_post_processing$/, () => ({ body: { account: ACCOUNT, retry: { outcome: "queued", message: QUEUED }, management: management() } }));
     renderApp({ server, url: "/sub/preview/library/7" });
     await userEvent.setup().click(await screen.findByRole("button", { name: "Retry post-processing" }));
-    await screen.findByText("Your server had a problem", {}, { timeout: 8000 });
-    expect(screen.queryByRole("heading", { level: 1, name: "The Quiet Library" })).toBeNull();
-    expect(screen.getByText(QUEUED).getAttribute("role")).toBe("status");
-    expect(reads).toBeGreaterThan(2);
-    expect(writes(server)).toHaveLength(1);
-  }, 15000);
+    await waitFor(() => expect(within(files()).getByRole("status").textContent).toBe(QUEUED));
+    expect(screen.queryByRole("button", { name: /Retry/ })).toBeNull();
+    expect(reads).toBe(1);
+  });
 
-  test("a refused retry stays explained when the book cannot be read again afterwards", async () => {
-    let reads = 0;
-    const server = adminServer(() => detail({ management: retryable() }))
-      .on("GET", /\/api\/v1\/library\/7$/, () => {
-        reads += 1;
-        return reads === 1 ? { body: { account: ACCOUNT, publication: detail({ management: retryable() }) } } : { status: 503, body: { error: "unavailable" } };
-      })
-      .on("POST", /retry_post_processing$/, () => ({ status: 409, body: { error: "cannot_retry", message: "This book has no post-processing that can be retried now." } }));
-    renderApp({ server, url: "/sub/preview/library/7" });
-    await userEvent.setup().click(await screen.findByRole("button", { name: "Retry post-processing" }));
-    await screen.findByText("Your server had a problem", {}, { timeout: 8000 });
-    expect(screen.queryByRole("heading", { level: 1, name: "The Quiet Library" })).toBeNull();
-    expect(screen.getByText("This book has no post-processing that can be retried now.").getAttribute("role")).toBe("alert");
-  }, 15000);
-
-  test("the retry's re-read never replaces a reading status saved while it was on its way", async () => {
+  test("a reading status saved while the retry is on its way is kept", async () => {
     let status: PublicationDetail["reading_status"] = "unread";
-    let reads = 0;
-    const late = deferred<{ body: unknown }>();
+    const answer = deferred<{ body: unknown }>();
     const server = adminServer(() => detail({ reading_status: status, management: retryable() }))
-      .on("GET", /\/api\/v1\/library\/7$/, () => {
-        reads += 1;
-        if (reads === 1) return { body: { account: ACCOUNT, publication: detail({ reading_status: status, management: retryable() }) } };
-        const reading = { body: { account: ACCOUNT, publication: detail({ reading_status: status, management: management() }) } };
-        return reads === 2 ? late.promise.then(() => reading) : reading;
-      })
-      .on("POST", /retry_post_processing$/, () => ({ body: { account: ACCOUNT, retry: { outcome: "queued", message: QUEUED } } }))
+      .on("POST", /retry_post_processing$/, () => answer.promise)
       .on("PUT", /\/library\/7\/reading_status$/, (request) => {
         status = (request.body as { status: PublicationDetail["reading_status"] }).status;
         return { body: { account: ACCOUNT, publication: detail({ reading_status: status, management: retryable() }) } };
@@ -150,24 +123,25 @@ describe("library file location and post-processing retry on the details page", 
     renderApp({ server, url: "/sub/preview/library/7" });
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "Retry post-processing" }));
-    await waitFor(() => expect(reads).toBe(2));
+    await screen.findByRole("button", { name: "Retrying…" });
     await user.selectOptions(screen.getByLabelText("Reading status"), "finished");
     await user.click(screen.getByRole("button", { name: "Save status" }));
     await screen.findByText("Saved. Your saved place is kept.");
-    late.resolve({ body: null });
+    answer.resolve({ body: { account: ACCOUNT, retry: { outcome: "queued", message: QUEUED }, management: management() } });
     await waitFor(() => expect(within(files()).getByRole("status").textContent).toBe(QUEUED));
-    await waitFor(() => expect(screen.queryByRole("heading", { name: "Needs attention" })).toBeNull());
+    expect(screen.queryByRole("heading", { name: "Needs attention" })).toBeNull();
     expect((screen.getByLabelText("Reading status") as HTMLSelectElement).value).toBe("finished");
+    expect(screen.getByText("Saved. Your saved place is kept.")).toBeTruthy();
   });
 
   test("each outcome the server reports is shown as it said it", async () => {
     const outcomes = [
       ["recovery_pending", "The retry could not be queued now. Shelfarr kept its recovery claim and will retry by itself."],
-      ["active", "Post-processing recovery is already running."],
+      ["active", "A retry of this book's post-processing has already started. Shelfarr finishes it or retries it by itself."],
       ["superseded", "Another post-processing recovery attempt took over this book."],
     ] as const;
     for (const [outcome, message] of outcomes) {
-      const server = adminServer(() => detail({ management: retryable() })).on("POST", /retry_post_processing$/, () => ({ body: { account: ACCOUNT, retry: { outcome, message } } }));
+      const server = adminServer(() => detail({ management: retryable() })).on("POST", /retry_post_processing$/, () => ({ body: { account: ACCOUNT, retry: { outcome, message }, management: management() } }));
       const { view } = renderApp({ server, url: "/sub/preview/library/7" });
       await userEvent.setup().click(await screen.findByRole("button", { name: "Retry post-processing" }));
       await waitFor(() => expect(within(files()).getByRole("status").textContent).toBe(message));
@@ -189,18 +163,12 @@ describe("library file location and post-processing retry on the details page", 
     expect(within(files()).queryByRole("status")).toBeNull();
   });
 
-  test("an account that can no longer manage the book is shown the page as it now sees it", async () => {
-    let current = detail({ management: retryable() });
-    const server = adminServer(() => current).on("POST", /retry_post_processing$/, () => {
-      current = detail();
-      return { status: 404, body: { error: "not_found" } };
-    });
+  test("an account that can no longer manage the book is told the retry was refused", async () => {
+    const server = adminServer(() => detail({ management: retryable() })).on("POST", /retry_post_processing$/, () => ({ status: 404, body: { error: "not_found" } }));
     renderApp({ server, url: "/sub/preview/library/7" });
     await userEvent.setup().click(await screen.findByRole("button", { name: "Retry post-processing" }));
-    await waitFor(() => expect(screen.queryByText(LOCATION)).toBeNull());
-    expect(screen.queryByRole("heading", { name: "Needs attention" })).toBeNull();
-    expect(screen.getByRole("table", { name: /Files stored for The Quiet Library/ })).toBeTruthy();
-    expect(detailReads(server)).toHaveLength(2);
+    expect((await screen.findByRole("alert")).textContent).toBe("Post-processing could not be retried. Nothing was changed.");
+    expect(within(files()).queryByRole("status")).toBeNull();
     expect(writes(server)).toHaveLength(1);
   });
 
@@ -214,7 +182,7 @@ describe("library file location and post-processing retry on the details page", 
     expect(pending.getAttribute("aria-disabled")).toBe("true");
     await user.click(pending);
     expect(writes(server)).toHaveLength(1);
-    answer.resolve({ body: { account: ACCOUNT, retry: { outcome: "queued", message: QUEUED } } });
+    answer.resolve({ body: { account: ACCOUNT, retry: { outcome: "queued", message: QUEUED }, management: management() } });
     await waitFor(() => expect(within(files()).getByRole("status").textContent).toBe(QUEUED));
     expect(writes(server)).toHaveLength(1);
   });

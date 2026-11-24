@@ -54,7 +54,7 @@ class WebPreview::LibraryController < WebPreview::APIController
     outcome, message = RETRY_OUTCOMES[transition]
     return render_error("cannot_retry", :conflict, message: NOTHING_TO_RETRY) unless outcome
 
-    render json: { account: web_preview_account_id, retry: { outcome: outcome, message: message } }
+    render json: { account: web_preview_account_id, retry: { outcome: outcome, message: message }, management: WebPreview::LibraryManagement.new(book).representation }
   end
 
   private

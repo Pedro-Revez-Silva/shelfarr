@@ -74,17 +74,12 @@ export function useRetryPostProcessing() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api.retryPostProcessing(id),
-    onSettled: async (_answer, _error, id) => {
+    onSuccess: (answer, id) => {
       if (!guard.isActive()) return;
+      client.setQueryData<PublicationDetail>(keys.publication(id), (current) => (current ? { ...current, management: answer.management } : current));
       for (const queryKey of [keys.requestsAll, keys.requestAll, keys.acquisitionAll, keys.serverOverview, [...keys.root, "book"]]) {
         void client.invalidateQueries({ queryKey });
       }
-      const key = keys.publication(id);
-      const seen = client.getQueryState(key)?.dataUpdatedAt;
-      const publication = await api.publication(id).catch(() => null);
-      if (!guard.isActive()) return;
-      if (publication && client.getQueryState(key)?.dataUpdatedAt === seen) client.setQueryData(key, publication);
-      else void client.invalidateQueries({ queryKey: key });
     },
   });
 }

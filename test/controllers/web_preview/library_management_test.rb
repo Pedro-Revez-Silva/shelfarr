@@ -125,7 +125,7 @@ class WebPreview::LibraryManagementTest < ActionDispatch::IntegrationTest
     assert management.dig("attention", "retryable")
 
     retry_job = assert_enqueued_with(job: PostProcessingJob, args: ->(args) { args == [ download.id, 0, "failed-owner" ] }) do
-      assert_equal({ "account" => @admin.id.to_s, "retry" => QUEUED }, retry_post_processing)
+      assert_equal({ "account" => @admin.id.to_s, "retry" => QUEUED, "management" => { "file_location" => @epub_path, "attention" => nil } }, retry_post_processing)
     end
     assert_response :success
     assert_not request.reload.attention_needed?
@@ -162,8 +162,8 @@ class WebPreview::LibraryManagementTest < ActionDispatch::IntegrationTest
     failed_job = PostProcessingJob.new(0)
     PostProcessingJob.stub(:new, failed_job) do
       failed_job.stub(:enqueue, false) do
-        assert_equal({ "account" => @admin.id.to_s, "retry" => { "outcome" => "recovery_pending", "message" => "The retry could not be queued now. Shelfarr kept its recovery claim and will retry by itself." } },
-          retry_post_processing(@audiobook))
+        assert_equal({ "account" => @admin.id.to_s, "retry" => { "outcome" => "recovery_pending", "message" => "The retry could not be queued now. Shelfarr kept its recovery claim and will retry by itself." },
+          "management" => { "file_location" => @audio_path, "attention" => nil } }, retry_post_processing(@audiobook))
       end
     end
     assert_response :success
@@ -177,8 +177,8 @@ class WebPreview::LibraryManagementTest < ActionDispatch::IntegrationTest
     other = -> { request.update_columns(attention_needed: false, issue_description: nil) }
     while_retry_waits(other) do
       assert_no_enqueued_jobs do
-        assert_equal({ "account" => @admin.id.to_s, "retry" => { "outcome" => "active", "message" => "A retry of this book's post-processing has already started. Shelfarr finishes it or retries it by itself." } },
-          retry_post_processing)
+        assert_equal({ "account" => @admin.id.to_s, "retry" => { "outcome" => "active", "message" => "A retry of this book's post-processing has already started. Shelfarr finishes it or retries it by itself." },
+          "management" => { "file_location" => @epub_path, "attention" => nil } }, retry_post_processing)
       end
     end
     assert_response :success
@@ -239,7 +239,8 @@ class WebPreview::LibraryManagementTest < ActionDispatch::IntegrationTest
     assert_equal({ "issue" => "Post-processing failed: the folder could not be written", "retryable" => true }, management.fetch("attention"))
 
     retry_job = assert_enqueued_with(job: PostProcessingJob, args: ->(args) { args == [ download.id, 0, "failed-owner" ] }) do
-      assert_equal({ "account" => @admin.id.to_s, "retry" => QUEUED }, retry_post_processing)
+      assert_equal({ "account" => @admin.id.to_s, "retry" => QUEUED,
+        "management" => { "file_location" => @epub_path, "attention" => { "issue" => "No copy was found", "retryable" => false } } }, retry_post_processing)
     end
     assert_equal retry_job.job_id, download.reload.post_processing_job_id
     assert_not request.reload.attention_needed?
