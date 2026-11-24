@@ -29,7 +29,6 @@ class Upload < ApplicationRecord
   before_destroy :prune_manual_match_before_destroy
   before_destroy :claim_unprocessed_ingress
   after_destroy_commit :discard_claimed_ingress
-  after_rollback :release_ingress_claim
 
   scope :recent, -> { order(created_at: :desc) }
   scope :pending_or_processing, -> { where(status: [ :pending, :processing ]) }
@@ -185,15 +184,21 @@ class Upload < ApplicationRecord
   end
 
   def claim_unprocessed_ingress
-    release_ingress_claim
-    return if completed? || file_path.blank?
+    return if @ingress_claim || destroyed? || completed? || file_path.blank?
 
     claim = UploadImportFileService.claim_ingress(file_path)
     if RemoteResult.failed?(claim)
       log_retained_ingress(claim.error)
     elsif claim.is_a?(UploadImportFileService::IngressClaim)
-      @ingress_claim = claim
+      hold_ingress_claim(claim)
     end
+  end
+
+  def hold_ingress_claim(claim)
+    @ingress_claim = claim
+    transaction = self.class.current_transaction
+    transaction.after_commit { release_ingress_claim(claim) }
+    transaction.after_rollback { release_ingress_claim(claim) }
   end
 
   def discard_claimed_ingress
@@ -203,13 +208,15 @@ class Upload < ApplicationRecord
     log_retained_ingress(discarded.error) if RemoteResult.failed?(discarded)
   rescue StandardError => error
     log_retained_ingress(error)
-  ensure
-    release_ingress_claim
   end
 
-  def release_ingress_claim
-    @ingress_claim&.release
-    @ingress_claim = nil
+  def release_ingress_claim(claim)
+    @ingress_claim = nil if @ingress_claim.equal?(claim)
+    claim.release
+  rescue StandardError => error
+    Rails.logger.warn(
+      "[Upload] Could not release the private input claim for upload ##{id}: #{error.class}"
+    )
   end
 
   def log_retained_ingress(error)

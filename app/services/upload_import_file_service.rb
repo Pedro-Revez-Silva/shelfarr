@@ -27,7 +27,9 @@ class UploadImportFileService
   MAX_CANDIDATES = 10_000
   IngressClaim = Data.define(:path, :directory, :file) do
     def release
-      [ file, directory ].each { |handle| handle.close unless handle.closed? }
+      file.close unless file.closed?
+    ensure
+      directory.close unless directory.closed?
     end
   end
 

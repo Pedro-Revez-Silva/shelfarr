@@ -453,7 +453,7 @@ class Book < ApplicationRecord
   end
 
   def lock_for_record_removal!
-    locked = Book.where(id: id).update_all(updated_at: Time.current)
+    locked = Book.where(id: id).update_all("id = id")
     raise ActiveRecord::RecordNotFound, "Book is no longer available" unless locked == 1
 
     reload

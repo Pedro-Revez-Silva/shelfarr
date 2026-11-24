@@ -272,4 +272,20 @@ class BookTest < ActiveSupport::TestCase
   ensure
     Request.skip_callback(:update, :after, claim_direct_recovery) if claim_direct_recovery
   end
+  test "a record-only removal refused by the download client leaves the book unchanged" do
+    book = Book.create!(title: "Client refusal", book_type: :ebook, file_path: "/ebooks/client.epub")
+    book.update_columns(updated_at: 2.days.ago)
+    request = Request.create!(book: book, user: users(:one), status: :completed)
+    before = book.reload.updated_at
+    refuse = ->(*) { raise Request::CancellationBlockedError, "client kept the job" }
+
+    Request.stub(:remove_download_client_jobs!, refuse) do
+      assert_raises(Request::CancellationBlockedError) do
+        book.remove_from_library_as_admin!(delete_files: false, user: users(:two))
+      end
+    end
+
+    assert_equal before, book.reload.updated_at
+    assert Request.exists?(request.id)
+  end
 end

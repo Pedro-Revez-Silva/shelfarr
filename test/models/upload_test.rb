@@ -279,6 +279,61 @@ class UploadTest < ActiveSupport::TestCase
     [ retained_path, failing_path, other_path ].compact.each { |path| FileUtils.rm_f(path) }
   end
 
+  test "a repeated destroy in one transaction keeps a replacement written at the staged path" do
+    path, upload = create_staged_upload("original ingress")
+
+    Upload.transaction do
+      upload.destroy!
+      File.unlink(path)
+      File.binwrite(path, "replacement ingress")
+      upload.destroy!
+    end
+
+    assert_not Upload.exists?(upload.id)
+    assert_equal "replacement ingress", File.binread(path)
+    assert_equal 0, open_descriptors_for(path)
+  ensure
+    FileUtils.rm_f(path) if path
+  end
+
+  test "a duplicate instance that deletes no row releases its claim at commit" do
+    path, upload = create_staged_upload("duplicate ingress")
+    duplicate = Upload.find(upload.id)
+
+    Upload.transaction do
+      upload.destroy!
+      duplicate.destroy
+    end
+
+    assert_not File.exist?(path)
+    assert_equal [ 0, 0 ], [ open_descriptors_for("#{path} (deleted)"), open_descriptors_for(File.dirname(path)) ]
+  ensure
+    FileUtils.rm_f(path) if path
+  end
+
+  test "a claim that fails to close after commit never escapes or skips other uploads" do
+    failing_path, failing = create_staged_upload("failing release ingress")
+    other_path, other = create_staged_upload("other ingress")
+    real_claim = UploadImportFileService.method(:claim_ingress)
+    claim = lambda do |path|
+      held = real_claim.call(path)
+      path == failing_path ? held.with(file: CloseFailingFile.new(held.file)) : held
+    end
+    logged = capture_warnings do
+      UploadImportFileService.stub(:claim_ingress, claim) do
+        Upload.transaction { [ failing, other ].each(&:destroy!) }
+      end
+    end
+
+    assert_not Upload.exists?(id: [ failing.id, other.id ])
+    assert_not File.exist?(failing_path)
+    assert_not File.exist?(other_path)
+    assert_equal 0, open_descriptors_for("#{other_path} (deleted)")
+    assert_includes logged, "[Upload] Could not release the private input claim for upload ##{failing.id}: Errno::EIO"
+  ensure
+    [ failing_path, other_path ].compact.each { |path| FileUtils.rm_f(path) }
+  end
+
   test "destroy keeps the staged file of a completed upload" do
     path, upload = create_staged_upload("completed ingress")
     upload.update!(status: :completed)
@@ -356,6 +411,13 @@ class UploadTest < ActiveSupport::TestCase
 
     assert Upload.exists?(upload.id)
     assert book.reload.acquisition_reserved?
+  end
+
+  class CloseFailingFile < SimpleDelegator
+    def close
+      __getobj__.close
+      raise Errno::EIO
+    end
   end
 
   private
