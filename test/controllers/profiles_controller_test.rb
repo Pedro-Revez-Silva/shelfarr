@@ -233,9 +233,11 @@ class ProfilesControllerTest < ActionDispatch::IntegrationTest
     post link_oidc_profile_path
 
     assert_response :success
-    assert_equal @user.id, session[:pending_oidc_link_user_id]
+    attempt = session[:oidc_link_attempt]
+    assert_equal [ @user.id, @user.sessions.sole.id ], attempt.values_at("user_id", "session_id")
+    assert_match(/\Aclassic-/, attempt.fetch("id"))
     assert_select "h1", /Link/
-    assert_select "form[action='/auth/oidc']"
+    assert_select "form[action='/auth/oidc?oidc_link=#{attempt.fetch("id")}']"
     assert_select "a[href='#{profile_path}']", text: "Cancel"
   end
 

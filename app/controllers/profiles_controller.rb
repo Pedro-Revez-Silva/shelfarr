@@ -57,7 +57,7 @@ class ProfilesController < ApplicationController
       return
     end
 
-    session[:pending_oidc_link_user_id] = @user.id
+    @link_attempt = OidcLinkAttempt.new(session).start(user: @user, login: Current.session, warm: false)
     render :link_oidc_redirect
   end
 
@@ -75,7 +75,7 @@ class ProfilesController < ApplicationController
     end
 
     @user.unlink_oidc_identity!
-    session.delete(:pending_oidc_link_user_id)
+    OidcLinkAttempt.new(session).forget
 
     ActivityTracker.track("user.oidc_unlinked", user: @user)
     redirect_to profile_path, notice: "OIDC sign-in has been removed from your account."

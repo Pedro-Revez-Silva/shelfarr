@@ -7,6 +7,7 @@ Rails.application.routes.draw do
   post "sign_up", to: "registrations#create"
 
   get "auth/oidc/callback", to: "auth/omniauth_callbacks#oidc"
+  get "auth/oidc/link", to: "auth/oidc_links#show", as: :oidc_link_handoff
   get "auth/failure", to: "auth/omniauth_callbacks#failure"
 
   root "dashboard#index"
@@ -265,6 +266,7 @@ Rails.application.routes.draw do
     post "account/two_factor/backup_codes", to: "account_security#backup_codes", as: :account_backup_codes
     post "account/api_tokens", to: "account_security#create_api_token", as: :account_api_tokens
     post "account/api_tokens/:id/revoke", to: "account_security#revoke_api_token", as: :account_api_token_revoke
+    post "account/oidc/link", to: "account_security#link_oidc", as: :account_oidc_link
     post "account/oidc/unlink", to: "account_security#unlink_oidc", as: :account_oidc_unlink
     get "account/hardcover", to: "hardcover_connections#show", as: :hardcover_connection
     post "account/hardcover/api_key", to: "hardcover_connections#create", as: :hardcover_api_key

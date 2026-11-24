@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useLocation } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { isApiError } from "../api/errors";
 import { readCsrfToken } from "../boot";
@@ -8,7 +8,9 @@ import { useServices } from "../services";
 import { KoboReadersCard } from "../devices/kobo/KoboReadersCard";
 import { KoboAccountsCard } from "../devices/kobo-accounts/KoboAccountsCard";
 import { HardcoverCard } from "../connections/hardcover/HardcoverCard";
+import { Said, useSay } from "../server/extras";
 import { describeWriteFailure } from "./accountFields";
+import { singleSignOnRedirect } from "./singleSignOnRedirect";
 import { absoluteTime, Time } from "./requestText";
 
 export const ACCOUNT_SECTIONS = [
@@ -327,34 +329,98 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
   );
 }
 
+type Say = (tone: "success" | "error", text: string) => void;
+
 export function SingleSignOnCard({ settings }: { settings: AccountSettings }) {
   const oidc = settings.oidc;
-  const { api } = useServices();
-  const unlink = useProfileChange((password: string) => api.unlinkSingleSignOn(password), (profile) => profile);
-  if (!oidc.configured) return null;
+  const headingId = useId();
+  const section = useRef<HTMLElement>(null);
+  const hash = useLocation({ select: (location) => location.hash });
+  const { said, say } = useSay();
+  const sayRef = useRef(say);
+  sayRef.current = say;
+  const outcome = oidc.outcome;
+  useEffect(() => {
+    if (outcome) sayRef.current(outcome.tone, outcome.message);
+  }, [outcome]);
+  const shown = oidc.configured || outcome !== null || said !== null;
+  useEffect(() => {
+    if (hash !== "single-sign-on" || !shown) return;
+    section.current?.scrollIntoView({ block: "start" });
+    section.current?.focus({ preventScroll: true });
+  }, [hash, shown]);
+  if (!shown) return null;
   const provider = oidc.provider ?? "single sign-on";
   return (
-    <Card title="Single sign-on" description={`Sign in with ${provider} instead of your password.`}>
-      {oidc.linked ? (
-        <>
-          <p>Your account is linked to {provider}.</p>
-          {oidc.password_required ? (
-            <PasswordAction label={`Unlink ${provider}`} busy="Unlinking…" note="You will sign in with your Shelfarr password only." danger state={unlink} onSubmit={(password, done) => unlink.mutate(password, { onSuccess: done })} />
-          ) : (
-            <div className="form-actions">
-              <button type="button" className="button button--subtle" onClick={() => unlink.mutate("")}>
-                Unlink {provider}
-              </button>
-            </div>
-          )}
-        </>
-      ) : oidc.link_page ? (
-        <p>
-          <a href={oidc.link_page}>Link {provider} on the classic account page</a>
-          <span className="muted"> · linking still happens there while it moves here</span>
-        </p>
-      ) : null}
-    </Card>
+    <section ref={section} id="single-sign-on" className="account-card" aria-labelledby={headingId} tabIndex={-1}>
+      <h2 id={headingId}>Single sign-on</h2>
+      {oidc.configured ? <p className="muted">Sign in with {provider} instead of your password.</p> : null}
+      {!oidc.configured ? null : oidc.linked ? <UnlinkSingleSignOn provider={provider} passwordRequired={oidc.password_required} /> : <LinkSingleSignOn provider={provider} say={say} />}
+      <Said said={said} />
+    </section>
+  );
+}
+
+function UnlinkSingleSignOn({ provider, passwordRequired }: { provider: string; passwordRequired: boolean }) {
+  const { api } = useServices();
+  const unlink = useProfileChange((password: string) => api.unlinkSingleSignOn(password), (profile) => profile);
+  return (
+    <>
+      <p>Your account is linked to {provider}.</p>
+      {passwordRequired ? (
+        <PasswordAction label={`Unlink ${provider}`} busy="Unlinking…" note="You will sign in with your Shelfarr password only." danger state={unlink} onSubmit={(password, done) => unlink.mutate(password, { onSuccess: done })} />
+      ) : (
+        <div className="form-actions">
+          <button type="button" className="button button--subtle" onClick={() => unlink.mutate("")}>
+            Unlink {provider}
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
+function linkFailure(error: unknown, provider: string): string {
+  if (refusedWith(error, "oidc_linked")) return `Your account is already linked to ${provider}. Nothing was changed.`;
+  if (refusedWith(error, "oidc_unavailable")) return "Single sign-on is no longer turned on for this server. Nothing was changed.";
+  return describeWriteFailure(error, `Shelfarr could not start linking ${provider}. Nothing was changed; try again.`);
+}
+
+function LinkSingleSignOn({ provider, say }: { provider: string; say: Say }) {
+  const { api, keys, guard } = useServices();
+  const client = useQueryClient();
+  const [leaving, setLeaving] = useState(false);
+  useEffect(() => {
+    const returned = (event: PageTransitionEvent) => {
+      if (event.persisted) setLeaving(false);
+    };
+    window.addEventListener("pageshow", returned);
+    return () => window.removeEventListener("pageshow", returned);
+  }, []);
+  const start = useMutation({ mutationFn: () => api.startSingleSignOnLink() });
+  const busy = start.isPending || leaving;
+  const link = () => {
+    if (busy) return;
+    start.mutate(undefined, {
+      onSuccess: (page) => {
+        if (singleSignOnRedirect.leave(page)) setLeaving(true);
+        else say("error", "Shelfarr was given a sign-in address outside this server, so it did not open it. Nothing was changed.");
+      },
+      onError: (error) => {
+        say("error", linkFailure(error, provider));
+        if (guard.isActive()) void client.invalidateQueries({ queryKey: keys.profile });
+      },
+    });
+  };
+  return (
+    <>
+      <div className="form-actions">
+        <button type="button" className="button button--primary" aria-disabled={busy ? true : undefined} aria-busy={busy} onClick={link}>
+          {leaving ? `Opening ${provider}…` : start.isPending ? "Starting…" : `Link ${provider}`}
+        </button>
+      </div>
+      <p className="muted">You sign in to {provider}, then come back here. Your role and password stay as they are; signing in with {provider} skips Shelfarr's two-factor code.</p>
+    </>
   );
 }
 

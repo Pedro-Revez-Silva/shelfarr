@@ -173,7 +173,7 @@ class Auth::OmniauthCallbacksControllerTest < ActionDispatch::IntegrationTest
     user = users(:one)
     sign_in_as(user)
     post link_oidc_profile_path
-    assert_equal user.id, session[:pending_oidc_link_user_id]
+    assert_equal user.id, session[:oidc_link_attempt].fetch("user_id")
 
     OmniAuth.config.mock_auth[:oidc] = OmniAuth::AuthHash.new({
       provider: "oidc",
@@ -190,7 +190,7 @@ class Auth::OmniauthCallbacksControllerTest < ActionDispatch::IntegrationTest
     assert_match(/now linked/i, flash[:notice])
     assert_equal "oidc", user.reload.oidc_provider
     assert_equal "linked-user-uid", user.oidc_uid
-    assert_nil session[:pending_oidc_link_user_id]
+    assert_nil session[:oidc_link_attempt]
   end
 
   test "OIDC callback refuses to link identity that belongs to another user" do
@@ -242,7 +242,7 @@ class Auth::OmniauthCallbacksControllerTest < ActionDispatch::IntegrationTest
 
     assert_redirected_to profile_path
     assert_match(/invalid_credentials/i, flash[:alert])
-    assert_nil session[:pending_oidc_link_user_id]
+    assert_nil session[:oidc_link_attempt]
   end
 
   test "OIDC callback without auth hash redirects with error" do

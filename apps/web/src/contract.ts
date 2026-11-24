@@ -142,7 +142,13 @@ export const accountSettingsSchema = z.object({
   member_since: timestamp,
   requests: z.object({ total: z.number().int().nonnegative(), completed: z.number().int().nonnegative(), pending: z.number().int().nonnegative() }),
   two_factor: z.object({ enabled: z.boolean() }),
-  oidc: z.object({ configured: z.boolean(), provider: z.string().nullable(), linked: z.boolean(), link_page: sitePath.nullable(), password_required: z.boolean() }),
+  oidc: z.object({
+    configured: z.boolean(),
+    provider: z.string().nullable(),
+    linked: z.boolean(),
+    password_required: z.boolean(),
+    outcome: z.object({ tone: z.enum(["success", "error"]), message: z.string() }).nullable(),
+  }),
   api_tokens: z.array(apiTokenSchema),
   token_scopes: z.array(z.object({ scope: z.string(), label: z.string() })),
   links: z.object({
@@ -162,6 +168,8 @@ export type AccountSettings = z.infer<typeof accountSettingsSchema>;
 
 export const profileSchema = z.object({ id: identifier, username: z.string(), name: z.string(), settings: accountSettingsSchema.optional() });
 export type Profile = z.infer<typeof profileSchema>;
+
+export const singleSignOnLinkSchema = z.object({ account: identifier, link: z.object({ page: sitePath }) });
 
 export const accountEnvelopeSchema = z.object({ account: identifier, profile: profileSchema }).refine((envelope) => envelope.profile.id === envelope.account, "The profile belongs to another account");
 export type AccountEnvelope = z.infer<typeof accountEnvelopeSchema>;

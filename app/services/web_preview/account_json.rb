@@ -12,9 +12,10 @@ module WebPreview
       "users:write" => "Create users"
     }.freeze
 
-    def initialize(user, routes:)
+    def initialize(user, routes:, oidc_outcome: nil)
       @user = user
       @routes = routes
+      @oidc_outcome = oidc_outcome
     end
 
     def profile
@@ -69,7 +70,8 @@ module WebPreview
         provider: configured ? SettingsService.get(:oidc_provider_name, default: "SSO").to_s : nil,
         linked: configured && @user.oidc_user?,
         link_page: configured && !@user.oidc_user? ? @routes.profile_path : nil,
-        password_required: !SettingsService.auth_disabled?
+        password_required: !SettingsService.auth_disabled?,
+        outcome: @oidc_outcome
       }
     end
 

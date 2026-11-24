@@ -62,13 +62,22 @@ class WebPreview::AccountSecurityController < WebPreview::APIController
     render_account
   end
 
+  def link_oidc
+    user = Current.user
+    return render_error("oidc_unavailable", :conflict) unless SettingsService.oidc_configured?
+    return render_error("oidc_linked", :conflict) if user.oidc_user?
+
+    attempt = OidcLinkAttempt.new(session).start(user: user, login: Current.session, warm: true)
+    render json: { account: web_preview_account_id, link: { page: oidc_link_handoff_path(OidcLinkAttempt::PARAM => attempt) } }
+  end
+
   def unlink_oidc
     user = Current.user
     return render_error("oidc_not_linked", :conflict) unless user.oidc_user?
     return render_error("invalid_password", :unprocessable_entity) unless SettingsService.auth_disabled? || password_confirmed?(user, :current_password)
 
     user.unlink_oidc_identity!
-    session.delete(:pending_oidc_link_user_id)
+    OidcLinkAttempt.new(session).forget
     ActivityTracker.track("user.oidc_unlinked", user: user)
     render_account
   end

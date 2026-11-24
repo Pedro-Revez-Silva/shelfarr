@@ -143,6 +143,40 @@ class WebPreview::AccountTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "a single sign-on link starts only for a signed-in listed member with single sign-on on, unlinked, on this page's account" do
+    sign_in_as(@member)
+    assert_nil account(@member).dig("profile", "settings", "oidc", "outcome")
+    assert_equal "oidc_unavailable", send_json(:post, web_preview_api_account_oidc_link_path, user: @member).fetch("error")
+    assert_response :conflict
+    SettingsService.stub(:oidc_configured?, true) do
+      post web_preview_api_account_oidc_link_path, headers: account_headers(@admin), as: :json
+      assert_response :unauthorized
+      assert_equal "account_changed", response.parsed_body.fetch("error")
+      with_forgery_protection do
+        send_json(:post, web_preview_api_account_oidc_link_path, user: @member)
+        assert_equal "invalid_csrf", response.parsed_body.fetch("error")
+      end
+      assert_nil session[:oidc_link_attempt]
+      with_preview_users(@admin) do
+        send_json(:post, web_preview_api_account_oidc_link_path, user: @member)
+        assert_response :not_found
+      end
+
+      body = send_json(:post, web_preview_api_account_oidc_link_path, user: @member)
+      assert_response :success
+      assert_equal [ "account", "link" ], body.keys
+      assert_equal @member.id.to_s, body.fetch("account")
+      attempt = session[:oidc_link_attempt]
+      assert_equal({ "page" => "/auth/oidc/link?oidc_link=#{attempt.fetch("id")}" }, body.fetch("link"))
+      assert_equal [ @member.id, @member.sessions.sole.id ], attempt.values_at("user_id", "session_id")
+      assert_equal "private, no-store", response.headers["Cache-Control"]
+
+      @member.update!(oidc_provider: "oidc", oidc_uid: "abc")
+      assert_equal "oidc_linked", send_json(:post, web_preview_api_account_oidc_link_path, user: @member).fetch("error")
+      assert_response :conflict
+    end
+  end
+
   test "account writes need the page's CSRF token and the account header" do
     sign_in_as(@member)
     put web_preview_api_account_profile_path, params: { name: "X" }, headers: { "Accept" => "application/json" }, as: :json
