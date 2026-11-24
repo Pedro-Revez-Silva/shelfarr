@@ -10,6 +10,7 @@ export type EpubCallbacks = {
   moved: (place: ProgressPlace, at: number) => void;
   key: (event: KeyboardEvent) => void;
   failed: (message: string) => void;
+  unavailable?: (message: string) => void;
 };
 
 export type NarrationHooks = {
@@ -104,7 +105,7 @@ export class EpubSession {
     rendition.on("resized", () => this.reflowed());
     rendition.on("displayerror", (reason) => {
       this.displayFailed?.(reason);
-      if (this.stream) this.callbacks.failed(STREAMED_SECTION_FAILED);
+      if (this.stream) this.callbacks.unavailable?.(STREAMED_SECTION_FAILED);
     });
     rendition.hooks.content.register((contents) => {
       this.bookInput(contents);
@@ -138,8 +139,9 @@ export class EpubSession {
   }
 
   follow(href: string, fragment: string, still: () => boolean): Promise<void> {
+    const epoch = this.epoch;
     const run = async () => {
-      if (!this.active || !this.ready || !still()) return;
+      if (!this.active || !this.ready || epoch !== this.epoch || !still()) return;
       let element = this.elementFor(href, fragment);
       if (element && this.elementVisible(element)) return;
       if (!element) {

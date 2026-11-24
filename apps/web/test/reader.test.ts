@@ -773,11 +773,30 @@ describe("EPUB session with read-along narration", () => {
 
   test("a streamed section that fails to load tells the reader to reload instead of leaving the page silent", async () => {
     const { engine } = fakeEngine({ now: { value: 0 }, broken: "preview/api/v1/accounts/42/library/8/assets/a/read_along/resources/two.xhtml" });
+    const unavailable: string[] = [];
     const failures: string[] = [];
-    const session = new EpubSession(engine, document.createElement("div"), ASSET, { position: () => undefined, moved: () => undefined, key: () => undefined, failed: (message) => failures.push(message) });
+    const session = new EpubSession(engine, document.createElement("div"), ASSET, { position: () => undefined, moved: () => undefined, key: () => undefined, failed: (message) => failures.push(message), unavailable: (message) => unavailable.push(message) });
     await session.open({ directory: "/preview/api/v1/accounts/42/library/8/assets/a/read_along/resources/" }, null, { ink: "#000", surface: "#fff" });
     await expect(session.showRemote({ href: "two.xhtml", locations: {} })).rejects.toThrow("missing section");
-    expect(failures).toEqual(["Part of this book couldn't be loaded from the server. Check your connection, then reload the page to keep reading."]);
+    expect(unavailable).toEqual(["Part of this book couldn't be loaded from the server. Check your connection, then reload the page to keep reading."]);
+    expect(failures).toEqual([]);
+    session.destroy();
+  });
+
+  test("a return to the narration still queued behind a page turn is dropped when another place is chosen", async () => {
+    const releases: (() => void)[] = [];
+    const { engine, displayed } = fakeEngine({ now: { value: 0 }, slowNext: (advance) => new Promise<void>((resolve) => releases.push(() => { advance(); resolve(); })) });
+    const session = new EpubSession(engine, document.createElement("div"), ASSET, { position: () => undefined, moved: () => undefined, key: () => undefined, failed: () => undefined });
+    await session.open(new ArrayBuffer(1), null, { ink: "#000", surface: "#fff" });
+    session.next();
+    await settle();
+    const followed = session.follow("two.xhtml", "c9", () => true);
+    const chosen = session.showRemote({ href: "one.xhtml", locations: { cfi: "epubcfi(/6/2!/4/2/1:0)" } });
+    releases.shift()?.();
+    await followed;
+    await chosen;
+    expect(displayed).not.toContain("two.xhtml");
+    expect(displayed.at(-1)).toBe("epubcfi(/6/2!/4/2/1:0)");
     session.destroy();
   });
 

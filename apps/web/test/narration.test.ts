@@ -408,6 +408,40 @@ describe("read-along in the warm reader", () => {
     session.close();
   });
 
+  test("going back while Play waits for a chosen place keeps the narration from starting", async () => {
+    const { audio, records, session } = setup();
+    let release: () => void = () => undefined;
+    void session.place(heardAt("c2", TWO, 4500, 0.5).locator, null, () => new Promise<void>((resolve) => (release = resolve)));
+    const play = session.toggle();
+    await settle();
+    const departed = session.depart(4000);
+    release();
+    await play;
+    await departed;
+    await settle();
+    expect(audio.paused).toBe(true);
+    expect(audio.loads).toBe(0);
+    expect(records).toEqual([]);
+    session.close();
+  });
+
+  test("a page read while a chosen place's narration is still loading wins: the next Play starts on that page", async () => {
+    const { audio, text, records, session } = setup();
+    audio.stalled = true;
+    const chosen = session.place(heardAt("c2", TWO, 4500, 0.5).locator, null, async () => undefined);
+    await settle();
+    session.readOn();
+    text.firstCue = 1;
+    audio.stalled = false;
+    audio.deliver();
+    expect(await chosen).toBe(false);
+    await session.toggle();
+    await settle();
+    expect(audio.currentTime).toBe(2);
+    expect(records.map(([place]) => place)).toEqual([heardAt("c1", ONE, 2000, 0)]);
+    session.close();
+  });
+
   test("a narration held for another place saves nothing when the reader closes", async () => {
     const { audio, records, session } = setup();
     await session.toggle();

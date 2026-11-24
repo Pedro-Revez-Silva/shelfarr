@@ -37,7 +37,8 @@ export type NarrationOptions = {
 };
 
 type ManifestFetch = (input: string, init: RequestInit) => Promise<Response>;
-type ChosenPlace = { locator: Locator | null; observedAt: string | null; show: (() => Promise<void>) | null };
+type Current = () => boolean;
+type ChosenPlace = { locator: Locator | null; observedAt: string | null; heard: NarrationPlace | null; show: ((current: Current) => Promise<void>) | null };
 
 export class NarrationUnavailable extends Error {}
 
@@ -113,8 +114,9 @@ export class NarrationSession implements NarrationHooks {
   private finished = false;
   private resuming = false;
   private closed = false;
-  private placing: Promise<boolean> | null = null;
-  private unplaced: ChosenPlace | null = null;
+  private epoch = 0;
+  private placing: Promise<boolean> = Promise.resolve(true);
+  private retry: ChosenPlace | null = null;
   private offered: NarrationPlace | null = null;
   private highlighted: Element | null = null;
   private highlightedCue: number | null = null;
@@ -168,37 +170,49 @@ export class NarrationSession implements NarrationHooks {
   }
 
   readOn(): void {
+    this.epoch += 1;
+    this.retry = null;
     this.readSinceHeard = true;
-    this.unplaced = null;
   }
 
   shown(): void {
     if (this.highlightedCue !== null) this.highlight(this.highlightedCue);
   }
 
-  place(locator: Locator | null, observedAt: string | null, show: (() => Promise<void>) | null = null): Promise<boolean> {
-    if (show) this.holdForPlace();
-    const chosen = { locator, observedAt, show };
-    this.unplaced = chosen;
-    const run = (async () => {
-      await this.placing;
-      const current = () => !this.closed && this.unplaced === chosen;
-      if (!current()) return false;
-      try {
-        await chosen.show?.();
-        if (!current() || !(await this.narrate(chosen.locator, chosen.observedAt)) || !current()) return false;
-      } catch {
-        return false;
-      }
-      this.unplaced = null;
-      return true;
-    })();
+  place(locator: Locator | null, observedAt: string | null, show: ((current: Current) => Promise<void>) | null = null): Promise<boolean> {
+    return this.choose({ locator, observedAt, heard: null, show });
+  }
+
+  private choose(chosen: ChosenPlace): Promise<boolean> {
+    if (chosen.show) this.session.hold();
+    this.epoch += 1;
+    this.retry = null;
+    const epoch = this.epoch;
+    const run = this.settlePlace(chosen, () => !this.closed && this.epoch === epoch);
     this.placing = run;
     return run;
   }
 
-  private async narrate(locator: Locator | null, observedAt: string | null): Promise<boolean> {
-    if (this.closed) return false;
+  private async settlePlace(chosen: ChosenPlace, current: Current): Promise<boolean> {
+    let placed = false;
+    try {
+      await chosen.show?.(current);
+      placed = current() && (await this.narrate(chosen, current)) && current();
+    } catch {
+      placed = false;
+    }
+    if (!placed && current()) this.retry = chosen;
+    return placed;
+  }
+
+  private async narrate(chosen: ChosenPlace, current: Current): Promise<boolean> {
+    const { locator, observedAt, heard: chosenHeard } = chosen;
+    if (chosenHeard) {
+      if ((await this.session.prepare(chosenHeard.track, chosenHeard.ms)) === false || !current()) return false;
+      this.readSinceHeard = false;
+      this.update({ suspended: false });
+      return true;
+    }
     const place = locator ? readAlong.placeFromLocator(this.prepared, locator) : null;
     const paired = this.options.paired;
     const audiobook = paired?.progress;
@@ -214,7 +228,7 @@ export class NarrationSession implements NarrationHooks {
       if (locator) this.readSinceHeard = true;
       return true;
     }
-    if ((await this.session.prepare(place.track, place.ms)) === false || this.closed) return false;
+    if ((await this.session.prepare(place.track, place.ms)) === false || !current()) return false;
     this.readSinceHeard = !locator?.locations?.["readAlong"];
     return true;
   }
@@ -224,12 +238,7 @@ export class NarrationSession implements NarrationHooks {
     this.offered = null;
     this.update({ offer: false });
     if (!place || this.closed) return;
-    await this.place(null, null, async () => {
-      if ((await this.session.prepare(place.track, place.ms)) === false) throw new NarrationUnavailable("The audiobook's place couldn't be prepared.");
-      this.readSinceHeard = false;
-      this.update({ suspended: false });
-      await this.options.text.follow(readAlong.hrefOf(this.prepared, place.cue), this.prepared.fragments[place.cue] ?? "", () => true);
-    });
+    await this.choose({ locator: null, observedAt: null, heard: place, show: (current) => this.options.text.follow(readAlong.hrefOf(this.prepared, place.cue), this.prepared.fragments[place.cue] ?? "", current) });
   }
 
   dismissOffer(): void {
@@ -245,7 +254,16 @@ export class NarrationSession implements NarrationHooks {
     this.resuming = true;
     this.update({ problem: null });
     try {
-      if (!(await this.placed()) || this.closed) return;
+      const epoch = this.epoch;
+      await this.placing;
+      if (this.closed || epoch !== this.epoch) return;
+      const retry = this.retry;
+      if (retry) {
+        if (!(await this.choose(retry))) {
+          if (this.retry) this.update({ problem: "The chosen place couldn't be opened, so narration stays paused. Try Play again." });
+          return;
+        }
+      }
       if (this.readSinceHeard || session.track < 0 || this.finished) {
         this.finished = false;
         const cue = this.options.text.firstCueInView(this.prepared);
@@ -266,20 +284,8 @@ export class NarrationSession implements NarrationHooks {
   }
 
   holdForPlace(): void {
+    this.epoch += 1;
     this.session.hold();
-  }
-
-  private async placed(): Promise<boolean> {
-    let current: Promise<boolean> | null;
-    do {
-      current = this.placing;
-      await current;
-    } while (current !== this.placing);
-    const retry = this.unplaced;
-    if (!retry) return true;
-    const again = await this.place(retry.locator, retry.observedAt, retry.show);
-    if (!again) this.update({ problem: "The chosen place couldn't be opened, so narration stays paused. Try Play again." });
-    return again;
   }
 
   back(): void {
@@ -317,13 +323,12 @@ export class NarrationSession implements NarrationHooks {
 
   leave(): void {
     this.session.settle();
-    this.options.flush({ keepalive: true });
     this.options.paired?.session.flush({ keepalive: true });
   }
 
   depart(waitMs: number): Promise<void> {
     this.session.settle();
-    this.session.hold();
+    this.holdForPlace();
     this.options.flush();
     return this.options.paired?.session.drain(waitMs) ?? Promise.resolve();
   }
@@ -421,7 +426,8 @@ export class NarrationSession implements NarrationHooks {
 
   private followCue(cue: number, force: boolean): Promise<void> {
     if (cue < 0) return Promise.resolve();
-    const still = () => !this.closed && (force || (!this.snapshot.suspended && this.snapshot.follow && this.session.cue === cue));
+    const epoch = this.epoch;
+    const still = () => !this.closed && this.epoch === epoch && (force || (!this.snapshot.suspended && this.snapshot.follow && this.session.cue === cue));
     return this.options.text.follow(readAlong.hrefOf(this.prepared, cue), this.prepared.fragments[cue] ?? "", still).then(() => {
       if (!this.closed && this.highlightedCue !== null) this.highlight(this.highlightedCue);
     });

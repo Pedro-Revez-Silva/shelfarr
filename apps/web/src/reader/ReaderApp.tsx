@@ -132,10 +132,14 @@ function OpenReader({ publication, engine, pageEngine }: { publication: ReaderPu
   const [opening, setOpening] = useState(() => firstOpening(publication));
   const [remoteNote, setRemoteNote] = useState<string | null>(null);
   const leaving = useRef<(() => void | Promise<void>) | null>(null);
+  const settling = useRef<(() => void) | null>(null);
   const state = useSyncExternalStore(session.subscribe, session.getState, session.getState);
 
   useEffect(() => {
-    const leave = () => session.flush({ keepalive: true });
+    const leave = () => {
+      settling.current?.();
+      session.flush({ keepalive: true });
+    };
     window.addEventListener("pagehide", leave);
     return () => {
       window.removeEventListener("pagehide", leave);
@@ -158,6 +162,9 @@ function OpenReader({ publication, engine, pageEngine }: { publication: ReaderPu
   const flush = useCallback((options?: { keepalive?: boolean }) => session.flush(options), [session]);
   const registerPlace = useCallback((show: ((progress: StoredProgress) => void) | null) => {
     showPlace.current = show;
+  }, []);
+  const registerSettle = useCallback((settle: (() => void) | null) => {
+    settling.current = settle;
   }, []);
   const registerLeave = useCallback((leave: (() => void | Promise<void>) | null) => {
     leaving.current = leave;
@@ -201,6 +208,7 @@ function OpenReader({ publication, engine, pageEngine }: { publication: ReaderPu
         narration={narrationSetup(publication, asset, opening)}
         flush={flush}
         registerLeave={registerLeave}
+        registerSettle={registerSettle}
       />
     ) : (
       <Unreadable publication={publication} />

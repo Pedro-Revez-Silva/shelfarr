@@ -263,7 +263,11 @@ Rules every client follows (the web reader does):
 
 The Rails-served preview reader (`/preview/read/:id`) follows the same rules
 online, with the same controls in its toolbar area and the pill under the
-page; it does not narrate offline copies.
+page; it does not narrate offline copies. Its places are sent from memory,
+not from this browser's outbox: a checkpoint still waiting behind a write in
+flight when the tab closes can be lost (its Back link waits for both writes).
+If a streamed section fails to load, EPUB.js stops turning pages, so the
+reader says so and asks for a reload.
 
 ## Native implementations
 

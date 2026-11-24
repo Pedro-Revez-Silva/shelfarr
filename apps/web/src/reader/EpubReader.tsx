@@ -25,6 +25,7 @@ type Props = {
   narration?: NarrationSetup | null;
   flush?: (options?: { keepalive?: boolean }) => void;
   registerLeave?: (leave: (() => void | Promise<void>) | null) => void;
+  registerSettle?: (settle: (() => void) | null) => void;
 };
 
 export type NarrationSetup = {
@@ -60,7 +61,7 @@ function currentChapter(chapters: Chapter[], position: EpubPosition | null): str
   return chapters.find((chapter) => chapter.href.split("#")[0] === position.href)?.href ?? "";
 }
 
-export function EpubReader({ asset, start, savedElsewhere, engine, record, registerPlace, source, offer, narration: setup, flush = NO_FLUSH, registerLeave }: Props) {
+export function EpubReader({ asset, start, savedElsewhere, engine, record, registerPlace, source, offer, narration: setup, flush = NO_FLUSH, registerLeave, registerSettle }: Props) {
   const { api, guard } = useServices();
   const audio = useRef<HTMLAudioElement>(null);
   const [narrated, setNarrated] = useState<Narrated | null>(null);
@@ -75,6 +76,7 @@ export function EpubReader({ asset, start, savedElsewhere, engine, record, regis
   const [chapters, setChapters] = useState<Chapter[]>([]);
   const [position, setPosition] = useState<EpubPosition | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
+  const [unavailable, setUnavailable] = useState<string | null>(null);
   const [textSize, setTextSize] = useState<number>(FONT_SIZES.initial);
   const assetId = asset.id;
   const assetUrl = asset.url;
@@ -113,6 +115,7 @@ export function EpubReader({ asset, start, savedElsewhere, engine, record, regis
         moved: record,
         key: (event) => readerKey(event, opened, narration),
         failed: setFailure,
+        unavailable: setUnavailable,
       });
       session.current = opened;
       const list = await opened.open(input, initial, themeColors(prepared !== null));
@@ -173,14 +176,13 @@ export function EpubReader({ asset, start, savedElsewhere, engine, record, regis
 
   useEffect(() => {
     if (!narrator) return;
-    const leave = () => narrator.leave();
-    window.addEventListener("pagehide", leave);
+    registerSettle?.(() => narrator.leave());
     registerLeave?.(() => narrator.depart(LEAVE_WAIT_MS));
     return () => {
-      window.removeEventListener("pagehide", leave);
+      registerSettle?.(null);
       registerLeave?.(null);
     };
-  }, [narrator, registerLeave]);
+  }, [narrator, registerLeave, registerSettle]);
 
   useEffect(() => {
     registerPlace((progress) => {
@@ -256,9 +258,9 @@ export function EpubReader({ asset, start, savedElsewhere, engine, record, regis
           {plan.note ?? narrationProblem}
         </p>
       ) : null}
-      {failure ? (
+      {unavailable || failure ? (
         <p className="form-error reader-error" role="alert">
-          {failure}
+          {unavailable ?? failure}
         </p>
       ) : null}
       <div className="epub-stage">
