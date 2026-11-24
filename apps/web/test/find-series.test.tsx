@@ -166,6 +166,7 @@ describe("a series on the Book page", () => {
     expect(document.activeElement).toBe(within(confirm).getByRole("button", { name: "Yes, request 2" }));
     await userEvent.click(within(confirm).getByRole("button", { name: "Keep choosing" }));
     expect(server.called("POST", /collection/)).toHaveLength(0);
+    await waitFor(() => expect(document.activeElement).toBe(within(series).getByRole("button", { name: "Request 2 issues" })));
 
     await userEvent.click(within(series).getByRole("button", { name: "Request 2 issues" }));
     await userEvent.click(within(series).getByRole("button", { name: "Yes, request 2" }));
@@ -220,7 +221,26 @@ describe("a series on the Book page", () => {
     await userEvent.click(within(series).getByRole("button", { name: "Request 2 books as audiobooks" }));
     await userEvent.click(within(series).getByRole("button", { name: "Yes, request 2" }));
     expect((await within(series).findByRole("alert")).textContent).toBe("Hardcover is not configured");
+    await waitFor(() => expect(document.activeElement).toBe(within(series).getByRole("button", { name: "Request 2 books as audiobooks" })));
     expect(server.called("POST", /collection/)[1]?.body).toEqual({ book_type: "audiobook", items: ["hardcover:12", "hardcover:13"] });
+  });
+
+  test("requesting the title itself refreshes its series, so the title is no longer offered there", async () => {
+    let requested = false;
+    const current = () => comicBook({ formats: [{ book_type: "comicbook", state: requested ? "requested" : "requestable", publication: null, request: null }] });
+    const server = seriesServer(comicBook(), () => ({ body: { account: ACCOUNT, collection: saga([{ ...issue(77), formats: [{ book_type: "comicbook", state: requested ? "requested" : "requestable" }] }, issue(2)]) } }))
+      .on("GET", /\/api\/v1\/books\/comic_vine\/4000-77(\?|$)/, () => ({ body: { account: ACCOUNT, book: current() } }))
+      .on("POST", /\/books\/comic_vine\/4000-77\/requests/, () => {
+        requested = true;
+        return { status: 201, body: { account: ACCOUNT, outcome: "created", results: [{ book_type: "comicbook", outcome: "created" }], book: current() } };
+      });
+    renderApp({ server, url: "/sub/preview/books/comic_vine/4000-77" });
+    const series = await screen.findByRole("region", { name: "Issues in Saga" });
+    expect(within(series).getByRole("checkbox", { name: "Saga - #77" })).toBeTruthy();
+    await userEvent.click(within(screen.getByRole("region", { name: "On this server" })).getByRole("button", { name: "Request comic of Saga - #1" }));
+    await waitFor(() => expect(server.called("GET", /collection/)).toHaveLength(2));
+    await waitFor(() => expect(within(series).queryByRole("checkbox", { name: "Saga - #77" })).toBeNull());
+    expect(within(series).getByRole("button", { name: "Request 1 issue" })).toBeTruthy();
   });
 
   test("a book with no series shows nothing, a work from another catalogue never asks, and an unreachable series leaves the page usable", async () => {

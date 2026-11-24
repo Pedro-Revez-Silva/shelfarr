@@ -82,7 +82,7 @@ module WebPreview
     def content_kind
       return ContentKinds::GRAPHIC if stored_books.any?(&:content_graphic?)
 
-      ContentKinds.resolve(nil, source_work_ids: work_ids)
+      ContentKinds.resolve(stored_books.empty? ? @details[:content_kind] : nil, source_work_ids: work_ids)
     end
 
     private

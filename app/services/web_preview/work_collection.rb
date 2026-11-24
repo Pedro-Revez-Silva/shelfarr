@@ -2,7 +2,7 @@
 
 module WebPreview
   class WorkCollection
-    MAX_ITEMS = 500
+    MAX_ITEMS = 2_000
     IDENTIFIER = /\A[A-Za-z0-9_-]{1,64}\z/
     COMIC_VINE_VOLUME = /\A4050-\d{1,18}\z/
     LOOKUP_ERRORS = [ HardcoverClient::Error, ComicVineClient::Error, MetadataCollectionService::Error ].freeze
@@ -104,7 +104,7 @@ module WebPreview
       lookup = Book.preload_by_work_ids(found.flat_map(&:source_work_ids))
       found.filter_map do |item|
         match = BookPage::WORK_ID.match(item.work_id)
-        next unless match
+        next unless match && item.title.present?
 
         {
           book: { source: match[:source], id: match[:id] },

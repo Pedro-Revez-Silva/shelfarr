@@ -12,9 +12,10 @@ class WebPreview::BooksController < WebPreview::APIController
 
   def collection
     found = work_collection(book_page)
-    return render json: { account: web_preview_account_id, collection: nil } unless found.identity
+    listed = found.identity && found.representation
+    return render json: { account: web_preview_account_id, collection: nil } if listed.nil? || listed[:items].empty?
 
-    render json: { account: web_preview_account_id, collection: found.representation.merge(request_options: collection_options(found).representation) }
+    render json: { account: web_preview_account_id, collection: listed.merge(request_options: collection_options(found).representation) }
   rescue WebPreview::WorkCollection::Unavailable
     render_error("collection_unavailable", :service_unavailable)
   end
@@ -27,6 +28,8 @@ class WebPreview::BooksController < WebPreview::APIController
     choice = collection_options(found).choice(params)
     items = chosen_items(params[:items])
     return render_error("invalid_request", :unprocessable_entity) unless choice && items
+    return web_preview_without_session unless Session.exists?(Current.session.id)
+    return web_preview_refused unless WebPreview::Access.current.allows?(Current.session.user.reload)
 
     result = RequestCreationService.call(user: Current.user, work_id: page.work_ids.first, source_work_ids: page.work_ids.drop(1), book_types: choice.book_types,
       metadata_attrs: collection_metadata(page, found), language: choice.language, notes: choice.notes, collection_item_ids: items, origin: { created_via: "web" })

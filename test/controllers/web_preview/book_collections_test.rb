@@ -103,7 +103,8 @@ class WebPreview::BookCollectionsTest < ActionDispatch::IntegrationTest
     assert_equal [ "account", "graphic_request_options", "items", "providers", "query", "request_options", "unavailable" ], comics.keys.sort
     assert_equal WebPreview::RequestOptions.new(content_kind: ContentKinds::GRAPHIC).representation.deep_stringify_keys, comics.fetch("graphic_request_options")
     assert_equal [ "comicbook" ], comics.dig("graphic_request_options", "formats")
-    comic = comics.fetch("items").sole
+    assert_equal [ [ "Saga - #1", "graphic" ], [ "Middlemarch", "graphic" ] ], comics.fetch("items").map { |item| item.values_at("title", "content_kind") }
+    comic = comics.fetch("items").first
     assert_equal [ { "source" => "comic_vine", "id" => "4000-77" }, "Saga - #1", "graphic", "Saga", [ { "book_type" => "comicbook", "state" => "requestable" } ] ],
       [ comic.fetch("book").except("metadata"), comic.fetch("title"), comic.fetch("content_kind"), comic.fetch("series"), comic.fetch("formats") ]
 
@@ -134,7 +135,7 @@ class WebPreview::BookCollectionsTest < ActionDispatch::IntegrationTest
     calls = ComicVineClient.stub(:details, no_lookup) { expanding((1..5).map { |number| issue(number) }) { body = collection_json(metadata: token) } }
 
     assert_response :success
-    assert_equal [ { source: "comic_vine", collection_id: "4050-9", collection_title: "Saga", content_kind: "graphic", limit: 501 } ], calls
+    assert_equal [ { source: "comic_vine", collection_id: "4050-9", collection_title: "Saga", content_kind: "graphic", limit: 2_001 } ], calls
     states = { 1 => "requestable", 2 => "in_library", 3 => "requested", 4 => "requested_by_someone", 5 => "requestable" }
     assert_equal({ "account" => @member.id.to_s, "collection" => {
       "source" => "comic_vine", "id" => "4050-9", "title" => "Saga", "content_kind" => "graphic", "formats" => [ "comicbook" ], "truncated" => false,
@@ -209,12 +210,41 @@ class WebPreview::BookCollectionsTest < ActionDispatch::IntegrationTest
     assert_response :success
   end
 
-  test "a long series says it was cut short" do
+  test "a long series says it was cut short, a row without a title is left out, and a series with nothing listed is no series" do
     sign_in_as(@member)
     token = handoff_token
     body = nil
-    expanding((1..501).map { |number| issue(number) }) { body = collection_json(metadata: token) }
-    assert_equal [ true, 500 ], [ body.dig("collection", "truncated"), body.dig("collection", "items").size ]
+    calls = expanding((1..2_001).map { |number| issue(number) }) { body = collection_json(metadata: token) }
+    assert_equal [ 2_001, true, 2_000 ], [ calls.sole.fetch(:limit), body.dig("collection", "truncated"), body.dig("collection", "items").size ]
+
+    expanding([ issue(1, title: nil), issue(2) ]) { body = collection_json(metadata: token) }
+    assert_equal [ "4000-2" ], body.dig("collection", "items").map { |item| item.dig("book", "id") }
+    expanding([ issue(1, title: "") ]) { body = collection_json(metadata: token) }
+    assert_equal({ "account" => @member.id.to_s, "collection" => nil }, body)
+    expanding([]) { body = collection_json(metadata: token) }
+    assert_equal({ "account" => @member.id.to_s, "collection" => nil }, body)
+  end
+
+  test "a graphic work from a book catalogue is found, shown and requested as a comic through its search hand-off" do
+    sign_in_as(@member)
+    found = GoogleBooksClient::SearchResult.new(id: "gN0vel1", title: "Night Harbour", author: "A. Artist", description: "A graphic novel.", published_date: "2019",
+      cover_url: nil, has_ebook: true, language: "en", isbn_10: nil, isbn_13: nil, publisher: "Panel House", page_count: 180, source_url: nil, categories: [ "Comics & Graphic Novels" ])
+    answers = { "google_books" => [ MetadataSearch::ResultNormalizer.call("google_books", found, requested_content_kind: nil) ] }
+    assert_equal [], with_catalogue(answers) { discover(q: "night harbour") }.fetch("items")
+    item = with_catalogue(answers) { discover(q: "night harbour", kind: "graphic") }.fetch("items").sole
+    assert_equal [ "graphic", [ { "book_type" => "comicbook", "state" => "requestable" } ] ], item.values_at("content_kind", "formats")
+    token = item.dig("book", "metadata")
+
+    BookMetadataLookupService.stub(:call, {}) { preview_get web_preview_api_book_path(source: "google_books", source_id: "gN0vel1", metadata: token), user: @member }
+    assert_equal [ [ "comicbook" ], [ "comicbook" ] ], [ response.parsed_body.dig("book", "formats").map { |format| format.fetch("book_type") }, response.parsed_body.dig("book", "request_options", "formats") ]
+    BookMetadataLookupService.stub(:call, {}) do
+      post web_preview_api_book_requests_path(source: "google_books", source_id: "gN0vel1", metadata: token), params: { book_type: "comicbook" }, headers: account_headers(@member), as: :json
+    end
+    assert_response :created
+    assert_equal [ [ "Night Harbour", "comicbook", "graphic", "gN0vel1" ] ], Request.where.not(id: @request_ids_before).map { |request| request.book.values_at(:title, :book_type, :content_kind, :google_books_id) }
+
+    BookMetadataLookupService.stub(:call, { title: "Night Harbour" }) { preview_get web_preview_api_book_path(source: "google_books", source_id: "gN0vel2"), user: @member }
+    assert_equal %w[ebook audiobook], response.parsed_body.dig("book", "formats").map { |format| format.fetch("book_type") }
   end
 
   test "requesting chosen issues queues one collection request for exactly those issues, and the queue skips issues already requested" do
@@ -251,7 +281,7 @@ class WebPreview::BookCollectionsTest < ActionDispatch::IntegrationTest
     ComicVineClient.stub(:configured?, true) do
       [ {}, { book_type: "comicbook" }, { book_type: "comicbook", items: [] }, { book_type: "comicbook", items: "comic_vine:4000-1" }, { book_type: "comicbook", items: [ "4000-1" ] },
         { book_type: "comicbook", items: [ { id: "comic_vine:4000-1" } ] }, { book_type: "ebook", items: [ "comic_vine:4000-1" ] }, { book_type: "both", items: [ "comic_vine:4000-1" ] },
-        { book_type: "comicbook", items: (1..501).map { |number| "comic_vine:4000-#{number}" } } ].each do |body|
+        { book_type: "comicbook", items: (1..2_001).map { |number| "comic_vine:4000-#{number}" } } ].each do |body|
         assert_equal({ "error" => "invalid_request" }, request_collection(body, metadata: token), body.inspect.first(120))
         assert_response :unprocessable_entity
       end
@@ -261,6 +291,24 @@ class WebPreview::BookCollectionsTest < ActionDispatch::IntegrationTest
     ComicVineClient.stub(:configured?, false) do
       assert_equal({ "error" => "request_rejected", "message" => "Comic Vine is not configured" }, request_collection({ book_type: "comicbook", items: [ "comic_vine:4000-1" ] }, metadata: token))
     end
+    assert_enqueued_jobs 0, only: CollectionRequestExpansionJob
+  end
+
+  test "a session ended or an account refused while the series is looked up queues nothing" do
+    sign_in_as(@member)
+    session = Current.session
+    ending = ->(*, **) { session.destroy!; comic_result }
+    ComicVineClient.stub(:configured?, true) do
+      ComicVineClient.stub(:details, ending) { request_collection({ book_type: "comicbook", items: [ "comic_vine:4000-1" ] }) }
+    end
+    assert_equal [ 401, { "error" => "signed_out" } ], [ response.status, response.parsed_body ]
+
+    sign_in_as(@member)
+    refusing = ->(*, **) { ENV[WebPreview::Access::VARIABLE] = @admin.id.to_s; comic_result }
+    ComicVineClient.stub(:configured?, true) do
+      ComicVineClient.stub(:details, refusing) { request_collection({ book_type: "comicbook", items: [ "comic_vine:4000-1" ] }) }
+    end
+    assert_equal [ 404, { "error" => "not_found" } ], [ response.status, response.parsed_body ]
     assert_enqueued_jobs 0, only: CollectionRequestExpansionJob
   end
 

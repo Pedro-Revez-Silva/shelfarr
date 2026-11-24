@@ -426,7 +426,7 @@ export function useRequestBook(location: BookLocation) {
     },
     onSettled: async () => {
       if (!guard.isActive()) return;
-      for (const queryKey of [keys.bookAll(location.source, location.id), keys.requestsAll, keys.libraryAll, keys.continueAll]) {
+      for (const queryKey of [keys.bookAll(location.source, location.id), keys.bookCollectionAll, keys.requestsAll, keys.libraryAll, keys.continueAll]) {
         void client.invalidateQueries({ queryKey });
       }
       await client.cancelQueries({ queryKey: keys.catalogueAll });
@@ -454,7 +454,7 @@ export function useRequestCollection(location: BookLocation) {
     mutationFn: ({ choice, items }: { choice: RequestChoice; items: readonly string[] }) => api.requestCollection(location, choice, items),
     onSettled: () => {
       if (!guard.isActive()) return;
-      for (const queryKey of [keys.requestsAll, keys.catalogueAll]) void client.invalidateQueries({ queryKey });
+      for (const queryKey of [keys.bookAll(location.source, location.id), keys.requestsAll, keys.catalogueAll]) void client.invalidateQueries({ queryKey });
     },
   });
 }

@@ -78,8 +78,9 @@ class WebPreview::DiscoverController < WebPreview::APIController
   def item(result, ids, kind)
     source, source_id = Book.parse_work_id(ids.first)
     year = result.year.to_s.match?(/\A\d{1,4}\z/) ? result.year.to_i : nil
-    page = WebPreview::BookPage.new(user: Current.user, work_id: ids.first, links: ids.drop(1))
-    return unless admitted?(page.content_kind, kind) && page.content_kind == result_kind(result, ids)
+    classified = result_kind(result, ids)
+    page = WebPreview::BookPage.new(user: Current.user, work_id: ids.first, links: ids.drop(1), details: { content_kind: classified })
+    return unless admitted?(page.content_kind, kind) && page.content_kind == classified
 
     {
       book: { source: source, id: source_id, metadata: handoff_token(result, page, year) },
@@ -103,6 +104,6 @@ class WebPreview::DiscoverController < WebPreview::APIController
   def handoff_token(result, page, year)
     WebPreview::BookHandoff.store(user: Current.user, details: { work_id: page.work_ids.first, links: page.work_ids.drop(1), title: result.title, author: result.author,
       year: year, description: result.respond_to?(:description) ? result.description.to_s.first(2_000).presence : nil, cover_url: result.cover_url,
-      **WebPreview::WorkCollection.handoff_details(result) })
+      content_kind: page.content_kind, **WebPreview::WorkCollection.handoff_details(result) })
   end
 end

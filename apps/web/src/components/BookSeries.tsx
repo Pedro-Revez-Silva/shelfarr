@@ -90,6 +90,7 @@ function Series({ collection, location, search, checking, onCheck }: { collectio
   const selectable = collection.items.filter((item) => formats.some((format) => requestableAs(item, format)));
   const [chosen, setChosen] = useState(() => new Set(selectable.map(itemKey)));
   const [asking, setAsking] = useState<Format | null>(null);
+  const [returnTo, setReturnTo] = useState<Format | null>(null);
   const [sent, setSent] = useState<Sent | null>(null);
   const [extras, setExtras] = useState(NO_EXTRAS);
   const request = useRequestCollection(location);
@@ -97,6 +98,7 @@ function Series({ collection, location, search, checking, onCheck }: { collectio
   const confirm = useRef<HTMLButtonElement>(null);
   const done = useRef<HTMLParagraphElement>(null);
   const headingId = useId();
+  const buttonsId = useId();
   const picked = selectable.filter((item) => chosen.has(itemKey(item)));
   const everything = selectable.length > 0 && picked.length === selectable.length;
   const some = picked.length > 0 && !everything;
@@ -110,6 +112,11 @@ function Series({ collection, location, search, checking, onCheck }: { collectio
   useEffect(() => {
     if (sent !== null) done.current?.focus();
   }, [sent]);
+  useEffect(() => {
+    if (asking !== null || returnTo === null) return;
+    document.getElementById(`${buttonsId}-${returnTo}`)?.focus();
+    setReturnTo(null);
+  }, [asking, returnTo, buttonsId]);
 
   const toggle = (key: string, on: boolean) => {
     setChosen((current) => {
@@ -132,6 +139,7 @@ function Series({ collection, location, search, checking, onCheck }: { collectio
     request.mutate(
       { choice: choiceFor(format, extras, options), items: items.map(itemKey) },
       {
+        onError: () => setReturnTo(format),
         onSuccess: (answer) => {
           setSent({ count: answer.count, format });
           setExtras((current) => ({ ...current, notes: "" }));
@@ -183,7 +191,7 @@ function Series({ collection, location, search, checking, onCheck }: { collectio
                 const busy = request.isPending || count === 0;
                 const accent = formats.length === 1 || options.default_format === format;
                 return (
-                  <button key={format} type="button" className={accent ? "button button--primary" : "button"} aria-disabled={busy ? true : undefined} onClick={() => (busy ? undefined : press(format))}>
+                  <button key={format} id={`${buttonsId}-${format}`} type="button" className={accent ? "button button--primary" : "button"} aria-disabled={busy ? true : undefined} onClick={() => (busy ? undefined : press(format))}>
                     {request.isPending && request.variables?.choice.format === format ? "Requesting…" : `Request ${countText(count, nouns)}${formats.length > 1 ? ` as ${PLURAL_FORMATS[format]}` : ""}`}
                   </button>
                 );
@@ -198,7 +206,14 @@ function Series({ collection, location, search, checking, onCheck }: { collectio
               <button ref={confirm} type="button" className="button button--primary" onClick={() => send(asking)}>
                 Yes, request {askingCount}
               </button>
-              <button type="button" className="button button--subtle" onClick={() => setAsking(null)}>
+              <button
+                type="button"
+                className="button button--subtle"
+                onClick={() => {
+                  setReturnTo(asking);
+                  setAsking(null);
+                }}
+              >
                 Keep choosing
               </button>
             </div>
