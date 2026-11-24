@@ -208,6 +208,8 @@ class Upload < ApplicationRecord
     log_retained_ingress(discarded.error) if RemoteResult.failed?(discarded)
   rescue StandardError => error
     log_retained_ingress(error)
+  ensure
+    release_ingress_claim(@ingress_claim) if @ingress_claim
   end
 
   def release_ingress_claim(claim)

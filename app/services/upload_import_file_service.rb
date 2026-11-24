@@ -188,7 +188,7 @@ class UploadImportFileService
         upload_directory&.close
       end
     rescue Errno::ENOENT
-      true # rubocop:disable Shelfarr/RescueToEmpty -- the ingress file is already gone
+      RemoteResult::Empty.new
     rescue Errno::EACCES, Errno::ELOOP, Errno::ENOTDIR, Error => error
       Rails.logger.warn(
         "[UploadImportFileService] Refused unsafe ingress cleanup: #{error.class}"

@@ -334,6 +334,26 @@ class UploadTest < ActiveSupport::TestCase
     [ failing_path, other_path ].compact.each { |path| FileUtils.rm_f(path) }
   end
 
+  test "a later commit callback error still leaves the discarded upload's claim released" do
+    path, upload = create_staged_upload("discarded ingress")
+    book = Book.create!(title: "Commit callback failure", book_type: :ebook)
+    failure = ->(record) { raise IOError, "later callback failed" if record.id == book.id }
+    Book.set_callback(:commit, :after, failure)
+
+    assert_raises(IOError) do
+      Upload.transaction do
+        upload.destroy!
+        book.touch
+      end
+    end
+
+    assert_not File.exist?(path)
+    assert_equal [ 0, 0 ], [ open_descriptors_for("#{path} (deleted)"), open_descriptors_for(File.dirname(path)) ]
+  ensure
+    Book.skip_callback(:commit, :after, failure) if failure
+    FileUtils.rm_f(path) if path
+  end
+
   test "destroy keeps the staged file of a completed upload" do
     path, upload = create_staged_upload("completed ingress")
     upload.update!(status: :completed)
