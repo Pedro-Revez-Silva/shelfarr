@@ -299,6 +299,46 @@ class RequestTest < ActiveSupport::TestCase
     assert Download.exists?(download.id)
   end
 
+  test "cancel! asks its admission under the lock and keeps the request when the admission refuses" do
+    request = Request.create!(book: Book.create!(title: "Admission refused", book_type: :ebook), user: users(:one), status: :not_found, attention_needed: true, issue_description: "No copies")
+    seen = nil
+
+    error = assert_raises(RuntimeError) { request.cancel! { |locked| seen = locked.attention_needed?; raise "changed" } }
+
+    assert_equal "changed", error.message
+    assert seen
+    assert_equal [ "not_found", true, "No copies" ], request.reload.values_at(:status, :attention_needed, :issue_description)
+  end
+
+  test "cancel! answers how many running downloads the client did not confirm removing" do
+    request = Request.create!(book: Book.create!(title: "Client removal", book_type: :ebook), user: users(:one), status: :downloading)
+    client = DownloadClient.create!(name: "Unreachable client", client_type: :qbittorrent, url: "http://127.0.0.1:9", username: "u", password: "p", enabled: true, priority: 0)
+    request.downloads.create!(name: "Client removal", status: :downloading, external_id: "a" * 40, download_client: client)
+    request.downloads.create!(name: "Without a client job", status: :queued)
+    refusing = Object.new
+    refusing.define_singleton_method(:remove_torrent) { |*, **| false }
+    original = DownloadClient.instance_method(:client_instance)
+    begin
+      DownloadClient.define_method(:client_instance) { refusing }
+      unconfirmed = request.cancel!
+    ensure
+      DownloadClient.define_method(:client_instance, original)
+    end
+
+    assert_equal 1, unconfirmed
+    assert_equal 0, Request.create!(book: Book.create!(title: "No downloads", book_type: :ebook), user: users(:one), status: :not_found).cancel!
+  end
+
+  test "retry_post_processing_now! asks its admission under the lock and keeps the recovery claim when the admission refuses" do
+    request = Request.create!(book: Book.create!(title: "Import admission", book_type: :ebook), user: users(:one), status: :processing, attention_needed: true, issue_description: "Import failed")
+    download = request.downloads.create!(name: "Import admission", status: :completed, post_processing_job_id: "handled-owner")
+
+    assert_raises(RuntimeError) { request.retry_post_processing_now! { raise "changed" } }
+
+    assert_equal [ "processing", true ], request.reload.values_at(:status, :attention_needed)
+    assert_equal "handled-owner", download.reload.post_processing_job_id
+  end
+
   test "durable post-processing ownership blocks cancellation and destruction" do
     request = Request.create!(
       book: Book.create!(title: "Post-processing invariant", book_type: :ebook),
