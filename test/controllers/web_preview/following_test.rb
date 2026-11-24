@@ -206,6 +206,20 @@ class WebPreview::FollowingTest < ActionDispatch::IntegrationTest
     assert_equal [ "known", "known" ], [ shown_item, added ].map { |item| item.reload.state }
   end
 
+  test "requesting every released book covers only the books the page showed, not ones a check added since" do
+    subscription = create_hardcover_subscription(@member, kind: "list", target_id: 77)
+    shown_item = create_hardcover_item(subscription, book_id: 1, state: "pending")
+    shown = read(web_preview_api_following_item_path(subscription)).dig("subscription", "version")
+    added = create_hardcover_item(subscription, book_id: 2, state: "pending", title: "Saved by a check that later failed")
+    subscription.record_sync_failure!("page two failed")
+
+    write(web_preview_api_following_request_path(subscription), book_types: [ "ebook" ], item_ids: [], select_all: true, version: shown)
+
+    assert_equal [ 409, "following_changed" ], [ response.status, response.parsed_body["error"] ]
+    assert_equal [ "pending", "pending" ], [ shown_item, added ].map { |item| item.reload.state }
+    assert_not_equal shown, read(web_preview_api_following_item_path(subscription)).dig("subscription", "version")
+  end
+
   test "a preview whose account was disconnected after the page was shown is not confirmed" do
     connection = create_hardcover_connection(@member, hardcover_user_id: 4242)
     shelf = create_hardcover_subscription(@member, kind: "want_to_read", status: "draft")
@@ -279,16 +293,16 @@ class WebPreview::FollowingTest < ActionDispatch::IntegrationTest
     second = create_hardcover_item(subscription, book_id: 2, state: "known")
     done = create_hardcover_item(subscription, book_id: 3, state: "requested")
 
-    version = WebPreview::FollowingJson.version(subscription)
-    body = write(web_preview_api_following_request_path(subscription), book_types: [ "ebook" ], item_ids: [ first.id.to_s, done.id.to_s ], version: version)
+    version = -> { read(web_preview_api_following_item_path(subscription)).dig("subscription", "version") }
+    body = write(web_preview_api_following_request_path(subscription), book_types: [ "ebook" ], item_ids: [ first.id.to_s, done.id.to_s ], version: version.call)
     assert_equal "Queued 1 book for request.", body["notice"]
     assert_equal [ "queued", "known", "requested" ], [ first, second, done ].map { |item| item.reload.state }
 
-    body = write(web_preview_api_following_request_path(subscription), book_types: [ "ebook" ], item_ids: [], select_all: true, version: version)
+    body = write(web_preview_api_following_request_path(subscription), book_types: [ "ebook" ], item_ids: [], select_all: true, version: version.call)
     assert_equal "Queued 1 book for request.", body["notice"]
     assert_equal "queued", second.reload.state
 
-    write(web_preview_api_following_request_path(subscription), book_types: [ "ebook" ], item_ids: [], version: version)
+    write(web_preview_api_following_request_path(subscription), book_types: [ "ebook" ], item_ids: [], version: version.call)
     assert_response :unprocessable_entity
   end
 

@@ -7,7 +7,8 @@ module WebPreview
     CHECK_FAILED = "The last check of Hardcover did not finish. Use Check now to try again."
 
     def self.version(subscription)
-      parts = [ subscription.id, subscription.sync_generation, subscription.snapshot_completed_at&.utc&.iso8601(6), subscription.last_synced_at&.utc&.iso8601(6) ]
+      items = subscription.items.pick(Arel.sql("COUNT(*)"), Arel.sql("MAX(id)"), Arel.sql("MAX(updated_at)"))
+      parts = [ subscription.id, subscription.status, subscription.sync_generation, subscription.snapshot_completed_at&.utc&.iso8601(6), *items ]
       Digest::SHA256.hexdigest(parts.join(":")).first(24)
     end
 
