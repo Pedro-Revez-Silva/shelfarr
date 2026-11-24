@@ -106,6 +106,9 @@ class FakeText {
   firstCueInView() {
     return this.firstCue;
   }
+  forgetMoves() {
+    return undefined;
+  }
   highlighted() {
     return [...this.elements.values()].filter((element) => element.classList.contains(NARRATED_CLASS)).map((element) => element.id);
   }

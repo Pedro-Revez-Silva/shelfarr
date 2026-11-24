@@ -7,6 +7,8 @@ import { readerEnvelopeSchema } from "../src/contract";
 import { AudioSession } from "../src/reader/audio";
 import { loadEngine, type ReaderEngine } from "../src/reader/engine";
 import { EpubSession } from "../src/reader/epub";
+import { NarrationSession } from "../src/reader/narration";
+import { readAlong } from "../src/reader/shared";
 import { pageKey, playKey } from "../src/reader/keys";
 import { goReaderLink, goSummaryReaderLink, readerPublicationId } from "../src/reader/links";
 import { ProgressSession, type SaveState } from "../src/reader/progress";
@@ -798,6 +800,45 @@ describe("EPUB session with read-along narration", () => {
     expect(displayed).not.toContain("two.xhtml");
     expect(displayed.at(-1)).toBe("epubcfi(/6/2!/4/2/1:0)");
     session.destroy();
+  });
+
+  test("Go there on a later audiobook place wins over a page turn that was still rendering", async () => {
+    const releases: (() => void)[] = [];
+    const { engine, displayed } = fakeEngine({ now: { value: 0 }, slowNext: (advance) => new Promise<void>((resolve) => releases.push(() => { advance(); resolve(); })) });
+    const moved: unknown[] = [];
+    const text = new EpubSession(engine, document.createElement("div"), ASSET, { position: () => undefined, moved: (value) => moved.push(value), key: () => undefined, failed: () => undefined });
+    await text.open(new ArrayBuffer(1), null, { ink: "#000", surface: "#fff" });
+    const generation = "c".repeat(64);
+    const audioAsset = "d".repeat(64);
+    const prepared = readAlong.prepareManifest(
+      {
+        version: 1, generation, source: "imported", ebook_asset_id: ASSET, package_path: "OEBPS/content.opf",
+        text: [{ href: "OEBPS/chapter1.xhtml" }, { href: "OEBPS/chapter2.xhtml" }],
+        audio: [{ kind: "publication_asset", asset_id: audioAsset, url: `/preview/api/v1/accounts/42/library/8/assets/a/read_along/audio/${audioAsset}` }],
+        cue_fields: ["text", "fragment", "audio", "begin_ms", "end_ms"],
+        cues: [[0, "c0", 0, 500, 1800], [1, "c2", 0, 4000, 5800]],
+        coverage: {}, resources: [], resources_bytes: 1, resources_url: "/preview/api/v1/accounts/42/library/8/assets/a/read_along/resources/",
+      },
+      { assetId: ASSET, generation },
+    );
+    const element = new FakeAudio();
+    const later = stored({ asset_id: audioAsset, locator: null, position_seconds: 4.5, observed_at: "2026-11-15T11:30:00.000Z" });
+    const paired = { record: () => null, flush: () => undefined, drain: async () => undefined, subscribe: () => () => undefined, getState: () => ({ kind: "idle" }) } as unknown as ProgressSession;
+    const narration = new NarrationSession({ prepared, audio: element as unknown as HTMLAudioElement, text, assetId: ASSET, record: () => null, flush: () => undefined, paired: { id: "9", title: "Spoken", progress: later, session: paired } });
+    text.attach(narration);
+    await narration.place({ href: "OEBPS/chapter1.xhtml", type: "application/xhtml+xml", locations: { fragments: ["c0"], readAlong: { generation, audio: 0, offset_ms: 600 } } }, "2026-11-15T11:00:00.000Z");
+    expect(narration.getState().offer).toBe(true);
+    text.next();
+    await settle();
+    const chosen = narration.useOffer();
+    releases.shift()?.();
+    await chosen;
+    await settle();
+    expect(moved).toEqual([]);
+    expect(displayed).toContain("OEBPS/chapter2.xhtml");
+    expect(element.currentTime).toBe(4.5);
+    narration.close();
+    text.destroy();
   });
 
   test("a text size change while the text follows the narration shows the cue being heard", async () => {

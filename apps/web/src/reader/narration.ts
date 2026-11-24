@@ -238,6 +238,7 @@ export class NarrationSession implements NarrationHooks {
     this.offered = null;
     this.update({ offer: false });
     if (!place || this.closed) return;
+    this.options.text.forgetMoves();
     await this.choose({ locator: null, observedAt: null, heard: place, show: (current) => this.options.text.follow(readAlong.hrefOf(this.prepared, place.cue), this.prepared.fragments[place.cue] ?? "", current) });
   }
 
