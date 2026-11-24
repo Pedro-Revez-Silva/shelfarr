@@ -383,7 +383,7 @@ describe("the Go Discover page", () => {
       const server = discoverServer((query) => ({ body: answer(query, [], { search: state, ...(state === "provider_paused" ? { retry_after: 170 } : {}) }) }));
       renderDiscover(server, "/preview/discover?q=dune");
       expect(await screen.findByRole("heading", { level: 2, name: title })).toBeTruthy();
-      expect(screen.getByText(new RegExp(extra.replace(/[.]/g, "\\.")))).toBeTruthy();
+      expect(screen.getByText((text) => text.includes(extra))).toBeTruthy();
       expect(screen.queryByRole("searchbox")).toBeNull();
       expect(screen.queryByRole("region", { name: "Results from Open Library" })).toBeNull();
     });
@@ -404,7 +404,7 @@ describe("the Go Discover page", () => {
       });
       renderDiscover(server, "/preview/discover?q=dune");
       expect(await screen.findByRole("heading", { level: 2, name: title })).toBeTruthy();
-      expect(screen.getByText(new RegExp(detail.replace(/[.]/g, "\\.")))).toBeTruthy();
+      expect(screen.getByText((text) => text.includes(detail))).toBeTruthy();
       await act(async () => Bun.sleep(60));
       expect(calls).toBe(1);
       expect(screen.getByRole("status").textContent).toBe("The search for “dune” did not finish.");
