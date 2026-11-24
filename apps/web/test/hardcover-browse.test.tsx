@@ -298,6 +298,22 @@ describe("Following in the warm interface", () => {
     expect(await screen.findByText("Paused. Nothing new will be requested until you resume.")).toBeTruthy();
   });
 
+  test("a preview confirmed in another tab is refused with the server's reason, and an outage is not retried", async () => {
+    const server = hardcoverServer()
+      .on("GET", /\/api\/v1\/following\/5/, () => ({ body: detail({ status: "draft" }) }))
+      .on("POST", /\/following\/5\/confirm/, () => ({ status: 409, body: { error: "following_changed", message: "This follow was already confirmed. Review it and try again." } }));
+    renderApp({ server, url: "/sub/preview/find/following/5" });
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Select First" }));
+    await userEvent.click(screen.getByRole("button", { name: "Follow and request selected" }));
+    expect(await screen.findByText("This follow was already confirmed. Review it and try again. Nothing was changed.")).toBeTruthy();
+    cleanup();
+
+    const down = hardcoverServer().on("GET", /\/find\/lists/, () => ({ status: 503, body: { error: "hardcover_unreachable", message: "Down" } }));
+    renderApp({ server: down, url: "/sub/preview/find/lists" });
+    expect(await screen.findByRole("heading", { name: "Hardcover did not answer" })).toBeTruthy();
+    expect(down.called("GET", /find\/lists/)).toHaveLength(1);
+  });
+
   test("settings refuse an empty format choice before asking the server", async () => {
     const server = hardcoverServer().on("GET", /\/api\/v1\/following\/5/, () => ({ body: detail() }));
     renderApp({ server, url: "/sub/preview/find/following/5" });
