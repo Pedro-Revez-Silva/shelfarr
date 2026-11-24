@@ -75,6 +75,53 @@ class LibraryReplacementOwnershipTest < ActiveSupport::TestCase
     assert_equal "track one", File.binread(File.join(@source, "01.mp3"))
   end
 
+  test "record-only book removal keeps a failed import's published file and its recovery owner" do
+    import_failing_at_second_track(:cp_noreplace)
+    journal = @download.reload.library_replacement_state
+
+    error = assert_raises(Request::CancellationBlockedError) do
+      @book.remove_from_library_as_admin!(delete_files: false, user: users(:two))
+    end
+
+    assert_equal @request.post_processing_recovery_message, error.message
+    assert_equal "track one", File.binread(@track)
+    assert_equal journal, @download.reload.library_replacement_state
+    assert Book.exists?(@book.id)
+    assert Request.exists?(@request.id)
+  end
+
+  test "record-only book removal retires a publication journal the book already owns" do
+    FileUtils.mkdir_p(@folder)
+    File.binwrite(@track, "track one")
+    @book.update!(file_path: @folder)
+    @request.update!(status: :completed)
+    @download.update!(post_processing_job_id: nil)
+    LibraryReplacement.record_publication_proofs!(@download, @track => publication_proof(@track))
+
+    @book.remove_from_library_as_admin!(delete_files: false, user: users(:two))
+
+    assert_not Book.exists?(@book.id)
+    assert_not Download.exists?(@download.id)
+    assert_equal "track one", File.binread(@track)
+  end
+
+  test "record-only book removal keeps direct-download staging and its recovery owner" do
+    staging = File.join(@root, "direct-staging")
+    File.binwrite(staging, "staged direct bytes")
+    stat = File.stat(staging)
+    @download.update!(status: :failed, download_type: "direct", direct_staging_path: staging,
+      direct_staging_device: stat.dev, direct_staging_inode: stat.ino)
+
+    error = assert_raises(Request::CancellationBlockedError) do
+      @book.remove_from_library_as_admin!(delete_files: false, user: users(:two))
+    end
+
+    assert_equal @request.direct_acquisition_recovery_message, error.message
+    assert_equal "staged direct bytes", File.binread(staging)
+    assert_equal staging, @download.reload.direct_staging_path
+    assert Book.exists?(@book.id)
+  end
+
   test "a successful retry attaches files an earlier attempt published" do
     import_failing_at_second_track(:cp_noreplace)
     @request.clear_attention!

@@ -27,7 +27,8 @@ class Upload < ApplicationRecord
 
   before_destroy :prevent_unsafe_destruction
   before_destroy :prune_manual_match_before_destroy
-  before_destroy :remove_unprocessed_file
+  before_destroy :claim_unprocessed_ingress
+  after_destroy_commit :discard_claimed_ingress
 
   scope :recent, -> { order(created_at: :desc) }
   scope :pending_or_processing, -> { where(status: [ :pending, :processing ]) }
@@ -182,10 +183,47 @@ class Upload < ApplicationRecord
     end
   end
 
-  def remove_unprocessed_file
-    return if completed?
-    return if file_path.blank?
+  def claim_unprocessed_ingress
+    return if @ingress_claim || destroyed? || completed? || file_path.blank?
 
-    UploadImportFileService.discard_ingress!(file_path)
+    claim = UploadImportFileService.claim_ingress(file_path)
+    if RemoteResult.failed?(claim)
+      log_retained_ingress(claim.error)
+    elsif claim.is_a?(UploadImportFileService::IngressClaim)
+      hold_ingress_claim(claim)
+    end
+  end
+
+  def hold_ingress_claim(claim)
+    @ingress_claim = claim
+    transaction = self.class.current_transaction
+    transaction.after_commit { release_ingress_claim(claim) }
+    transaction.after_rollback { release_ingress_claim(claim) }
+  end
+
+  def discard_claimed_ingress
+    return unless @ingress_claim
+
+    discarded = UploadImportFileService.discard_claimed_ingress!(@ingress_claim)
+    log_retained_ingress(discarded.error) if RemoteResult.failed?(discarded)
+  rescue StandardError => error
+    log_retained_ingress(error)
+  ensure
+    release_ingress_claim(@ingress_claim) if @ingress_claim
+  end
+
+  def release_ingress_claim(claim)
+    @ingress_claim = nil if @ingress_claim.equal?(claim)
+    claim.release
+  rescue StandardError => error
+    Rails.logger.warn(
+      "[Upload] Could not release the private input claim for upload ##{id}: #{error.class}"
+    )
+  end
+
+  def log_retained_ingress(error)
+    Rails.logger.warn(
+      "[Upload] Retained private input for removed upload ##{id}: #{error.class}"
+    )
   end
 end

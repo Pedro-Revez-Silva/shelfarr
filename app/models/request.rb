@@ -678,9 +678,20 @@ class Request < ApplicationRecord
     nil
   end
 
-  def neutralize_for_admin_removal!
+  def record_removal_blocked_message
+    message = admin_removal_blocked_message
+    return message if message
+    return direct_acquisition_recovery_message if direct_acquisition_recovery_pending?
+
+    publications_need_files = downloads.where.not(library_replacement_state: [ nil, "" ]).any? do |download|
+      !LibraryReplacement.metadata_only_cancellation?(download)
+    end
+    post_processing_recovery_message if publications_need_files
+  end
+
+  def neutralize_for_admin_removal!(record_only: false)
     with_acquisition_transition_lock do
-      message = admin_removal_blocked_message
+      message = record_only ? record_removal_blocked_message : admin_removal_blocked_message
       raise CancellationBlockedError, message if message
 
       # Releasing the id only drops Shelfarr's claim. A copy or hardlink import
@@ -698,7 +709,7 @@ class Request < ApplicationRecord
       # A finished importer can leave library files the Book row does not name.
       # Reconcile those before forgetting the owner; if they cannot be
       # identified, the owner stays.
-      reconcile_finished_imports!
+      record_only ? release_retained_publications! : reconcile_finished_imports!
 
       now = Time.current
       downloads.where(status: [ :queued, :downloading, :paused ]).update_all(
@@ -730,6 +741,15 @@ class Request < ApplicationRecord
 
       prepared = LibraryReplacement.prepare_cancellation!(download)
       next if prepared == true
+
+      raise CancellationBlockedError, post_processing_recovery_message
+    end
+  end
+
+  def release_retained_publications!
+    downloads.where.not(library_replacement_state: [ nil, "" ]).find_each do |download|
+      next if LibraryReplacement.metadata_only_cancellation?(download) &&
+        LibraryReplacement.prepare_cancellation!(download) == true
 
       raise CancellationBlockedError, post_processing_recovery_message
     end
