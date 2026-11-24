@@ -210,15 +210,22 @@ class Request < ApplicationRecord
   # If a selected release already failed, keep it blocklisted and try the next
   # eligible candidate before falling back to a fresh search. A configuration
   # failure is retried on that same release instead.
-  def retry_now!
+  def retry_now!(&admission)
     if post_processing_recovery_pending?
-      return retry_post_processing_now!
+      return retry_post_processing_now!(&admission)
     end
 
     selected_result = search_results.selected.first
-    failed_download = selected_result && downloads.where(status: :failed, search_result: selected_result).order(created_at: :desc, id: :desc).first
+    failed_download = failed_selected_download(selected_result)
 
     if selected_result && failed_download
+      if admission
+        return with_acquisition_transition_lock do
+          admission.call(self)
+          :not_pending
+        end
+      end
+
       # The confirmation to replace an acquired file belongs to this attempt.
       # Retrying it, including a fallback result, has to keep that choice.
       replacing = failed_download.replace_library_file?
@@ -236,6 +243,7 @@ class Request < ApplicationRecord
     end
 
     with_search_transition_lock do
+      admission&.call(self)
       # A retry starts a fresh provider search. Do not keep showing purchase
       # options quoted by the previous search while that retry is queued.
       queue_fresh_search_under_lock!(
@@ -256,6 +264,8 @@ class Request < ApplicationRecord
     outcome = with_acquisition_transition_lock do
       next :not_pending unless post_processing_recovery_pending?
       next :active unless attention_needed?
+
+      yield self if block_given?
 
       download = downloads.completed
         .where.not(post_processing_job_id: [ nil, "" ])
@@ -323,6 +333,7 @@ class Request < ApplicationRecord
 
   def cancel!(allow_direct_recovery: false)
     cancelled_download_ids = with_acquisition_transition_lock do
+      yield self if block_given?
       raise CancellationBlockedError, upload_cancellation_blocked_message if upload_cancellation_blocked?
       if post_processing_recovery_pending?
         raise CancellationBlockedError, post_processing_recovery_message
@@ -352,11 +363,12 @@ class Request < ApplicationRecord
     end
 
     # Never hold Shelfarr's SQLite writer lock across a remote-client call.
-    Download.where(id: cancelled_download_ids).includes(:download_client).find_each do |download|
+    client_removals = Download.where(id: cancelled_download_ids).includes(:download_client).find_each.filter_map do |download|
       remove_download_from_client(download)
     end
 
     NotificationService.request_failed(self)
+    client_removals
   end
 
   # Manual-upload attachment, API cancellation, and destructive web
@@ -433,26 +445,32 @@ class Request < ApplicationRecord
   end
 
   def remove_download_from_client(download)
-    if download.external_id.present? && download.download_client.present?
-      begin
-        client = download.download_client.client_instance
-        removed = client.remove_torrent(download.external_id, delete_files: true)
-        if removed
-          Rails.logger.info "[Request] Removed download #{download.id} from #{download.download_client.name}"
-        else
-          Rails.logger.warn "[Request] Client did not confirm removal for download #{download.id}; scheduling cleanup"
-          enqueue_stale_client_cleanup(download)
-        end
-      rescue => e
-        Rails.logger.warn "[Request] Failed to remove download from client: #{e.class}; scheduling cleanup"
+    return if download.external_id.blank?
+    return :client_missing if download.download_client.nil?
+
+    begin
+      client = download.download_client.client_instance
+      removed = client.remove_torrent(download.external_id, delete_files: true)
+      if removed
+        Rails.logger.info "[Request] Removed download #{download.id} from #{download.download_client.name}"
+        :removed
+      else
+        Rails.logger.warn "[Request] Client did not confirm removal for download #{download.id}; scheduling cleanup"
         enqueue_stale_client_cleanup(download)
       end
+    rescue => e
+      Rails.logger.warn "[Request] Failed to remove download from client: #{e.class}; scheduling cleanup"
+      enqueue_stale_client_cleanup(download)
     end
   end
 
   def can_retry?
     return false if completed?
     pending? || awaiting_purchase? || not_found? || failed? || attention_needed?
+  end
+
+  def failed_copy_retry_required?
+    failed_selected_download.present? && !post_processing_recovery_pending?
   end
 
   def needs_manual_selection?
@@ -817,6 +835,10 @@ class Request < ApplicationRecord
 
   private
 
+  def failed_selected_download(selected_result = search_results.selected.first)
+    selected_result && downloads.where(status: :failed, search_result: selected_result).order(created_at: :desc, id: :desc).first
+  end
+
   def queue_fresh_search_under_lock!(**attributes)
     update!(
       {
@@ -1132,9 +1154,10 @@ class Request < ApplicationRecord
   end
 
   def enqueue_stale_client_cleanup(download)
-    StaleClientDispatchCleanupJob.perform_later(download.download_client_id, download.external_id)
+    StaleClientDispatchCleanupJob.perform_later(download.download_client_id, download.external_id) ? :cleanup_scheduled : :cleanup_unscheduled
   rescue StandardError => e
     Rails.logger.error "[Request] Failed to enqueue stale client cleanup for download #{download.id}: #{e.class}"
+    :cleanup_unscheduled
   end
 
   def set_default_language

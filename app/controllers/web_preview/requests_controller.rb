@@ -21,21 +21,35 @@ class WebPreview::RequestsController < WebPreview::APIController
   WITHDRAWAL_CHANGED = "This request changed since the page was read. The page now shows it as it is; check what cancelling it does and choose again."
   REPLACEMENT_UNCONFIRMED = "This book is already in the library. Confirm that this copy replaces the library file, then choose it again."
 
-  before_action :require_admin, only: [ :selection, :search, :retry, :manual ]
+  before_action :require_admin, only: [ :selection, :search, :retry, :manual, :bulk_retry, :bulk_cancel, :bulk_retry_all ]
 
   def index
     status = params[:status].presence
     return render_error("invalid_request", :bad_request) unless status.nil? || FILTER_STATUSES.include?(status)
 
-    listing = RequestListing.new(user: Current.user, status: status, attention: params[:attention], query: params[:q], page: params[:page], includes: [ :book, :downloads ])
+    listing = RequestListing.new(user: Current.user, status: status, attention: params[:attention], query: params[:q], page: params[:page], includes: [ :book, { downloads: :download_client } ])
+    bulk = Current.user.admin? && params[:attention] == "true"
     render json: {
       account: web_preview_account_id,
       scope: listing.everyone? ? "all" : "own",
       filter: { status: status, attention: params[:attention] == "true", q: listing.query.presence },
       counts: { attention: listing.attention_count, active: listing.active_count },
       page: listing.page, per_page: RequestListing::PER_PAGE, total: listing.total_count, total_pages: listing.total_pages,
-      items: listing.requests.map { |request| projection(request).summary }
-    }
+      items: list_items(listing.requests, bulk: bulk),
+      bulk: bulk ? { retry_all: WebPreview::RequestBulk.retry_all_count } : nil
+    }.compact
+  end
+
+  def bulk_retry
+    bulk_answer("retry") { |bulk, rows| bulk.retry_selected(rows) }
+  end
+
+  def bulk_cancel
+    bulk_answer("cancel") { |bulk, rows| bulk.cancel_selected(rows) }
+  end
+
+  def bulk_retry_all
+    render json: { account: web_preview_account_id, action: "retry_all", results: WebPreview::RequestBulk.new.retry_all }
   end
 
   def show
@@ -135,6 +149,29 @@ class WebPreview::RequestsController < WebPreview::APIController
   end
 
   private
+
+  def list_items(requests, bulk:)
+    matches = Current.user.admin? ? RequestLibraryMatches.new.best_by_book(requests.map(&:book)) : {}
+    requests.map do |request|
+      item = projection(request).summary
+      item[:library_match] = library_match(matches[request.book_id]&.first) if Current.user.admin?
+      item[:bulk] = WebPreview::RequestBulk.eligibility(request) if bulk
+      item
+    end
+  end
+
+  def library_match(match)
+    return unless match
+
+    { confidence: match.likely? ? "likely" : "possible", library_id: match.item.library_id.to_s.first(WebPreview::RequestJson::TEXT_LIMIT) }
+  end
+
+  def bulk_answer(action)
+    rows = WebPreview::RequestBulk.rows(params[:requests])
+    return render_error("invalid_request", :bad_request) unless rows
+
+    render json: { account: web_preview_account_id, action: action, results: yield(WebPreview::RequestBulk.new, rows) }
+  end
 
   def coherent_detail(id)
     READ_ATTEMPTS.times do

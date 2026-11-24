@@ -1,12 +1,13 @@
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { useId, useState, type FormEvent } from "react";
-import { MAX_REQUEST_QUERY, type RequestFilters, type RequestList, type RequestSummary } from "../contract";
+import { MAX_REQUEST_QUERY, type RequestFilters, type RequestLibraryMatch, type RequestList, type RequestSummary } from "../contract";
 import { useRequests, useSession } from "../queries";
 import { useServices } from "../services";
 import { usePageTitle } from "../title";
 import { Cover } from "./Cover";
 import { FindTabs } from "./FindRequests";
 import { PageHeading } from "./PageHeading";
+import { BulkActions, selectable, summaryName } from "./RequestBulk";
 import { coverOf, StatusBadges, Time } from "./requestText";
 import { EmptyState, ErrorPanel, Loading } from "./States";
 
@@ -113,7 +114,7 @@ export function RequestsPage() {
 
       {session.isError && !session.data ? <ErrorPanel error={session.error} onRetry={() => void session.refetch()} /> : list.isPending ? <Loading label="Loading requests…" /> : null}
       {list.isError ? <ErrorPanel error={list.error} onRetry={() => void list.refetch()} /> : null}
-      {current ? <Results list={current} filters={filters} filter={key} /> : null}
+      {current ? <Results key={`${key}|${q ?? ""}|${filters.page ?? "1"}`} list={current} filters={filters} filter={key} /> : null}
     </section>
   );
 }
@@ -169,7 +170,26 @@ function ListStatus({ list, pending, failed }: { list: RequestList | undefined; 
 }
 
 function Results({ list, filters, filter }: { list: RequestList; filters: RequestFilters; filter: string }) {
-  if (list.items.length === 0) return <Empty filters={filters} filter={filter} />;
+  const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
+  const choosable = list.bulk ? list.items.filter(selectable) : [];
+  const rows = choosable.filter((request) => selected.has(request.id));
+  const choose = (id: string, on: boolean) =>
+    setSelected((previous) => {
+      const next = new Set(previous);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  const bulk = list.bulk ? <BulkActions offer={list.bulk} rows={rows} choosable={choosable} query={filters.q} onSelectAll={(all) => setSelected(new Set(all ? choosable.map((request) => request.id) : []))} onFinished={() => setSelected(new Set())} /> : null;
+  return (
+    <>
+      {bulk}
+      {list.items.length === 0 ? <Empty filters={filters} filter={filter} /> : <Rows list={list} filters={filters} selected={selected} choose={choose} />}
+    </>
+  );
+}
+
+function Rows({ list, filters, selected, choose }: { list: RequestList; filters: RequestFilters; selected: ReadonlySet<string>; choose: (id: string, on: boolean) => void }) {
   const others = (page: number) => keep(filters, { page });
   return (
     <section className="request-results" aria-labelledby="request-results-heading">
@@ -179,7 +199,7 @@ function Results({ list, filters, filter }: { list: RequestList; filters: Reques
       <ol className="request-list">
         {list.items.map((request) => (
           <li key={request.id}>
-            <RequestCard request={request} />
+            <RequestCard request={request} selection={list.bulk && selectable(request) ? { checked: selected.has(request.id), onChange: (on) => choose(request.id, on) } : undefined} />
           </li>
         ))}
       </ol>
@@ -229,11 +249,22 @@ function Empty({ filters, filter }: { filters: RequestFilters; filter: string })
   );
 }
 
-function RequestCard({ request }: { request: RequestSummary }) {
+type Selection = { checked: boolean; onChange: (on: boolean) => void };
+
+function RequestCard({ request, selection }: { request: RequestSummary; selection: Selection | undefined }) {
   const titleId = useId();
+  const selectId = useId();
   const available = request.library?.state === "available" ? request.library.publication_id : null;
   return (
-    <article className="request-card" aria-labelledby={titleId}>
+    <article className={`request-card${selection ? " request-card--selectable" : ""}`} aria-labelledby={titleId}>
+      {selection ? (
+        <span className="request-select">
+          <input id={selectId} type="checkbox" checked={selection.checked} onChange={(event) => selection.onChange(event.currentTarget.checked)} />
+          <label htmlFor={selectId}>
+            <span className="sr-only">Select {summaryName(request)}</span>
+          </label>
+        </span>
+      ) : null}
       <Cover publication={coverOf(request)} />
       <div className="request-copy">
         <h3 id={titleId}>
@@ -254,6 +285,7 @@ function RequestCard({ request }: { request: RequestSummary }) {
         </h3>
         {request.author ? <p className="book-author">{request.author}</p> : null}
         <StatusBadges request={request} />
+        {request.library_match ? <LibraryMatch match={request.library_match} /> : null}
         {request.status === "downloading" && request.download_percent !== null ? (
           <p className="request-progress">
             <progress max={100} value={request.download_percent} aria-label={`Download progress for ${request.title}`} />
@@ -279,5 +311,17 @@ function RequestCard({ request }: { request: RequestSummary }) {
         ) : null}
       </div>
     </article>
+  );
+}
+
+function LibraryMatch({ match }: { match: RequestLibraryMatch }) {
+  const likely = match.confidence === "likely";
+  return (
+    <p className={`library-match library-match--${match.confidence}`}>
+      <span aria-hidden="true">{likely ? "✓" : "ⓘ"}</span> {likely ? "In Library" : "Possibly in Library"}
+      <span className="library-match-where">
+        {likely ? "Found in" : "Possible match in"} {match.library_id}
+      </span>
+    </p>
   );
 }

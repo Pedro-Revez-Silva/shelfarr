@@ -15,6 +15,7 @@ import {
 } from "../contract";
 import { discoverSchema, type DiscoverAnswer } from "../contract";
 import { requestEnvelopeSchema, requestListSchema, type RequestDetail, type RequestFilters, type RequestList } from "../contract";
+import { requestBulkAnswerSchema, type RequestBulkAction, type RequestBulkAnswer, type RequestBulkRow } from "../contract";
 import { acquisitionSchema, requestCreationSchema, selectionEnvelopeSchema, type Acquisition, type RequestCreation, type Selection } from "../contract";
 import { serverOverviewSchema, type ServerOverview } from "../contract";
 import { bookEnvelopeSchema, bookRequestOutcomeSchema, catalogueSchema, requestActionSchema, type Book, type BookAddress, type BookFormat, type BookRequestOutcome, type CatalogueAnswer, type CatalogueKind, type ContentKind } from "../contract";
@@ -317,6 +318,11 @@ export class ApiClient {
   addManualLink(requestId: string, link: ManualLink, signal?: AbortSignal): Promise<RequestActionAnswer> {
     const body = link.kind === "magnet" ? { kind: "magnet", magnet_url: link.url } : { kind: "nzb", nzb_url: link.url };
     return this.requestAction(`/requests/${encodeURIComponent(requestId)}/manual`, { ...body, replace_library_file: link.replace_library_file }, signal);
+  }
+
+  bulkRequests(action: RequestBulkAction, rows: RequestBulkRow[], signal?: AbortSignal): Promise<RequestBulkAnswer> {
+    const body = action === "retry_all" ? {} : { requests: rows };
+    return this.request({ path: `/requests/bulk/${action}`, schema: requestBulkAnswerSchema, method: "POST", body, signal, account: (value) => value.account });
   }
 
   private requestAction(path: string, body: unknown, signal: AbortSignal | undefined): Promise<RequestActionAnswer> {
