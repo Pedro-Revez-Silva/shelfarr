@@ -243,6 +243,29 @@ describe("a series on the Book page", () => {
     expect(within(series).getByRole("button", { name: "Request 1 issue" })).toBeTruthy();
   });
 
+  test("a series still loading when the title itself is requested is fetched again, so it never offers the requested title", async () => {
+    let requested = false;
+    const first = deferred<Answer>();
+    let calls = 0;
+    const listing = (): Answer => ({ body: { account: ACCOUNT, collection: saga([{ ...issue(77), formats: [{ book_type: "comicbook", state: requested ? "requested" : "requestable" }] }, issue(2)]) } });
+    const current = () => comicBook({ formats: [{ book_type: "comicbook", state: requested ? "requested" : "requestable", publication: null, request: null }] });
+    const server = seriesServer(comicBook(), () => (++calls === 1 ? first.promise : listing()))
+      .on("GET", /\/api\/v1\/books\/comic_vine\/4000-77(\?|$)/, () => ({ body: { account: ACCOUNT, book: current() } }))
+      .on("POST", /\/books\/comic_vine\/4000-77\/requests/, () => {
+        requested = true;
+        return { status: 201, body: { account: ACCOUNT, outcome: "created", results: [{ book_type: "comicbook", outcome: "created" }], book: current() } };
+      });
+    renderApp({ server, url: "/sub/preview/books/comic_vine/4000-77" });
+    expect(await screen.findByText("Looking for the rest of this series…")).toBeTruthy();
+    await userEvent.click(within(screen.getByRole("region", { name: "On this server" })).getByRole("button", { name: "Request comic of Saga - #1" }));
+    await waitFor(() => expect(server.called("POST", /requests/)).toHaveLength(1));
+    first.resolve({ body: { account: ACCOUNT, collection: saga([issue(77), issue(2)]) } });
+    await waitFor(() => expect(server.called("GET", /collection/)).toHaveLength(2));
+    const series = await screen.findByRole("region", { name: "Issues in Saga" });
+    await waitFor(() => expect(within(series).queryByRole("checkbox", { name: "Saga - #77" })).toBeNull());
+    expect(within(series).getByRole("button", { name: "Request 1 issue" })).toBeTruthy();
+  });
+
   test("a book with no series shows nothing, a work from another catalogue never asks, and an unreachable series leaves the page usable", async () => {
     const none = seriesServer(comicBook(), () => ({ body: { account: ACCOUNT, collection: null } }));
     renderApp({ server: none, url: "/sub/preview/books/comic_vine/4000-77" });

@@ -426,6 +426,8 @@ export function useRequestBook(location: BookLocation) {
     },
     onSettled: async () => {
       if (!guard.isActive()) return;
+      await client.cancelQueries({ queryKey: keys.bookCollectionAll });
+      if (!guard.isActive()) return;
       for (const queryKey of [keys.bookAll(location.source, location.id), keys.bookCollectionAll, keys.requestsAll, keys.libraryAll, keys.continueAll]) {
         void client.invalidateQueries({ queryKey });
       }

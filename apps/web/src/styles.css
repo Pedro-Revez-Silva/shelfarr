@@ -2718,6 +2718,10 @@ thead th {
   flex-wrap: wrap;
   gap: 8px 12px;
 }
+.series-buttons .button[aria-disabled="true"] {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
 .series-sent {
   display: grid;
   gap: 8px;

@@ -247,6 +247,19 @@ class WebPreview::BookCollectionsTest < ActionDispatch::IntegrationTest
     assert_equal %w[ebook audiobook], response.parsed_body.dig("book", "formats").map { |format| format.fetch("book_type") }
   end
 
+  test "Find shows a result as its Book page will offer it when a stored copy disagrees with the catalogue" do
+    sign_in_as(@member)
+    found = GoogleBooksClient::SearchResult.new(id: "gN0vel1", title: "Night Harbour", author: "A. Artist", description: "A graphic novel.", published_date: "2019",
+      cover_url: nil, has_ebook: true, language: "en", isbn_10: nil, isbn_13: nil, publisher: "Panel House", page_count: 180, source_url: nil, categories: [ "Comics & Graphic Novels" ])
+    Book.create!(title: "Night Harbour", book_type: :ebook, google_books_id: "gN0vel1")
+    Book.create!(title: "Middlemarch", book_type: :comicbook, content_kind: :graphic, open_library_work_id: "OL900W")
+    answers = { "google_books" => [ MetadataSearch::ResultNormalizer.call("google_books", found, requested_content_kind: nil) ], "openlibrary" => [ book_result ] }
+    shown = ->(kind) { with_catalogue(answers) { discover(q: "harbour", **kind) }.fetch("items").map { |item| [ item.fetch("title"), item.fetch("content_kind"), item.fetch("formats").map { |format| format.fetch("book_type") } ] }.sort }
+    assert_equal [ [ "Middlemarch", "graphic", [ "comicbook" ] ], [ "Night Harbour", "book", %w[ebook audiobook] ] ], shown.call(kind: "all")
+    assert_equal [], shown.call({})
+    assert_equal [ [ "Middlemarch", "graphic", [ "comicbook" ] ] ], shown.call(kind: "graphic")
+  end
+
   test "requesting chosen issues queues one collection request for exactly those issues, and the queue skips issues already requested" do
     Request.create!(book: comic_book(3), user: @member, status: :pending)
     sign_in_as(@member)
@@ -309,6 +322,20 @@ class WebPreview::BookCollectionsTest < ActionDispatch::IntegrationTest
       ComicVineClient.stub(:details, refusing) { request_collection({ book_type: "comicbook", items: [ "comic_vine:4000-1" ] }) }
     end
     assert_equal [ 404, { "error" => "not_found" } ], [ response.status, response.parsed_body ]
+
+    ENV[WebPreview::Access::VARIABLE] = [ @member, @admin ].map(&:id).join(",")
+    sign_in_as(@member)
+    token = WebPreview::BookHandoff.store(user: @member, details: { work_id: "comic_vine:4000-77", title: "Saga - #1", content_kind: "graphic",
+      collection_source: "comic_vine", collection_id: "4050-9", collection_title: "Saga" })
+    later = Current.session
+    ending_late = ->(*) { later.destroy!; DETAILS }
+    ComicVineClient.stub(:configured?, true) do
+      BookMetadataLookupService.stub(:call, ending_late) do
+        post web_preview_api_book_collection_requests_path(source: "comic_vine", source_id: "4000-77", metadata: token), params: { book_type: "comicbook", items: [ "comic_vine:4000-1" ] },
+          headers: account_headers(@member), as: :json
+      end
+    end
+    assert_equal [ 401, { "error" => "signed_out" } ], [ response.status, response.parsed_body ]
     assert_enqueued_jobs 0, only: CollectionRequestExpansionJob
   end
 

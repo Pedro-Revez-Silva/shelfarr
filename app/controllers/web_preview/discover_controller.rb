@@ -45,8 +45,6 @@ class WebPreview::DiscoverController < WebPreview::APIController
       failed << provider if did_fail
     end
     results = MetadataService.aggregate_provider_results(MetadataService.merge_provider_results(by_provider), limit: LIMIT, content_kind: kind)
-      .select { |result| admitted?(result_kind(result), kind) }
-      .first(LIMIT)
     [ results, failed ]
   end
 
@@ -78,9 +76,8 @@ class WebPreview::DiscoverController < WebPreview::APIController
   def item(result, ids, kind)
     source, source_id = Book.parse_work_id(ids.first)
     year = result.year.to_s.match?(/\A\d{1,4}\z/) ? result.year.to_i : nil
-    classified = result_kind(result, ids)
-    page = WebPreview::BookPage.new(user: Current.user, work_id: ids.first, links: ids.drop(1), details: { content_kind: classified })
-    return unless admitted?(page.content_kind, kind) && page.content_kind == classified
+    page = WebPreview::BookPage.new(user: Current.user, work_id: ids.first, links: ids.drop(1), details: { content_kind: result_kind(result, ids) })
+    return unless admitted?(page.content_kind, kind)
 
     {
       book: { source: source, id: source_id, metadata: handoff_token(result, page, year) },

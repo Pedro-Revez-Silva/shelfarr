@@ -28,11 +28,13 @@ class WebPreview::BooksController < WebPreview::APIController
     choice = collection_options(found).choice(params)
     items = chosen_items(params[:items])
     return render_error("invalid_request", :unprocessable_entity) unless choice && items
+
+    metadata = collection_metadata(page, found)
     return web_preview_without_session unless Session.exists?(Current.session.id)
     return web_preview_refused unless WebPreview::Access.current.allows?(Current.session.user.reload)
 
     result = RequestCreationService.call(user: Current.user, work_id: page.work_ids.first, source_work_ids: page.work_ids.drop(1), book_types: choice.book_types,
-      metadata_attrs: collection_metadata(page, found), language: choice.language, notes: choice.notes, collection_item_ids: items, origin: { created_via: "web" })
+      metadata_attrs: metadata, language: choice.language, notes: choice.notes, collection_item_ids: items, origin: { created_via: "web" })
     return render_error("request_rejected", :unprocessable_entity, message: rejection(result.errors.first)) unless result.queued?
 
     render json: { account: web_preview_account_id, outcome: "queued", book_types: choice.book_types, count: items.size }, status: :accepted
