@@ -8,10 +8,10 @@ import { useAccountRevalidation } from "../revalidation";
 import { useGuardState, useServices } from "../services";
 import { useDocumentTitle } from "../title";
 import { AudioPlayer } from "./AudioPlayer";
-import { EpubReader } from "./EpubReader";
+import { EpubReader, type NarrationSetup } from "./EpubReader";
 import { isPageFormat } from "./pages";
 import { PagesReader } from "./PagesReader";
-import { ProgressSession } from "./progress";
+import { LEAVE_WAIT_MS, ProgressSession } from "./progress";
 import { ReaderFrame } from "./ReaderFrame";
 import { readerPublicationId } from "./links";
 import { SaveStatus } from "./SaveStatus";
@@ -82,8 +82,6 @@ function ActiveReader({ id, engine, pageEngine }: { id: string } & Engines) {
   return <OpenReader key={reader.data.id} publication={reader.data} engine={engine} pageEngine={pageEngine} />;
 }
 
-const LEAVE_WAIT_MS = 4000;
-
 const OPENING_ORDER: Record<ReaderPublication["content_kind"], readonly string[]> = { graphic: ["cbz", "pdf", "epub"], book: ["epub", "pdf", "cbz"] };
 
 export function chosenAsset(publication: ReaderPublication): ReaderAsset | null {
@@ -133,11 +131,15 @@ function OpenReader({ publication, engine, pageEngine }: { publication: ReaderPu
   const showPlace = useRef<((progress: StoredProgress) => void) | null>(null);
   const [opening, setOpening] = useState(() => firstOpening(publication));
   const [remoteNote, setRemoteNote] = useState<string | null>(null);
-  const leaving = useRef<(() => void) | null>(null);
+  const leaving = useRef<(() => void | Promise<void>) | null>(null);
+  const settling = useRef<(() => void) | null>(null);
   const state = useSyncExternalStore(session.subscribe, session.getState, session.getState);
 
   useEffect(() => {
-    const leave = () => session.flush({ keepalive: true });
+    const leave = () => {
+      settling.current?.();
+      session.flush({ keepalive: true });
+    };
     window.addEventListener("pagehide", leave);
     return () => {
       window.removeEventListener("pagehide", leave);
@@ -157,16 +159,18 @@ function OpenReader({ publication, engine, pageEngine }: { publication: ReaderPu
   }, [session]);
 
   const record = useCallback((place: ProgressPlace, at?: number) => session.record(place, at), [session]);
-  const flush = useCallback(() => session.flush(), [session]);
+  const flush = useCallback((options?: { keepalive?: boolean }) => session.flush(options), [session]);
   const registerPlace = useCallback((show: ((progress: StoredProgress) => void) | null) => {
     showPlace.current = show;
   }, []);
-  const registerLeave = useCallback((leave: (() => void) | null) => {
+  const registerSettle = useCallback((settle: (() => void) | null) => {
+    settling.current = settle;
+  }, []);
+  const registerLeave = useCallback((leave: (() => void | Promise<void>) | null) => {
     leaving.current = leave;
   }, []);
   const beforeLeave = useCallback(async () => {
-    leaving.current?.();
-    await session.drain(LEAVE_WAIT_MS);
+    await Promise.all([leaving.current?.(), session.drain(LEAVE_WAIT_MS)]);
   }, [session]);
   const listening = publication.book_type === "audiobook";
   const goToRemotePlace = () => {
@@ -201,6 +205,10 @@ function OpenReader({ publication, engine, pageEngine }: { publication: ReaderPu
         record={record}
         registerPlace={registerPlace}
         offer={savedCopy.offer(asset.id)}
+        narration={narrationSetup(publication, asset, opening)}
+        flush={flush}
+        registerLeave={registerLeave}
+        registerSettle={registerSettle}
       />
     ) : (
       <Unreadable publication={publication} />
@@ -223,7 +231,7 @@ function OpenReader({ publication, engine, pageEngine }: { publication: ReaderPu
           {remoteNote}
         </p>
       ) : null}
-      {publication.classic_reader?.read_along ? (
+      {publication.classic_reader?.read_along && asset?.read_along?.status !== "available" ? (
         <div className="notice reader-notice reader-offer" role="note">
           <p>This book has read-along narration, which this reader doesn't play yet. Your place is shared, so you can switch at any time.</p>
           <a className="button" href={publication.classic_reader.url}>
@@ -250,6 +258,13 @@ function OpenReader({ publication, engine, pageEngine }: { publication: ReaderPu
       {body}
     </ReaderFrame>
   );
+}
+
+function narrationSetup(publication: ReaderPublication, asset: ReaderAsset, opening: Opening): NarrationSetup | null {
+  if (!asset.read_along) return null;
+  const saved = publication.progress;
+  const observedAt = opening.start && saved?.asset_id === asset.id && saved.locator === opening.start ? saved.observed_at : null;
+  return { summary: asset.read_along, audiobook: publication.read_along_audiobook ?? null, observedAt };
 }
 
 function isPageAsset(asset: ReaderAsset): asset is ReaderAsset & { format: "pdf" | "cbz" } {

@@ -10,6 +10,21 @@ const MESSAGES: Record<string, string> = {
   not_found: "This book is no longer in your library.",
 };
 
+export function sessionEnded(code: string | null): code is "signed_out" | "account_changed" {
+  return code === "signed_out" || code === "account_changed";
+}
+
+export function refusalMessage(code: string): string | null {
+  return MESSAGES[code] ?? null;
+}
+
+export async function refusalCode(response: Response, guard: AccountGuard, askedAt: number): Promise<string | null> {
+  const envelope = errorEnvelopeSchema.safeParse(await response.json().catch(() => null));
+  const code = envelope.success ? envelope.data.error : null;
+  if (sessionEnded(code)) guard.lock(code, askedAt);
+  return code;
+}
+
 export async function fetchBook(address: string, guard: AccountGuard, signal: AbortSignal): Promise<ArrayBuffer> {
   const url = new URL(address, window.location.href);
   if (url.origin !== window.location.origin) throw new ReaderFailure("The book must come from this server.");
@@ -23,9 +38,7 @@ export async function fetchBook(address: string, guard: AccountGuard, signal: Ab
     throw new ReaderFailure("The book could not be downloaded. Check your connection, then try again.");
   }
   if (!response.ok) {
-    const envelope = errorEnvelopeSchema.safeParse(await response.json().catch(() => null));
-    const code = envelope.success ? envelope.data.error : null;
-    if (code === "signed_out" || code === "account_changed") guard.lock(code, askedAt);
+    const code = await refusalCode(response, guard, askedAt);
     throw new ReaderFailure((code && MESSAGES[code]) ?? `The server could not send this book (${response.status}).`);
   }
   const body = await response.arrayBuffer();

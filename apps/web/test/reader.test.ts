@@ -7,6 +7,8 @@ import { readerEnvelopeSchema } from "../src/contract";
 import { AudioSession } from "../src/reader/audio";
 import { loadEngine, type ReaderEngine } from "../src/reader/engine";
 import { EpubSession } from "../src/reader/epub";
+import { NarrationSession } from "../src/reader/narration";
+import { readAlong } from "../src/reader/shared";
 import { pageKey, playKey } from "../src/reader/keys";
 import { goReaderLink, goSummaryReaderLink, readerPublicationId } from "../src/reader/links";
 import { ProgressSession, type SaveState } from "../src/reader/progress";
@@ -149,6 +151,20 @@ describe("saving a reading place", () => {
     await settle();
     expect(calls).toHaveLength(1);
     expect(session.getState().kind).not.toBe("saved");
+  });
+});
+
+describe("a place heard by two writers", () => {
+  test("keeps the exact observation time it is given, so an ebook and its audiobook record the same moment", async () => {
+    const { session, calls } = harness([savedAnswer(2), savedAnswer(3)]);
+    const first = session.record(place(0.2), NOW - 1000);
+    expect(first).toBe(new Date(NOW - 1000).toISOString());
+    expect(session.record(place(0.3), NOW, "2026-11-15T12:00:00.000Z")).toBe("2026-11-15T12:00:00.000Z");
+    session.flush();
+    await settle();
+    expect(calls.map((call) => call.body.observed_at)).toEqual(["2026-11-15T12:00:00.000Z"]);
+    expect(session.record(place(0.4), NOW)).toBe("2026-11-15T12:00:00.001Z");
+    expect(session.record(place(0.5), NOW, "2026-11-15T11:59:59.000Z")).toBe("2026-11-15T12:00:00.002Z");
   });
 });
 
@@ -434,7 +450,7 @@ function pageAt(page: number): FakeLocation {
   return { start: { cfi: `epubcfi(/6/2!/4/${page * 2}/1:0)`, href: "one.xhtml", index: 0, displayed: { page, total: 4 } } };
 }
 
-function fakeEngine(options: { now: { value: number }; contents?: () => unknown[]; location?: FakeLocation; places?: (target: string | undefined) => FakeLocation | null; slowNext?: (advance: () => void) => Promise<void>; broken?: string }) {
+function fakeEngine(options: { now: { value: number }; contents?: () => unknown[]; location?: FakeLocation; places?: (target: string | undefined) => FakeLocation | null; slowNext?: (advance: () => void) => Promise<void>; broken?: string; lateBroken?: string }) {
   const displayed: (string | undefined)[] = [];
   const listeners: Record<string, Listener> = {};
   const hooks: ((contents: unknown) => void)[] = [];
@@ -446,6 +462,12 @@ function fakeEngine(options: { now: { value: number }; contents?: () => unknown[
       abandoned = null;
       release?.();
       displayed.push(target);
+      if (target !== undefined && target === options.lateBroken) {
+        setTimeout(() => listeners["displayerror"]?.(new Error("missing section")), 20);
+        await new Promise<void>((resolve) => {
+          abandoned = resolve;
+        });
+      }
       if (target !== undefined && target === options.broken) {
         listeners["displayerror"]?.(new Error("missing section"));
         await new Promise<void>((resolve) => {
@@ -475,8 +497,14 @@ function fakeEngine(options: { now: { value: number }; contents?: () => unknown[
     views: () => ({ all: () => [] }),
     reportLocation: async () => undefined,
   };
+  const opened: unknown[][] = [];
+  const unpacked: unknown[] = [];
   const book = {
-    open: async () => undefined,
+    open: async (...input: unknown[]) => {
+      opened.push(input);
+      if (input[1] === "directory") book.unpack({ manifest: { text: { type: "application/xhtml+xml" }, css: { type: "text/css" }, narration: { type: "audio/mpeg" }, overlay: { type: "application/smil+xml" }, film: { type: "video/mp4" } } });
+    },
+    unpack: (packaging: unknown) => unpacked.push(packaging),
     spine: { length: 3, spineItems: [], get: () => ({ href: "one.xhtml", index: 1 }) },
     loaded: { navigation: Promise.resolve({ toc: [] }) },
     resolve: (href: string) => href,
@@ -485,7 +513,7 @@ function fakeEngine(options: { now: { value: number }; contents?: () => unknown[
     destroy: () => undefined,
   };
   const purifier = Object.assign(() => undefined, { sanitize: (html: string) => html, addHook: () => undefined, removeHook: () => undefined });
-  return { engine: { ePub: () => book, DOMPurify: purifier } as unknown as ReaderEngine, displayed, hooks };
+  return { engine: { ePub: () => book, DOMPurify: purifier } as unknown as ReaderEngine, displayed, hooks, opened, unpacked };
 }
 
 const progressionOf = (value: unknown) => (value as { locator: { locations: { cfi: string } } }).locator.locations.cfi;
@@ -661,6 +689,165 @@ describe("EPUB session review regressions", () => {
     expect(displayed).toContain("three.xhtml");
     expect(displayed.at(-1)).toBe("cfi:ending");
     expect(moved).toEqual([[{ asset_id: ASSET, locator: { href: "three.xhtml", type: "application/xhtml+xml", locations: { progression: 2 / 3, totalProgression: (2 + 2 / 3) / 3, cfi: "epubcfi(/6/6!/4/40/1:0)" } } }, 700]]);
+    session.destroy();
+  });
+});
+
+describe("EPUB session with read-along narration", () => {
+  const hooks = (playing: boolean, heard: string | null = null) => {
+    const calls: string[] = [];
+    return {
+      calls,
+      narration: {
+        playing: () => playing,
+        heardAnchor: () => heard,
+        browsing: () => void calls.push("browsing"),
+        readOn: () => void calls.push("readOn"),
+        shown: () => void calls.push("shown"),
+      },
+    };
+  };
+
+  test("a narrated EPUB is read entry by entry from the manifest's resources, without its narration, overlays or video", async () => {
+    const { engine, opened, unpacked } = fakeEngine({ now: { value: 0 } });
+    const session = new EpubSession(engine, document.createElement("div"), ASSET, { position: () => undefined, moved: () => undefined, key: () => undefined, failed: () => undefined });
+    await session.open({ directory: "/preview/api/v1/accounts/42/library/8/assets/a/read_along/resources/" }, null, { ink: "#000", surface: "#fff", highlight: "#fe0" });
+    expect(opened).toEqual([[`${window.location.origin}/preview/api/v1/accounts/42/library/8/assets/a/read_along/resources/`, "directory"]]);
+    expect(unpacked).toEqual([{ manifest: { text: { type: "application/xhtml+xml" }, css: { type: "text/css" } } }]);
+    session.destroy();
+  });
+
+  test("turning a page while narration plays is browsing and saves nothing; while paused it is reading and saved", async () => {
+    const { engine } = fakeEngine({ now: { value: 0 } });
+    const moved: unknown[] = [];
+    const session = new EpubSession(engine, document.createElement("div"), ASSET, { position: () => undefined, moved: (value) => moved.push(value), key: () => undefined, failed: () => undefined });
+    await session.open(new ArrayBuffer(1), null, { ink: "#000", surface: "#fff" });
+    const playing = hooks(true);
+    session.attach(playing.narration);
+    session.next();
+    await settle();
+    expect(moved).toEqual([]);
+    expect(playing.calls).toEqual(["browsing"]);
+
+    const paused = hooks(false);
+    session.attach(paused.narration);
+    session.next();
+    await settle();
+    expect(moved.map(progressionOf)).toEqual([pageAt(3).start.cfi]);
+    expect(paused.calls).toEqual(["readOn"]);
+    session.destroy();
+  });
+
+  test("another place whose section fails to load is refused instead of stalling later page turns", async () => {
+    const { engine } = fakeEngine({ now: { value: 0 }, broken: "two.xhtml" });
+    const moved: unknown[] = [];
+    const session = new EpubSession(engine, document.createElement("div"), ASSET, { position: () => undefined, moved: (value) => moved.push(value), key: () => undefined, failed: () => undefined });
+    await session.open(new ArrayBuffer(1), null, { ink: "#000", surface: "#fff" });
+    const stalled = new Promise((resolve) => setTimeout(() => resolve("still waiting"), 500));
+    await expect(Promise.race([session.showRemote({ href: "two.xhtml", locations: {} }), stalled])).rejects.toThrow("missing section");
+    session.next();
+    await settle();
+    expect(moved.map(progressionOf)).toEqual([pageAt(2).start.cfi]);
+    session.destroy();
+  });
+
+  test("a narration step whose section fails to load does not stall later layout", async () => {
+    const { engine, displayed } = fakeEngine({ now: { value: 0 }, broken: "two.xhtml" });
+    const session = new EpubSession(engine, document.createElement("div"), ASSET, { position: () => undefined, moved: () => undefined, key: () => undefined, failed: () => undefined });
+    await session.open(new ArrayBuffer(1), null, { ink: "#000", surface: "#fff" });
+    await session.follow("two.xhtml", "c9", () => true);
+    await session.changeTextSize(10);
+    expect(displayed.at(-1)).toBe(pageAt(1).start.cfi);
+    session.destroy();
+  });
+
+  test("a narration step whose section fails cannot fail the place chosen after it", async () => {
+    const { engine } = fakeEngine({ now: { value: 0 }, lateBroken: "two.xhtml" });
+    const session = new EpubSession(engine, document.createElement("div"), ASSET, { position: () => undefined, moved: () => undefined, key: () => undefined, failed: () => undefined });
+    await session.open(new ArrayBuffer(1), null, { ink: "#000", surface: "#fff" });
+    const followed = session.follow("two.xhtml", "c9", () => true);
+    const chosen = session.showRemote({ href: "one.xhtml", locations: { cfi: "epubcfi(/6/2!/4/2/1:0)" } });
+    await followed;
+    const stalled = new Promise((resolve) => setTimeout(() => resolve("still waiting"), 500));
+    expect(await Promise.race([chosen, stalled])).toBeUndefined();
+    session.destroy();
+  });
+
+  test("a streamed section that fails to load tells the reader to reload instead of leaving the page silent", async () => {
+    const { engine } = fakeEngine({ now: { value: 0 }, broken: "preview/api/v1/accounts/42/library/8/assets/a/read_along/resources/two.xhtml" });
+    const unavailable: string[] = [];
+    const failures: string[] = [];
+    const session = new EpubSession(engine, document.createElement("div"), ASSET, { position: () => undefined, moved: () => undefined, key: () => undefined, failed: (message) => failures.push(message), unavailable: (message) => unavailable.push(message) });
+    await session.open({ directory: "/preview/api/v1/accounts/42/library/8/assets/a/read_along/resources/" }, null, { ink: "#000", surface: "#fff" });
+    await expect(session.showRemote({ href: "two.xhtml", locations: {} })).rejects.toThrow("missing section");
+    expect(unavailable).toEqual(["Part of this book couldn't be loaded from the server. Check your connection, then reload the page to keep reading."]);
+    expect(failures).toEqual([]);
+    session.destroy();
+  });
+
+  test("a return to the narration still queued behind a page turn is dropped when another place is chosen", async () => {
+    const releases: (() => void)[] = [];
+    const { engine, displayed } = fakeEngine({ now: { value: 0 }, slowNext: (advance) => new Promise<void>((resolve) => releases.push(() => { advance(); resolve(); })) });
+    const session = new EpubSession(engine, document.createElement("div"), ASSET, { position: () => undefined, moved: () => undefined, key: () => undefined, failed: () => undefined });
+    await session.open(new ArrayBuffer(1), null, { ink: "#000", surface: "#fff" });
+    session.next();
+    await settle();
+    const followed = session.follow("two.xhtml", "c9", () => true);
+    const chosen = session.showRemote({ href: "one.xhtml", locations: { cfi: "epubcfi(/6/2!/4/2/1:0)" } });
+    releases.shift()?.();
+    await followed;
+    await chosen;
+    expect(displayed).not.toContain("two.xhtml");
+    expect(displayed.at(-1)).toBe("epubcfi(/6/2!/4/2/1:0)");
+    session.destroy();
+  });
+
+  test("Go there on a later audiobook place wins over a page turn that was still rendering", async () => {
+    const releases: (() => void)[] = [];
+    const { engine, displayed } = fakeEngine({ now: { value: 0 }, slowNext: (advance) => new Promise<void>((resolve) => releases.push(() => { advance(); resolve(); })) });
+    const moved: unknown[] = [];
+    const text = new EpubSession(engine, document.createElement("div"), ASSET, { position: () => undefined, moved: (value) => moved.push(value), key: () => undefined, failed: () => undefined });
+    await text.open(new ArrayBuffer(1), null, { ink: "#000", surface: "#fff" });
+    const generation = "c".repeat(64);
+    const audioAsset = "d".repeat(64);
+    const prepared = readAlong.prepareManifest(
+      {
+        version: 1, generation, source: "imported", ebook_asset_id: ASSET, package_path: "OEBPS/content.opf",
+        text: [{ href: "OEBPS/chapter1.xhtml" }, { href: "OEBPS/chapter2.xhtml" }],
+        audio: [{ kind: "publication_asset", asset_id: audioAsset, url: `/preview/api/v1/accounts/42/library/8/assets/a/read_along/audio/${audioAsset}` }],
+        cue_fields: ["text", "fragment", "audio", "begin_ms", "end_ms"],
+        cues: [[0, "c0", 0, 500, 1800], [1, "c2", 0, 4000, 5800]],
+        coverage: {}, resources: [], resources_bytes: 1, resources_url: "/preview/api/v1/accounts/42/library/8/assets/a/read_along/resources/",
+      },
+      { assetId: ASSET, generation },
+    );
+    const element = new FakeAudio();
+    const later = stored({ asset_id: audioAsset, locator: null, position_seconds: 4.5, observed_at: "2026-11-15T11:30:00.000Z" });
+    const paired = { record: () => null, flush: () => undefined, drain: async () => undefined, subscribe: () => () => undefined, getState: () => ({ kind: "idle" }) } as unknown as ProgressSession;
+    const narration = new NarrationSession({ prepared, audio: element as unknown as HTMLAudioElement, text, assetId: ASSET, record: () => null, flush: () => undefined, paired: { id: "9", title: "Spoken", progress: later, session: paired } });
+    text.attach(narration);
+    await narration.place({ href: "OEBPS/chapter1.xhtml", type: "application/xhtml+xml", locations: { fragments: ["c0"], readAlong: { generation, audio: 0, offset_ms: 600 } } }, "2026-11-15T11:00:00.000Z");
+    expect(narration.getState().offer).toBe(true);
+    text.next();
+    await settle();
+    const chosen = narration.useOffer();
+    releases.shift()?.();
+    await chosen;
+    await settle();
+    expect(moved).toEqual([]);
+    expect(displayed).toContain("OEBPS/chapter2.xhtml");
+    expect(element.currentTime).toBe(4.5);
+    narration.close();
+    text.destroy();
+  });
+
+  test("a text size change while the text follows the narration shows the cue being heard", async () => {
+    const { engine, displayed } = fakeEngine({ now: { value: 0 } });
+    const session = new EpubSession(engine, document.createElement("div"), ASSET, { position: () => undefined, moved: () => undefined, key: () => undefined, failed: () => undefined });
+    await session.open(new ArrayBuffer(1), null, { ink: "#000", surface: "#fff" });
+    session.attach(hooks(true, "epubcfi(/6/2!/4[c3]/1:0)").narration);
+    await session.changeTextSize(10);
+    expect(displayed.at(-1)).toBe("epubcfi(/6/2!/4[c3]/1:0)");
     session.destroy();
   });
 });

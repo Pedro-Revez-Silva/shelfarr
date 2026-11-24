@@ -109,11 +109,7 @@ module ConsumerReadAlongResponse
     base = read_along_base(book, asset_id, routes)
     resource_url = ->(href) { "#{base}/resources/#{href.split("/").map { |part| ERB::Util.url_encode(part) }.join("/")}" }
     audio = core[:audio].map do |track|
-      url = if track[:kind] == "epub_resource"
-        resource_url.call(track[:href])
-      else
-        routes == :web ? consumer_read_along_audio_path(book, asset_id, track[:asset_id]) : api_consumer_v1_asset_read_along_audio_path(book, asset_id, track[:asset_id])
-      end
+      url = track[:kind] == "epub_resource" ? resource_url.call(track[:href]) : read_along_audio_path(book, asset_id, track[:asset_id], routes)
       value = track.merge(url: url)
       value[:content_url] = api_consumer_v1_asset_path(track[:publication_id], track[:asset_id]) if routes == :api && track[:kind] == "publication_asset"
       value
@@ -123,6 +119,18 @@ module ConsumerReadAlongResponse
   end
 
   def read_along_base(book, asset_id, routes)
-    routes == :web ? consumer_read_along_path(book, asset_id) : api_consumer_v1_asset_read_along_path(book, asset_id)
+    case routes
+    when :web then consumer_read_along_path(book, asset_id)
+    when :preview then web_preview_api_read_along_path(account: web_preview_account_id, id: book.id, asset_id: asset_id)
+    else api_consumer_v1_asset_read_along_path(book, asset_id)
+    end
+  end
+
+  def read_along_audio_path(book, asset_id, audio_asset_id, routes)
+    case routes
+    when :web then consumer_read_along_audio_path(book, asset_id, audio_asset_id)
+    when :preview then web_preview_api_read_along_audio_path(account: web_preview_account_id, id: book.id, asset_id: asset_id, audio_asset_id: audio_asset_id)
+    else api_consumer_v1_asset_read_along_audio_path(book, asset_id, audio_asset_id)
+    end
   end
 end

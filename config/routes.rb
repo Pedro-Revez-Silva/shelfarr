@@ -244,6 +244,9 @@ Rails.application.routes.draw do
     put "library/:id/progress", to: "reader#save_progress"
     get "library/:id/assets/:asset_id/reading_order", to: "reader#reading_order", as: :reading_order
     get "accounts/:account/library/:id/assets/:asset_id", to: "media#show", as: :media
+    get "accounts/:account/library/:id/assets/:asset_id/read_along", to: "read_along#manifest", as: :read_along
+    get "accounts/:account/library/:id/assets/:asset_id/read_along/resources/*path", to: "read_along#resource", as: :read_along_resource, format: false
+    get "accounts/:account/library/:id/assets/:asset_id/read_along/audio/:audio_asset_id", to: "read_along#audio", as: :read_along_audio
     get "discover", to: "discover#index"
     get "find/shelves", to: "hardcover_browse#shelves", as: :find_shelves
     get "find/lists", to: "hardcover_browse#lists", as: :find_lists

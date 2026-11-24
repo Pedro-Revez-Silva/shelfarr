@@ -2154,6 +2154,42 @@ thead th {
   flex: 1 1 18rem;
   margin: 0;
 }
+.narration {
+  display: grid;
+  gap: 6px;
+  padding-block: 4px 8px;
+}
+.narration-tools,
+.narration-skip,
+.narration-offer-actions,
+.narration-pill {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.narration-play {
+  min-width: 7rem;
+}
+.narration-follow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--reader-target);
+}
+.narration-follow input {
+  inline-size: 20px;
+  block-size: 20px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.narration-note {
+  margin: 0;
+  color: var(--muted);
+}
+.narration-pill {
+  justify-content: center;
+}
 
 .downloads {
   max-width: 48rem;
