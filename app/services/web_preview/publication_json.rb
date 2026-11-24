@@ -68,7 +68,9 @@ module WebPreview
     end
 
     def plain_text(value)
-      visible = value.to_s.gsub(%r{<(script|style)\b.*?</\1\s*>}mi, "")
+      fragment = Loofah.html5_fragment(value.to_s)
+      fragment.css("script, style").remove
+      visible = fragment.to_html
       breaks = visible.gsub(%r{</?(?:p|div|li|br|h[1-6]|tr)\b[^>]*>}i, "\n")
       text = CGI.unescapeHTML(Rails::HTML5::FullSanitizer.new.sanitize(breaks).to_s)
       text.gsub(/[ \t]+/, " ").gsub(/ ?\n ?/, "\n").gsub(/\n{3,}/, "\n\n").strip

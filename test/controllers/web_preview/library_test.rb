@@ -173,6 +173,16 @@ class WebPreview::LibraryControllerTest < ActionDispatch::IntegrationTest
     assert_equal library_item(@ebook), publication.except("description", "files", "book_page")
   end
 
+  test "details discard nonvisible script and style even if the description is incomplete" do
+    [ "<script>Script text", "<style>Style text" ].each do |trailing|
+      @ebook.update!(description: "<p>Visible synopsis.</p>#{trailing}")
+      preview_get "#{web_preview_api_library_path}/#{@ebook.id}"
+
+      assert_response :success
+      assert_equal "Visible synopsis.", response.parsed_body.dig("publication", "description")
+    end
+  end
+
   test "a book that is gone, unacquired or not a number is not found" do
     unacquired = Book.create!(title: "Wanted only", author: "Nobody", book_type: :ebook)
     [ unacquired.id, 0, 999_999_999, "abc" ].each do |id|
