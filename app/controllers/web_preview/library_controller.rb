@@ -13,7 +13,6 @@ class WebPreview::LibraryController < WebPreview::APIController
   }.freeze
   NOTHING_TO_RETRY = "This book has no post-processing that can be retried now."
   LIBRARY_CHANGED = "This book changed since the page was read. The page now shows it as it is; check what removing it does and choose again."
-  FILE_MOVED = "This book's file changed while it was being removed. The book and its files were kept; check the page and remove it again."
   FILES_KEPT = "Shelfarr could not safely remove this book's files. The library record was kept."
 
   before_action :require_admin, only: [ :retry_post_processing, :remove ]
@@ -66,9 +65,9 @@ class WebPreview::LibraryController < WebPreview::APIController
     confirm_still_admin!
     return render_error("library_changed", :conflict, message: LIBRARY_CHANGED) unless revision == WebPreview::LibraryManagement.revision(book)
 
-    confirmed_path = book.file_path
+    confirmed = [ book.file_path, WebPreview::LibraryManagement.library_platform ]
     LibraryRemoval.call(book, delete_files: delete_files, user: Current.user) do |removing|
-      raise Request::CancellationBlockedError, FILE_MOVED unless removing.file_path == confirmed_path
+      raise Request::CancellationBlockedError, LIBRARY_CHANGED unless [ removing.file_path, WebPreview::LibraryManagement.library_platform ] == confirmed
     end
     render json: { account: web_preview_account_id, removed: { id: book.id.to_s, files_deleted: delete_files } }
   rescue SafeLibraryDeletionService::Error

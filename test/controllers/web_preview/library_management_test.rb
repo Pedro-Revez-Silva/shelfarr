@@ -258,23 +258,32 @@ class WebPreview::LibraryManagementTest < ActionDispatch::IntegrationTest
     end
   end
 
-  test "a file that moves while download-client jobs are being stopped is neither deleted nor followed" do
+  test "a file that moves or a platform connected while download-client jobs are being stopped stops the removal" do
     Request.create!(book: @ebook, user: @member, status: :completed)
     as(@admin)
     revision = management.fetch("revision")
     moved_path = File.join(@root, "Moved.epub")
     write_consumer_epub(moved_path)
-    move = ->(_jobs) { Book.where(id: @ebook.id).update_all(file_path: moved_path) }
-    Request.stub(:remove_download_client_jobs!, move) do
-      [ true, false ].each do |delete_files|
-        Book.where(id: @ebook.id).update_all(file_path: @epub_path)
-        body = remove(delete_files: delete_files, revision: revision)
-        assert_equal({ "error" => "cannot_remove", "message" => "This book's file changed while it was being removed. The book and its files were kept; check the page and remove it again." }, body)
-        assert_response :conflict
+    platform_calls = []
+    changes = [
+      -> { Book.where(id: @ebook.id).update_all(file_path: moved_path) },
+      -> { SettingsService.set(:audiobookshelf_url, "http://127.0.0.1:9") && SettingsService.set(:audiobookshelf_api_key, "local-test-key") }
+    ]
+    LibraryPlatformClient.stub(:delete_item_by_path, ->(path) { platform_calls << path }) do
+      changes.each do |change|
+        Request.stub(:remove_download_client_jobs!, ->(_jobs) { change.call }) do
+          [ true, false ].each do |delete_files|
+            Book.where(id: @ebook.id).update_all(file_path: @epub_path)
+            SettingsService.set(:audiobookshelf_api_key, "")
+            assert_equal({ "error" => "cannot_remove", "message" => CHANGED }, remove(delete_files: delete_files, revision: revision))
+            assert_response :conflict
+          end
+        end
       end
     end
     assert File.exist?(@epub_path)
     assert File.exist?(moved_path)
+    assert_empty platform_calls
     assert Book.exists?(@ebook.id)
     assert_not ActivityLog.where(action: "book.deleted", trackable_id: @ebook.id).exists?
   end
