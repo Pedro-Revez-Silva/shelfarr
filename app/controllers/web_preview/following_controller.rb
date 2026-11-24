@@ -3,7 +3,7 @@
 class WebPreview::FollowingController < WebPreview::APIController
   include WebPreviewHardcoverAnswers
 
-  CHANGED = "This follow changed after the page was shown, for example because another Hardcover account was connected. Review it and try again."
+  CHANGED = "This follow changed after the page was shown, for example because Hardcover was checked again or another account was connected. Review it and try again."
   NOT_CONFIRMED = "Confirm the preview first."
   NOT_READY = "Wait for the preview to finish loading."
   NO_FORMATS = "Choose at least one format to request."
@@ -168,7 +168,7 @@ class WebPreview::FollowingController < WebPreview::APIController
   def selection_params
     ids = body["item_ids"]
     select_all = body.fetch("select_all", false)
-    return invalid unless ids.is_a?(Array) && ids.all?(String) && (select_all == true || select_all == false) && body["generation"].is_a?(String)
+    return invalid unless ids.is_a?(Array) && ids.all?(String) && (select_all == true || select_all == false) && body["version"].is_a?(String)
 
     { ids: ids, select_all: select_all }
   end
@@ -176,7 +176,7 @@ class WebPreview::FollowingController < WebPreview::APIController
   def shown_preview(draft:)
     @subscription.with_lock do
       next refuse("following_changed", draft ? CHANGED : NOT_CONFIRMED) unless @subscription.draft? == draft
-      next refuse("following_changed", CHANGED) unless body["generation"] == @subscription.sync_generation.to_s
+      next refuse("following_changed", CHANGED) unless body["version"] == WebPreview::FollowingJson.version(@subscription)
 
       yield
     end

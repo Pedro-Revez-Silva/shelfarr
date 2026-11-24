@@ -154,6 +154,15 @@ module Hardcover
       end
 
       # Preserves the requested order, which matters for trending results.
+      def public_lists_by_ids(ids, credential:)
+        ids = Array(ids).filter_map { |value| positive_id(value) }.uniq
+        return [] if ids.empty?
+
+        rows = Array(data(HardcoverClient.execute(Queries::PUBLIC_LISTS_BY_IDS, { ids: ids }, credential: credential), "lists"))
+        by_id = rows.filter_map { |row| parse_list(row) }.select { |list| list.public == true }.index_by(&:id)
+        ids.filter_map { |id| by_id[id] }
+      end
+
       def books_by_ids(ids, credential:)
         ids = Array(ids).filter_map { |value| positive_id(value) }.uniq
         return [] if ids.empty?
@@ -298,7 +307,6 @@ module Hardcover
       # Public means privacy_setting_id 1 (1 public, 2 followers, 3 private);
       # a `public: false` flag is honoured too. Unknown stays nil.
       def list_public(row)
-        return false if row["public"] == false
         return nil unless row.key?("privacy_setting_id")
 
         row["privacy_setting_id"].to_i == 1 && row["public"] != false

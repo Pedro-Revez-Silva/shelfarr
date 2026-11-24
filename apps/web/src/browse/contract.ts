@@ -91,7 +91,7 @@ export const followSummarySchema = z.object({
   problem: z.string().nullable(),
   catching_up: z.boolean(),
   checked_at: timestamp.nullable(),
-  generation: z.string().regex(/^\d{1,19}$/),
+  version: z.string().regex(/^[0-9a-f]{24}$/),
 });
 export type FollowSummary = z.infer<typeof followSummarySchema>;
 

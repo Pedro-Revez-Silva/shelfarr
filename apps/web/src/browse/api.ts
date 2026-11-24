@@ -66,7 +66,7 @@ export function followDetail(api: ApiClient, id: string, filter: FollowingFilter
   return api.request({ path: path(`/following/${encodeURIComponent(id)}`, { filter, page }), schema: followDetailSchema, signal, account });
 }
 
-export type Selection = { item_ids: string[]; select_all: boolean; generation: string };
+export type Selection = { item_ids: string[]; select_all: boolean; version: string };
 export type FollowChange =
   | { kind: "confirm"; book_types: string[]; automatic: boolean; selection: Selection }
   | { kind: "settings"; book_types: string[]; automatic: boolean }

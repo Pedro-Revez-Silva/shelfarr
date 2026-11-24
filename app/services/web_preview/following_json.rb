@@ -6,6 +6,11 @@ module WebPreview
     COUNTED_STATES = %w[pending upcoming queued requested failed].freeze
     CHECK_FAILED = "The last check of Hardcover did not finish. Use Check now to try again."
 
+    def self.version(subscription)
+      parts = [ subscription.id, subscription.sync_generation, subscription.snapshot_completed_at&.utc&.iso8601(6), subscription.last_synced_at&.utc&.iso8601(6) ]
+      Digest::SHA256.hexdigest(parts.join(":")).first(24)
+    end
+
     def self.page_number(raw)
       raw.is_a?(String) ? raw.to_i : 1
     end
@@ -53,7 +58,7 @@ module WebPreview
         book_types: subscription.book_types,
         snapshot: subscription.snapshot_state,
         problem: subscription.last_error.present? ? CHECK_FAILED : nil,
-        generation: subscription.sync_generation.to_s,
+        version: self.class.version(subscription),
         catching_up: subscription.catching_up?,
         checked_at: subscription.last_synced_at&.iso8601(3)
       }

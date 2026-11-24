@@ -82,9 +82,9 @@ class WebPreview::HardcoverBrowseTest < ActionDispatch::IntegrationTest
 
   test "lists and authors are searched by name" do
     stub_hardcover_graphql("ShelfarrSearch" => ->(variables) do
-      documents = variables["queryType"] == "List" ? [ PUBLIC_LIST ] : [ { "id" => 501, "name" => "Ada Writer", "books_count" => 3, "books" => [ "First" ] } ]
+      documents = variables["queryType"] == "List" ? [ { "id" => "88", "name" => "Stale name from the index" } ] : [ { "id" => 501, "name" => "Ada Writer", "books_count" => 3, "books" => [ "First" ] } ]
       { "search" => { "results" => { "hits" => documents.map { |document| { "document" => document } } } } }
-    end)
+    end, "ShelfarrPublicListsByIds" => { "lists" => [ PUBLIC_LIST ] })
 
     lists = browse(web_preview_api_find_lists_path(q: "picks"))
     authors = browse(web_preview_api_find_authors_path(q: "ada"))
@@ -95,17 +95,21 @@ class WebPreview::HardcoverBrowseTest < ActionDispatch::IntegrationTest
     assert_equal [ [ "501", "Ada Writer", 3, [ "First" ] ] ], authors["authors"].map { |author| author.values_at("id", "name", "books", "top_titles") }
   end
 
-  test "a list search hit marked private is never shown, and list results are not shared between readers" do
+  test "a list search shows only lists Hardcover confirms are public now, and is not shared between readers" do
     with_hardcover_memory_cache do
-      only_flag = PRIVATE_LIST.except("privacy_setting_id").merge("id" => 79)
-      stub_hardcover_graphql("ShelfarrSearch" => { "search" => { "results" => { "hits" => [ PRIVATE_LIST, only_flag, PUBLIC_LIST ].map { |document| { "document" => document } } } } })
+      unknown = { "id" => "79", "name" => "Owner's secret shelf", "description" => "Only for the owner" }
+      stub_hardcover_graphql(
+        "ShelfarrSearch" => { "search" => { "results" => { "hits" => [ PRIVATE_LIST, unknown, PUBLIC_LIST ].map { |document| { "document" => document } } } } },
+        "ShelfarrPublicListsByIds" => ->(variables) { { "lists" => [ PUBLIC_LIST, PRIVATE_LIST.merge("id" => 79) ].select { |list| variables["ids"].include?(list["id"]) } } }
+      )
 
       first = browse(web_preview_api_find_lists_path(q: "picks"))
       second = browse(web_preview_api_find_lists_path(q: "picks"))
 
       assert_equal [ "88" ], first["lists"].map { |list| list["id"] }
       assert_equal first["lists"], second["lists"]
-      assert_equal 2, hardcover_requests.size, "each reader's search asks Hardcover"
+      assert_equal [ [ 77, 79, 88 ] ], hardcover_requests.select { |request| request[:operation] == "ShelfarrPublicListsByIds" }.map { |request| request[:variables]["ids"] }.uniq
+      assert_equal 4, hardcover_requests.size, "each reader's search asks Hardcover"
       assert_not_includes response.body, "secret shelf"
     end
   end

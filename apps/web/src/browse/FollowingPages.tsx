@@ -278,7 +278,7 @@ function Follow({ detail, onChecking }: { detail: FollowDetail; onChecking: () =
         </details>
       ) : null}
       {draft ? null : <Settings key={`${follow.book_types.join()}:${follow.automatic}`} detail={detail} busy={change.isPending} onSave={(book_types, automatic) => send({ kind: "settings", book_types, automatic })} />}
-      <Books key={`${detail.filter}:${detail.page}:${follow.generation}`} detail={detail} busy={change.isPending} send={send} />
+      <Books key={`${detail.filter}:${detail.page}:${follow.version}`} detail={detail} busy={change.isPending} send={send} />
     </div>
   );
 }
@@ -352,7 +352,7 @@ function Books({ detail, busy, send }: { detail: FollowDetail; busy: boolean; se
   }, [allChosen, chosen]);
   const formId = useId();
   const headingId = useId();
-  const selection = (): Selection => ({ item_ids: [...chosen], select_all: everything, generation: follow.generation });
+  const selection = (): Selection => ({ item_ids: [...chosen], select_all: everything, version: follow.version });
   const clear = () => {
     setChosen(new Set());
     setEverything(false);
