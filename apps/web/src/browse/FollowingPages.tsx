@@ -41,7 +41,7 @@ function formatList(types: readonly string[]): string {
 function SyncStatus({ follow }: { follow: FollowSummary }) {
   if (follow.status === "paused") return <>{follow.pause_reason ? `Paused: ${follow.pause_reason}` : "Paused"}</>;
   if (follow.status === "draft") return <>Preview — nothing is requested until you confirm</>;
-  if (follow.problem) return <>Last check failed: {follow.problem}</>;
+  if (follow.problem) return <>{follow.problem}</>;
   if (follow.catching_up) return <>Catching up: more changes on Hardcover than one check reads. Continuing shortly.</>;
   if (follow.checked_at) {
     return (
@@ -163,7 +163,7 @@ export function FollowPage() {
   const { filter, page } = followRoute.useSearch();
   const [watchUntil, setWatchUntil] = useState(0);
   const detail = useFollowDetail(followId, filter, page, watchUntil);
-  const data = detail.data;
+  const data = detail.isError ? undefined : detail.data;
   usePageTitle(data?.subscription.title ?? "Following");
   const gone = detail.isError && failureKind(detail.error) === "not_found";
   return (
@@ -183,7 +183,7 @@ export function FollowPage() {
       ) : detail.isError ? (
         <HardcoverProblem error={detail.error} onRetry={() => void detail.refetch()} />
       ) : null}
-      {data && !detail.isError ? <Follow key={followId} detail={data} onChecking={() => setWatchUntil(Date.now() + CHECK_WATCH_MS)} /> : null}
+      {data ? <Follow key={followId} detail={data} onChecking={() => setWatchUntil(Date.now() + CHECK_WATCH_MS)} /> : null}
     </BrowseFrame>
   );
 }
@@ -255,7 +255,7 @@ function Follow({ detail, onChecking }: { detail: FollowDetail; onChecking: () =
         </p>
       ) : follow.snapshot === "failed" ? (
         <p className="form-error" role="alert">
-          {follow.problem ?? "Hardcover could not be read."} Use “Check now” to try again.
+          {follow.problem ?? "Hardcover could not be read. Use Check now to try again."}
         </p>
       ) : null}
       {follow.truncated ? (
@@ -278,7 +278,7 @@ function Follow({ detail, onChecking }: { detail: FollowDetail; onChecking: () =
         </details>
       ) : null}
       {draft ? null : <Settings key={`${follow.book_types.join()}:${follow.automatic}`} detail={detail} busy={change.isPending} onSave={(book_types, automatic) => send({ kind: "settings", book_types, automatic })} />}
-      <Books key={`${detail.filter}:${detail.page}`} detail={detail} busy={change.isPending} send={send} />
+      <Books key={`${detail.filter}:${detail.page}:${follow.generation}`} detail={detail} busy={change.isPending} send={send} />
     </div>
   );
 }

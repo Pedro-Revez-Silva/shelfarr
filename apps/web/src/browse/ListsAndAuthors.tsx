@@ -77,28 +77,29 @@ export function ListPage() {
   const { page } = listRoute.useSearch();
   const navigate = useNavigate();
   const answer = useList(listId, page);
-  usePageTitle(answer.data?.list.name ?? "Hardcover list");
+  const shown = answer.isError ? undefined : answer.data;
+  usePageTitle(shown?.list.name ?? "Hardcover list");
   const back = (
     <Link to="/find/lists" className="button">
       Back to lists
     </Link>
   );
   return (
-    <BrowseFrame eyebrow="Hardcover list" title={answer.data?.list.name ?? "Hardcover list"} lede={answer.data ? listMeta(answer.data.list) : "Loading the list…"}>
+    <BrowseFrame eyebrow="Hardcover list" title={shown?.list.name ?? "Hardcover list"} lede={shown ? listMeta(shown.list) : answer.isError ? "" : "Loading the list…"}>
       {answer.isPending ? <Loading label="Loading the list from Hardcover…" /> : null}
       {answer.isError ? <HardcoverProblem error={answer.error} onRetry={() => void answer.refetch()} back={back} /> : null}
-      {answer.data && !answer.isError ? (
+      {shown ? (
         <>
           <div className="browse-summary">
-            {answer.data.list.description ? <p>{answer.data.list.description}</p> : null}
+            {shown.list.description ? <p>{shown.list.description}</p> : null}
             <div className="form-actions">
-              <FollowButton kind="list" targetId={answer.data.list.id} following={answer.data.following} label="Preview and follow list" subject={answer.data.list.name} />
-              <OnHardcover url={answer.data.list.hardcover_url} subject={answer.data.list.name} />
+              <FollowButton kind="list" targetId={shown.list.id} following={shown.following} label="Preview and follow list" subject={shown.list.name} />
+              <OnHardcover url={shown.list.hardcover_url} subject={shown.list.name} />
             </div>
             <p className="muted">Following lets you choose which books to request now, then optionally request books added to the list later. Nothing is requested until you confirm.</p>
           </div>
-          <BookResults items={answer.data.items} options={answer.data.request_options} current={!answer.isFetching} empty="This list has no books Shelfarr can show." />
-          <Pager page={answer.data.page} hasMore={answer.data.has_more} onPage={(next) => void navigate({ to: "/find/lists/$listId", params: { listId }, search: { page: String(next) } })} />
+          <BookResults items={shown.items} options={shown.request_options} current={!answer.isFetching} empty="This list has no books Shelfarr can show." />
+          <Pager page={shown.page} hasMore={shown.has_more} onPage={(next) => void navigate({ to: "/find/lists/$listId", params: { listId }, search: { page: String(next) } })} />
         </>
       ) : null}
     </BrowseFrame>

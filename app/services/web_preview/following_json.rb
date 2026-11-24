@@ -4,7 +4,7 @@ module WebPreview
   class FollowingJson
     PER_PAGE = 48
     COUNTED_STATES = %w[pending upcoming queued requested failed].freeze
-    CHECK_FAILED = "The last check of Hardcover did not finish. Shelfarr tries again by itself; Check now tries sooner."
+    CHECK_FAILED = "The last check of Hardcover did not finish. Use Check now to try again."
 
     def self.page_number(raw)
       raw.is_a?(String) ? raw.to_i : 1

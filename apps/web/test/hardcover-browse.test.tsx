@@ -296,6 +296,23 @@ describe("Following in the warm interface", () => {
     expect(await screen.findByText("Following Space Opera. Queued 1 book for request. New additions will be listed here for you to review.")).toBeTruthy();
   });
 
+  test("choices made on a preview are dropped when the preview is rebuilt for another Hardcover account", async () => {
+    let generation = "3";
+    const server = hardcoverServer()
+      .on("GET", /\/api\/v1\/following\/5/, () => ({ body: detail({ status: "draft", generation }) }))
+      .on("POST", /\/following\/5\/confirm/, () => ({ body: { account: ACCOUNT, subscription: summary(), notice: "Following Space Opera." } }));
+    const { services } = renderApp({ server, url: "/sub/preview/find/following/5" });
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Select First" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Request books added to this list later automatically" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Request every released book in this preview that is not already in Shelfarr" }));
+    generation = "4";
+    await services.queryClient.invalidateQueries();
+    await waitFor(() => expect((screen.getByRole("checkbox", { name: "Select First" }) as HTMLInputElement).checked).toBe(false));
+    await userEvent.click(screen.getByRole("button", { name: "Follow and request selected" }));
+    await waitFor(() => expect(server.called("POST", /confirm/)).toHaveLength(1));
+    expect(server.called("POST", /confirm/)[0]?.body).toEqual({ book_types: ["ebook"], automatic: false, item_ids: [], select_all: false, generation: "4" });
+  });
+
   test("a followed list requests selected books, dismisses one and pauses", async () => {
     const server = hardcoverServer()
       .on("GET", /\/api\/v1\/following\/5/, () => ({ body: detail() }))
@@ -318,11 +335,11 @@ describe("Following in the warm interface", () => {
   test("a preview confirmed in another tab is refused with the server's reason, and an outage is not retried", async () => {
     const server = hardcoverServer()
       .on("GET", /\/api\/v1\/following\/5/, () => ({ body: detail({ status: "draft" }) }))
-      .on("POST", /\/following\/5\/confirm/, () => ({ status: 409, body: { error: "following_changed", message: "This follow was already confirmed. Review it and try again." } }));
+      .on("POST", /\/following\/5\/confirm/, () => ({ status: 409, body: { error: "following_changed", message: "This follow changed after the page was shown. Review it and try again." } }));
     renderApp({ server, url: "/sub/preview/find/following/5" });
     await userEvent.click(await screen.findByRole("checkbox", { name: "Select First" }));
     await userEvent.click(screen.getByRole("button", { name: "Follow and request selected" }));
-    expect(await screen.findByText("This follow was already confirmed. Review it and try again. Nothing was changed.")).toBeTruthy();
+    expect(await screen.findByText("This follow changed after the page was shown. Review it and try again. Nothing was changed.")).toBeTruthy();
     cleanup();
 
     const down = hardcoverServer().on("GET", /\/find\/lists/, () => ({ status: 503, body: { error: "hardcover_unreachable", message: "Down" } }));
@@ -381,6 +398,7 @@ describe("Following in the warm interface", () => {
     expect(await screen.findByRole("heading", { name: "This follow is not here any more" })).toBeTruthy();
     expect(screen.queryByRole("checkbox", { name: "Select First" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Pause" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Space Opera" })).toBeNull();
   });
 
   test("Check now keeps reading the follow until the queued check has had time to finish", async () => {

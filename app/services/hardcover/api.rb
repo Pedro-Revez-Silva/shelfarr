@@ -298,6 +298,7 @@ module Hardcover
       # Public means privacy_setting_id 1 (1 public, 2 followers, 3 private);
       # a `public: false` flag is honoured too. Unknown stays nil.
       def list_public(row)
+        return false if row["public"] == false
         return nil unless row.key?("privacy_setting_id")
 
         row["privacy_setting_id"].to_i == 1 && row["public"] != false
@@ -381,9 +382,8 @@ module Hardcover
       end
 
       def parse_date(value)
-        Date.iso8601(value.to_s.first(10)) if value.present?
-      rescue ArgumentError => error
-        RemoteResult::Failed.new(error)
+        parts = Date._iso8601(value.to_s.first(10)).values_at(:year, :mon, :mday)
+        Date.new(*parts) if parts.all?(Integer) && Date.valid_date?(*parts)
       end
 
       def parse_time(value)

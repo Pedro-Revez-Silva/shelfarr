@@ -3,7 +3,6 @@
 class WebPreview::FollowingController < WebPreview::APIController
   include WebPreviewHardcoverAnswers
 
-  CONFIRMED = "This follow was already confirmed. Review it and try again."
   CHANGED = "This follow changed after the page was shown, for example because another Hardcover account was connected. Review it and try again."
   NOT_CONFIRMED = "Confirm the preview first."
   NOT_READY = "Wait for the preview to finish loading."
@@ -51,15 +50,13 @@ class WebPreview::FollowingController < WebPreview::APIController
   end
 
   def confirm
-    return refuse("following_changed", CONFIRMED) unless @subscription.draft?
-
     book_types = permitted_book_types
     automatic = flag("automatic")
     selection = selection_params
     return if performed?
     return invalid(NO_FORMATS) if book_types.empty?
 
-    queued = shown_preview { following.confirm(@subscription, book_types: book_types, automatic: automatic, **selection) }
+    queued = shown_preview(draft: true) { following.confirm(@subscription, book_types: book_types, automatic: automatic, **selection) }
     return if performed?
 
     notice = "Following #{@subscription.title}."
@@ -85,13 +82,11 @@ class WebPreview::FollowingController < WebPreview::APIController
   end
 
   def request_items
-    return refuse("following_changed", NOT_CONFIRMED) if @subscription.draft?
-
     book_types = permitted_book_types
     selection = selection_params
     return if performed?
 
-    queued = shown_preview do
+    queued = shown_preview(draft: false) do
       items = following.selected_items(@subscription, **selection)
       next invalid(NOTHING_SELECTED) if book_types.empty? || items.empty?
 
@@ -178,8 +173,9 @@ class WebPreview::FollowingController < WebPreview::APIController
     { ids: ids, select_all: select_all }
   end
 
-  def shown_preview
+  def shown_preview(draft:)
     @subscription.with_lock do
+      next refuse("following_changed", draft ? CHANGED : NOT_CONFIRMED) unless @subscription.draft? == draft
       next refuse("following_changed", CHANGED) unless body["generation"] == @subscription.sync_generation.to_s
 
       yield

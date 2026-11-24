@@ -192,6 +192,20 @@ class WebPreview::FollowingTest < ActionDispatch::IntegrationTest
     assert_equal "known", replacement.reload.state
   end
 
+  test "a preview whose account was disconnected after the page was shown is not confirmed" do
+    connection = create_hardcover_connection(@member, hardcover_user_id: 4242)
+    shelf = create_hardcover_subscription(@member, kind: "want_to_read", status: "draft")
+    item = create_hardcover_item(shelf, book_id: 9)
+    shown = read(web_preview_api_following_item_path(shelf)).dig("subscription", "generation")
+    Hardcover::ConnectionManager.disconnect!(connection)
+
+    write(web_preview_api_following_confirm_path(shelf), book_types: [ "ebook" ], automatic: true, item_ids: [ item.id.to_s ], generation: shown)
+
+    assert_response :conflict
+    assert_not shelf.reload.active?
+    assert_equal "known", item.reload.state
+  end
+
   test "a failed check is reported without the provider's own words" do
     subscription = create_hardcover_subscription(@member, kind: "list", target_id: 77)
     subscription.update!(last_error: "GraphQL error: synthetic-private-marker field users.email")

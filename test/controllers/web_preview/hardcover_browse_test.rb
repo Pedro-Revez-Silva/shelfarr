@@ -95,15 +95,17 @@ class WebPreview::HardcoverBrowseTest < ActionDispatch::IntegrationTest
     assert_equal [ [ "501", "Ada Writer", 3, [ "First" ] ] ], authors["authors"].map { |author| author.values_at("id", "name", "books", "top_titles") }
   end
 
-  test "a list search hit marked private is never shown or shared through the cache" do
+  test "a list search hit marked private is never shown, and list results are not shared between readers" do
     with_hardcover_memory_cache do
-      stub_hardcover_graphql("ShelfarrSearch" => { "search" => { "results" => { "hits" => [ PRIVATE_LIST, PUBLIC_LIST ].map { |document| { "document" => document } } } } })
+      only_flag = PRIVATE_LIST.except("privacy_setting_id").merge("id" => 79)
+      stub_hardcover_graphql("ShelfarrSearch" => { "search" => { "results" => { "hits" => [ PRIVATE_LIST, only_flag, PUBLIC_LIST ].map { |document| { "document" => document } } } } })
 
       first = browse(web_preview_api_find_lists_path(q: "picks"))
-      second = browse(web_preview_api_find_lists_path(q: "picks"), user: @member)
+      second = browse(web_preview_api_find_lists_path(q: "picks"))
 
       assert_equal [ "88" ], first["lists"].map { |list| list["id"] }
       assert_equal first["lists"], second["lists"]
+      assert_equal 2, hardcover_requests.size, "each reader's search asks Hardcover"
       assert_not_includes response.body, "secret shelf"
     end
   end
@@ -135,6 +137,21 @@ class WebPreview::HardcoverBrowseTest < ActionDispatch::IntegrationTest
 
     assert_response :success
     assert_equal [ [ "Good", "2021-04-06" ], [ "Odd date", nil ] ], body["items"].map { |item| item.values_at("title", "released") }
+  end
+
+  test "an author's catalogue keeps its books when one release date is malformed" do
+    stub_hardcover_graphql(
+      "ShelfarrAuthor" => { "authors" => [ { "id" => 501, "name" => "Ada Writer", "slug" => "ada-writer", "books_count" => 2 } ] },
+      "ShelfarrAuthorRecentContributions" => { "contributions" => [
+        hardcover_contribution_row(hardcover_book(id: 1, title: "Dated"), id: 1),
+        hardcover_contribution_row(hardcover_book(id: 2, title: "Odd date", release_date: "unknown"), id: 2)
+      ] }
+    )
+
+    body = browse(web_preview_api_find_author_path(501))
+
+    assert_response :success
+    assert_equal [ [ "Dated", "2021-04-06" ], [ "Odd date", nil ] ], body["items"].map { |item| item.values_at("title", "released") }
   end
 
   test "a page that is not a number is read as the first, and the last supported page offers no next one" do

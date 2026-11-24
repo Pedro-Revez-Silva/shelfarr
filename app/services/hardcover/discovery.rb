@@ -31,7 +31,6 @@ module Hardcover
       trending: 6.hours,
       releases: 6.hours,
       genre: 12.hours,
-      lists: 1.hour,
       list: 30.minutes,
       authors: 6.hours,
       author: 6.hours
@@ -71,11 +70,12 @@ module Hardcover
       def lists(credential:, query: nil, page: 1)
         page = page.to_i.clamp(1, MAX_PAGE)
         query = query.to_s.squish.first(100)
-        if query.present?
-          cached(:lists, "search", query.downcase, page) { without_private(API.search_lists(query, credential: credential, page: page, per_page: PER_PAGE)) }
+        result = if query.present?
+          API.search_lists(query, credential: credential, page: page, per_page: PER_PAGE)
         else
-          cached(:lists, "popular", page) { API.popular_lists(credential: credential, offset: (page - 1) * PER_PAGE, limit: PER_PAGE) }
+          API.popular_lists(credential: credential, offset: (page - 1) * PER_PAGE, limit: PER_PAGE)
         end
+        API::Page.new(entries: result.entries.reject { |list| list.public == false }, has_more: result.has_more)
       end
 
       def list(id, credential:, page: 1)
@@ -114,10 +114,6 @@ module Hardcover
       end
 
       private
-
-      def without_private(page)
-        API::Page.new(entries: page.entries.reject { |list| list.public == false }, has_more: page.has_more)
-      end
 
       # Only successful responses are cached; errors propagate to the caller.
       def cached(kind, *parts, &block)
