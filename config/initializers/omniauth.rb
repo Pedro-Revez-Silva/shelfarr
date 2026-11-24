@@ -4,6 +4,7 @@
 Rails.application.config.middleware.use OmniAuth::Builder do
   provider :openid_connect, {
     name: :oidc,
+    request_path: ->(env) { OidcLinkFlow.request_path?(env) },
     setup: ->(env) { OidcOmniauthSetup.call(env) }
   }
 end
@@ -13,6 +14,8 @@ OmniAuth.config.silence_get_warning = true
 
 OmniAuth.config.path_prefix = "/auth"
 
-OmniAuth.config.on_failure = Proc.new { |env|
-  OmniAuth::FailureEndpoint.new(env).redirect_to_failure
-}
+OmniAuth.config.before_request_phase = ->(env) { OidcLinkFlow.guard_request(env) }
+
+OmniAuth.config.before_callback_phase = ->(env) { OidcLinkFlow.route_callback(env) }
+
+OmniAuth.config.on_failure = ->(env) { OidcLinkFlow.failure_response(env) }

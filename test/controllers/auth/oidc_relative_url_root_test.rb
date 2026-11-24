@@ -29,8 +29,8 @@ class Auth::OidcRelativeUrlRootTest < ActionDispatch::IntegrationTest
     get "/books/session/new"
 
     assert_response :success
-    assert_select "form[action='/books/auth/oidc'][method='post']"
-    assert_select "form[action='/auth/oidc']", count: 0
+    assert_select "form[action='/books/auth/oidc?oidc_sign_in=1'][method='post']"
+    assert_select "form[action^='/auth/oidc']", count: 0
   end
 
   test "OIDC auto-redirect handoff posts to the mounted auth path" do
@@ -40,8 +40,8 @@ class Auth::OidcRelativeUrlRootTest < ActionDispatch::IntegrationTest
 
     assert_response :success
     assert_select "h1", /Redirecting to/
-    assert_select "form[action='/books/auth/oidc'][method='post']"
-    assert_select "form[action='/auth/oidc']", count: 0
+    assert_select "form[action='/books/auth/oidc?oidc_sign_in=1'][method='post']"
+    assert_select "form[action^='/auth/oidc']", count: 0
   end
 
   test "OIDC account-link handoff posts to the mounted auth path" do
@@ -50,8 +50,8 @@ class Auth::OidcRelativeUrlRootTest < ActionDispatch::IntegrationTest
     post "/books/profile/link_oidc"
 
     assert_response :success
-    assert_select "form[action='/books/auth/oidc'][method='post']"
-    assert_select "form[action='/auth/oidc']", count: 0
+    assert_select "form[action^='/books/auth/oidc/link?oidc_link='][method='post']"
+    assert_select "form[action^='/auth/oidc']", count: 0
   end
 
   test "OIDC callback succeeds under the relative url root" do

@@ -20,7 +20,7 @@
     <% end %>
   <% else %>
     <% if SettingsService.oidc_configured? %>
-      <%= button_to oidc_auth_path, method: :post, class: "button button--primary button--large entry-sso", form: { class: "entry-sso-form" } do %>
+      <%= button_to oidc_sign_in_path, method: :post, class: "button button--primary button--large entry-sso", form: { class: "entry-sso-form" } do %>
         Sign in with <%= provider_name %>
       <% end %>
       <p class="entry-divider"><span>or use your password</span></p>

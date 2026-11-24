@@ -2,9 +2,11 @@
 
 require "test_helper"
 require_relative "../test_helpers/web_preview_test_helper"
+require_relative "../test_helpers/oidc_provider_test_helper"
 
 class OfflineContinuityTest < ActionDispatch::IntegrationTest
   include WebPreviewTestHelper
+  include OidcProviderTestHelper
 
   PASSWORD = "Password123!"
   NAME = OfflineContinuity.cookie_name("/preview")
@@ -138,15 +140,18 @@ class OfflineContinuityTest < ActionDispatch::IntegrationTest
     signed_in = issued_marker
 
     users(:one).update!(oidc_provider: nil, oidc_uid: nil)
+    configure_oidc_provider
     post link_oidc_profile_path
     assert_response :success
     assert_empty continuity_cookies
-    OmniAuth.config.mock_auth[:oidc] = OmniAuth::AuthHash.new(provider: "oidc", uid: "linked-uid", info: { email: "linked@example.test", name: "Linked" })
-    get "/auth/oidc/callback"
+    authorization = leave_for_provider(css_select("form[method=post]").map { |form| form["action"] }.find { |path| path.start_with?("/auth/oidc/link?") })
+    assert_empty continuity_cookies
+    provider_answers(authorization, "linked-uid")
     assert_redirected_to profile_path
     assert_equal "linked-uid", users(:one).reload.oidc_uid
     assert_empty continuity_cookies
 
+    OmniAuth.config.test_mode = true
     provider_answers_for(users(:two), "two-uid")
     get "/auth/oidc/callback"
     assert_redirected_to root_path

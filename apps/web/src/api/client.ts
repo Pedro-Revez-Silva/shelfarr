@@ -21,7 +21,7 @@ import { serverOverviewSchema, type ServerOverview } from "../contract";
 import { bookEnvelopeSchema, bookRequestOutcomeSchema, catalogueSchema, requestActionSchema, type Book, type BookAddress, type BookFormat, type BookRequestOutcome, type CatalogueAnswer, type CatalogueKind, type ContentKind } from "../contract";
 import { bookCollectionEnvelopeSchema, collectionRequestOutcomeSchema, type BookCollection, type CollectionRequestOutcome } from "../contract";
 import { metadataConflictSchema, metadataRejectionSchema, metadataSettingsSchema, type MetadataChange, type MetadataRejection, type MetadataSettings } from "../contract";
-import { accountEnvelopeSchema, accountRejectionSchema, type AccountEnvelope, type AccountRejection, type PasswordChange, type Profile } from "../contract";
+import { accountEnvelopeSchema, accountRejectionSchema, singleSignOnLinkSchema, singleSignOnOutcomeSchema, type AccountEnvelope, type SingleSignOnOutcome, type AccountRejection, type PasswordChange, type Profile } from "../contract";
 import { backupCodesSchema, createdTokenSchema, twoFactorSetupSchema, type CreatedToken, type RequestActionAnswer, type TwoFactorSetup } from "../contract";
 import { connectDecisionSchema, connectInspectSchema, type ConnectDecision, type ConnectInspect } from "../contract";
 import { notificationChangeSchema, notificationListSchema, type NotificationChange, type NotificationList } from "../contract";
@@ -119,6 +119,8 @@ const FAILURE_BY_CODE: Record<string, FailureKind> = {
   two_factor_disabled: "conflict",
   two_factor_not_started: "conflict",
   oidc_not_linked: "conflict",
+  oidc_linked: "conflict",
+  oidc_unavailable: "conflict",
   uploads_disabled: "conflict",
   upload_closed: "conflict",
   upload_rejected: "invalid",
@@ -411,6 +413,16 @@ export class ApiClient {
 
   revokeApiToken(id: string, signal?: AbortSignal): Promise<Profile> {
     return this.profileAction(`/account/api_tokens/${encodeURIComponent(id)}/revoke`, {}, signal);
+  }
+
+  async startSingleSignOnLink(signal?: AbortSignal): Promise<string> {
+    const answer = await this.request({ path: "/account/oidc/link", schema: singleSignOnLinkSchema, method: "POST", body: {}, signal, account: (value) => value.account });
+    return answer.link.page;
+  }
+
+  async singleSignOnOutcome(signal?: AbortSignal): Promise<SingleSignOnOutcome> {
+    const answer = await this.request({ path: "/account/oidc/outcome", schema: singleSignOnOutcomeSchema, signal, account: (value) => value.account });
+    return answer.outcome;
   }
 
   unlinkSingleSignOn(currentPassword: string, signal?: AbortSignal): Promise<Profile> {

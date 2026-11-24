@@ -2,6 +2,9 @@
 
 class ProfilesController < ApplicationController
   def show
+    origins = WebPreview::Access.current.allows?(Current.user) ? %w[classic] : OidcLinkAttempt::ORIGINS
+    link_outcome = OidcLinkFlow.take_outcome(Current.session, SettingsService.get(:oidc_provider_name, default: "SSO"), origins: origins)
+    flash.now[link_outcome[:tone] == "success" ? :notice : :alert] = link_outcome[:message] if link_outcome
     @user = Current.user
     @api_tokens = @user.api_tokens.order(created_at: :desc)
     @stats = {
@@ -57,7 +60,7 @@ class ProfilesController < ApplicationController
       return
     end
 
-    session[:pending_oidc_link_user_id] = @user.id
+    @link_attempt = OidcLinkFlow.new(session).start(user: @user, login: Current.session, warm: false)
     render :link_oidc_redirect
   end
 
@@ -74,8 +77,7 @@ class ProfilesController < ApplicationController
       return
     end
 
-    @user.unlink_oidc_identity!
-    session.delete(:pending_oidc_link_user_id)
+    OidcLinkFlow.new(session).unlink!(@user)
 
     ActivityTracker.track("user.oidc_unlinked", user: @user)
     redirect_to profile_path, notice: "OIDC sign-in has been removed from your account."

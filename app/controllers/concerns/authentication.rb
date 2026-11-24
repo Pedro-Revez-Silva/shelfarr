@@ -77,6 +77,7 @@ module Authentication
           # If using HTTPS via reverse proxy, the proxy handles secure transport
         }
         rotate_offline_continuity
+        OidcLinkFlow.rotate_sign_in_epoch(request.env)
       end
     end
 
@@ -84,5 +85,6 @@ module Authentication
       Current.session.destroy
       cookies.delete(:session_id)
       rotate_offline_continuity
+      OidcLinkFlow.rotate_sign_in_epoch(request.env)
     end
 end

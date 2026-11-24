@@ -5,15 +5,14 @@ module Auth
     allow_unauthenticated_access only: %i[oidc failure]
 
     def oidc
+      attempt = request.env[OidcLinkFlow::ATTEMPT_ENV]
+      return complete_oidc_link(attempt) if attempt
+      return refuse_pre_release_link if link_attempts.legacy_return?(request.env)
+
       auth_hash = request.env["omniauth.auth"]
 
       unless auth_hash
         redirect_to oidc_failure_redirect_path, alert: "Authentication failed: No data received from provider"
-        return
-      end
-
-      if oidc_link_in_progress?
-        complete_oidc_link(auth_hash)
         return
       end
 
@@ -38,8 +37,21 @@ module Auth
 
     private
 
-    def oidc_link_in_progress?
-      session[:pending_oidc_link_user_id].present?
+    def link_attempts
+      @link_attempts ||= OidcLinkFlow.new(session)
+    end
+
+    def complete_oidc_link(attempt)
+      result = link_attempts.complete(attempt, request.env["omniauth.auth"]) { resume_session }
+      ActivityTracker.track("user.oidc_linked", user: Current.user) if result.outcome == :linked
+      log_security_event(result.outcome == :linked ? "oidc_link.success" : "oidc_link.#{result.outcome}", Current.user)
+      redirect_to oidc_link_result_path(OidcLinkFlow.result_query(attempt, result.receipt)), status: :see_other
+    end
+
+    def refuse_pre_release_link
+      log_security_event("oidc_link.refused_pre_release", resume_session&.user)
+      message = format(OidcLinkFlow::REFUSALS.fetch("expired"), provider: SettingsService.get(:oidc_provider_name, default: "SSO"))
+      redirect_to(Current.user ? profile_path : oidc_failure_redirect_path, alert: message)
     end
 
     def complete_oidc_login(user, auth_hash)
@@ -60,27 +72,6 @@ module Auth
       redirect_to after_authentication_url, notice: "Signed in via #{provider_name}"
     end
 
-    def complete_oidc_link(auth_hash)
-      user = User.active.find_by(id: session.delete(:pending_oidc_link_user_id))
-
-      unless user
-        redirect_to oidc_failure_redirect_path, alert: "OIDC link session expired. Sign in locally and try again."
-        return
-      end
-
-      user.link_oidc_identity!(provider: auth_hash["provider"], uid: auth_hash["uid"])
-
-      ActivityTracker.track("user.oidc_linked", user: user)
-      log_security_event("oidc_link.success", user)
-
-      provider_name = SettingsService.get(:oidc_provider_name, default: "SSO")
-      redirect_to profile_path, notice: "#{provider_name} is now linked to your account."
-    rescue User::OidcIdentityAlreadyLinkedError
-      redirect_to profile_path, alert: "That OIDC account is already linked to another Shelfarr user."
-    rescue User::OidcIdentityConflictError
-      redirect_to profile_path, alert: "This Shelfarr account is already linked to a different OIDC identity."
-    end
-
     def handle_oidc_failure(message)
       redirect_to oidc_failure_redirect_path, alert: message
     end
@@ -99,11 +90,6 @@ module Auth
     end
 
     def oidc_failure_redirect_path
-      if oidc_link_in_progress?
-        session.delete(:pending_oidc_link_user_id)
-        return profile_path
-      end
-
       SettingsService.oidc_auto_redirect? ? new_session_path(local: 1) : new_session_path
     end
   end
