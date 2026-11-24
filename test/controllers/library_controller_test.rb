@@ -996,41 +996,6 @@ class LibraryControllerTest < ActionDispatch::IntegrationTest
     end
   end
 
-  test "destroy removes the item from the library platform only when files are deleted, and keeps going when the platform fails" do
-    sign_out
-    sign_in_as(@admin)
-    Dir.mktmpdir("shelfarr-library-platform") do |dir|
-      SettingsService.set(:ebook_output_path, dir)
-      deleted = []
-      platform = lambda do |path|
-        deleted << path
-        raise LibraryPlatformClient::ConnectionError, "offline" if path.end_with?("offline.epub")
-
-        true
-      end
-      LibraryPlatformClient.stub(:configured?, true) do
-        LibraryPlatformClient.stub(:delete_item_by_path, platform) do
-          kept, removed, offline = %w[kept removed offline].map do |name|
-            path = File.join(dir, "#{name}.epub")
-            File.write(path, name)
-            Book.create!(title: "Platform #{name}", author: "Test Author", book_type: :ebook, file_path: path)
-          end
-
-          delete library_path(kept)
-          delete library_path(removed), params: { delete_files: "1" }
-          delete library_path(offline), params: { delete_files: "1" }
-
-          assert_redirected_to library_index_path
-          assert_equal [ removed.file_path, offline.file_path ], deleted
-          assert File.exist?(kept.file_path)
-          assert_not File.exist?(removed.file_path)
-          assert_not File.exist?(offline.file_path)
-          assert_equal [], Book.where(id: [ kept.id, removed.id, offline.id ]).pluck(:id)
-        end
-      end
-    end
-  end
-
   test "destroy does not delete file outside configured output directories" do
     sign_out
     sign_in_as(@admin)

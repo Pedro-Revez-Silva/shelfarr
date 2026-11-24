@@ -83,28 +83,12 @@ const workIdentifier = z.string().regex(/^(?:hardcover|google_books|openlibrary|
 export const bookAddressSchema = z.object({ source: z.enum(workSources), id: workSourceId });
 export type BookAddress = z.infer<typeof bookAddressSchema>;
 
-export const libraryManagementSchema = z.object({
-  revision: z.string().regex(/^[0-9a-f]{32}$/),
-  file_location: z.string().min(1),
-  attention: z.object({ issue: z.string().min(1), retryable: z.boolean() }).nullable(),
-  removal: z.object({ requests: z.number().int().nonnegative(), library_platform: z.string().min(1).nullable() }),
-});
-export type LibraryManagement = z.infer<typeof libraryManagementSchema>;
-
 export const publicationDetailSchema = publicationSummarySchema.extend({
   description: z.string(),
   files: z.array(publicationFileSchema),
   book_page: bookAddressSchema.nullable().optional(),
-  management: libraryManagementSchema.optional().catch(undefined),
 });
 export type PublicationDetail = z.infer<typeof publicationDetailSchema>;
-
-export const libraryRetryOutcomes = ["queued", "recovery_pending", "active", "superseded"] as const;
-export const libraryRetrySchema = z.object({ account: identifier, retry: z.object({ outcome: z.enum(libraryRetryOutcomes), message: z.string().min(1) }) });
-export type LibraryRetryAnswer = z.infer<typeof libraryRetrySchema>;
-
-export const libraryRemovalSchema = z.object({ account: identifier, removed: z.object({ id: identifier, files_deleted: z.boolean() }) });
-export type LibraryRemovalAnswer = z.infer<typeof libraryRemovalSchema>;
 
 export const librarySchema = z.object({
   account: identifier,

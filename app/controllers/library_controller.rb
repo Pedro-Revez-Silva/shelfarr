@@ -470,7 +470,8 @@ class LibraryController < ApplicationController
 
     @book = Book.find(params[:id])
     delete_files = params[:delete_files] == "1"
-    LibraryRemoval.call(@book, delete_files: delete_files, user: Current.user)
+    @book.remove_from_library_as_admin!(delete_files: delete_files, user: Current.user)
+    delete_from_library_platform(@book) if delete_files
     redirect_to library_index_path, notice: "\"#{@book.title}\" has been removed from the library"
   rescue SafeLibraryDeletionService::Error
     redirect_to library_path(@book),
@@ -596,5 +597,25 @@ class LibraryController < ApplicationController
 
   def record_not_found
     head :not_found
+  end
+
+  def delete_from_library_platform(book)
+    return unless LibraryPlatformClient.configured?
+    return unless book.file_path.present?
+
+    if LibraryPlatformClient.delete_item_by_path(book.file_path)
+      Rails.logger.info(
+        "[LibraryController] Deleted book ##{book.id} from #{LibraryPlatformClient.display_name}"
+      )
+    else
+      Rails.logger.warn(
+        "[LibraryController] Book ##{book.id} was not found in #{LibraryPlatformClient.display_name}"
+      )
+    end
+  rescue LibraryPlatformClient::Error => e
+    Rails.logger.error(
+      "[LibraryController] Failed to delete book ##{book.id} from " \
+        "#{LibraryPlatformClient.display_name}: #{e.class}"
+    )
   end
 end

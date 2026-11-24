@@ -353,7 +353,7 @@ class Book < ApplicationRecord
   # Stops client jobs and recoverable direct downloads before the row is removed.
   # Library files are deleted only after that cleanup succeeds, and only inside
   # a managed library root.
-  def remove_from_library_as_admin!(delete_files:, user:, &admission)
+  def remove_from_library_as_admin!(delete_files:, user:)
     message = library_admin_removal_blocked_message
     raise Request::CancellationBlockedError, message if message
 
@@ -364,8 +364,6 @@ class Book < ApplicationRecord
     reload
     message = library_admin_removal_blocked_message(after_neutralize: true)
     raise Request::CancellationBlockedError, message if message
-
-    admission&.call(self)
 
     SafeLibraryDeletionService.new(self).delete! if delete_files && file_path.present?
 

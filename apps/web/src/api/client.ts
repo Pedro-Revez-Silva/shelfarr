@@ -3,16 +3,12 @@ import {
   continueSchema,
   errorEnvelopeSchema,
   librarySchema,
-  libraryRemovalSchema,
-  libraryRetrySchema,
   publicationEnvelopeSchema,
   sessionSchema,
   type Boot,
   type ContinueShelf,
   type LibraryFilters,
   type LibraryPage,
-  type LibraryRemovalAnswer,
-  type LibraryRetryAnswer,
   type PublicationDetail,
   type ReadingStatus,
   type Session,
@@ -43,7 +39,6 @@ import { ApiError, type FailureKind } from "./errors";
 export const ACCOUNT_HEADER = "X-Shelfarr-Account";
 
 export type ManualLink = { kind: "magnet" | "nzb"; url: string; replace_library_file: boolean };
-export type LibraryRemoval = { expected_revision: string; delete_files: boolean };
 export type RequestWithdrawal = { expected_revision: string; remove_client_jobs: boolean };
 export type RequestCopyChoice = { result_id: string } | { result_id: string; expected_revision: string; replace_library_file: boolean };
 
@@ -114,7 +109,6 @@ const FAILURE_BY_CODE: Record<string, FailureKind> = {
   collection_unavailable: "busy",
   cannot_retry: "conflict",
   cannot_remove: "conflict",
-  library_changed: "conflict",
   request_changed: "conflict",
   manual_rejected: "invalid",
   invalid_code: "invalid",
@@ -192,14 +186,6 @@ export class ApiClient {
       account: (value) => value.account,
     });
     return envelope.publication;
-  }
-
-  retryPostProcessing(id: string, signal?: AbortSignal): Promise<LibraryRetryAnswer> {
-    return this.request({ path: `/library/${encodeURIComponent(id)}/retry_post_processing`, schema: libraryRetrySchema, method: "POST", body: {}, signal, account: (value) => value.account });
-  }
-
-  removeFromLibrary(id: string, removal: LibraryRemoval, signal?: AbortSignal): Promise<LibraryRemovalAnswer> {
-    return this.request({ path: `/library/${encodeURIComponent(id)}/remove`, schema: libraryRemovalSchema, method: "POST", body: removal, signal, account: (value) => value.account });
   }
 
   async reader(id: string, signal?: AbortSignal): Promise<ReaderPublication> {
