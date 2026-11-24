@@ -6,7 +6,7 @@ import {
   useQueryClient,
   type InfiniteData,
 } from "@tanstack/react-query";
-import type { AccountAnswer, BookLocation, MetadataAnswer, RequestChoice } from "./api/client";
+import type { AccountAnswer, BookLocation, LibraryRemoval, MetadataAnswer, RequestChoice } from "./api/client";
 import { ApiError, failureKind, isApiError, unconfirmed } from "./api/errors";
 import type { Acquisition, Book, CatalogueKind, LibraryFilters, MetadataChange, MetadataSettings, LibraryPage, Profile, PublicationDetail, ReadingStatus, RequestFilters, RequestSummary, Session } from "./contract";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -67,6 +67,32 @@ export function useReadingStatus(id: string) {
       void client.invalidateQueries({ queryKey: keys.continueAll });
     },
   });
+}
+
+function useLibraryChange<V, T>(id: string, send: (variables: V) => Promise<T>, refetchPublication: (outcome: "success" | "error") => boolean) {
+  const { keys, guard } = useServices();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: send,
+    onSettled: async (_answer, error) => {
+      if (!guard.isActive()) return;
+      for (const queryKey of [keys.libraryAll, keys.continueAll, keys.requestsAll, keys.requestAll, keys.catalogueAll, keys.serverOverview, [...keys.root, "book"]]) {
+        void client.invalidateQueries({ queryKey });
+      }
+      const refetchType = refetchPublication(error ? "error" : "success") ? "active" : "none";
+      await client.invalidateQueries({ queryKey: keys.publication(id), refetchType }).catch(() => undefined);
+    },
+  });
+}
+
+export function useRetryPostProcessing(id: string) {
+  const { api } = useServices();
+  return useLibraryChange(id, () => api.retryPostProcessing(id), () => true);
+}
+
+export function useRemoveFromLibrary(id: string) {
+  const { api } = useServices();
+  return useLibraryChange(id, (removal: LibraryRemoval) => api.removeFromLibrary(id, removal), (outcome) => outcome === "error");
 }
 
 export function useDiscover(query: string | null) {

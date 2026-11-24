@@ -82,6 +82,17 @@ class LibraryPlatformClient
       "#{base_url.to_s.chomp("/")}/#{path_segment}/#{external_id}"
     end
 
+    def base_url_for(platform)
+      case platform.to_s
+      when "bookorbit"
+        SettingsService.get(:bookorbit_url)
+      when "grimmory"
+        SettingsService.get(:grimmory_url)
+      else
+        SettingsService.get(:audiobookshelf_url)
+      end
+    end
+
     private
 
     def client_for(platform)
@@ -92,17 +103,6 @@ class LibraryPlatformClient
         GrimmoryClient
       else
         AudiobookshelfClient
-      end
-    end
-
-    def base_url_for(platform)
-      case platform.to_s
-      when "bookorbit"
-        SettingsService.get(:bookorbit_url)
-      when "grimmory"
-        SettingsService.get(:grimmory_url)
-      else
-        SettingsService.get(:audiobookshelf_url)
       end
     end
 

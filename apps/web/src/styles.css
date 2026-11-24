@@ -3181,3 +3181,27 @@ thead th {
     grid-column: 4;
   }
 }
+.file-management {
+  display: grid;
+  gap: 24px;
+  margin-top: 24px;
+}
+.file-management h3 {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+.file-management p {
+  margin: 0 0 12px;
+}
+.file-path {
+  display: block;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--sunken);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.file-removal .withdraw-confirm {
+  margin-top: 4px;
+}
