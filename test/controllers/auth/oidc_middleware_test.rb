@@ -83,6 +83,8 @@ class Auth::OidcMiddlewareTest < ActionDispatch::IntegrationTest
       assert_response :see_other
       assert_equal "http://www.example.com/books/preview/account/security#single-sign-on", response.location
       assert_equal "warm-linked-user", member.reload.oidc_uid
+      get "/books/preview/api/v1/account/oidc/outcome", headers: account_headers(member)
+      assert_equal "SSO is now linked to your account.", response.parsed_body.dig("outcome", "message")
 
       member.update!(oidc_provider: nil, oidc_uid: nil)
       assert_no_difference([ "User.count", "Session.count" ]) do
@@ -91,7 +93,7 @@ class Auth::OidcMiddlewareTest < ActionDispatch::IntegrationTest
       end
       assert_equal "http://www.example.com/books/preview/account/security#single-sign-on", response.location
       get "/books/preview/api/v1/account/oidc/outcome", headers: account_headers(member)
-      assert_equal "That SSO link has expired or was already used. Nothing was changed; start linking again.", response.parsed_body.dig("outcome", "message")
+      assert_nil response.parsed_body.fetch("outcome")
       assert_nil member.reload.oidc_uid
     end
   end

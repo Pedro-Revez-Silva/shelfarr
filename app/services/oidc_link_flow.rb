@@ -6,7 +6,8 @@ class OidcLinkFlow
   RESULT_PARAM = "oidc_link_result"
   LINK_PATH = "/auth/oidc/link"
   SIGN_IN_PATH = "/auth/oidc"
-  SIGN_IN_HINT_KEY = "oidc_sign_in_state"
+  SIGN_IN_COOKIE = "_shelfarr_oidc_sign_in"
+  SIGN_IN_ENV = "shelfarr.oidc_sign_in"
   LEGACY_KEY = "pending_oidc_link_user_id"
   LEGACY_REFUSAL = 0
   ATTEMPT_ENV = "shelfarr.oidc_link_attempt"
@@ -39,6 +40,11 @@ class OidcLinkFlow
     request.path.downcase.delete_suffix("/").casecmp("#{request.script_name}#{path}").zero?
   end
 
+  def self.sign_in_cookie_options(env)
+    request = ActionDispatch::Request.new(env)
+    { path: "#{request.script_name}#{OmniAuth.config.path_prefix}", httponly: true, same_site: :lax, secure: request.ssl? }
+  end
+
   def self.keep_session_unwritten(env)
     ActionDispatch::Request.new(env).session_options[:skip] = true
   end
@@ -64,25 +70,39 @@ class OidcLinkFlow
     attempt = env[ATTEMPT_ENV]
     if attempt
       raise StaleRequest, STALE_LINK unless attempt.leave_for_provider!(state: state, nonce: session["omniauth.nonce"])
-    elsif session.key?(LEGACY_KEY)
-      session[LEGACY_KEY] = LEGACY_REFUSAL
-      session[SIGN_IN_HINT_KEY] = OidcLinkAttempt.digest(state)
+    else
+      session[LEGACY_KEY] = LEGACY_REFUSAL if session.key?(LEGACY_KEY)
+      pending = { "state" => OidcLinkAttempt.digest(state), "nonce" => session["omniauth.nonce"] }
+      ActionDispatch::Request.new(env).cookie_jar.encrypted[SIGN_IN_COOKIE] = { value: pending, **sign_in_cookie_options(env) }
     end
     state
   end
 
   def self.route_callback(env)
     session = env["rack.session"]
-    query = Rack::Request.new(env).GET
+    request = Rack::Request.new(env)
+    query = request.GET
     returned = query["state"]
     attempt = OidcLinkAttempt.by_state(returned)
     if attempt || query.key?(PARAM)
       keep_session_unwritten(env)
-      raise StaleRequest, STALE_RETURN if attempt.nil? || query.key?("nonce")
+      raise StaleRequest, STALE_RETURN if attempt.nil? || !request.get? || request.params.key?("nonce")
 
       session["omniauth.state"] = returned
       session["omniauth.nonce"] = attempt.nonce
       env[ATTEMPT_ENV] = attempt
+      return
+    end
+
+    jar = ActionDispatch::Request.new(env).cookie_jar
+    pending = jar.encrypted[SIGN_IN_COOKIE]
+    if pending.is_a?(Hash)
+      jar.delete(SIGN_IN_COOKIE, **sign_in_cookie_options(env).slice(:path))
+      raise StaleRequest, STALE_RETURN unless returned.is_a?(String) && ActiveSupport::SecurityUtils.secure_compare(pending["state"].to_s, OidcLinkAttempt.digest(returned))
+
+      session["omniauth.state"] = returned
+      session["omniauth.nonce"] = pending["nonce"]
+      env[SIGN_IN_ENV] = true
       return
     end
 
@@ -116,8 +136,8 @@ class OidcLinkFlow
     (state && attempt.conclude!(to: "failed", reason: reason)) || attempt.mark_stale!
   end
 
-  def self.take_outcome(login, provider)
-    attempt = OidcLinkAttempt.take_outcome(login)
+  def self.take_outcome(login, provider, origins:)
+    attempt = OidcLinkAttempt.take_outcome(login, origins: origins)
     return unless attempt
 
     tone, message = message_for(attempt, provider)
@@ -144,22 +164,15 @@ class OidcLinkFlow
   def complete(attempt, auth_hash)
     login = yield
     refusal = judge(attempt, login)
-    refusal ||= "no_identity" unless auth_hash
+    refusal ||= "no_identity" if auth_hash.nil? || auth_hash.dig("credentials", "id_token").blank?
     return Result.new(outcome: :refused, receipt: attempt.conclude!(to: "refused", reason: refusal) || attempt.mark_stale!) if refusal
 
     completion = attempt.claim_and_link!(login.user, provider: auth_hash["provider"], uid: auth_hash["uid"])
     Result.new(outcome: completion.outcome, receipt: completion.receipt || attempt.mark_stale!)
   end
 
-  def legacy_return?(state)
-    return false unless @session.key?(LEGACY_KEY)
-
-    hint = @session[SIGN_IN_HINT_KEY]
-    if state.is_a?(String) && hint.is_a?(String) && ActiveSupport::SecurityUtils.secure_compare(hint, OidcLinkAttempt.digest(state))
-      @session.delete(SIGN_IN_HINT_KEY)
-      return false
-    end
-    true
+  def legacy_return?(env)
+    @session.key?(LEGACY_KEY) && !env[SIGN_IN_ENV]
   end
 
   def unlink!(user)

@@ -52,8 +52,11 @@ class OidcLinkAttemptTest < ActiveSupport::TestCase
     assert_nil @member.reload.oidc_uid
     assert_equal [ "failed", "access_denied" ], OidcLinkAttempt.take_receipt(receipt).values_at(:status, :reason)
     assert_nil OidcLinkAttempt.take_receipt(receipt)
-    stale = attempt.mark_stale!
-    assert_equal OidcLinkAttempt::STALE, OidcLinkAttempt.take_receipt(stale).reason
+    assert_nil attempt.mark_stale!, "a finished attempt keeps its own result"
+    replaced = OidcLinkAttempt.by_token(OidcLinkAttempt.start!(user: @member, login: @login, warm: true))
+    OidcLinkAttempt.start!(user: @member, login: @login, warm: true)
+    stale = replaced.reload.mark_stale!
+    assert_equal [ "void", OidcLinkAttempt::STALE ], OidcLinkAttempt.take_receipt(stale).values_at(:status, :reason)
   end
 
   test "a claim links once, and a second claim of the same attempt is refused" do

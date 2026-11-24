@@ -15,11 +15,11 @@ module Auth
     end
 
     def result
-      request.session_options[:skip] = true
       attempt = OidcLinkAttempt.take_receipt(params[OidcLinkFlow::RESULT_PARAM])
       login = resume_session
-      return redirect_to(sign_in_path) unless login
+      return redirect_to(sign_in_path, alert: signed_out_message(attempt)) unless login
 
+      request.session_options[:skip] = true
       attempt.announce_to!(login) if attempt && (!attempt.linked? || attempt.started_by?(login))
       if attempt.nil? ? warm_entry_page? : attempt.warm? && WebPreview::Access.current.allows?(Current.user)
         redirect_to web_preview_account_section_path(section: "security", anchor: "single-sign-on"), status: :see_other
@@ -49,6 +49,10 @@ module Auth
       return profile_path unless warm_entry_page?
 
       web_preview_account_section_path(section: "security", anchor: "single-sign-on")
+    end
+
+    def signed_out_message(attempt)
+      OidcLinkFlow.message_for(attempt, SettingsService.get(:oidc_provider_name, default: "SSO")).last if attempt && !attempt.linked?
     end
 
     def sign_in_path

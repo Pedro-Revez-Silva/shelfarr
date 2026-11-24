@@ -178,7 +178,7 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
     assert_nobody_signed_in_or_created { provider_answers(authorization, "brand-new-uid") }
 
     assert_redirected_to new_session_path(local: 1)
-    assert_not session_cookie_written?
+    assert_equal "Pocket ID was not linked because you are no longer signed in. Sign in and start linking again.", flash[:alert]
     assert_nil @member.reload.oidc_uid
   end
 
@@ -304,9 +304,10 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
     assert_nobody_signed_in_or_created { provider_answers(first, "first-uid") }
     assert_returned_to_warm_account
     assert_equal "first-uid", @member.reload.oidc_uid
+    assert_equal "Pocket ID is now linked to your account.", warm_outcome(@member).fetch("message")
     assert_nobody_signed_in_or_created { provider_answers(first, "first-uid") }
     assert_returned_to_warm_account
-    assert_match(/expired or was already used/, warm_outcome(@member).fetch("message"))
+    assert_nil warm_outcome(@member), "a repeated return adds no result of its own"
     @member.update!(oidc_provider: nil, oidc_uid: nil)
 
     start_warm_link(@member)
@@ -336,6 +337,7 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
     end
     assert_returned_to_warm_account
     assert_equal "member-uid", @member.reload.oidc_uid
+    assert_equal "Pocket ID is now linked to your account.", warm_outcome(@member).fetch("message")
 
     post web_preview_api_account_oidc_unlink_path, params: { current_password: PASSWORD }, headers: account_headers(@member), as: :json
     assert_response :success
@@ -343,7 +345,7 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
     assert_nobody_signed_in_or_created { provider_answers(authorization, "second-uid") }
 
     assert_returned_to_warm_account
-    assert_match(/expired or was already used/, warm_outcome(@member).fetch("message"))
+    assert_nil warm_outcome(@member)
     assert_nil @member.reload.oidc_uid
     assert_equal "linked", OidcLinkAttempt.sole.status
   end
@@ -353,6 +355,7 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
     @member.update!(oidc_provider: "oidc", oidc_uid: "member-uid")
     sign_in_as(@member)
     pre_upgrade = leave_for_provider(SIGN_IN)
+    cookies.delete(OidcLinkFlow::SIGN_IN_COOKIE)
     change_cookie_session { |data| data["pending_oidc_link_user_id"] = @member.id }
 
     assert_nobody_signed_in_or_created { provider_answers(pre_upgrade, "brand-new-uid") }
@@ -504,6 +507,61 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
     assert_equal "member-uid", @member.reload.oidc_uid
   end
 
+  test "an ordinary sign-in in progress survives a page response that puts back an older session cookie" do
+    @other.update!(oidc_provider: "oidc", oidc_uid: "other-uid")
+    sign_in_as(@member)
+    provider_answers(leave_from_warm_account(@member), "member-uid")
+    leave_for_provider(SIGN_IN)
+    older_session = cookie_snapshot.fetch("_shelfarr_session")
+    sign_in = leave_for_provider(SIGN_IN)
+
+    cookies["_shelfarr_session"] = older_session
+    [ profile_path, WARM_RETURN.delete_suffix("#single-sign-on") ].each do |page|
+      get page
+      assert_response :success
+    end
+
+    assert_difference("Session.count", 1) { provider_answers(sign_in, "other-uid") }
+    assert_redirected_to root_path
+    assert_equal @other.id, Session.order(:id).last.user_id
+  end
+
+  test "a link return must come as a plain GET with a signed ID token, and never names its own nonce" do
+    sign_in_as(@member)
+    authorization = leave_from_warm_account(@member)
+    elsewhere = authorization.merge("nonce" => "nonce-of-another-authorization")
+    provider_answers(elsewhere, "member-uid", follow: false)
+    assert_nobody_signed_in_or_created do
+      post "/auth/oidc/callback?#{{ code: "code-member-uid", state: authorization.fetch("state") }.to_query}", params: { nonce: elsewhere.fetch("nonce") }
+      follow_redirect!
+    end
+    assert_nil @member.reload.oidc_uid
+
+    authorization = leave_from_warm_account(@member)
+    stub_request(:post, "#{OidcProviderTestHelper::ISSUER}/token").to_return(headers: { "Content-Type" => "application/json" }, body: { access_token: "access-member-uid", token_type: "Bearer" }.to_json)
+    stub_request(:get, "#{OidcProviderTestHelper::ISSUER}/userinfo").to_return(headers: { "Content-Type" => "application/json" }, body: { sub: "member-uid", email: "member-uid@example.test" }.to_json)
+    assert_nobody_signed_in_or_created do
+      get "/auth/oidc/callback", params: { code: "code-member-uid", state: authorization.fetch("state") }
+      follow_link_result
+    end
+    assert_returned_to_warm_account
+    assert_equal "Pocket ID did not send an identity. Nothing was changed.", warm_outcome(@member).fetch("message")
+    assert_nil @member.reload.oidc_uid
+  end
+
+  test "a warm result is read only by warm Account, and only while it is recent" do
+    sign_in_as(@member)
+    provider_cancels(leave_from_warm_account(@member))
+    get profile_path
+    assert_nil flash[:alert]
+    assert_equal "Linking Pocket ID was cancelled. Nothing was changed.", warm_outcome(@member).fetch("message")
+
+    provider_cancels(leave_from_warm_account(@member))
+    travel OidcLinkAttempt::OUTCOME_TTL + 1.second do
+      assert_nil warm_outcome(@member)
+    end
+  end
+
   test "a duplicate return cannot replace the cancellation its first redirect will show" do
     sign_in_as(@member)
     authorization = leave_from_warm_account(@member)
@@ -528,7 +586,8 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
     assert_equal "Pocket ID did not link your account (busy). Nothing was changed.", warm_outcome(@member).fetch("message")
     assert_nobody_signed_in_or_created { provider_answers(authorization, "brand-new-uid") }
     assert_returned_to_warm_account
-    assert_match(/expired or was already used/, warm_outcome(@member).fetch("message"))
+    assert_nil warm_outcome(@member)
+    assert_equal "failed", OidcLinkAttempt.order(:id).last.status
     assert_nil @member.reload.oidc_uid
 
     authorization = leave_from_warm_account(@member)

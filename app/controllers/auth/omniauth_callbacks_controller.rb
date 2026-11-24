@@ -7,7 +7,7 @@ module Auth
     def oidc
       attempt = request.env[OidcLinkFlow::ATTEMPT_ENV]
       return complete_oidc_link(attempt) if attempt
-      return refuse_pre_release_link if link_attempts.legacy_return?(params[:state])
+      return refuse_pre_release_link if link_attempts.legacy_return?(request.env)
 
       auth_hash = request.env["omniauth.auth"]
 

@@ -73,7 +73,7 @@ class WebPreview::AccountSecurityController < WebPreview::APIController
 
   def oidc_outcome
     request.session_options[:skip] = true
-    render json: { account: web_preview_account_id, outcome: OidcLinkFlow.take_outcome(Current.session, SettingsService.get(:oidc_provider_name, default: "SSO")) }
+    render json: { account: web_preview_account_id, outcome: OidcLinkFlow.take_outcome(Current.session, SettingsService.get(:oidc_provider_name, default: "SSO"), origins: %w[warm]) }
   end
 
   def unlink_oidc

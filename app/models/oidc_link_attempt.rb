@@ -7,6 +7,7 @@ class OidcLinkAttempt < ApplicationRecord
   STATUSES = %w[waiting in_flight claimed linked refused failed void].freeze
   PENDING = %w[waiting in_flight].freeze
   STALE = "stale_link"
+  OUTCOME_TTL = 10.minutes
 
   Completion = Data.define(:outcome, :receipt)
 
@@ -54,15 +55,15 @@ class OidcLinkAttempt < ApplicationRecord
     attempt if attempt && where(id: attempt.id, receipt_digest: attempt.receipt_digest).update_all(receipt_digest: nil) == 1
   end
 
-  def self.take_outcome(login)
+  def self.take_outcome(login, origins:)
     return unless login
 
-    attempt = where(outcome_session_id: login.id).order(:updated_at, :id).last
-    attempt if attempt && where(outcome_session_id: login.id).update_all(outcome_session_id: nil).positive?
+    attempt = where(outcome_session_id: login.id, origin: origins, updated_at: OUTCOME_TTL.ago..).order(:updated_at, :id).last
+    attempt if attempt && where(id: attempt.id, outcome_session_id: login.id).update_all(outcome_session_id: nil) == 1
   end
 
   def announce_to!(login)
-    update_columns(outcome_session_id: login.id)
+    update_columns(outcome_session_id: login.id, updated_at: Time.current)
   end
 
   def linked?
@@ -96,7 +97,7 @@ class OidcLinkAttempt < ApplicationRecord
 
   def mark_stale!
     receipt = SecureRandom.urlsafe_base64(24)
-    stamped = self.class.where(id: id, receipt_digest: nil).update_all(reason: STALE, receipt_digest: self.class.digest(receipt), updated_at: Time.current) == 1
+    stamped = self.class.where(id: id, receipt_digest: nil, outcome_session_id: nil, status: %w[waiting in_flight void]).update_all(reason: STALE, receipt_digest: self.class.digest(receipt), updated_at: Time.current) == 1
     receipt if stamped
   end
 
