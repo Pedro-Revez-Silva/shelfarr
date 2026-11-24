@@ -23,7 +23,7 @@ type Props = {
   source?: (signal: AbortSignal) => Promise<ArrayBuffer>;
   offer?: OfferedPlace | null;
   narration?: NarrationSetup | null;
-  flush?: () => void;
+  flush?: (options?: { keepalive?: boolean }) => void;
   registerLeave?: (leave: (() => void) | null) => void;
 };
 
@@ -190,7 +190,7 @@ export function EpubReader({ asset, start, savedElsewhere, engine, record, regis
       session.current?.forgetMoves();
       if (progress.asset_id !== assetId || !progress.locator) return;
       const locator = progress.locator;
-      narrator?.pause();
+      narrator?.holdForPlace();
       session.current
         ?.showRemote(locator)
         .then(() => narrator?.restored(locator, progress.observed_at))
@@ -241,7 +241,7 @@ export function EpubReader({ asset, start, savedElsewhere, engine, record, regis
             className="button"
             onClick={() => {
               setTaken(offered);
-              narrator?.pause();
+              narrator?.holdForPlace();
               session.current
                 ?.showRemote(offered.locator)
                 .then(() => narrator?.restored(offered.locator, null))

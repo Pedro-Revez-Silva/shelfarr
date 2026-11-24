@@ -157,7 +157,7 @@ function OpenReader({ publication, engine, pageEngine }: { publication: ReaderPu
   }, [session]);
 
   const record = useCallback((place: ProgressPlace, at?: number) => session.record(place, at), [session]);
-  const flush = useCallback(() => session.flush(), [session]);
+  const flush = useCallback((options?: { keepalive?: boolean }) => session.flush(options), [session]);
   const registerPlace = useCallback((show: ((progress: StoredProgress) => void) | null) => {
     showPlace.current = show;
   }, []);
@@ -255,7 +255,7 @@ function OpenReader({ publication, engine, pageEngine }: { publication: ReaderPu
   );
 }
 
-export function narrationSetup(publication: ReaderPublication, asset: ReaderAsset, opening: Opening): NarrationSetup | null {
+function narrationSetup(publication: ReaderPublication, asset: ReaderAsset, opening: Opening): NarrationSetup | null {
   if (!asset.read_along) return null;
   const saved = publication.progress;
   const observedAt = opening.start && saved?.asset_id === asset.id && saved.locator === opening.start ? saved.observed_at : null;

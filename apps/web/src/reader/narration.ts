@@ -28,7 +28,7 @@ export type NarrationOptions = {
   text: EpubSession;
   assetId: string;
   record: (place: ProgressPlace, at: number) => void;
-  flush: () => void;
+  flush: (options?: { keepalive?: boolean }) => void;
   paired: PairedAudiobook | null;
   storage?: Pick<Storage, "getItem" | "setItem"> | null;
   now?: () => number;
@@ -91,6 +91,7 @@ export class NarrationSession implements NarrationHooks {
   private readonly options: NarrationOptions;
   private readonly prepared: PreparedManifest;
   private readonly session: InstanceType<typeof readAlong.ReadAlongSession>;
+  private readonly checkpoints: ListeningCheckpoints;
   private readonly listeners = new Set<() => void>();
   private readonly now: () => number;
   private snapshot: NarrationState;
@@ -110,6 +111,7 @@ export class NarrationSession implements NarrationHooks {
     this.now = options.now ?? (() => Date.now());
     this.snapshot = { state: "paused", follow: this.storedFollow(), suspended: false, started: false, rate: 1, offer: false, problem: null, pairedConflict: false };
     const checkpoints = new ListeningCheckpoints({ record: (place) => this.heard(place) });
+    this.checkpoints = checkpoints;
     options.audio.defaultPlaybackRate = 1;
     options.audio.playbackRate = 1;
     this.session = new readAlong.ReadAlongSession({
@@ -220,6 +222,11 @@ export class NarrationSession implements NarrationHooks {
     this.session.pause();
   }
 
+  holdForPlace(): void {
+    this.checkpoints.active = false;
+    this.session.pause();
+  }
+
   back(): void {
     this.session.skip(-SKIP_BACK);
   }
@@ -255,6 +262,7 @@ export class NarrationSession implements NarrationHooks {
 
   leave(): void {
     this.session.settle();
+    this.options.flush({ keepalive: true });
     this.options.paired?.session.flush({ keepalive: true });
   }
 
@@ -263,7 +271,7 @@ export class NarrationSession implements NarrationHooks {
     this.session.settle();
     this.closed = true;
     this.session.close();
-    this.options.flush();
+    this.options.flush({ keepalive: true });
     this.options.paired?.session.flush({ keepalive: true });
     this.unsubscribePaired?.();
     this.highlighted?.classList.remove(NARRATED_CLASS);

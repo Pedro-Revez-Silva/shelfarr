@@ -18,7 +18,7 @@ module ConsumerReadAlongResponse
 
   private
 
-  # route_names: :web, :preview or :api
+  # route_names: :web or :api
   def render_read_along_manifest(book, asset_id, routes:)
     status = read_along_status(book, asset_id)
     headers["Cache-Control"] = "private, no-store"

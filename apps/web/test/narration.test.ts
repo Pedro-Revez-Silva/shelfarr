@@ -214,6 +214,22 @@ describe("read-along in the warm reader", () => {
     session.close();
   });
 
+  test("choosing another place while narration plays pauses it without saving the narration over that place", async () => {
+    const { audio, records, session } = setup();
+    await session.toggle();
+    await settle();
+    audio.at(4.5);
+    const saved = records.length;
+    session.holdForPlace();
+    expect(audio.paused).toBe(true);
+    expect(records).toHaveLength(saved);
+    await session.restored({ href: ONE, type: "application/xhtml+xml", locations: { fragments: ["c1"] } }, null);
+    await settle();
+    expect(audio.currentTime).toBe(2);
+    expect(records).toHaveLength(saved);
+    session.close();
+  });
+
   test("Follow the text off is remembered with the classic reader's preference and stops page-follow", async () => {
     const storage = new Map<string, string>([[FOLLOW_PREFERENCE, "off"]]);
     const { audio, text, session } = setup({ storage });
