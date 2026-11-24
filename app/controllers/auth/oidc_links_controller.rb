@@ -21,7 +21,7 @@ module Auth
 
       request.session_options[:skip] = true
       attempt.announce_to!(login) if attempt && (!attempt.linked? || attempt.started_by?(login))
-      if attempt.nil? ? warm_entry_page? : attempt.warm? && WebPreview::Access.current.allows?(Current.user)
+      if (attempt.nil? ? params[OidcLinkFlow::ORIGIN_PARAM] != "classic" : attempt.warm?) && WebPreview::Access.current.allows?(Current.user)
         redirect_to web_preview_account_section_path(section: "security", anchor: "single-sign-on"), status: :see_other
       else
         redirect_to profile_path

@@ -45,8 +45,7 @@ module Auth
       result = link_attempts.complete(attempt, request.env["omniauth.auth"]) { resume_session }
       ActivityTracker.track("user.oidc_linked", user: Current.user) if result.outcome == :linked
       log_security_event(result.outcome == :linked ? "oidc_link.success" : "oidc_link.#{result.outcome}", Current.user)
-      receipt = result.receipt ? { OidcLinkFlow::RESULT_PARAM => result.receipt } : {}
-      redirect_to oidc_link_result_path(receipt), status: :see_other
+      redirect_to oidc_link_result_path(OidcLinkFlow.result_query(attempt, result.receipt)), status: :see_other
     end
 
     def refuse_pre_release_link

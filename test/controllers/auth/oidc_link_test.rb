@@ -355,7 +355,7 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
     @member.update!(oidc_provider: "oidc", oidc_uid: "member-uid")
     sign_in_as(@member)
     pre_upgrade = leave_for_provider(SIGN_IN)
-    cookies.delete(OidcLinkFlow::SIGN_IN_COOKIE)
+    cookies.delete(OidcLinkFlow.sign_in_cookie_name(pre_upgrade.fetch("state")))
     change_cookie_session { |data| data["pending_oidc_link_user_id"] = @member.id }
 
     assert_nobody_signed_in_or_created { provider_answers(pre_upgrade, "brand-new-uid") }
@@ -526,19 +526,38 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
     assert_equal @other.id, Session.order(:id).last.user_id
   end
 
-  test "an older ordinary return cannot clear a newer sign-in that is still at the provider" do
+  test "finishing or cancelling an older ordinary sign-in never removes a newer one's state" do
     @other.update!(oidc_provider: "oidc", oidc_uid: "other-uid")
+    cancelled = leave_for_provider(SIGN_IN)
     older = leave_for_provider(SIGN_IN)
     older_session = cookie_snapshot.fetch("_shelfarr_session")
     newer = leave_for_provider(SIGN_IN)
 
-    assert_nobody_signed_in_or_created { provider_answers(older, "other-uid") }
-    assert_match %r{\A/auth/failure\?message=csrf_detected}, response.location
+    provider_cancels(cancelled)
+    assert_difference("Session.count", 1) { provider_answers(older, "other-uid") }
+    assert_redirected_to root_path
     cookies["_shelfarr_session"] = older_session
 
     assert_difference("Session.count", 1) { provider_answers(newer, "other-uid") }
     assert_redirected_to root_path
     assert_equal @other.id, Session.order(:id).last.user_id
+  end
+
+  test "a repeated link return that the provider refuses still comes back to warm Account without a new result" do
+    sign_in_as(@member)
+    authorization = leave_from_warm_account(@member)
+    provider_answers(authorization, "member-uid")
+    assert_equal "Pocket ID is now linked to your account.", warm_outcome(@member).fetch("message")
+    stub_request(:post, "#{OidcProviderTestHelper::ISSUER}/token").to_return(status: 400, headers: { "Content-Type" => "application/json" }, body: { error: "invalid_grant" }.to_json)
+
+    assert_nobody_signed_in_or_created do
+      get "/auth/oidc/callback", params: { code: "code-member-uid", state: authorization.fetch("state") }
+      assert_match %r{\A/auth/oidc/link/result\?oidc_link_origin=warm\z}, response.location
+      follow_redirect!
+    end
+    assert_returned_to_warm_account
+    assert_nil warm_outcome(@member)
+    assert_equal [ "member-uid", "linked" ], [ @member.reload.oidc_uid, OidcLinkAttempt.sole.status ]
   end
 
   test "a link return must come as a plain GET with a signed ID token, and never names its own nonce" do

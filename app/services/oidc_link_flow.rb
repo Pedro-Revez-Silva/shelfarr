@@ -4,6 +4,7 @@ class OidcLinkFlow
   PARAM = "oidc_link"
   SIGN_IN_PARAM = "oidc_sign_in"
   RESULT_PARAM = "oidc_link_result"
+  ORIGIN_PARAM = "oidc_link_origin"
   LINK_PATH = "/auth/oidc/link"
   SIGN_IN_PATH = "/auth/oidc"
   SIGN_IN_COOKIE = "_shelfarr_oidc_sign_in"
@@ -40,9 +41,15 @@ class OidcLinkFlow
     request.path.downcase.delete_suffix("/").casecmp("#{request.script_name}#{path}").zero?
   end
 
+  SIGN_IN_TTL = 10.minutes
+
   def self.sign_in_cookie_options(env)
     request = ActionDispatch::Request.new(env)
     { path: "#{request.script_name}#{OmniAuth.config.path_prefix}", httponly: true, same_site: :lax, secure: request.ssl? }
+  end
+
+  def self.sign_in_cookie_name(state)
+    "#{SIGN_IN_COOKIE}_#{OidcLinkAttempt.digest(state).first(24)}"
   end
 
   def self.keep_session_unwritten(env)
@@ -73,7 +80,7 @@ class OidcLinkFlow
     else
       session[LEGACY_KEY] = LEGACY_REFUSAL if session.key?(LEGACY_KEY)
       pending = { "state" => OidcLinkAttempt.digest(state), "nonce" => session["omniauth.nonce"] }
-      ActionDispatch::Request.new(env).cookie_jar.encrypted[SIGN_IN_COOKIE] = { value: pending, **sign_in_cookie_options(env) }
+      ActionDispatch::Request.new(env).cookie_jar.encrypted[sign_in_cookie_name(state)] = { value: pending, expires: SIGN_IN_TTL, **sign_in_cookie_options(env) }
     end
     state
   end
@@ -95,11 +102,9 @@ class OidcLinkFlow
     end
 
     jar = ActionDispatch::Request.new(env).cookie_jar
-    pending = jar.encrypted[SIGN_IN_COOKIE]
-    if pending.is_a?(Hash)
-      raise StaleRequest, STALE_RETURN unless returned.is_a?(String) && ActiveSupport::SecurityUtils.secure_compare(pending["state"].to_s, OidcLinkAttempt.digest(returned))
-
-      jar.delete(SIGN_IN_COOKIE, **sign_in_cookie_options(env).slice(:path))
+    pending = jar.encrypted[sign_in_cookie_name(returned)] if returned.is_a?(String)
+    if pending.is_a?(Hash) && ActiveSupport::SecurityUtils.secure_compare(pending["state"].to_s, OidcLinkAttempt.digest(returned))
+      jar.delete(sign_in_cookie_name(returned), **sign_in_cookie_options(env).slice(:path))
       session["omniauth.state"] = returned
       session["omniauth.nonce"] = pending["nonce"]
       env[SIGN_IN_ENV] = true
@@ -113,17 +118,21 @@ class OidcLinkFlow
   end
 
   def self.failure_response(env)
-    receipt = link_failure_receipt(env)
-    return OmniAuth::FailureEndpoint.new(env).redirect_to_failure unless receipt
+    attempt, receipt = link_failure(env)
+    return OmniAuth::FailureEndpoint.new(env).redirect_to_failure unless attempt
 
-    location = "#{env["SCRIPT_NAME"]}#{LINK_PATH}/result?#{{ RESULT_PARAM => receipt }.to_query}"
+    location = "#{env["SCRIPT_NAME"]}#{LINK_PATH}/result?#{result_query(attempt, receipt).to_query}"
     [ 302, { "Location" => location, "Cache-Control" => "private, no-store" }, [] ]
   rescue ActiveRecord::ActiveRecordError => error
     Rails.logger.error("[OIDC] Could not record a link failure: #{error.class}")
     OmniAuth::FailureEndpoint.new(env).redirect_to_failure
   end
 
-  def self.link_failure_receipt(env)
+  def self.result_query(attempt, receipt)
+    receipt ? { RESULT_PARAM => receipt } : { ORIGIN_PARAM => attempt.origin }
+  end
+
+  def self.link_failure(env)
     request = Rack::Request.new(env)
     state = request.GET["state"]
     keep_session_unwritten(env) if state || link_request?(env)
@@ -133,7 +142,7 @@ class OidcLinkFlow
     keep_session_unwritten(env)
     reason = env["omniauth.error.type"].to_s
     reason = "unknown_error" unless reason.match?(REASON)
-    (state && attempt.conclude!(to: "failed", reason: reason)) || attempt.mark_stale!
+    [ attempt, (state && attempt.conclude!(to: "failed", reason: reason)) || attempt.mark_stale! ]
   end
 
   def self.take_outcome(login, provider, origins:)
