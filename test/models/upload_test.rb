@@ -225,6 +225,7 @@ class UploadTest < ActiveSupport::TestCase
 
     assert Upload.exists?(upload.id)
     assert_equal "rolled back ingress", File.binread(path)
+    assert_equal 0, open_descriptors_for(path)
   ensure
     FileUtils.rm_f(path) if path
   end
@@ -239,6 +240,7 @@ class UploadTest < ActiveSupport::TestCase
 
     assert_not Upload.exists?(upload.id)
     assert_not File.exist?(path)
+    assert_equal 0, open_descriptors_for("#{path} (deleted)")
   ensure
     FileUtils.rm_f(path) if path
   end
@@ -247,21 +249,21 @@ class UploadTest < ActiveSupport::TestCase
     retained_path, retained = create_staged_upload("uncaptured ingress")
     failing_path, failing = create_staged_upload("failing discard ingress")
     other_path, other = create_staged_upload("other ingress")
-    real_capture = UploadImportFileService.method(:capture_ingress_identity)
-    capture = lambda do |path|
+    real_claim = UploadImportFileService.method(:claim_ingress)
+    claim = lambda do |path|
       next RemoteResult::Failed.new(Errno::EIO.new) if path == retained_path
 
-      real_capture.call(path)
+      real_claim.call(path)
     end
-    real_discard = UploadImportFileService.method(:discard_ingress!)
-    discard = lambda do |path, **options|
-      raise Errno::EIO if path == failing_path
+    real_discard = UploadImportFileService.method(:discard_claimed_ingress!)
+    discard = lambda do |held|
+      raise Errno::EIO if held.path == failing_path
 
-      real_discard.call(path, **options)
+      real_discard.call(held)
     end
     logged = capture_warnings do
-      UploadImportFileService.stub(:capture_ingress_identity, capture) do
-        UploadImportFileService.stub(:discard_ingress!, discard) do
+      UploadImportFileService.stub(:claim_ingress, claim) do
+        UploadImportFileService.stub(:discard_claimed_ingress!, discard) do
           Upload.transaction { [ retained, failing, other ].each(&:destroy!) }
         end
       end
@@ -365,6 +367,14 @@ class UploadTest < ActiveSupport::TestCase
     upload = Upload.create!(user: users(:one), original_filename: "staged.epub",
       file_path: path, file_size: size, status: :pending)
     [ path, upload ]
+  end
+
+  def open_descriptors_for(path)
+    Dir.children("/proc/self/fd").count do |descriptor|
+      File.readlink("/proc/self/fd/#{descriptor}") == path.to_s
+    rescue Errno::ENOENT
+      false
+    end
   end
 
   def capture_warnings

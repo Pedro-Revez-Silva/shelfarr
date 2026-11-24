@@ -59,31 +59,54 @@ class UploadImportFileServiceTest < ActiveSupport::TestCase
     FileUtils.rm_f(path) if path
   end
 
-  test "bound discard removes only the captured ingress file and parent" do
+  test "claimed discard removes only the claimed ingress file in the claimed parent" do
     path, = UploadImportFileService.stage_ingress!(
-      StringIO.new("captured ingress"), "ingress-bound-#{SecureRandom.hex(8)}.epub", max_bytes: 1.megabyte
+      StringIO.new("claimed ingress"), "ingress-claim-#{SecureRandom.hex(8)}.epub", max_bytes: 1.megabyte
     )
-    captured = UploadImportFileService.capture_ingress_identity(path)
-    stale_parent = captured.with(parent_inode: captured.parent_inode + 1)
+    claim = UploadImportFileService.claim_ingress(path)
+    other_parent = Dir.mktmpdir("ingress-other-parent")
+    foreign_parent = claim.with(directory: File.open(other_parent))
 
-    assert RemoteResult.failed?(UploadImportFileService.discard_ingress!(path, expected: stale_parent))
-    assert_equal "captured ingress", File.binread(path)
-    assert_equal false, UploadImportFileService.discard_ingress!("#{path}.other", expected: captured)
+    assert RemoteResult.failed?(UploadImportFileService.discard_claimed_ingress!(foreign_parent))
+    assert_equal "claimed ingress", File.binread(path)
 
     File.unlink(path)
     File.binwrite(path, "replacement ingress")
 
-    assert RemoteResult.failed?(UploadImportFileService.discard_ingress!(path, expected: captured))
+    assert RemoteResult.failed?(UploadImportFileService.discard_claimed_ingress!(claim))
     assert_equal "replacement ingress", File.binread(path)
 
-    replacement = UploadImportFileService.capture_ingress_identity(path)
-    assert_equal true, UploadImportFileService.discard_ingress!(path, expected: replacement)
+    replacement = UploadImportFileService.claim_ingress(path)
+    assert_equal true, UploadImportFileService.discard_claimed_ingress!(replacement)
     assert_not File.exist?(path)
   ensure
+    [ claim, foreign_parent, replacement ].each { |held| held.release if held.respond_to?(:release) }
+    FileUtils.rm_f(path) if path
+    FileUtils.rm_rf(other_parent) if other_parent
+  end
+
+  test "a claim keeps the claimed inode allocated so a same-name replacement cannot reuse it" do
+    path, = UploadImportFileService.stage_ingress!(
+      StringIO.new("claimed ingress"), "ingress-held-#{SecureRandom.hex(8)}.epub", max_bytes: 1.megabyte
+    )
+    claim = UploadImportFileService.claim_ingress(path)
+    claimed_inode = claim.file.stat.ino
+    replacement_inodes = 20.times.map do
+      File.unlink(path)
+      File.binwrite(path, "replacement ingress")
+      File.stat(path).ino
+    end
+
+    assert_not_includes replacement_inodes, claimed_inode
+    assert_equal "claimed ingress", claim.file.read
+    assert RemoteResult.failed?(UploadImportFileService.discard_claimed_ingress!(claim))
+    assert_equal "replacement ingress", File.binread(path)
+  ensure
+    claim.release if claim.respond_to?(:release)
     FileUtils.rm_f(path) if path
   end
 
-  test "ingress capture ignores paths outside private ingress and reports unreadable ones" do
+  test "ingress claim ignores paths outside private ingress and reports unreadable ones" do
     outside = Dir.mktmpdir("ingress-capture-outside")
     library_file = File.join(outside, "library.epub")
     File.binwrite(library_file, "library bytes")
@@ -91,9 +114,9 @@ class UploadImportFileServiceTest < ActiveSupport::TestCase
     directory = Rails.root.join("tmp", "uploads", "directory-#{SecureRandom.hex(8)}").to_s
     FileUtils.mkdir_p(directory)
 
-    assert_equal RemoteResult::Empty.new, UploadImportFileService.capture_ingress_identity(library_file)
-    assert_equal RemoteResult::Empty.new, UploadImportFileService.capture_ingress_identity(missing)
-    assert RemoteResult.failed?(UploadImportFileService.capture_ingress_identity(directory))
+    assert_equal RemoteResult::Empty.new, UploadImportFileService.claim_ingress(library_file)
+    assert_equal RemoteResult::Empty.new, UploadImportFileService.claim_ingress(missing)
+    assert RemoteResult.failed?(UploadImportFileService.claim_ingress(directory))
     assert_equal "library bytes", File.binread(library_file)
   ensure
     FileUtils.rm_rf(outside) if outside

@@ -414,15 +414,23 @@ class Book < ApplicationRecord
   private
 
   def remove_record_from_library_as_admin!(user:)
-    message = record_removal_blocked_message
-    raise Request::CancellationBlockedError, message if message
+    admission, jobs = transaction(requires_new: true) do
+      lock_for_record_removal!
+      message = record_removal_blocked_message
+      raise Request::CancellationBlockedError, message if message
 
-    admission = RecordRemovalAdmission.new(file_path: file_path, request_ids: requests.ids.sort)
-    jobs = requests.flat_map { |request| request.neutralize_for_admin_removal!(record_only: true) }
+      neutralized = requests.flat_map { |request| request.neutralize_for_admin_removal!(record_only: true) }
+      [ record_removal_admission, neutralized ]
+    end
     Request.remove_download_client_jobs!(jobs)
 
-    transaction do
-      lock_admitted_record_removal!(admission)
+    transaction(requires_new: true) do
+      lock_for_record_removal!
+      raise Request::CancellationBlockedError, RECORD_REMOVAL_CHANGED_MESSAGE unless record_removal_admission == admission
+
+      message = record_removal_blocked_message || library_admin_removal_blocked_message(after_neutralize: true)
+      raise Request::CancellationBlockedError, message if message
+
       ActivityTracker.track("book.deleted", trackable: self, user: user)
       requests.find_each do |request|
         request.finish_admin_removal!(preserve_reference_roots: false)
@@ -444,16 +452,15 @@ class Book < ApplicationRecord
     nil
   end
 
-  def lock_admitted_record_removal!(admission)
+  def lock_for_record_removal!
     locked = Book.where(id: id).update_all(updated_at: Time.current)
     raise ActiveRecord::RecordNotFound, "Book is no longer available" unless locked == 1
 
     reload
-    current = RecordRemovalAdmission.new(file_path: file_path, request_ids: requests.ids.sort)
-    raise Request::CancellationBlockedError, RECORD_REMOVAL_CHANGED_MESSAGE unless current == admission
+  end
 
-    message = record_removal_blocked_message || library_admin_removal_blocked_message(after_neutralize: true)
-    raise Request::CancellationBlockedError, message if message
+  def record_removal_admission
+    RecordRemovalAdmission.new(file_path: file_path, request_ids: requests.ids.sort)
   end
 
   def post_processing_owner_ids

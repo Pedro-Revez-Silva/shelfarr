@@ -222,4 +222,54 @@ class BookTest < ActiveSupport::TestCase
     assert Book.exists?(book.id)
     assert_equal book, media_import.reload.created_book
   end
+  test "a record-only removal refused inside a caller's transaction leaves nothing for that caller to commit" do
+    ingress, size = UploadImportFileService.stage_ingress!(
+      StringIO.new("staged upload bytes"), "book-removal-#{SecureRandom.hex(8)}.epub", max_bytes: 1.megabyte
+    )
+    book = Book.create!(title: "Ambient removal", book_type: :ebook, file_path: "/ebooks/ambient.epub")
+    request = Request.create!(book: book, user: users(:one), status: :pending)
+    upload = Upload.create!(user: users(:one), request: request, original_filename: "pending.epub",
+      file_path: ingress, file_size: size, status: :pending)
+    veto = ->(record) { record.errors.add(:base, "Injected refusal") && throw(:abort) if record.id == book.id }
+    Book.set_callback(:destroy, :before, veto)
+
+    Book.transaction do
+      assert_raises(ActiveRecord::RecordNotDestroyed) do
+        book.remove_from_library_as_admin!(delete_files: false, user: users(:two))
+      end
+    end
+
+    assert_equal [ true, true, true ], [ Book.exists?(book.id), Request.exists?(request.id), Upload.exists?(upload.id) ]
+    assert_not ActivityLog.exists?(action: "book.deleted", trackable: book)
+    assert_equal "staged upload bytes", File.binread(ingress)
+  ensure
+    Book.skip_callback(:destroy, :before, veto) if veto
+    FileUtils.rm_f(ingress) if ingress
+  end
+
+  test "a record-only removal refused by a later request leaves earlier requests and downloads untouched" do
+    book = Book.create!(title: "Two request removal", book_type: :ebook)
+    first = Request.create!(book: book, user: users(:one), status: :downloading)
+    first_download = first.downloads.create!(name: book.title, status: :downloading)
+    second = Request.create!(book: book, user: users(:one), status: :pending)
+    second_download = second.downloads.create!(name: book.title, status: :failed)
+    claim_direct_recovery = lambda do |record|
+      if record.id == first.id
+        second_download.update_columns(direct_staging_path: "/ebooks/.shelfarr-staging/direct", direct_staging_device: 1, direct_staging_inode: 2)
+      end
+    end
+    Request.set_callback(:update, :after, claim_direct_recovery)
+
+    error = assert_raises(Request::CancellationBlockedError) do
+      book.remove_from_library_as_admin!(delete_files: false, user: users(:two))
+    end
+
+    assert_equal second.direct_acquisition_recovery_message, error.message
+    assert first.reload.downloading?
+    assert first_download.reload.downloading?
+    assert_nil second_download.reload.direct_staging_path
+    assert Book.exists?(book.id)
+  ensure
+    Request.skip_callback(:update, :after, claim_direct_recovery) if claim_direct_recovery
+  end
 end
