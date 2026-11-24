@@ -74,13 +74,13 @@ function useLibraryChange<V, T>(id: string, send: (variables: V) => Promise<T>, 
   const client = useQueryClient();
   return useMutation({
     mutationFn: send,
-    onSettled: (_answer, error) => {
+    onSettled: async (_answer, error) => {
       if (!guard.isActive()) return;
-      const refetchType = refetchPublication(error ? "error" : "success") ? "active" : "none";
-      void client.invalidateQueries({ queryKey: keys.publication(id), refetchType });
       for (const queryKey of [keys.libraryAll, keys.continueAll, keys.requestsAll, keys.requestAll, keys.catalogueAll, keys.serverOverview, [...keys.root, "book"]]) {
         void client.invalidateQueries({ queryKey });
       }
+      const refetchType = refetchPublication(error ? "error" : "success") ? "active" : "none";
+      await client.invalidateQueries({ queryKey: keys.publication(id), refetchType }).catch(() => undefined);
     },
   });
 }

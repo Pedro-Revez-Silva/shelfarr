@@ -208,6 +208,36 @@ describe("library file management on the details page", () => {
     expect(screen.queryByText(/was removed from the library/)).toBeNull();
   });
 
+  test("an unconfirmed removal stays pending until the book has been read again", async () => {
+    const reread = deferred<void>();
+    let reads = 0;
+    const server = standardServer()
+      .on("GET", /\/api\/v1\/session$/, () => ({ body: session({ admin: { url: "/sub/admin" } }) }))
+      .on("GET", /\/api\/v1\/library\/7$/, async () => {
+        reads += 1;
+        if (reads === 1) return { body: { account: ACCOUNT, publication: detail({ management: management() }) } };
+        await reread.promise;
+        return { body: { account: ACCOUNT, publication: detail({ management: management({ revision: "d".repeat(32) }) }) } };
+      })
+      .on("POST", /remove$/, () => {
+        throw new TypeError("Failed to fetch");
+      });
+    renderApp({ server, url: "/sub/preview/library/7" });
+    const { user, group } = await openRemoval();
+    await user.click(within(group).getByRole("checkbox"));
+    const confirm = within(group).getByRole("button", { name: "Yes, remove it and delete its files" });
+    await user.click(confirm);
+    await waitFor(() => expect(reads).toBe(2));
+    expect(confirm.textContent).toBe("Removing…");
+    expect(confirm.getAttribute("aria-disabled")).toBe("true");
+    await user.click(confirm);
+    expect(writes(server)).toHaveLength(1);
+    reread.resolve();
+    expect((await screen.findByRole("alert")).textContent).toBe("The server did not confirm this. The page now shows the current state; try again only if nothing changed.");
+    await waitFor(() => expect(screen.queryByRole("group")).toBeNull());
+    expect(writes(server)).toHaveLength(1);
+  });
+
   test("the experimental Go server shows no management even if a publication carries it", async () => {
     const server = libraryServer(() => signedIn()).on("GET", /\/api\/v1\/library\/7$/, () => ({ body: { account: ACCOUNT, publication: detail({ reader_url: "/read/7", management: management() }) } }));
     renderGo({ server, view: "details", url: "/preview/library/7" });

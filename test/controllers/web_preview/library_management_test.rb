@@ -10,7 +10,7 @@ class WebPreview::LibraryManagementTest < ActionDispatch::IntegrationTest
   include ActiveJob::TestHelper
 
   CHANGED = "This book changed since the page was read. The page now shows it as it is; check what removing it does and choose again."
-  FILES_KEPT = "Shelfarr could not safely remove this book's files. The library record was kept."
+  FILES_KEPT = "Shelfarr stopped removing this book's files because it could not do so safely. The library record was kept; check the location on disk before trying again."
   NOTHING_TO_RETRY = "This book has no post-processing that can be retried now."
 
   setup do
@@ -68,7 +68,7 @@ class WebPreview::LibraryManagementTest < ActionDispatch::IntegrationTest
     assert_not publication.key?("management")
     assert_not_includes response.body, @root
     assert_not_includes response.body, "Post-processing failed"
-    revision = WebPreview::LibraryManagement.revision(@ebook)
+    revision = WebPreview::LibraryManagement.facts(@ebook).revision
 
     assert_no_enqueued_jobs do
       assert_equal({ "error" => "not_found" }, retry_post_processing)
@@ -86,17 +86,21 @@ class WebPreview::LibraryManagementTest < ActionDispatch::IntegrationTest
 
   test "administrators read the file location, the attention state and what removal touches" do
     as(@admin)
-    assert_equal({ "revision" => WebPreview::LibraryManagement.revision(@ebook), "file_location" => @epub_path, "attention" => nil,
+    assert_equal({ "revision" => WebPreview::LibraryManagement.facts(@ebook).revision, "file_location" => @epub_path, "attention" => nil,
       "removal" => { "requests" => 0, "library_platform" => nil } }, management)
     assert_match(/\A\h{32}\z/, management.fetch("revision"))
 
     request = Request.create!(book: @ebook, user: @member, status: :processing, attention_needed: true, issue_description: "  ")
     assert_equal({ "issue" => "This book needs attention.", "retryable" => false }, management.fetch("attention"))
     request.update!(issue_description: "x" * 900)
-    request.downloads.create!(name: "Finished", status: :completed, post_processing_job_id: "owner")
+    ownerless = request.downloads.create!(name: "Finished without an owner", status: :completed)
+    assert_equal({ "issue" => "x" * 500, "retryable" => false }, management.fetch("attention"))
+    ownerless.update!(post_processing_job_id: "owner")
     assert_equal({ "issue" => "x" * 500, "retryable" => true }, management.fetch("attention"))
     LibraryPlatformClient.stub(:configured?, true) do
       assert_equal({ "requests" => 1, "library_platform" => "Audiobookshelf" }, management.fetch("removal"))
+      SettingsService.set(:library_platform, "grimmory")
+      assert_equal({ "requests" => 1, "library_platform" => nil }, management.fetch("removal"))
     end
     administrator_view = detail.except("management")
     as(@member)
@@ -286,6 +290,70 @@ class WebPreview::LibraryManagementTest < ActionDispatch::IntegrationTest
     assert_empty platform_calls
     assert Book.exists?(@ebook.id)
     assert_not ActivityLog.where(action: "book.deleted", trackable_id: @ebook.id).exists?
+  end
+
+  test "a file replaced at the same path, or a platform moved to another server, after the page was read is refused" do
+    as(@admin)
+    revision = management.fetch("revision")
+    File.rename(@epub_path, "#{@epub_path}.aside")
+    write_consumer_epub(@epub_path, chapter: "A different book at the same name.")
+    assert_equal({ "error" => "library_changed", "message" => CHANGED }, remove(delete_files: true, revision: revision))
+    assert_response :conflict
+    assert File.exist?(@epub_path)
+    assert File.exist?("#{@epub_path}.aside")
+
+    SettingsService.set(:audiobookshelf_url, "http://127.0.0.1:9")
+    SettingsService.set(:audiobookshelf_api_key, "local-test-key")
+    revision = management.fetch("revision")
+    SettingsService.set(:audiobookshelf_url, "http://127.0.0.2:9")
+    assert_equal({ "error" => "library_changed", "message" => CHANGED }, remove(delete_files: true, revision: revision))
+    assert Book.exists?(@ebook.id)
+  end
+
+  test "what changes while download-client jobs are being stopped decides whether anything is removed" do
+    Request.create!(book: @ebook, user: @member, status: :completed)
+    as(@admin)
+    revision = -> { management.fetch("revision") }
+    outcomes = {
+      "a request added" => [ -> { Request.create!(book: @ebook, user: @member, status: :pending) }, "cannot_remove", :conflict ],
+      "another removal admitted first" => [ -> { Book.where(id: @ebook.id).update_all(updated_at: 1.minute.from_now) }, "cannot_remove", :conflict ],
+      "the file replaced in place" => [ -> { File.rename(@epub_path, "#{@epub_path}.aside") && write_consumer_epub(@epub_path) }, "cannot_remove", :conflict ],
+      "the administrator demoted" => [ -> { @admin.update_column(:role, User.roles.fetch("user")) }, "not_found", :not_found ],
+      "the session signed out" => [ -> { Session.where(user: @admin).delete_all }, "signed_out", :unauthorized ]
+    }
+    outcomes.each do |name, (change, error, status)|
+      as(@admin)
+      Request.where(book: @ebook, status: :pending).delete_all
+      expected = revision.call
+      Request.stub(:remove_download_client_jobs!, ->(_jobs) { change.call }) do
+        assert_no_difference "Book.count", name do
+          assert_equal error, remove(delete_files: true, revision: expected).fetch("error"), name
+        end
+      end
+      assert_response status, name
+      assert File.exist?(@epub_path), name
+      @admin.update_column(:role, User.roles.fetch("admin"))
+      FileUtils.rm_f("#{@epub_path}.aside")
+    end
+    assert_not ActivityLog.where(action: "book.deleted", trackable_id: @ebook.id).exists?
+  end
+
+  test "a removal whose book another administrator removed during client clean-up is not found" do
+    as(@admin)
+    Request.create!(book: @ebook, user: @member, status: :completed)
+    expected = management.fetch("revision")
+    other_removal = false
+    gone = lambda do |_jobs|
+      next if other_removal
+
+      other_removal = true
+      Book.find(@ebook.id).remove_from_library_as_admin!(delete_files: false, user: @admin)
+    end
+    Request.stub(:remove_download_client_jobs!, gone) do
+      assert_equal({ "error" => "not_found" }, remove(delete_files: true, revision: expected))
+    end
+    assert_response :not_found
+    assert File.exist?(@epub_path)
   end
 
   test "a second removal of the same reading is not found and a forged revision is refused" do

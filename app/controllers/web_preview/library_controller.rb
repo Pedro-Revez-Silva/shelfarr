@@ -4,6 +4,7 @@ class WebPreview::LibraryController < WebPreview::APIController
   include ConsumerWebPublication
 
   class RoleChanged < StandardError; end
+  class SessionEnded < StandardError; end
 
   RETRY_OUTCOMES = {
     post_processing_queued: [ "queued", "Post-processing has been queued for retry." ],
@@ -13,10 +14,11 @@ class WebPreview::LibraryController < WebPreview::APIController
   }.freeze
   NOTHING_TO_RETRY = "This book has no post-processing that can be retried now."
   LIBRARY_CHANGED = "This book changed since the page was read. The page now shows it as it is; check what removing it does and choose again."
-  FILES_KEPT = "Shelfarr could not safely remove this book's files. The library record was kept."
+  FILES_KEPT = "Shelfarr stopped removing this book's files because it could not do so safely. The library record was kept; check the location on disk before trying again."
 
   before_action :require_admin, only: [ :retry_post_processing, :remove ]
   rescue_from RoleChanged, with: -> { render_error("not_found", :not_found) }
+  rescue_from SessionEnded, with: -> { render_error("signed_out", :unauthorized) }
 
   rescue_from Consumer::Catalog::Invalid, with: ->(error) { render_error("invalid_request", :bad_request, message: error.message) }
 
@@ -63,12 +65,10 @@ class WebPreview::LibraryController < WebPreview::APIController
 
     book = web_book(params[:id])
     confirm_still_admin!
-    return render_error("library_changed", :conflict, message: LIBRARY_CHANGED) unless revision == WebPreview::LibraryManagement.revision(book)
+    confirmed = WebPreview::LibraryManagement.facts(book)
+    return render_error("library_changed", :conflict, message: LIBRARY_CHANGED) unless revision == confirmed.revision
 
-    confirmed = [ book.file_path, WebPreview::LibraryManagement.library_platform ]
-    LibraryRemoval.call(book, delete_files: delete_files, user: Current.user) do |removing|
-      raise Request::CancellationBlockedError, LIBRARY_CHANGED unless [ removing.file_path, WebPreview::LibraryManagement.library_platform ] == confirmed
-    end
+    LibraryRemoval.call(book, delete_files: delete_files, user: Current.user) { |removing| admit_removal!(removing, confirmed) }
     render json: { account: web_preview_account_id, removed: { id: book.id.to_s, files_deleted: delete_files } }
   rescue SafeLibraryDeletionService::Error
     render_error("cannot_remove", :conflict, message: FILES_KEPT)
@@ -84,7 +84,14 @@ class WebPreview::LibraryController < WebPreview::APIController
   end
 
   def confirm_still_admin!
+    raise SessionEnded unless Current.session && Session.exists?(Current.session.id)
     raise RoleChanged unless User.where(id: Current.user.id, role: :admin).exists?
+  end
+
+  def admit_removal!(book, confirmed)
+    confirm_still_admin!
+    admitted = WebPreview::LibraryManagement.facts(book).target == confirmed.target && WebPreview::LibraryManagement.claim!(confirmed)
+    raise Request::CancellationBlockedError, LIBRARY_CHANGED unless admitted
   end
 
   def summary(book, representation)
