@@ -1,4 +1,5 @@
 import { getRouteApi, Link, useRouter } from "@tanstack/react-router";
+import { useEffect, useRef, useState } from "react";
 import type { PublicationDetail } from "../contract";
 import { publicationReaderHref } from "../reader/links";
 import { failureKind } from "../api/errors";
@@ -11,13 +12,18 @@ import { ReadingStatusForm } from "./ReadingStatusForm";
 import { ErrorPanel, Loading } from "./States";
 import { OfflineNotSavable, SaveForOffline } from "../offline/SaveForOffline";
 import { SendToKobo, sendsToKobo } from "../devices/kobo/SendToKobo";
+import { LibraryFileManagement, type LibraryRemoved } from "./LibraryManagement";
 
 const routeApi = getRouteApi("/library/$publicationId");
 
 export function DetailsPage() {
   const { publicationId } = routeApi.useParams();
   const publication = usePublication(publicationId);
-  usePageTitle(publication.data?.title ?? (publication.isError ? "Book not found" : "Loading book"));
+  const [removed, setRemoved] = useState<LibraryRemoved | null>(null);
+  const shownRemoval = removed?.id === publicationId ? removed : null;
+  usePageTitle(shownRemoval ? "Removed from the library" : (publication.data?.title ?? (publication.isError ? "Book not found" : "Loading book")));
+
+  if (shownRemoval) return <RemovedFromLibrary removed={shownRemoval} />;
 
   if (publication.isPending) {
     return (
@@ -50,7 +56,27 @@ export function DetailsPage() {
     );
   }
 
-  return <Details publication={publication.data} />;
+  return <Details publication={publication.data} onRemoved={setRemoved} />;
+}
+
+function RemovedFromLibrary({ removed }: { removed: LibraryRemoved }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus(), []);
+  return (
+    <section className="details">
+      <div className="state state--empty" role="status">
+        <h1 ref={heading} tabIndex={-1}>
+          “{removed.title}” was removed from the library
+        </h1>
+        <p>{removed.filesDeleted ? "Its files were deleted from disk." : "Its files were kept on disk."}</p>
+        <div className="state-actions">
+          <Link to="/library" replace className="button button--primary">
+            Back to the library
+          </Link>
+        </div>
+      </div>
+    </section>
+  );
 }
 
 function BackToLibrary() {
@@ -83,12 +109,13 @@ function savableEpub(publication: PublicationDetail): string | null {
   return (epubs.find((file) => file.id === publication.progress?.asset_id) ?? epubs[0])?.id ?? null;
 }
 
-function Details({ publication }: { publication: PublicationDetail }) {
+function Details({ publication, onRemoved }: { publication: PublicationDetail; onRemoved: (removed: LibraryRemoved) => void }) {
   const available = publication.availability === "available";
   const services = useServices();
   const { mode, api } = services;
   const readerLink = publicationReaderHref(publication, services);
   const epub = readerLink ? savableEpub(publication) : null;
+  const management = mode === "rails" ? publication.management : undefined;
   return (
     <article className="details" aria-labelledby="publication-heading">
       <BackToLibrary />
@@ -158,30 +185,33 @@ function Details({ publication }: { publication: PublicationDetail }) {
         </section>
       ) : null}
 
-      {publication.files.length > 0 ? (
+      {publication.files.length > 0 || management ? (
         <section aria-labelledby="files-heading" className="files">
           <h2 id="files-heading">Files on the server</h2>
-          <div className="table-wrap">
-            <table>
-              <caption className="sr-only">Files stored for {publication.title}</caption>
-              <thead>
-                <tr>
-                  <th scope="col">File</th>
-                  <th scope="col">Format</th>
-                  <th scope="col">Size</th>
-                </tr>
-              </thead>
-              <tbody>
-                {publication.files.map((file) => (
-                  <tr key={file.id}>
-                    <th scope="row">{file.filename}</th>
-                    <td>{file.page_count ? `${file.format.toUpperCase()} · ${file.page_count} pages` : file.format.toUpperCase()}</td>
-                    <td>{formatBytes(file.size_bytes)}</td>
+          {publication.files.length > 0 ? (
+            <div className="table-wrap">
+              <table>
+                <caption className="sr-only">Files stored for {publication.title}</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">File</th>
+                    <th scope="col">Format</th>
+                    <th scope="col">Size</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {publication.files.map((file) => (
+                    <tr key={file.id}>
+                      <th scope="row">{file.filename}</th>
+                      <td>{file.page_count ? `${file.format.toUpperCase()} · ${file.page_count} pages` : file.format.toUpperCase()}</td>
+                      <td>{formatBytes(file.size_bytes)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
+          {management ? <LibraryFileManagement key={publication.id} publication={publication} management={management} onRemoved={onRemoved} /> : null}
         </section>
       ) : null}
     </article>
