@@ -39,7 +39,7 @@ export function BookPage() {
 
 function BookLoader({ location: { source, id } }: { location: Pick<BookLocation, "source" | "id"> }) {
   const search = routeApi.useSearch();
-  const location: BookLocation = { source, id, metadata: search.metadata };
+  const location: BookLocation = { source, id, metadata: search.metadata, contentKind: search.content_kind };
   const book = useBook(location);
   const session = useSession();
   usePageTitle(book.data?.title ?? (book.isError ? "Book not found" : "Loading book"));

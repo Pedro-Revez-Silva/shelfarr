@@ -122,7 +122,7 @@ describe("Find with comics", () => {
     await userEvent.click(screen.getByRole("button", { name: "Search" }));
     await waitFor(() => expect(router.state.location.search).toEqual({ q: "saga", kind: "graphic" }));
     await waitFor(() => expect(server.called("GET", /discover\?/).at(-1)?.path).toBe("/sub/preview/api/v1/discover?q=saga&kind=graphic"));
-    expect((await screen.findByRole("link", { name: "Saga - #1" })).getAttribute("href")).toBe(`/sub/preview/books/comic_vine/4000-77?q=saga&kind=graphic&metadata=${"c".repeat(32)}`);
+    expect((await screen.findByRole("link", { name: "Saga - #1" })).getAttribute("href")).toBe(`/sub/preview/books/comic_vine/4000-77?q=saga&kind=graphic&metadata=${"c".repeat(32)}&content_kind=graphic`);
   });
   test("an address with an unknown search kind searches everything", async () => {
     const server = standardServer().on("GET", /\/api\/v1\/discover\?/, () => ({ body: answer }));
@@ -130,6 +130,22 @@ describe("Find with comics", () => {
     await screen.findByRole("link", { name: "Saga - #1" });
     expect(server.called("GET", /discover\?/).map((request) => request.path)).toEqual(["/sub/preview/api/v1/discover?q=saga&kind=all"]);
     expect(within(screen.getByRole("group", { name: "Search for" })).getByRole("radio", { name: "Everything" })).toHaveProperty("checked", true);
+  });
+});
+
+describe("a Book page opened from a classified link", () => {
+  test("sends the link's classification with every read and request, so a catalogue graphic novel stays a comic", async () => {
+    const novel = comicBook({ id: "google_books:gN0vel1", title: "Night Harbour", source: { name: "Google Books", url: null } });
+    const server = standardServer()
+      .on("GET", /\/api\/v1\/session$/, () => ({ body: session() }))
+      .on("GET", /\/api\/v1\/books\/google_books\/gN0vel1(\?|$)/, () => ({ body: { account: ACCOUNT, book: novel } }))
+      .on("POST", /\/books\/google_books\/gN0vel1\/requests/, () => ({ status: 201, body: { account: ACCOUNT, outcome: "created", results: [{ book_type: "comicbook", outcome: "created" }], book: novel } }));
+    renderApp({ server, url: "/sub/preview/books/google_books/gN0vel1?content_kind=graphic&q=night" });
+    await userEvent.click(await screen.findByRole("button", { name: "Request comic of Night Harbour" }));
+    await waitFor(() => expect(server.called("POST", /requests/)).toHaveLength(1));
+    expect(server.called("GET", /books\/google_books/)[0]?.path).toBe("/sub/preview/api/v1/books/google_books/gN0vel1?content_kind=graphic");
+    expect(server.called("POST", /requests/)[0]).toMatchObject({ path: "/sub/preview/api/v1/books/google_books/gN0vel1/requests?content_kind=graphic", body: { book_type: "comicbook" } });
+    expect(server.called("GET", /collection/)).toHaveLength(0);
   });
 });
 
@@ -152,7 +168,7 @@ describe("a series on the Book page", () => {
       [false, "Comic: requested by someone here"],
       [true, "Comic: not in library"],
     ]);
-    expect(within(rows[0]!).getByRole("link", { name: "Saga - #1" }).getAttribute("href")).toBe("/sub/preview/books/comic_vine/4000-1?q=saga");
+    expect(within(rows[0]!).getByRole("link", { name: "Saga - #1" }).getAttribute("href")).toBe("/sub/preview/books/comic_vine/4000-1?q=saga&content_kind=graphic");
     expect(within(series).getByRole("checkbox", { name: "Saga - #3" })).toHaveProperty("checked", true);
     const all = within(series).getByRole("checkbox", { name: "Select every issue that can be requested" }) as HTMLInputElement;
     expect([all.checked, all.indeterminate, within(series).getByText(/issues? selected$/).textContent]).toEqual([true, false, "3 issues selected"]);

@@ -253,7 +253,7 @@ class WebPreview::BookRequestOptionsTest < ActionDispatch::IntegrationTest
     assert_equal [ 401, { "error" => "signed_out" } ], [ response.status, response.parsed_body ]
   end
 
-  test "a stored graphic work offers only the comic format whatever catalogue address it has, and Find's book search leaves it out" do
+  test "a stored graphic work offers only the comic format on its own address, and Find's book result for it offers the book formats, as classic does" do
     Book.create!(title: "Middlemarch: The Graphic Novel", book_type: :comicbook, content_kind: :graphic, open_library_work_id: "OL900W")
     sign_in_as(@member)
     found = OpenLibraryClient::SearchResult.new(work_id: "OL900W", title: "Middlemarch", author: "George Eliot", first_publish_year: 1871, cover_id: nil, edition_count: 3)
@@ -262,7 +262,7 @@ class WebPreview::BookRequestOptionsTest < ActionDispatch::IntegrationTest
     MetadataService.stub(:enabled_metadata_providers, [ "openlibrary" ]) do
       MetadataService.stub(:each_provider_search, search) { preview_get web_preview_api_discover_path(q: "middlemarch"), user: @member }
     end
-    assert_equal [ 200, [] ], [ response.status, response.parsed_body.fetch("items") ]
+    assert_equal [ 200, [ [ "book", %w[ebook audiobook] ] ] ], [ response.status, response.parsed_body.fetch("items").map { |item| [ item.fetch("content_kind"), item.fetch("formats").map { |format| format.fetch("book_type") } ] } ]
     assert_equal [ "comicbook" ], BookMetadataLookupService.stub(:call, DETAILS) { book_json }.dig("request_options", "formats")
     assert_no_difference("Request.count") { request_book(body: { book_type: "audiobook" }) }
     assert_equal [ 422, { "error" => "invalid_request" } ], [ response.status, response.parsed_body ]

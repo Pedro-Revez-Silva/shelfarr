@@ -2689,6 +2689,8 @@ thead th {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 12px;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 96px;
 }
 .series-item input[type="checkbox"],
 .series-select-all input[type="checkbox"] {

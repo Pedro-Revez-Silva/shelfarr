@@ -130,7 +130,14 @@ class WebPreview::BooksController < WebPreview::APIController
   end
 
   def book_details
-    @book_details ||= WebPreview::BookHandoff.fetch(user: Current.user, token: params[:metadata], work_id: book_work_id)
+    @book_details ||= begin
+      handoff = WebPreview::BookHandoff.fetch(user: Current.user, token: params[:metadata], work_id: book_work_id)
+      handoff[:content_kind].present? ? handoff : handoff.merge(content_kind: linked_content_kind)
+    end
+  end
+
+  def linked_content_kind
+    params[:content_kind].is_a?(String) ? ContentKinds.normalize(params[:content_kind], default: nil) : nil
   end
 
   def book_work_id

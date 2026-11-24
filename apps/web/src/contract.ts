@@ -31,6 +31,7 @@ export const coverStyles = ["clay", "moss", "slate", "oat", "plum", "stone"] as 
 export const readingStatuses = ["unread", "in_progress", "finished"] as const;
 export const publicationTypes = ["ebook", "audiobook"] as const;
 export const contentKinds = ["book", "graphic"] as const;
+export type ContentKind = (typeof contentKinds)[number];
 export const librarySorts = ["recent", "title"] as const;
 
 export const readingStatusSchema = z.enum(readingStatuses);
@@ -766,6 +767,7 @@ export const bookSearchSchema = z.object({
   metadata: z.string().max(64).optional().catch(undefined),
   q: z.string().max(200).optional().catch(undefined),
   kind: z.enum(catalogueKinds).optional().catch(undefined),
+  content_kind: z.enum(contentKinds).optional().catch(undefined),
 });
 export type BookSearch = z.infer<typeof bookSearchSchema>;
 

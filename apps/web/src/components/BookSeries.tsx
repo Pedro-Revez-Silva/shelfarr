@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState } from "react";
 import type { BookLocation } from "../api/client";
-import type { Book, BookCollection, BookCollectionItem, BookFormat, BookSearch } from "../contract";
+import type { Book, BookCollection, BookCollectionItem, BookFormat, BookSearch, ContentKind } from "../contract";
 import { useBookCollection, useRequestCollection } from "../queries";
 import { useServices } from "../services";
 import { Cover } from "./Cover";
@@ -178,7 +178,7 @@ function Series({ collection, location, search, checking, onCheck }: { collectio
         ) : null}
         <ol className="series-list">
           {collection.items.map((item) => (
-            <SeriesItem key={itemKey(item)} item={item} formats={collection.formats} graphic={graphic} search={search} selectable={selectable.includes(item)} checked={chosen.has(itemKey(item))} onToggle={toggle} />
+            <SeriesItem key={itemKey(item)} item={item} formats={collection.formats} graphic={graphic} contentKind={collection.content_kind} search={search} selectable={selectable.includes(item)} checked={chosen.has(itemKey(item))} onToggle={toggle} />
           ))}
         </ol>
       </fieldset>
@@ -244,7 +244,7 @@ function Series({ collection, location, search, checking, onCheck }: { collectio
   );
 }
 
-function SeriesItem({ item, formats, graphic, search, selectable, checked, onToggle }: { item: BookCollectionItem; formats: Format[]; graphic: boolean; search: BookSearch; selectable: boolean; checked: boolean; onToggle: (key: string, on: boolean) => void }) {
+function SeriesItem({ item, formats, graphic, contentKind, search, selectable, checked, onToggle }: { item: BookCollectionItem; formats: Format[]; graphic: boolean; contentKind: ContentKind; search: BookSearch; selectable: boolean; checked: boolean; onToggle: (key: string, on: boolean) => void }) {
   const titleId = useId();
   const details = [positionLabel(item.position, graphic), releaseLabel(item.released)].filter(Boolean).join(" · ");
   return (
@@ -252,7 +252,7 @@ function SeriesItem({ item, formats, graphic, search, selectable, checked, onTog
       {selectable ? <input type="checkbox" checked={checked} aria-labelledby={titleId} onChange={(event) => onToggle(itemKey(item), event.currentTarget.checked)} /> : <span className="series-check" aria-hidden="true" />}
       <Cover publication={{ title: item.title, author: null, book_type: "ebook", cover: item.cover }} />
       <div className="series-copy">
-        <Link id={titleId} to="/books/$source/$sourceId" params={{ source: item.book.source, sourceId: item.book.id }} search={search.q === undefined ? {} : { q: search.q, ...(search.kind ? { kind: search.kind } : {}) }}>
+        <Link id={titleId} to="/books/$source/$sourceId" params={{ source: item.book.source, sourceId: item.book.id }} search={{ ...(search.q === undefined ? {} : { q: search.q, ...(search.kind ? { kind: search.kind } : {}) }), content_kind: contentKind }}>
           {item.title}
         </Link>
         {details ? <p className="discover-meta">{details}</p> : null}

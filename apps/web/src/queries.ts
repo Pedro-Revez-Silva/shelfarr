@@ -386,10 +386,14 @@ export function useCatalogue(query: string | null, kind: CatalogueKind) {
   });
 }
 
+function bookHandoffKey(location: BookLocation): string | null {
+  return location.metadata || location.contentKind ? `${location.metadata ?? ""}:${location.contentKind ?? ""}` : null;
+}
+
 export function useBook(location: BookLocation) {
   const { api, keys } = useServices();
   return useQuery({
-    queryKey: keys.book(location.source, location.id, location.metadata ?? null),
+    queryKey: keys.book(location.source, location.id, bookHandoffKey(location)),
     queryFn: ({ signal }) => api.book(location, signal),
     refetchInterval: ({ state }) => bookRefreshInterval(state.data),
   });
@@ -403,7 +407,7 @@ function useBookChange<V, T>(location: BookLocation, send: (variables: V) => Pro
     onSuccess: (answer: T) => {
       if (!guard.isActive()) return;
       const book = after?.(answer) ?? null;
-      if (book) client.setQueryData(keys.book(location.source, location.id, location.metadata ?? null), book);
+      if (book) client.setQueryData(keys.book(location.source, location.id, bookHandoffKey(location)), book);
     },
     onSettled: () => {
       if (!guard.isActive()) return;
@@ -422,7 +426,7 @@ export function useRequestBook(location: BookLocation) {
     mutationFn: (choice: RequestChoice) => api.requestBook(location, choice),
     onSuccess: (answer) => {
       if (!guard.isActive()) return;
-      client.setQueryData(keys.book(location.source, location.id, location.metadata ?? null), answer.book);
+      client.setQueryData(keys.book(location.source, location.id, bookHandoffKey(location)), answer.book);
     },
     onSettled: async () => {
       if (!guard.isActive()) return;
@@ -440,7 +444,7 @@ export function useRequestBook(location: BookLocation) {
 export function useBookCollection(location: BookLocation, enabled: boolean) {
   const { api, keys } = useServices();
   return useQuery({
-    queryKey: keys.bookCollection(location.source, location.id, location.metadata ?? null),
+    queryKey: keys.bookCollection(location.source, location.id, bookHandoffKey(location)),
     queryFn: ({ signal }) => api.bookCollection(location, signal),
     enabled,
     staleTime: 60_000,

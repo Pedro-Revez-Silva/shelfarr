@@ -17,7 +17,7 @@ import { discoverSchema, type DiscoverAnswer } from "../contract";
 import { requestEnvelopeSchema, requestListSchema, type RequestDetail, type RequestFilters, type RequestList } from "../contract";
 import { acquisitionSchema, requestCreationSchema, selectionEnvelopeSchema, type Acquisition, type RequestCreation, type Selection } from "../contract";
 import { serverOverviewSchema, type ServerOverview } from "../contract";
-import { bookEnvelopeSchema, bookRequestOutcomeSchema, catalogueSchema, requestActionSchema, type Book, type BookAddress, type BookFormat, type BookRequestOutcome, type CatalogueAnswer, type CatalogueKind } from "../contract";
+import { bookEnvelopeSchema, bookRequestOutcomeSchema, catalogueSchema, requestActionSchema, type Book, type BookAddress, type BookFormat, type BookRequestOutcome, type CatalogueAnswer, type CatalogueKind, type ContentKind } from "../contract";
 import { bookCollectionEnvelopeSchema, collectionRequestOutcomeSchema, type BookCollection, type CollectionRequestOutcome } from "../contract";
 import { metadataConflictSchema, metadataRejectionSchema, metadataSettingsSchema, type MetadataChange, type MetadataRejection, type MetadataSettings } from "../contract";
 import { accountEnvelopeSchema, accountRejectionSchema, type AccountEnvelope, type AccountRejection, type PasswordChange, type Profile } from "../contract";
@@ -523,7 +523,7 @@ async function readJson(response: Response): Promise<unknown> {
   }
 }
 
-export type BookLocation = BookAddress & { metadata?: string | undefined };
+export type BookLocation = BookAddress & { metadata?: string | undefined; contentKind?: ContentKind | undefined };
 export type RequestChoice = { format: BookFormat["book_type"] | "both"; language?: string | undefined; notes?: string | undefined };
 
 function bookPath(address: BookLocation): string {
@@ -533,6 +533,7 @@ function bookPath(address: BookLocation): string {
 function bookQuery(address: BookLocation): URLSearchParams {
   const query = new URLSearchParams();
   if (address.metadata) query.set("metadata", address.metadata);
+  if (address.contentKind) query.set("content_kind", address.contentKind);
   return query;
 }
 

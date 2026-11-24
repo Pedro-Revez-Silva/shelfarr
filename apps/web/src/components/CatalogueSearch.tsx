@@ -191,7 +191,7 @@ function Results({ answer, kind, current }: { answer: CatalogueAnswer; kind: Cat
 }
 
 function bookSearch(item: CatalogueItem, query: string, kind: CatalogueKind) {
-  return { q: query, ...(kind === "all" ? {} : { kind }), ...(item.book.metadata ? { metadata: item.book.metadata } : {}) };
+  return { q: query, ...(kind === "all" ? {} : { kind }), ...(item.book.metadata ? { metadata: item.book.metadata } : {}), ...(item.content_kind ? { content_kind: item.content_kind } : {}) };
 }
 
 function Result({ item, query, kind, options, current }: { item: CatalogueItem; query: string; kind: CatalogueKind; options: RequestOptions | null; current: boolean }) {

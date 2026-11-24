@@ -135,7 +135,7 @@ class WebPreview::BookCollectionsTest < ActionDispatch::IntegrationTest
     calls = ComicVineClient.stub(:details, no_lookup) { expanding((1..5).map { |number| issue(number) }) { body = collection_json(metadata: token) } }
 
     assert_response :success
-    assert_equal [ { source: "comic_vine", collection_id: "4050-9", collection_title: "Saga", content_kind: "graphic", limit: 2_001 } ], calls
+    assert_equal [ { source: "comic_vine", collection_id: "4050-9", collection_title: "Saga", content_kind: "graphic", limit: 10_001 } ], calls
     states = { 1 => "requestable", 2 => "in_library", 3 => "requested", 4 => "requested_by_someone", 5 => "requestable" }
     assert_equal({ "account" => @member.id.to_s, "collection" => {
       "source" => "comic_vine", "id" => "4050-9", "title" => "Saga", "content_kind" => "graphic", "formats" => [ "comicbook" ], "truncated" => false,
@@ -214,8 +214,8 @@ class WebPreview::BookCollectionsTest < ActionDispatch::IntegrationTest
     sign_in_as(@member)
     token = handoff_token
     body = nil
-    calls = expanding((1..2_001).map { |number| issue(number) }) { body = collection_json(metadata: token) }
-    assert_equal [ 2_001, true, 2_000 ], [ calls.sole.fetch(:limit), body.dig("collection", "truncated"), body.dig("collection", "items").size ]
+    calls = expanding((1..10_001).map { |number| issue(number) }) { body = collection_json(metadata: token) }
+    assert_equal [ 10_001, true, 10_000 ], [ calls.sole.fetch(:limit), body.dig("collection", "truncated"), body.dig("collection", "items").size ]
 
     expanding([ issue(1, title: nil), issue(2) ]) { body = collection_json(metadata: token) }
     assert_equal [ "4000-2" ], body.dig("collection", "items").map { |item| item.dig("book", "id") }
@@ -247,17 +247,33 @@ class WebPreview::BookCollectionsTest < ActionDispatch::IntegrationTest
     assert_equal %w[ebook audiobook], response.parsed_body.dig("book", "formats").map { |format| format.fetch("book_type") }
   end
 
-  test "Find shows a result as its Book page will offer it when a stored copy disagrees with the catalogue" do
+  test "a search result keeps the classification of its link, as classic does, even when a stored copy disagrees" do
     sign_in_as(@member)
     found = GoogleBooksClient::SearchResult.new(id: "gN0vel1", title: "Night Harbour", author: "A. Artist", description: "A graphic novel.", published_date: "2019",
       cover_url: nil, has_ebook: true, language: "en", isbn_10: nil, isbn_13: nil, publisher: "Panel House", page_count: 180, source_url: nil, categories: [ "Comics & Graphic Novels" ])
     Book.create!(title: "Night Harbour", book_type: :ebook, google_books_id: "gN0vel1")
-    Book.create!(title: "Middlemarch", book_type: :comicbook, content_kind: :graphic, open_library_work_id: "OL900W")
+    Book.create!(title: "Middlemarch", book_type: :comicbook, content_kind: :graphic, open_library_work_id: "OL900W", file_path: @epub_path)
     answers = { "google_books" => [ MetadataSearch::ResultNormalizer.call("google_books", found, requested_content_kind: nil) ], "openlibrary" => [ book_result ] }
-    shown = ->(kind) { with_catalogue(answers) { discover(q: "harbour", **kind) }.fetch("items").map { |item| [ item.fetch("title"), item.fetch("content_kind"), item.fetch("formats").map { |format| format.fetch("book_type") } ] }.sort }
-    assert_equal [ [ "Middlemarch", "graphic", [ "comicbook" ] ], [ "Night Harbour", "book", %w[ebook audiobook] ] ], shown.call(kind: "all")
-    assert_equal [], shown.call({})
-    assert_equal [ [ "Middlemarch", "graphic", [ "comicbook" ] ] ], shown.call(kind: "graphic")
+    shown = ->(kind) { with_catalogue(answers) { discover(q: "harbour", **kind) }.fetch("items").map { |item| [ item.fetch("title"), item.fetch("content_kind"), item.fetch("formats") ] }.sort }
+    requestable = ->(*types) { types.map { |type| { "book_type" => type, "state" => "requestable" } } }
+    assert_equal [ [ "Middlemarch", "book", requestable.call("ebook", "audiobook") ], [ "Night Harbour", "graphic", requestable.call("comicbook") ] ], shown.call(kind: "all")
+    assert_equal [ [ "Middlemarch", "book", requestable.call("ebook", "audiobook") ] ], shown.call({})
+    assert_equal [ [ "Middlemarch", "graphic", [ { "book_type" => "comicbook", "state" => "in_library" } ] ], [ "Night Harbour", "graphic", requestable.call("comicbook") ] ], shown.call(kind: "graphic")
+
+    formats = lambda do |**params|
+      BookMetadataLookupService.stub(:call, { title: "Night Harbour" }) { preview_get web_preview_api_book_path(source: "google_books", source_id: "gN0vel1", **params), user: @member }
+      response.parsed_body.dig("book", "formats").map { |format| [ format.fetch("book_type"), format.fetch("state") ] }
+    end
+    assert_equal [ [ "ebook", "requestable" ], [ "audiobook", "requestable" ] ], formats.call
+    assert_equal [ [ "comicbook", "requestable" ] ], formats.call(content_kind: "graphic")
+    assert_equal formats.call, formats.call(content_kind: "manga-ish")
+    BookMetadataLookupService.stub(:call, { title: "Night Harbour" }) do
+      post web_preview_api_book_requests_path(source: "google_books", source_id: "gN0vel1", content_kind: "graphic"), params: { book_type: "comicbook" }, headers: account_headers(@member), as: :json
+    end
+    assert_response :created
+    assert_equal [ %w[comicbook graphic] ], Request.where.not(id: @request_ids_before).map { |request| [ request.book.book_type, request.book.content_kind ] }
+    BookMetadataLookupService.stub(:call, DETAILS) { preview_get web_preview_api_book_path(source: "comic_vine", source_id: "4000-77", content_kind: "book"), user: @member }
+    assert_equal [ "comicbook" ], response.parsed_body.dig("book", "formats").map { |format| format.fetch("book_type") }
   end
 
   test "requesting chosen issues queues one collection request for exactly those issues, and the queue skips issues already requested" do
@@ -294,7 +310,7 @@ class WebPreview::BookCollectionsTest < ActionDispatch::IntegrationTest
     ComicVineClient.stub(:configured?, true) do
       [ {}, { book_type: "comicbook" }, { book_type: "comicbook", items: [] }, { book_type: "comicbook", items: "comic_vine:4000-1" }, { book_type: "comicbook", items: [ "4000-1" ] },
         { book_type: "comicbook", items: [ { id: "comic_vine:4000-1" } ] }, { book_type: "ebook", items: [ "comic_vine:4000-1" ] }, { book_type: "both", items: [ "comic_vine:4000-1" ] },
-        { book_type: "comicbook", items: (1..2_001).map { |number| "comic_vine:4000-#{number}" } } ].each do |body|
+        { book_type: "comicbook", items: (1..10_001).map { |number| "comic_vine:4000-#{number}" } } ].each do |body|
         assert_equal({ "error" => "invalid_request" }, request_collection(body, metadata: token), body.inspect.first(120))
         assert_response :unprocessable_entity
       end

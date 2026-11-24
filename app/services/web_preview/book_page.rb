@@ -80,9 +80,11 @@ module WebPreview
     end
 
     def content_kind
+      linked = ContentKinds.normalize(@details[:content_kind], default: nil)
+      return ContentKinds.resolve(linked, source_work_ids: work_ids) if linked
       return ContentKinds::GRAPHIC if stored_books.any?(&:content_graphic?)
 
-      ContentKinds.resolve(stored_books.empty? ? @details[:content_kind] : nil, source_work_ids: work_ids)
+      ContentKinds.resolve(nil, source_work_ids: work_ids)
     end
 
     private
