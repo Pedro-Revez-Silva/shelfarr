@@ -50,7 +50,7 @@ class Auth::OidcRelativeUrlRootTest < ActionDispatch::IntegrationTest
     post "/books/profile/link_oidc"
 
     assert_response :success
-    assert_select "form[action^='/books/auth/oidc?oidc_link=classic-'][method='post']"
+    assert_select "form[action^='/books/auth/oidc?oidc_link='][method='post']"
     assert_select "form[action^='/auth/oidc']", count: 0
   end
 

@@ -7,7 +7,7 @@ require_relative "../../test_helpers/oidc_provider_test_helper"
 module LinkCommittedFirst
   mattr_accessor :uid
 
-  def with_lock(...)
+  def lock!(...)
     committed = LinkCommittedFirst.uid
     LinkCommittedFirst.uid = nil
     self.class.where(id: id).update_all(oidc_provider: "oidc", oidc_uid: committed) if committed
@@ -38,6 +38,10 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
   teardown do
     ENV[WebPreview::Access::VARIABLE] = @previous_preview
     LinkCommittedFirst.uid = nil
+  end
+
+  def token_of(handoff)
+    Rack::Utils.parse_query(URI.parse(handoff).query).fetch("oidc_link")
   end
 
   def start_warm_link(user)
@@ -77,8 +81,12 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
     sign_in_as(@member)
     login = Current.session
     handoff = start_warm_link(@member)
-    assert_match %r{\A/auth/oidc/link\?oidc_link=warm-[A-Za-z0-9_-]{43}\z}, handoff
+    assert_match %r{\A/auth/oidc/link\?oidc_link=[A-Za-z0-9_-]{43}\z}, handoff
     authorization = leave_for_provider(provider_request_from(handoff))
+    assert_equal @member.id, session[:pending_oidc_link_user_id], "a rolled-back release still sees this as a link"
+    attempt = OidcLinkAttempt.sole
+    assert_equal [ @member.id, login.id, "warm", "in_flight" ], attempt.values_at(:user_id, :session_id, :origin, :status)
+    assert_equal OidcLinkAttempt.digest(authorization.fetch("state")), attempt.state_digest
 
     assert_no_difference("Session.count") { provider_answers(authorization, "member-uid") }
 
@@ -87,6 +95,7 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
     assert_empty offline_markers
     assert_equal [ "oidc", "member-uid" ], @member.reload.values_at(:oidc_provider, :oidc_uid)
     assert Session.exists?(login.id)
+    assert_equal "linked", attempt.reload.status
     preview_get web_preview_api_account_path, user: @member
     assert_not response.parsed_body.dig("profile", "settings", "oidc").key?("outcome")
     assert_equal({ "tone" => "success", "message" => "Pocket ID is now linked to your account." }, warm_outcome(@member))
@@ -100,11 +109,11 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_select "body.entry-app"
     assert_select "h1", "Opening Pocket ID"
-    assert_select "form[method=post][action='/auth/oidc?oidc_link=#{session[:oidc_link_attempt].fetch("id")}'][data-oidc-redirect-target=form]"
+    assert_select "form[method=post][action='/auth/oidc?oidc_link=#{token_of(handoff)}'][data-oidc-redirect-target=form]"
     assert_equal "private, no-store", response.headers["Cache-Control"]
     assert_equal "strict-origin", response.headers["Referrer-Policy"]
 
-    get "/auth/oidc/link", params: { oidc_link: "warm-#{'x' * 43}" }
+    get "/auth/oidc/link", params: { oidc_link: "x" * 43 }
     assert_redirected_to WARM_RETURN
     travel OidcLinkAttempt::TTL + 1.second do
       get handoff
@@ -121,7 +130,7 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
   test "the link marker stays out of request logs" do
     sign_in_as(@member)
     handoff = start_warm_link(@member)
-    marker = session[:oidc_link_attempt].fetch("id")
+    marker = token_of(handoff)
     output = StringIO.new
     original = ActionController::Base.logger
     ActionController::Base.logger = ActiveSupport::Logger.new(output)
@@ -195,9 +204,13 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
 
     sign_in_as(@member)
     link = leave_from_warm_account(@member)
-    leave_for_provider("/auth/oidc")
+    sign_in = leave_for_provider("/auth/oidc")
     assert_nobody_signed_in_or_created { provider_answers(link, "member-uid") }
     assert_match %r{/auth/failure\?message=csrf_detected}, response.location
+    assert_nil @member.reload.oidc_uid
+    assert_difference("Session.count", 1) { provider_answers(sign_in, "other-uid") }
+    assert_redirected_to root_path
+    assert_equal @other.id, Session.order(:id).last.user_id
     assert_nil @member.reload.oidc_uid
   end
 
@@ -221,10 +234,15 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
     sign_in_as(@member)
 
     older = leave_from_warm_account(@member)
+    stale_handoff = provider_request_from(start_warm_link(@member))
     newer = leave_from_warm_account(@member)
     assert_nobody_signed_in_or_created { provider_answers(older, "older-uid") }
     assert_match %r{/auth/failure\?message=csrf_detected}, response.location
-    assert_no_match(/oidc_link_failure/, response.location)
+    follow_redirect!
+    assert_returned_to_warm_account
+    assert_match(/expired or was already used/, warm_outcome(@member).fetch("message"))
+    post stale_handoff
+    assert_match %r{/auth/failure\?message=stale_link}, response.location
     assert_nil @member.reload.oidc_uid
     assert_nobody_signed_in_or_created { provider_answers(newer, "newer-uid") }
     assert_returned_to_warm_account
@@ -272,17 +290,23 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
     sign_in_as(@member)
 
     request_phase = provider_request_from(start_warm_link(@member))
-    leave_for_provider(request_phase)
-    repeated = leave_for_provider(request_phase)
-    assert_nobody_signed_in_or_created { provider_answers(repeated, "brand-new-uid") }
+    first = leave_for_provider(request_phase)
+    post request_phase
+    assert_match %r{/auth/failure\?message=stale_link}, response.location
+    follow_redirect!
     assert_returned_to_warm_account
     assert_equal "That Pocket ID link has expired or was already used. Nothing was changed; start linking again.", warm_outcome(@member).fetch("message")
+    assert_nobody_signed_in_or_created { provider_answers(first, "first-uid") }
+    assert_returned_to_warm_account
+    assert_equal "first-uid", @member.reload.oidc_uid
+    assert_nobody_signed_in_or_created { provider_answers(first, "first-uid") }
+    assert_match %r{/auth/failure\?message=csrf_detected}, response.location
+    @member.update!(oidc_provider: nil, oidc_uid: nil)
 
     start_warm_link(@member)
-    forged = leave_for_provider("/auth/oidc?oidc_link=warm-forged")
-    assert_nobody_signed_in_or_created { provider_answers(forged, "brand-new-uid") }
-    assert_redirected_to profile_path
-    assert_match(/expired or was already used/, flash[:alert])
+    post "/auth/oidc?oidc_link=forged"
+    assert_match %r{/auth/failure\?message=stale_link}, response.location
+    assert_no_match(/oidc_link_failure/, response.location)
 
     expiring = leave_from_warm_account(@member)
     travel OidcLinkAttempt::TTL + 1.second do
@@ -290,6 +314,85 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
     end
     assert_match(/expired or was already used/, warm_outcome(@member).fetch("message"))
     assert_nil @member.reload.oidc_uid
+  end
+
+  test "overlapping returns of one authorization link once, and a delayed duplicate cannot link again after unlink" do
+    sign_in_as(@member)
+    authorization = leave_from_warm_account(@member)
+    before_return = cookie_snapshot
+
+    assert_difference(-> { ActivityLog.where(action: "user.oidc_linked").count }, 1) do
+      provider_answers(authorization, "member-uid")
+      restore_cookies(before_return)
+      provider_answers(authorization, "member-uid")
+    end
+    assert_returned_to_warm_account
+    assert_equal "member-uid", @member.reload.oidc_uid
+
+    post web_preview_api_account_oidc_unlink_path, params: { current_password: PASSWORD }, headers: account_headers(@member), as: :json
+    assert_response :success
+    restore_cookies(before_return)
+    assert_nobody_signed_in_or_created { provider_answers(authorization, "second-uid") }
+
+    assert_returned_to_warm_account
+    assert_match(/expired or was already used/, warm_outcome(@member).fetch("message"))
+    assert_nil @member.reload.oidc_uid
+    assert_equal "linked", OidcLinkAttempt.sole.status
+  end
+
+  test "a link out at the provider from before this release is refused, and the next ordinary sign-in still works" do
+    SettingsService.set(:oidc_auto_create_users, true)
+    @member.update!(oidc_provider: "oidc", oidc_uid: "member-uid")
+    sign_in_as(@member)
+    pre_upgrade = leave_for_provider("/auth/oidc")
+    change_cookie_session { |data| data["pending_oidc_link_user_id"] = @member.id }
+
+    assert_nobody_signed_in_or_created { provider_answers(pre_upgrade, "brand-new-uid") }
+    assert_redirected_to profile_path
+    assert_match(/expired or was already used/, flash[:alert])
+
+    leave_for_provider("/auth/oidc")
+    change_cookie_session { |data| data["pending_oidc_link_user_id"] = @member.id }
+    delete session_path
+    fresh = leave_for_provider("/auth/oidc")
+    assert_difference("Session.count", 1) { provider_answers(fresh, "member-uid") }
+    assert_redirected_to root_path
+    assert_equal "Signed in via Pocket ID", flash[:notice]
+    assert_equal @member.id, Session.order(:id).last.user_id
+  end
+
+  test "a link stays a link when provider setup or the link lookup fails for a moment" do
+    SettingsService.set(:oidc_auto_create_users, true)
+    sign_in_as(@member)
+    authorization = leave_from_warm_account(@member)
+    SettingsService.stub(:oidc_configured?, -> { raise ActiveRecord::ConnectionTimeoutError, "busy" }) do
+      assert_nobody_signed_in_or_created { provider_answers(authorization, "brand-new-uid") }
+    end
+    assert_match %r{/auth/failure\?}, response.location
+    assert_nobody_signed_in_or_created { provider_answers(authorization, "brand-new-uid") }
+    assert_returned_to_warm_account
+    assert_match(/expired or was already used/, warm_outcome(@member).fetch("message"))
+    assert_nil @member.reload.oidc_uid
+
+    authorization = leave_from_warm_account(@member)
+    OidcLinkAttempt.stub(:by_state, ->(_) { raise ActiveRecord::ConnectionTimeoutError, "busy" }) do
+      assert_nobody_signed_in_or_created { provider_answers(authorization, "brand-new-uid") }
+    end
+    assert_redirected_to new_session_path
+    assert_nobody_signed_in_or_created { provider_answers(authorization, "brand-new-uid") }
+    assert_nil @member.reload.oidc_uid
+
+    authorization = leave_from_warm_account(@member)
+    SettingsService.stub(:oidc_configured?, -> { raise ActiveRecord::ConnectionTimeoutError, "busy" }) do
+      OidcLinkAttempt.stub(:by_state, ->(_) { raise ActiveRecord::ConnectionTimeoutError, "busy" }) do
+        assert_nobody_signed_in_or_created { provider_answers(authorization, "brand-new-uid") }
+      end
+    end
+    assert_no_match(/oidc_link_failure/, response.location)
+    assert_nobody_signed_in_or_created { provider_answers(authorization, "brand-new-uid") }
+    assert_returned_to_warm_account
+    assert_equal "brand-new-uid", @member.reload.oidc_uid
+    assert_not User.where.not(id: @member.id).exists?(oidc_uid: "brand-new-uid")
   end
 
   test "changing the provider's scopes or secret while linking refuses the link" do

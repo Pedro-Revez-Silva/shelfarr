@@ -7,24 +7,22 @@ module Auth
     def show
       response.headers["Cache-Control"] = "private, no-store"
       response.headers["Referrer-Policy"] = "strict-origin"
-      return redirect_to(account_security_path, status: :see_other) unless link_attempts.waiting?(link_attempt, Current.session)
+      return redirect_to(account_security_path, status: :see_other) unless link_attempt&.waiting_for?(Current.session)
 
-      @link_attempt = link_attempt
+      @link_attempt = params[OidcLinkFlow::PARAM]
       render warm_entry? ? :show : "profiles/link_oidc_redirect"
     end
 
     private
 
-    def link_attempts
-      @link_attempts ||= OidcLinkAttempt.new(session)
-    end
-
     def link_attempt
-      OidcLinkAttempt.identifier(params[OidcLinkAttempt::PARAM])
+      return @link_attempt_record if defined?(@link_attempt_record)
+
+      @link_attempt_record = OidcLinkAttempt.by_token(params[OidcLinkFlow::PARAM])
     end
 
     def warm_entry_page?
-      OidcLinkAttempt.warm?(link_attempt) && WebPreview::Access.current.allows?(Current.user)
+      (link_attempt.nil? || link_attempt.warm?) && WebPreview::Access.current.allows?(Current.user)
     end
 
     def account_security_path

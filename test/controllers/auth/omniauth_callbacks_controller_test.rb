@@ -182,7 +182,7 @@ class Auth::OmniauthCallbacksControllerTest < ActionDispatch::IntegrationTest
     user = users(:one)
     sign_in_as(user)
     authorization = leave_from_classic_link_page
-    assert_equal user.id, session[:oidc_link_flight].fetch("user_id")
+    assert_equal [ user.id, "in_flight" ], OidcLinkAttempt.sole.values_at(:user_id, :status)
 
     provider_answers(authorization, "linked-user-uid")
 
@@ -190,7 +190,7 @@ class Auth::OmniauthCallbacksControllerTest < ActionDispatch::IntegrationTest
     assert_match(/now linked/i, flash[:notice])
     assert_equal "oidc", user.reload.oidc_provider
     assert_equal "linked-user-uid", user.oidc_uid
-    assert_nil session[:oidc_link_flight]
+    assert_equal "linked", OidcLinkAttempt.sole.status
   end
 
   test "OIDC callback refuses to link identity that belongs to another user" do
@@ -235,7 +235,7 @@ class Auth::OmniauthCallbacksControllerTest < ActionDispatch::IntegrationTest
 
     assert_redirected_to profile_path
     assert_match(/invalid_credentials/i, flash[:alert])
-    assert_nil session[:oidc_link_failure]
+    assert_equal [ "failed", "invalid_credentials" ], OidcLinkAttempt.sole.values_at(:status, :reason)
   end
 
   test "OIDC callback without auth hash redirects with error" do

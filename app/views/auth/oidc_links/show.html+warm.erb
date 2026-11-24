@@ -4,7 +4,7 @@
   <h1 id="oidc-link-heading">Opening <%= provider_name %></h1>
   <p class="lede">Sign in to <%= provider_name %> to link it to your Shelfarr account. You come back to your account when <%= provider_name %> is done.</p>
   <div class="state-actions">
-    <%= button_to oidc_auth_path(OidcLinkAttempt::PARAM => @link_attempt), method: :post, class: "button button--primary button--large", form: { data: { oidc_redirect_target: "form" } } do %>
+    <%= button_to oidc_auth_path(OidcLinkFlow::PARAM => @link_attempt), method: :post, class: "button button--primary button--large", form: { data: { oidc_redirect_target: "form" } } do %>
       Continue to <%= provider_name %>
     <% end %>
   </div>

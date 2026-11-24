@@ -1,4 +1,4 @@
-ActiveRecord::Schema[8.1].define(version: 2026_11_23_210000) do
+ActiveRecord::Schema[8.1].define(version: 2026_11_24_120000) do
   create_table "acquisition_providers", force: :cascade do |t|
     t.boolean "allow_private_network", default: false, null: false
     t.string "api_key"
@@ -561,6 +561,26 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_23_210000) do
     t.index ["user_id"], name: "index_notifications_on_user_id"
   end
 
+  create_table "oidc_link_attempts", force: :cascade do |t|
+    t.datetime "created_at", null: false
+    t.datetime "expires_at", null: false
+    t.string "failure_digest"
+    t.string "origin", null: false
+    t.string "provider_fingerprint", null: false
+    t.string "reason"
+    t.integer "session_id", null: false
+    t.string "state_digest"
+    t.string "status", default: "waiting", null: false
+    t.string "token_digest", null: false
+    t.datetime "updated_at", null: false
+    t.integer "user_id", null: false
+    t.index ["expires_at"], name: "index_oidc_link_attempts_on_expires_at"
+    t.index ["failure_digest"], name: "index_oidc_link_attempts_on_failure_digest", unique: true
+    t.index ["state_digest"], name: "index_oidc_link_attempts_on_state_digest", unique: true
+    t.index ["token_digest"], name: "index_oidc_link_attempts_on_token_digest", unique: true
+    t.index ["user_id"], name: "index_oidc_link_attempts_on_user_id"
+  end
+
   create_table "owned_library_connections", force: :cascade do |t|
     t.boolean "allow_private_network", default: true, null: false
     t.datetime "auth_expires_at"
@@ -955,6 +975,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_23_210000) do
   add_foreign_key "kobo_local_entitlements", "kobo_devices", on_delete: :cascade
   add_foreign_key "kobo_tags", "kobo_devices", on_delete: :cascade
   add_foreign_key "notifications", "users"
+  add_foreign_key "oidc_link_attempts", "users", on_delete: :cascade
   add_foreign_key "owned_library_connections", "users", column: "automatic_backup_user_id", on_delete: :nullify
   add_foreign_key "owned_library_items", "books", on_delete: :nullify
   add_foreign_key "owned_library_items", "owned_library_connections"

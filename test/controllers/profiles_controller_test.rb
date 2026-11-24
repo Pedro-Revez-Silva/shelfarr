@@ -233,11 +233,11 @@ class ProfilesControllerTest < ActionDispatch::IntegrationTest
     post link_oidc_profile_path
 
     assert_response :success
-    attempt = session[:oidc_link_attempt]
-    assert_equal [ @user.id, @user.sessions.sole.id ], attempt.values_at("user_id", "session_id")
-    assert_match(/\Aclassic-/, attempt.fetch("id"))
+    attempt = OidcLinkAttempt.sole
+    assert_equal [ @user.id, @user.sessions.sole.id, "classic", "waiting" ], attempt.values_at(:user_id, :session_id, :origin, :status)
     assert_select "h1", /Link/
-    assert_select "form[action='/auth/oidc?oidc_link=#{attempt.fetch("id")}']"
+    action = css_select("form[action^='/auth/oidc?oidc_link=']").sole["action"]
+    assert_equal attempt.token_digest, OidcLinkAttempt.digest(Rack::Utils.parse_query(URI.parse(action).query).fetch("oidc_link"))
     assert_select "a[href='#{profile_path}']", text: "Cancel"
   end
 

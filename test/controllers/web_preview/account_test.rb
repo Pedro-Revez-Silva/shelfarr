@@ -158,7 +158,7 @@ class WebPreview::AccountTest < ActionDispatch::IntegrationTest
         send_json(:post, web_preview_api_account_oidc_link_path, user: @member)
         assert_equal "invalid_csrf", response.parsed_body.fetch("error")
       end
-      assert_nil session[:oidc_link_attempt]
+      assert_not OidcLinkAttempt.exists?
       with_preview_users(@admin) do
         send_json(:post, web_preview_api_account_oidc_link_path, user: @member)
         assert_response :not_found
@@ -168,9 +168,11 @@ class WebPreview::AccountTest < ActionDispatch::IntegrationTest
       assert_response :success
       assert_equal [ "account", "link" ], body.keys
       assert_equal @member.id.to_s, body.fetch("account")
-      attempt = session[:oidc_link_attempt]
-      assert_equal({ "page" => "/auth/oidc/link?oidc_link=#{attempt.fetch("id")}" }, body.fetch("link"))
-      assert_equal [ @member.id, @member.sessions.sole.id ], attempt.values_at("user_id", "session_id")
+      attempt = OidcLinkAttempt.sole
+      page = body.dig("link", "page")
+      assert_match %r{\A/auth/oidc/link\?oidc_link=[A-Za-z0-9_-]{43}\z}, page
+      assert_equal attempt.token_digest, OidcLinkAttempt.digest(Rack::Utils.parse_query(URI.parse(page).query).fetch("oidc_link"))
+      assert_equal [ @member.id, @member.sessions.sole.id, "warm", "waiting" ], attempt.values_at(:user_id, :session_id, :origin, :status)
       assert_equal "private, no-store", response.headers["Cache-Control"]
 
       @member.update!(oidc_provider: "oidc", oidc_uid: "abc")

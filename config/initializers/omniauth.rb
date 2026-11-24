@@ -13,6 +13,8 @@ OmniAuth.config.silence_get_warning = true
 
 OmniAuth.config.path_prefix = "/auth"
 
-OmniAuth.config.before_callback_phase = ->(env) { OidcLinkAttempt.protect_flight(env) }
+OmniAuth.config.before_request_phase = ->(env) { OidcLinkFlow.guard_request(env) }
 
-OmniAuth.config.on_failure = ->(env) { OidcLinkAttempt.failure_response(env) }
+OmniAuth.config.before_callback_phase = ->(env) { OidcLinkFlow.protect_callback(env) }
+
+OmniAuth.config.on_failure = ->(env) { OidcLinkFlow.failure_response(env) }

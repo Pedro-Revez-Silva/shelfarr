@@ -38,7 +38,7 @@ module Auth
     def failure
       message = params[:message] || "Unknown error"
       Rails.logger.warn "[OIDC] Authentication failed: #{message}"
-      failed = link_attempts.take_failure(params[OidcLinkAttempt::FAILURE_PARAM]) { resume_session }
+      failed = link_attempts.take_failure(params[OidcLinkFlow::FAILURE_PARAM]) { resume_session }
       return return_from_failed_link(failed) if failed
 
       redirect_to oidc_failure_redirect_path, alert: "SSO authentication failed: #{message}"
@@ -47,24 +47,26 @@ module Auth
     private
 
     def link_attempts
-      @link_attempts ||= OidcLinkAttempt.new(session)
+      @link_attempts ||= OidcLinkFlow.new(session)
     end
 
     def complete_oidc_link(verdict, auth_hash)
       return refuse_oidc_link(verdict) unless verdict.linkable?
-      return finish_oidc_link(verdict, :alert, "#{provider_name} did not send an identity. Nothing was changed.") unless auth_hash
+      unless auth_hash
+        verdict.attempt.refuse!("no_identity")
+        return finish_oidc_link(verdict, :alert, "#{provider_name} did not send an identity. Nothing was changed.")
+      end
 
       user = Current.user
-      user.with_lock { user.link_oidc_identity!(provider: auth_hash["provider"], uid: auth_hash["uid"]) }
-
-      ActivityTracker.track("user.oidc_linked", user: user)
-      log_security_event("oidc_link.success", user)
-
-      finish_oidc_link(verdict, :notice, "#{provider_name} is now linked to your account.")
-    rescue User::OidcIdentityAlreadyLinkedError
-      finish_oidc_link(verdict, :alert, "That OIDC account is already linked to another Shelfarr user.")
-    rescue User::OidcIdentityConflictError
-      finish_oidc_link(verdict, :alert, "This Shelfarr account is already linked to a different OIDC identity.")
+      case verdict.attempt.claim_and_link!(user, provider: auth_hash["provider"], uid: auth_hash["uid"])
+      when :linked
+        ActivityTracker.track("user.oidc_linked", user: user)
+        log_security_event("oidc_link.success", user)
+        finish_oidc_link(verdict, :notice, "#{provider_name} is now linked to your account.")
+      when :taken then finish_oidc_link(verdict, :alert, "That OIDC account is already linked to another Shelfarr user.")
+      when :conflict then finish_oidc_link(verdict, :alert, "This Shelfarr account is already linked to a different OIDC identity.")
+      else refuse_oidc_link(verdict.with(status: :expired))
+      end
     rescue StandardError => e
       Rails.logger.error "[OIDC] Link error: #{e.class}"
       finish_oidc_link(verdict, :alert, "Shelfarr could not link #{provider_name}. Nothing was changed.")
@@ -76,10 +78,10 @@ module Auth
     end
 
     def return_from_failed_link(verdict)
-      text = if verdict.reason == "access_denied"
-        "Linking #{provider_name} was cancelled. Nothing was changed."
-      else
-        "#{provider_name} did not link your account (#{verdict.reason}). Nothing was changed."
+      text = case verdict.reason
+      when "access_denied" then "Linking #{provider_name} was cancelled. Nothing was changed."
+      when OidcLinkFlow::STALE_LINK then format(LINK_REFUSALS.fetch(:expired), provider: provider_name)
+      else "#{provider_name} did not link your account (#{verdict.reason}). Nothing was changed."
       end
       finish_oidc_link(verdict, :alert, text)
     end

@@ -52,12 +52,12 @@ class Auth::OidcMiddlewareTest < ActionDispatch::IntegrationTest
     post "/books/preview/api/v1/account/oidc/link", headers: account_headers(user), as: :json
     assert_response :success
     handoff = response.parsed_body.dig("link", "page")
-    assert_match %r{\A/books/auth/oidc/link\?oidc_link=warm-}, handoff
+    assert_match %r{\A/books/auth/oidc/link\?oidc_link=[A-Za-z0-9_-]{43}\z}, handoff
     get handoff
     assert_response :success
     assert_equal "strict-origin", response.headers["Referrer-Policy"]
     action = css_select("form[method=post]").sole["action"]
-    assert_match %r{\A/books/auth/oidc\?oidc_link=warm-}, action
+    assert_match %r{\A/books/auth/oidc\?oidc_link=[A-Za-z0-9_-]{43}\z}, action
     post action
     assert_response :redirect
     authorization = URI.parse(response.location)

@@ -57,6 +57,24 @@ module OidcProviderTestHelper
     follow_redirect!
   end
 
+  def cookie_snapshot
+    cookies.to_hash
+  end
+
+  def restore_cookies(snapshot)
+    snapshot.each { |name, value| cookies[name] = value }
+  end
+
+  def change_cookie_session
+    key = Rails.application.config.session_options.fetch(:key)
+    jar = ActionDispatch::TestRequest.create.cookie_jar
+    jar[key] = cookies[key]
+    data = jar.encrypted[key]
+    yield data
+    jar.encrypted[key] = { value: data }
+    cookies[key] = jar[key]
+  end
+
   def provider_request_from(handoff)
     get handoff
     assert_response :success
