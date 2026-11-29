@@ -17,6 +17,7 @@ import org.shelfarr.app.AppContainer
 import org.shelfarr.app.core.ApiException
 import org.shelfarr.app.core.BookType
 import org.shelfarr.app.core.DiscoverItem
+import org.shelfarr.app.core.FormatOption
 import org.shelfarr.app.core.FormatState
 import org.shelfarr.app.core.NewRequest
 import org.shelfarr.app.core.Publication
@@ -36,7 +37,7 @@ interface FindBackend {
     suspend fun discover(query: String): List<DiscoverItem>
     suspend fun requests(): List<RequestItem>
     suspend fun request(id: String): RequestItem
-    suspend fun create(request: NewRequest): RequestOutcome
+    fun requestSender(): suspend (NewRequest) -> RequestOutcome
     suspend fun cancel(id: String): RequestItem
     suspend fun publication(id: String): Publication
 }
@@ -63,7 +64,10 @@ class ContainerFindBackend(private val container: AppContainer) : FindBackend {
     override suspend fun discover(query: String) = account().let { it.api.discover(it.session.server, query) }
     override suspend fun requests() = account().let { it.api.requests(it.session.server) }
     override suspend fun request(id: String) = account().let { it.api.request(it.session.server, id) }
-    override suspend fun create(request: NewRequest) = account().let { it.api.createRequest(it.session.server, request) }
+    override fun requestSender(): suspend (NewRequest) -> RequestOutcome {
+        val account = account()
+        return { request -> account.api.createRequest(account.session.server, request) }
+    }
     override suspend fun cancel(id: String) = account().let { it.api.cancelRequest(it.session.server, id) }
     override suspend fun publication(id: String) = account().publication(id)
 }
@@ -83,7 +87,7 @@ data class FindState(
 
 data class TitleState(
     val item: DiscoverItem? = null,
-    val format: BookType? = null,
+    val formats: List<BookType> = emptyList(),
     val submitting: Boolean = false,
     /** What the last attempt said, in plain words. */
     val message: String? = null,
@@ -129,6 +133,7 @@ class FindViewModel(
     private var searchJob: Job? = null
     private var trackJob: Job? = null
     private var listJob: Job? = null
+    private var titleVersion = 0
 
     fun onShown() {
         viewModelScope.launch {
@@ -194,51 +199,64 @@ class FindViewModel(
     }
 
     fun choose(item: DiscoverItem) {
-        val requestable = listOf(BookType.EBOOK, BookType.AUDIOBOOK).firstOrNull { item.format(it)?.state == FormatState.REQUESTABLE }
-        titleState.value = TitleState(item = item, format = requestable)
+        val format = requestFormats.firstOrNull { item.format(it)?.state == FormatState.REQUESTABLE }
+        titleVersion += 1
+        titleState.value = TitleState(item = item, formats = listOfNotNull(format))
         navigation.trySend(FindDestination.Title)
     }
 
-    fun selectFormat(type: BookType) {
-        val item = titleState.value.item ?: return
-        if (item.format(type)?.state != FormatState.REQUESTABLE) return
-        titleState.update { it.copy(format = type, message = null) }
-    }
-
-    /** Requests the chosen format once. In-flight and already-accepted taps do nothing. */
-    fun submit() {
+    fun selectFormats(formats: List<BookType>) {
         val current = titleState.value
         val item = current.item ?: return
-        val format = current.format ?: return
-        if (current.submitting || item.format(format)?.state != FormatState.REQUESTABLE) return
-        titleState.update { it.copy(submitting = true, message = null) }
+        if (current.submitting || formats.isEmpty() || formats.any { item.format(it)?.state != FormatState.REQUESTABLE }) return
+        titleState.value = current.copy(formats = formats, message = null)
+    }
+
+    fun submit(formats: List<BookType>) {
+        val current = titleState.value
+        val item = current.item ?: return
+        if (current.submitting || formats.isEmpty() || formats != current.formats) return
+        val version = titleVersion
+        titleState.value = current.copy(submitting = true, message = null)
         viewModelScope.launch {
+            val accepted = mutableListOf<RequestItem>()
+            val messages = mutableListOf<String>()
             try {
-                when (val outcome = backend.create(NewRequest.from(item, format))) {
-                    is RequestOutcome.Created, is RequestOutcome.Existing -> {
-                        val request = requireNotNull(outcome.request)
-                        markRequested(item, format, request)
-                        titleState.update { it.copy(submitting = false) }
-                        follow(request)
-                        navigation.trySend(FindDestination.Request(request.id))
-                    }
-                    is RequestOutcome.InLibrary -> {
-                        updateFormat(item, format) { it.copy(state = FormatState.IN_LIBRARY, publicationId = outcome.publicationId) }
-                        titleState.update { it.copy(submitting = false, format = null, message = "This ${format.word} is already in the library.") }
-                    }
-                    is RequestOutcome.RequestedBySomeone -> {
-                        updateFormat(item, format) { it.copy(state = FormatState.REQUESTED_BY_SOMEONE) }
-                        titleState.update {
-                            it.copy(submitting = false, format = null, message = outcome.message ?: "Someone on this server already asked for this ${format.word}. It will appear in the library when it arrives.")
+                val send = backend.requestSender()
+                for (format in formats) {
+                    when (val outcome = send(NewRequest.from(item, format))) {
+                        is RequestOutcome.Created, is RequestOutcome.Existing -> {
+                            val request = requireNotNull(outcome.request)
+                            markRequested(item, format, request)
+                            accepted += request
                         }
-                    }
-                    is RequestOutcome.Refused -> titleState.update {
-                        it.copy(submitting = false, message = outcome.message ?: "The server didn't accept this request.")
+                        is RequestOutcome.InLibrary -> {
+                            updateFormat(item, format) { it.copy(state = FormatState.IN_LIBRARY, publicationId = outcome.publicationId) }
+                            messages += "This ${format.word} is already in the library."
+                        }
+                        is RequestOutcome.RequestedBySomeone -> {
+                            updateFormat(item, format) { it.copy(state = FormatState.REQUESTED_BY_SOMEONE) }
+                            messages += outcome.message ?: "Someone on this server already asked for this ${format.word}. It will appear in the library when it arrives."
+                        }
+                        is RequestOutcome.Refused -> {
+                            val message = outcome.message ?: "The server didn't accept this request."
+                            messages += if (formats.size == 1) message else "${format.label}: $message"
+                        }
                     }
                 }
             } catch (error: ApiException) {
                 if (error is ApiException.Forbidden) lostPermission()
-                titleState.update { it.copy(submitting = false, message = requestFailure(error)) }
+                messages += requestFailure(error)
+            }
+            if (version != titleVersion) return@launch
+
+            if (formats.size > 1 && accepted.isNotEmpty()) {
+                val names = accepted.joinToString(" and ") { it.bookType.word }
+                messages.add(0, "You can now follow the $names request${if (accepted.size == 1) "" else "s"}.")
+            }
+            titleState.update { it.copy(submitting = false, message = messages.joinToString("\n").ifEmpty { null }) }
+            if (formats.size == 1) {
+                accepted.singleOrNull()?.let(::openRequest)
             }
         }
     }
@@ -330,10 +348,14 @@ class FindViewModel(
         findState.update { state -> state.copy(requests = listOf(request) + state.requests.filterNot { it.id == request.id }) }
     }
 
-    private fun updateFormat(item: DiscoverItem, format: BookType, change: (org.shelfarr.app.core.FormatOption) -> org.shelfarr.app.core.FormatOption) {
-        val updated = item.copy(formats = item.formats.map { if (it.bookType == format) change(it) else it })
-        titleState.update { if (it.item?.id == item.id) it.copy(item = updated) else it }
-        findState.update { state -> state.copy(results = state.results.map { if (it.id == item.id) updated else it }) }
+    private fun updateFormat(item: DiscoverItem, format: BookType, change: (FormatOption) -> FormatOption) {
+        fun DiscoverItem.withUpdatedFormat() = copy(formats = formats.map { if (it.bookType == format) change(it) else it })
+
+        titleState.update { state ->
+            val updated = state.item?.takeIf { it.id == item.id }?.withUpdatedFormat() ?: return@update state
+            state.copy(item = updated, formats = state.formats.filter { updated.format(it)?.state == FormatState.REQUESTABLE })
+        }
+        findState.update { state -> state.copy(results = state.results.map { if (it.id == item.id) it.withUpdatedFormat() else it }) }
     }
 
     private fun replaceInList(request: RequestItem) {
@@ -345,6 +367,8 @@ sealed interface FindDestination {
     data object Title : FindDestination
     data class Request(val id: String) : FindDestination
 }
+
+internal val requestFormats = listOf(BookType.EBOOK, BookType.AUDIOBOOK)
 
 internal val BookType.word: String get() = if (this == BookType.EBOOK) "ebook" else "audiobook"
 

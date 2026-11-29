@@ -376,7 +376,7 @@ private fun RequestRow(request: RequestItem, onOpen: (RequestItem) -> Unit) {
 fun TitleScreen(
     state: TitleState,
     onBack: () -> Unit,
-    onSelect: (BookType) -> Unit,
+    onSelect: (List<BookType>) -> Unit,
     onSubmit: () -> Unit,
     onOpenPublication: (String) -> Unit,
     onOpenRequest: (RequestItem) -> Unit,
@@ -405,19 +405,32 @@ fun TitleScreen(
 
                 Text("Choose a format", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 28.dp, bottom = 10.dp).semantics { heading() })
                 Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    listOf(BookType.EBOOK, BookType.AUDIOBOOK).forEach { type ->
+                    requestFormats.forEach { type ->
                         val option = item.format(type) ?: FormatOption(type)
-                        FormatRow(option, selected = state.format == type, onSelect = { onSelect(type) }, onOpenPublication = onOpenPublication, onOpenRequest = onOpenRequest)
+                        FormatRow(
+                            option,
+                            selected = state.formats == listOf(type),
+                            enabled = !state.submitting,
+                            onSelect = { onSelect(listOf(type)) },
+                            onOpenPublication = onOpenPublication,
+                            onOpenRequest = onOpenRequest,
+                        )
+                    }
+                    if (requestFormats.all { item.format(it)?.state == FormatState.REQUESTABLE }) {
+                        BothFormatsRow(
+                            selected = state.formats == requestFormats,
+                            enabled = !state.submitting,
+                            onSelect = { onSelect(requestFormats) },
+                        )
                     }
                 }
 
                 state.message?.let { Notice(it, Modifier.padding(top = 16.dp)) }
 
-                val format = state.format
                 Spacer(Modifier.height(20.dp))
-                if (format != null) {
+                if (state.formats.isNotEmpty() || state.submitting) {
                     PrimaryButton(
-                        if (state.submitting) "Requesting…" else "Request ${format.word}",
+                        if (state.submitting) "Requesting…" else "Request ${state.formats.joinToString(" and ") { it.word }}",
                         onSubmit,
                         Modifier.fillMaxWidth().testTag("request-submit"),
                         enabled = !state.submitting,
@@ -447,6 +460,7 @@ fun TitleScreen(
 private fun FormatRow(
     option: FormatOption,
     selected: Boolean,
+    enabled: Boolean,
     onSelect: () -> Unit,
     onOpenPublication: (String) -> Unit,
     onOpenRequest: (RequestItem) -> Unit,
@@ -461,21 +475,14 @@ private fun FormatRow(
         .border(BorderStroke(if (selected) 2.dp else 1.dp, outline), MaterialTheme.shapes.medium)
         .testTag("format:${option.bookType.word}")
     val interactive = when {
-        requestable -> base.selectable(selected = selected, role = Role.RadioButton, onClick = onSelect)
+        requestable -> base.selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onSelect)
         option.state == FormatState.IN_LIBRARY && publication != null -> base.clickable(role = Role.Button, onClickLabel = "Open") { onOpenPublication(publication) }
         option.state == FormatState.REQUESTED && request != null -> base.clickable(role = Role.Button, onClickLabel = "Follow request") { onOpenRequest(request) }
         else -> base.semantics { stateDescription = "Not available to request" }
     }
     Row(interactive.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         if (requestable) {
-            Box(
-                Modifier
-                    .size(20.dp)
-                    .border(2.dp, if (selected) MaterialTheme.colorScheme.primary else ShelfarrTheme.extended.inkMuted, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (selected) Box(Modifier.size(10.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
-            }
+            FormatSelectionDot(selected)
         } else {
             Icon(
                 if (option.state == FormatState.IN_LIBRARY) ShelfarrIcons.Downloaded else if (option.bookType == BookType.AUDIOBOOK) ShelfarrIcons.Headphones else ShelfarrIcons.Library,
@@ -493,6 +500,36 @@ private fun FormatRow(
             option.state == FormatState.REQUESTED && request != null -> Icon(ShelfarrIcons.ChevronRight, null, modifier = Modifier.size(18.dp))
             else -> Unit
         }
+    }
+}
+
+@Composable
+private fun BothFormatsRow(selected: Boolean, enabled: Boolean, onSelect: () -> Unit) {
+    val outline = if (selected) MaterialTheme.colorScheme.primary else ShelfarrTheme.extended.hairline
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 64.dp)
+            .border(BorderStroke(if (selected) 2.dp else 1.dp, outline), MaterialTheme.shapes.medium)
+            .testTag("format:both")
+            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onSelect)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        FormatSelectionDot(selected)
+        Text("Ebook and audiobook", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 14.dp))
+    }
+}
+
+@Composable
+private fun FormatSelectionDot(selected: Boolean) {
+    Box(
+        Modifier
+            .size(20.dp)
+            .border(2.dp, if (selected) MaterialTheme.colorScheme.primary else ShelfarrTheme.extended.inkMuted, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (selected) Box(Modifier.size(10.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
     }
 }
 

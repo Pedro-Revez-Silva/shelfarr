@@ -25,6 +25,7 @@ class RequestFixtureApi(
     val server = MockWebServer()
     @Volatile var decision = Decision.APPROVE
     @Volatile var searchFails = false
+    @Volatile var refusedFormat: String? = null
     /**
      * Where new requests end after searching: "available", "not_found" or "failed", or
      * "attention": still searching, flagged for the server's admin without a reason, as a
@@ -36,6 +37,7 @@ class RequestFixtureApi(
     val revoked = java.util.concurrent.CopyOnWriteArrayList<String>()
     val deviceRequests = java.util.concurrent.CopyOnWriteArrayList<RecordedRequest>()
     val createRequests = AtomicInteger()
+    val submittedFormats = java.util.concurrent.CopyOnWriteArrayList<String>()
     private val counter = AtomicInteger()
     private val devices = java.util.concurrent.ConcurrentHashMap<String, Device>()
     private val requests = java.util.LinkedHashMap<String, MutableMap<String, Any?>>()
@@ -133,9 +135,11 @@ class RequestFixtureApi(
     private fun create(fields: JsonObject): MockResponse {
         createRequests.incrementAndGet()
         val work = fields["work_id"]?.jsonPrimitive?.contentOrNull
-        val type = fields["book_type"]?.jsonPrimitive?.contentOrNull
+        val type = fields["book_type"]?.jsonPrimitive?.contentOrNull ?: return json(422, """{"error":"invalid_request"}""")
+        submittedFormats += type
+        if (type == refusedFormat) return json(422, """{"error":"request_rejected","message":"This format is unavailable."}""")
         val entry = CATALOGUE.firstOrNull { it.first == work } ?: return json(422, """{"error":"invalid_request"}""")
-        when (state(entry.first, type!!)) {
+        when (state(entry.first, type)) {
             "in_library" -> return json(409, """{"error":"already_in_library","message":"Already in the library.","publication_id":"lib-1"}""")
             "requested_by_someone" -> return json(409, """{"error":"already_requested","message":"Someone on this server has already requested this audiobook."}""")
         }

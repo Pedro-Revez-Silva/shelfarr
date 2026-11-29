@@ -43,6 +43,7 @@ import org.shelfarr.app.core.Me
 import org.shelfarr.app.core.NewRequest
 import org.shelfarr.app.core.Publication
 import org.shelfarr.app.core.RequestFixtureApi
+import org.shelfarr.app.core.RequestOutcome
 import org.shelfarr.app.core.RequestScopes
 import org.shelfarr.app.core.RequestingAccess
 import org.shelfarr.app.core.RequestingBackend
@@ -102,7 +103,10 @@ class FindFlowTest {
         override suspend fun discover(query: String) = api.discover(session().server, query)
         override suspend fun requests() = api.requests(session().server)
         override suspend fun request(id: String) = api.request(session().server, id)
-        override suspend fun create(request: NewRequest) = api.createRequest(session().server, request)
+        override fun requestSender(): suspend (NewRequest) -> RequestOutcome {
+            val server = session().server
+            return { request -> api.createRequest(server, request) }
+        }
         override suspend fun cancel(id: String) = api.cancelRequest(session().server, id)
         override suspend fun publication(id: String) = api.publication(session().server, id)
     }
@@ -156,24 +160,77 @@ class FindFlowTest {
         waitFor("results") { find.find.value.results.isNotEmpty() }
         compose.runOnIdle {
             find.choose(find.find.value.results.first())
-            find.selectFormat(BookType.AUDIOBOOK)
-            find.submit()
+            find.selectFormats(listOf(BookType.AUDIOBOOK))
+            find.submit(listOf(BookType.AUDIOBOOK))
         }
         waitFor("the acknowledged request") {
             !find.title.value.submitting && find.title.value.item?.format(BookType.AUDIOBOOK)?.state == FormatState.REQUESTED
         }
 
         // The reply can finish before a stale button tap or navigation transition does.
-        compose.runOnIdle { find.submit() }
+        compose.runOnIdle { find.submit(listOf(BookType.AUDIOBOOK)) }
         waitFor("the late tap to finish") { !find.title.value.submitting }
         assertEquals(1, fixture.createRequests.get())
 
         // The other format is still a separate, deliberate request.
-        compose.runOnIdle { find.selectFormat(BookType.EBOOK); find.submit() }
+        compose.runOnIdle { find.selectFormats(listOf(BookType.EBOOK)); find.submit(listOf(BookType.EBOOK)) }
         waitFor("the other format") {
             !find.title.value.submitting && find.title.value.item?.format(BookType.EBOOK)?.state == FormatState.REQUESTED
         }
         assertEquals(2, fixture.createRequests.get())
+    }
+
+    @Test
+    fun `one submit requests both formats and leaves both requests available to follow`() {
+        openTitleWithBothFormats()
+        compose.onNodeWithTag("format:both").performScrollTo().performClick()
+        compose.onNodeWithText("Request ebook and audiobook").assertIsEnabled()
+        compose.onRoot().captureRoboImage("build/screenshots/23-find-request-both.png")
+
+        val submit = compose.onNodeWithTag("request-submit")
+        submit.performScrollTo().performClick()
+        compose.runOnIdle { find.submit(listOf(BookType.EBOOK, BookType.AUDIOBOOK)) }
+        waitFor("both request acknowledgements") { hasNode("You can now follow the ebook and audiobook requests.") }
+
+        assertEquals(listOf("ebook", "audiobook"), fixture.submittedFormats.toList())
+        val ebook = requireNotNull(find.title.value.item?.format(BookType.EBOOK)?.request)
+        val audiobook = requireNotNull(find.title.value.item?.format(BookType.AUDIOBOOK)?.request)
+        assertEquals(setOf(ebook.id, audiobook.id), find.find.value.requests.map { it.id }.toSet())
+        assertEquals(2, find.find.value.results.first().formats.count { it.state == FormatState.REQUESTED })
+
+        compose.onNodeWithTag("format:audiobook").performScrollTo().performClick()
+        waitFor("audiobook request page") { compose.onAllNodes(hasTestTag("request-stage")).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(audiobook.id, find.track.value.request?.id)
+    }
+
+    @Test
+    fun `a refused format can be retried without requesting the accepted format again`() {
+        fixture.refusedFormat = "audiobook"
+        openTitleWithBothFormats()
+        compose.onNodeWithTag("format:both").performScrollTo().performClick()
+        compose.onNodeWithTag("request-submit").performScrollTo().performClick()
+        waitFor("the partial result") { hasNode("Audiobook: This format is unavailable.") }
+
+        assertEquals(FormatState.REQUESTED, find.title.value.item?.format(BookType.EBOOK)?.state)
+        assertEquals(FormatState.REQUESTABLE, find.title.value.item?.format(BookType.AUDIOBOOK)?.state)
+        compose.onNodeWithTag("format:both").assertDoesNotExist()
+        compose.onNodeWithText("Request audiobook").assertIsEnabled()
+        compose.runOnIdle { find.submit(listOf(BookType.EBOOK, BookType.AUDIOBOOK)) }
+        assertEquals(listOf("ebook", "audiobook"), fixture.submittedFormats.toList())
+        fixture.refusedFormat = null
+        compose.onNodeWithTag("request-submit").performScrollTo().performClick()
+        waitFor("the retried request") { find.title.value.item?.format(BookType.AUDIOBOOK)?.state == FormatState.REQUESTED }
+        assertEquals(listOf("ebook", "audiobook", "audiobook"), fixture.submittedFormats.toList())
+    }
+
+    private fun openTitleWithBothFormats() {
+        signIn(RequestScopes.BASE + RequestScopes.REQUESTING)
+        render()
+        waitFor("search") { hasNode("Title or author") }
+        compose.runOnIdle { find.setQuery("light"); find.search() }
+        waitFor("results") { hasNode("The Lighthouse Keeper") }
+        compose.onNodeWithTag("result:fx:lighthouse").performClick()
+        waitFor("title") { hasNode("Choose a format") }
     }
 
     @Test
