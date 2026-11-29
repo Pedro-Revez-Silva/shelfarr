@@ -1009,6 +1009,70 @@ class ZLibraryClientTest < ActiveSupport::TestCase
     end
   end
 
+  test "search tries a healthy mirror after the primary and first alternate reject it" do
+    configure_saved_zlibrary_session("https://z-library.ec\nhttps://z-lib.gd\nhttps://z-library.bz")
+
+    VCR.turned_off do
+      denied = { success: 0, error: "Access denied" }.to_json
+      %w[z-library.ec z-lib.gd].each do |host|
+        stub_request(:post, "https://#{host}/eapi/book/search")
+          .to_return(status: 400, body: denied, headers: json_headers)
+      end
+      recovered = stub_request(:post, "https://z-library.bz/eapi/book/search")
+        .with(headers: { "Cookie" => saved_zlibrary_cookie })
+        .to_return(status: 200, body: { success: 1, books: [ { id: 5, hash: "abc", name: "Middlemarch" } ] }.to_json,
+          headers: json_headers)
+      html = stub_request(:get, %r{\Ahttps://(?:z-library\.ec|z-lib\.gd)/s/})
+
+      assert_equal [ "5" ], ZLibraryClient.search("Middlemarch").map(&:id)
+      assert_requested recovered
+      assert_not_requested html
+    end
+  end
+
+  test "search names the mirror that rejected a redirected request" do
+    VCR.turned_off do
+      stub_zlibrary_login_success
+      target = "https://z-library.bz/eapi/book/search"
+      stub_request(:post, "https://z-library.sk/eapi/book/search")
+        .to_return(status: 307, headers: { "Location" => target })
+      stub_request(:post, target)
+        .to_return(status: 400, body: { success: 0, error: "Access denied" }.to_json, headers: json_headers)
+      html = stub_request(:get, %r{\Ahttps://z-library\.sk/s/})
+        .to_return(status: 517, body: access_denied_html, headers: { "Content-Type" => "text/html" })
+
+      error = assert_raises(ZLibraryClient::ConnectionError) { ZLibraryClient.search("Middlemarch") }
+      assert_equal "Z-Library eAPI rejected the search (z-library.bz)", error.message
+      assert_not_requested html
+    end
+  end
+
+  test "search refreshes a cached password session after eAPI rejects its old key" do
+    VCR.turned_off do
+      login = stub_zlibrary_login_success
+      search_url = "https://z-library.sk/eapi/book/search"
+      old_search = stub_request(:post, search_url)
+        .with(headers: { "Cookie" => "remix_userid=12345; remix_userkey=abc123" })
+        .to_return(status: 200, body: { success: 1, books: [] }.to_json, headers: json_headers).then
+        .to_return(status: 400, body: { success: 0, error: "Access denied" }.to_json, headers: json_headers)
+      assert_empty ZLibraryClient.search("Middlemarch")
+      assert_requested login
+
+      refresh = stub_request(:post, "https://z-library.sk/eapi/user/login")
+        .to_return(status: 200, body: { success: 1, user: { id: "12345", remix_userkey: "new-key" } }.to_json,
+          headers: json_headers)
+      recovered = stub_request(:post, search_url)
+        .with(headers: { "Cookie" => "remix_userid=12345; remix_userkey=new-key" })
+        .to_return(status: 200, body: { success: 1, books: [ { id: 5, hash: "abc", name: "Middlemarch" } ] }.to_json,
+          headers: json_headers)
+
+      assert_equal [ "5" ], ZLibraryClient.search("Middlemarch").map(&:id)
+      assert_requested old_search, times: 2
+      assert_requested refresh, times: 2
+      assert_requested recovered
+    end
+  end
+
   test "search falls back to HTML results when eAPI returns HTML" do
     VCR.turned_off do
       stub_zlibrary_login_success
