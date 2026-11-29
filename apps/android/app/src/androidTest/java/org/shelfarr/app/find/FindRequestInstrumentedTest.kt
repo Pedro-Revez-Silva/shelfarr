@@ -261,7 +261,7 @@ class FindRequestInstrumentedTest {
         waitForText("The Lighthouse Keeper")
         capture("find-results.png")
         compose.onNodeWithTag("result:fx:lighthouse").performClick()
-        waitForText("Choose a format")
+        waitForText("Choose formats")
         compose.onNodeWithTag("format:$format").performClick()
         compose.onNodeWithTag("request-submit").performClick()
         runCatching { compose.onNodeWithTag("request-submit").performClick() }

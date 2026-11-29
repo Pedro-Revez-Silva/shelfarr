@@ -22,14 +22,14 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -303,7 +303,7 @@ private fun ResultRow(item: DiscoverItem, onChoose: (DiscoverItem) -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(role = Role.Button, onClickLabel = "Choose a format") { onChoose(item) }
+            .clickable(role = Role.Button, onClickLabel = "Choose formats") { onChoose(item) }
             .padding(vertical = 10.dp)
             .testTag("result:${item.id}"),
         verticalAlignment = Alignment.Top,
@@ -376,7 +376,7 @@ private fun RequestRow(request: RequestItem, onOpen: (RequestItem) -> Unit) {
 fun TitleScreen(
     state: TitleState,
     onBack: () -> Unit,
-    onSelect: (List<BookType>) -> Unit,
+    onToggle: (BookType) -> Unit,
     onSubmit: () -> Unit,
     onOpenPublication: (String) -> Unit,
     onOpenRequest: (RequestItem) -> Unit,
@@ -403,37 +403,36 @@ fun TitleScreen(
                     }
                 }
 
-                Text("Choose a format", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 28.dp, bottom = 10.dp).semantics { heading() })
-                Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Choose formats", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 28.dp, bottom = 10.dp).semantics { heading() })
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     requestFormats.forEach { type ->
                         val option = item.format(type) ?: FormatOption(type)
                         FormatRow(
                             option,
-                            selected = state.formats == listOf(type),
+                            selected = type in state.formats,
                             enabled = !state.submitting,
-                            onSelect = { onSelect(listOf(type)) },
+                            onToggle = { onToggle(type) },
                             onOpenPublication = onOpenPublication,
                             onOpenRequest = onOpenRequest,
                         )
                     }
-                    if (requestFormats.all { item.format(it)?.state == FormatState.REQUESTABLE }) {
-                        BothFormatsRow(
-                            selected = state.formats == requestFormats,
-                            enabled = !state.submitting,
-                            onSelect = { onSelect(requestFormats) },
-                        )
-                    }
+
                 }
 
                 state.message?.let { Notice(it, Modifier.padding(top = 16.dp)) }
 
                 Spacer(Modifier.height(20.dp))
-                if (state.formats.isNotEmpty() || state.submitting) {
+                if (item.formats.any { it.state == FormatState.REQUESTABLE } || state.submitting) {
+                    val buttonLabel = when {
+                        state.submitting -> "Requesting…"
+                        state.formats.isEmpty() -> "Request"
+                        else -> "Request ${state.formats.joinToString(" and ") { it.word }}"
+                    }
                     PrimaryButton(
-                        if (state.submitting) "Requesting…" else "Request ${state.formats.joinToString(" and ") { it.word }}",
+                        buttonLabel,
                         onSubmit,
                         Modifier.fillMaxWidth().testTag("request-submit"),
-                        enabled = !state.submitting,
+                        enabled = state.formats.isNotEmpty() && !state.submitting,
                     )
                     Text(
                         "Shelfarr looks for a copy and adds it to the library for everyone on this server. It can take a while; you can follow it here.",
@@ -441,7 +440,7 @@ fun TitleScreen(
                         color = ShelfarrTheme.extended.inkMuted,
                         modifier = Modifier.padding(top = 10.dp),
                     )
-                } else if (item.formats.none { it.state == FormatState.REQUESTABLE }) {
+                } else {
                     Text(
                         "There's nothing left to request for this title.",
                         style = MaterialTheme.typography.bodyMedium,
@@ -461,7 +460,7 @@ private fun FormatRow(
     option: FormatOption,
     selected: Boolean,
     enabled: Boolean,
-    onSelect: () -> Unit,
+    onToggle: () -> Unit,
     onOpenPublication: (String) -> Unit,
     onOpenRequest: (RequestItem) -> Unit,
 ) {
@@ -475,14 +474,14 @@ private fun FormatRow(
         .border(BorderStroke(if (selected) 2.dp else 1.dp, outline), MaterialTheme.shapes.medium)
         .testTag("format:${option.bookType.word}")
     val interactive = when {
-        requestable -> base.selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onSelect)
+        requestable -> base.toggleable(value = selected, enabled = enabled, role = Role.Checkbox, onValueChange = { onToggle() })
         option.state == FormatState.IN_LIBRARY && publication != null -> base.clickable(role = Role.Button, onClickLabel = "Open") { onOpenPublication(publication) }
         option.state == FormatState.REQUESTED && request != null -> base.clickable(role = Role.Button, onClickLabel = "Follow request") { onOpenRequest(request) }
         else -> base.semantics { stateDescription = "Not available to request" }
     }
     Row(interactive.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         if (requestable) {
-            FormatSelectionDot(selected)
+            Checkbox(checked = selected, onCheckedChange = null, enabled = enabled)
         } else {
             Icon(
                 if (option.state == FormatState.IN_LIBRARY) ShelfarrIcons.Downloaded else if (option.bookType == BookType.AUDIOBOOK) ShelfarrIcons.Headphones else ShelfarrIcons.Library,
@@ -500,36 +499,6 @@ private fun FormatRow(
             option.state == FormatState.REQUESTED && request != null -> Icon(ShelfarrIcons.ChevronRight, null, modifier = Modifier.size(18.dp))
             else -> Unit
         }
-    }
-}
-
-@Composable
-private fun BothFormatsRow(selected: Boolean, enabled: Boolean, onSelect: () -> Unit) {
-    val outline = if (selected) MaterialTheme.colorScheme.primary else ShelfarrTheme.extended.hairline
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = 64.dp)
-            .border(BorderStroke(if (selected) 2.dp else 1.dp, outline), MaterialTheme.shapes.medium)
-            .testTag("format:both")
-            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onSelect)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        FormatSelectionDot(selected)
-        Text("Ebook and audiobook", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 14.dp))
-    }
-}
-
-@Composable
-private fun FormatSelectionDot(selected: Boolean) {
-    Box(
-        Modifier
-            .size(20.dp)
-            .border(2.dp, if (selected) MaterialTheme.colorScheme.primary else ShelfarrTheme.extended.inkMuted, CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (selected) Box(Modifier.size(10.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
     }
 }
 

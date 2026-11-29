@@ -199,17 +199,16 @@ class FindViewModel(
     }
 
     fun choose(item: DiscoverItem) {
-        val format = requestFormats.firstOrNull { item.format(it)?.state == FormatState.REQUESTABLE }
         titleVersion += 1
-        titleState.value = TitleState(item = item, formats = listOfNotNull(format))
+        titleState.value = TitleState(item = item)
         navigation.trySend(FindDestination.Title)
     }
 
-    fun selectFormats(formats: List<BookType>) {
+    fun toggleFormat(format: BookType) {
         val current = titleState.value
-        val item = current.item ?: return
-        if (current.submitting || formats.isEmpty() || formats.any { item.format(it)?.state != FormatState.REQUESTABLE }) return
-        titleState.value = current.copy(formats = formats, message = null)
+        if (current.submitting || current.item?.format(format)?.state != FormatState.REQUESTABLE) return
+        val formats = if (format in current.formats) current.formats - format else current.formats + format
+        titleState.value = current.copy(formats = requestFormats.filter { it in formats }, message = null)
     }
 
     fun submit(formats: List<BookType>) {

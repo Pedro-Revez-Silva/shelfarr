@@ -74,7 +74,7 @@ internal fun NavGraphBuilder.findScreens(
         TitleScreen(
             state = state,
             onBack = navController::popBackStack,
-            onSelect = find::selectFormats,
+            onToggle = find::toggleFormat,
             onSubmit = { find.submit(state.formats) },
             onOpenPublication = openDetails,
             onOpenRequest = find::openRequest,

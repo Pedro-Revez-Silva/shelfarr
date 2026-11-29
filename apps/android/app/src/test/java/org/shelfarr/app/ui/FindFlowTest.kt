@@ -6,6 +6,9 @@ import androidx.activity.ComponentActivity
 import androidx.compose.material3.Text
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -160,7 +163,7 @@ class FindFlowTest {
         waitFor("results") { find.find.value.results.isNotEmpty() }
         compose.runOnIdle {
             find.choose(find.find.value.results.first())
-            find.selectFormats(listOf(BookType.AUDIOBOOK))
+            find.toggleFormat(BookType.AUDIOBOOK)
             find.submit(listOf(BookType.AUDIOBOOK))
         }
         waitFor("the acknowledged request") {
@@ -173,7 +176,7 @@ class FindFlowTest {
         assertEquals(1, fixture.createRequests.get())
 
         // The other format is still a separate, deliberate request.
-        compose.runOnIdle { find.selectFormats(listOf(BookType.EBOOK)); find.submit(listOf(BookType.EBOOK)) }
+        compose.runOnIdle { find.toggleFormat(BookType.EBOOK); find.submit(listOf(BookType.EBOOK)) }
         waitFor("the other format") {
             !find.title.value.submitting && find.title.value.item?.format(BookType.EBOOK)?.state == FormatState.REQUESTED
         }
@@ -183,7 +186,21 @@ class FindFlowTest {
     @Test
     fun `one submit requests both formats and leaves both requests available to follow`() {
         openTitleWithBothFormats()
-        compose.onNodeWithTag("format:both").performScrollTo().performClick()
+        val ebookChoice = compose.onNodeWithTag("format:ebook")
+        val audioChoice = compose.onNodeWithTag("format:audiobook")
+        ebookChoice.assertIsOff()
+        audioChoice.assertIsOff()
+        compose.onNodeWithTag("format:both").assertDoesNotExist()
+        compose.onNodeWithTag("request-submit").performScrollTo().assertIsNotEnabled()
+        assertEquals(0, fixture.createRequests.get())
+        compose.onRoot().captureRoboImage("build/screenshots/23-find-formats-unselected.png")
+
+        ebookChoice.performScrollTo().performClick().assertIsOn()
+        audioChoice.performScrollTo().performClick().assertIsOn()
+        ebookChoice.assertIsOn()
+        ebookChoice.performClick().assertIsOff()
+        audioChoice.assertIsOn()
+        ebookChoice.performClick().assertIsOn()
         compose.onNodeWithText("Request ebook and audiobook").assertIsEnabled()
         compose.onRoot().captureRoboImage("build/screenshots/23-find-request-both.png")
 
@@ -207,13 +224,14 @@ class FindFlowTest {
     fun `a refused format can be retried without requesting the accepted format again`() {
         fixture.refusedFormat = "audiobook"
         openTitleWithBothFormats()
-        compose.onNodeWithTag("format:both").performScrollTo().performClick()
+        compose.onNodeWithTag("format:ebook").performScrollTo().performClick()
+        compose.onNodeWithTag("format:audiobook").performScrollTo().performClick()
         compose.onNodeWithTag("request-submit").performScrollTo().performClick()
         waitFor("the partial result") { hasNode("Audiobook: This format is unavailable.") }
 
         assertEquals(FormatState.REQUESTED, find.title.value.item?.format(BookType.EBOOK)?.state)
         assertEquals(FormatState.REQUESTABLE, find.title.value.item?.format(BookType.AUDIOBOOK)?.state)
-        compose.onNodeWithTag("format:both").assertDoesNotExist()
+        compose.onNodeWithTag("format:audiobook").assertIsOn()
         compose.onNodeWithText("Request audiobook").assertIsEnabled()
         compose.runOnIdle { find.submit(listOf(BookType.EBOOK, BookType.AUDIOBOOK)) }
         assertEquals(listOf("ebook", "audiobook"), fixture.submittedFormats.toList())
@@ -230,7 +248,7 @@ class FindFlowTest {
         compose.runOnIdle { find.setQuery("light"); find.search() }
         waitFor("results") { hasNode("The Lighthouse Keeper") }
         compose.onNodeWithTag("result:fx:lighthouse").performClick()
-        waitFor("title") { hasNode("Choose a format") }
+        waitFor("title") { hasNode("Choose formats") }
     }
 
     @Test
@@ -257,7 +275,7 @@ class FindFlowTest {
         compose.onRoot().captureRoboImage("build/screenshots/22-find-results.png")
 
         compose.onNodeWithTag("result:fx:lighthouse").performClick()
-        waitFor("the title page") { hasNode("Choose a format") }
+        waitFor("the title page") { hasNode("Choose formats") }
         compose.onNodeWithTag("format:audiobook").performClick()
         compose.onNodeWithText("Request audiobook").assertIsEnabled()
         compose.onRoot().captureRoboImage("build/screenshots/23-find-choose-format.png")
@@ -296,12 +314,13 @@ class FindFlowTest {
         compose.onNodeWithText("Ebook can be requested · Audiobook already requested").assertIsDisplayed()
 
         compose.onNodeWithTag("result:fx:elsewhere").performClick()
-        waitFor("title page") { hasNode("Choose a format") }
+        waitFor("title page") { hasNode("Choose formats") }
         compose.onNodeWithText("Already requested on this server. It will appear in the library.").assertIsDisplayed()
-        // Only the ebook can be chosen; it is chosen for you.
-        compose.onNodeWithText("Request ebook").assertIsDisplayed()
+        compose.onNodeWithTag("request-submit").assertIsNotEnabled()
         compose.onNodeWithTag("format:audiobook").performClick()
-        compose.onNodeWithText("Request ebook").assertIsDisplayed()
+        compose.onNodeWithTag("request-submit").assertIsNotEnabled()
+        compose.onNodeWithTag("format:ebook").performClick().assertIsOn()
+        compose.onNodeWithText("Request ebook").assertIsEnabled()
 
         fixture.shutdown()
         compose.onNodeWithTag("request-submit").performClick()
@@ -338,7 +357,8 @@ class FindFlowTest {
         compose.onNodeWithTag("find-submit").performClick()
         waitFor("results") { hasNode("The Lighthouse Keeper") }
         compose.onNodeWithTag("result:fx:lighthouse").performClick()
-        waitFor("title") { hasNode("Request ebook") }
+        waitFor("title") { hasNode("Choose formats") }
+        compose.onNodeWithTag("format:ebook").performClick()
         compose.onNodeWithTag("request-submit").performClick()
         waitFor("not found") { hasNode("No copy found yet") }
         compose.onNodeWithTag("request-cancel").performClick()
@@ -366,7 +386,8 @@ class FindFlowTest {
         compose.onNodeWithTag("find-submit").performClick()
         waitFor("results") { hasNode("The Lighthouse Keeper") }
         compose.onNodeWithTag("result:fx:lighthouse").performClick()
-        waitFor("title") { hasNode("Choose a format") }
+        waitFor("title") { hasNode("Choose formats") }
+        compose.onNodeWithTag("format:ebook").performScrollTo().performClick()
         compose.onNodeWithTag("request-submit").performScrollTo().performClick()
         waitFor("the admin's attention") { hasNode("Waiting for the server's admin") }
         compose.onNodeWithTag("request-stage").performScrollTo().assertIsDisplayed()
@@ -415,7 +436,7 @@ class FindFlowTest {
         compose.onNodeWithTag("find-submit").performClick()
         waitFor("results") { hasNode("The Lighthouse Keeper") }
         compose.onNodeWithTag("result:fx:lighthouse").performClick()
-        waitFor("title") { hasNode("Choose a format") }
+        waitFor("title") { hasNode("Choose formats") }
         compose.onNodeWithTag("format:audiobook").performScrollTo().performClick()
         compose.onNodeWithTag("request-submit").performScrollTo().assertIsDisplayed().assertIsEnabled()
         compose.onRoot().captureRoboImage("build/screenshots/28-find-large-text-format.png")
