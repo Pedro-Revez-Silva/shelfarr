@@ -11,6 +11,7 @@ class ZLibraryClient
   class Error < StandardError; end
   class ConnectionError < Error; end
   class SearchBotWallError < ConnectionError; end
+  class SearchRejectedError < ConnectionError; end
   class AuthenticationError < Error; end
   class NotConfiguredError < Error; end
   class RateLimitError < Error; end
@@ -79,7 +80,7 @@ class ZLibraryClient
 
       with_authenticated_retry(context: "search", after_attempt: after_attempt) do |auth|
         Rails.logger.info "[ZLibraryClient] Searching for '#{query}'"
-        fetch_search_results(
+        results = fetch_search_results(
           auth,
           query: query,
           file_types: file_types,
@@ -87,6 +88,8 @@ class ZLibraryClient
           language: language,
           after_attempt: after_attempt
         )
+        auth_cache_for(auth)&.delete(:search_rejected)
+        results
       end
     end
 
@@ -355,9 +358,14 @@ class ZLibraryClient
       header = combined_cookie_header(cookies, url, seed_cookies)
       connection.public_send(method, url) do |req|
         req.headers["Accept"] = accept if accept.present?
+        req.headers["source"] = "android" if eapi_book_search_url?(url)
         req.headers["Cookie"] = header if header.present?
         req.body = body if body.present? && method != :get
       end
+    end
+
+    def eapi_book_search_url?(url)
+      URI.parse(url).path == "/eapi/book/search"
     end
 
     def combined_cookie_header(cookies, url, seed_cookies)
@@ -852,6 +860,11 @@ class ZLibraryClient
       }
     end
 
+    def auth_cache_for(auth)
+      cached = @auth_cache
+      cached if cached && cached[:auth].equal?(auth)
+    end
+
     def ensure_configured!
       raise NotConfiguredError, "Z-Library is not configured" unless configured?
       configured_uris
@@ -913,6 +926,14 @@ class ZLibraryClient
         # Refreshing the session repeats a rotation that already found every mirror walled.
         raise if e.is_a?(SearchBotWallError)
 
+        if e.is_a?(SearchRejectedError)
+          raise if saved_remix_auth
+
+          cached = auth_cache_for(auth)
+          cached[:search_rejected] = true if cached && !using_cached_auth
+          raise if cached&.fetch(:search_rejected, false)
+        end
+
         raise ConnectionError, "Failed to connect to Z-Library: #{e.message}" if transport_error?(e) && attempted_retry
 
         unless using_cached_auth && !attempted_retry
@@ -957,6 +978,8 @@ class ZLibraryClient
 
       exchange = post_search_exchange(auth, payload, after_attempt: after_attempt)
       response = usable_search_response(exchange)
+      primary_rejected = eapi_access_denied?(response) == true
+      rejected_domains = primary_rejected ? [ URI.parse(exchange.fetch(:url)).host ] : []
       walled = search_exchange_walled?(exchange)
       walled_domains = []
       walled_domains << auth[:domain] if walled
@@ -971,27 +994,29 @@ class ZLibraryClient
           limit,
           after_attempt: after_attempt,
           walled_domains: walled_domains,
-          html_fallback_auths: html_fallback_auths
+          html_fallback_auths: html_fallback_auths,
+          rejected_domains: rejected_domains
         )
         return alternate_results if alternate_results
       end
 
-      if response.nil?
-        if search_exchange_walled?(exchange)
-          recovered = search_html_fallbacks(
-            html_fallback_auths,
-            walled_domains,
-            query: query,
-            file_types: file_types,
-            limit: limit,
-            language: language,
-            after_attempt: after_attempt
-          )
-          return recovered unless recovered.nil?
+      if primary_rejected || walled || (response.nil? && rejected_domains.any?)
+        recovered = search_html_fallbacks(
+          html_fallback_auths,
+          walled_domains,
+          query: query,
+          file_types: file_types,
+          limit: limit,
+          language: language,
+          after_attempt: after_attempt
+        )
+        return recovered unless recovered.nil?
 
+        if walled
           return html_search_or_bot_wall(
             auth,
             walled_domains,
+            rejected_domains: rejected_domains,
             query: query,
             file_types: file_types,
             limit: limit,
@@ -1000,6 +1025,10 @@ class ZLibraryClient
           )
         end
 
+        raise_search_rejected!(rejected_domains)
+      end
+
+      if response.nil?
         raise ConnectionError, "Z-Library search failed: #{exchange[:error].presence || "no response"}"
       end
 
@@ -1027,7 +1056,7 @@ class ZLibraryClient
         )
         return recovered unless recovered.nil?
 
-        raise_search_bot_wall!(walled_domains)
+        raise_search_fallback_error!(walled_domains, rejected_domains)
       end
 
       remember_search_origin!(auth, exchange)
@@ -1087,8 +1116,9 @@ class ZLibraryClient
       payload,
       limit,
       after_attempt: nil,
-      walled_domains: nil,
-      html_fallback_auths: nil
+      walled_domains:,
+      html_fallback_auths:,
+      rejected_domains:
     )
       each_alternate_auth(
         current_auth,
@@ -1097,21 +1127,27 @@ class ZLibraryClient
       ) do |auth|
         exchange = post_search_exchange(auth, payload, after_attempt: after_attempt)
         if search_exchange_walled?(exchange)
-          walled_domains << auth[:domain] if walled_domains
-          html_fallback_auths << auth if html_fallback_auths
+          walled_domains << auth[:domain]
+          html_fallback_auths << auth
           next
         end
 
         response = usable_search_response(exchange)
+        if eapi_access_denied?(response) == true
+          rejected_domains << URI.parse(exchange.fetch(:url)).host
+          next
+        end
         if response && search_html_fallback_response?(response)
-          html_fallback_auths << auth if html_fallback_auths
+          html_fallback_auths << auth
           next
         end
         next if response.nil?
 
-        remember_search_origin!(auth, exchange)
         data = parse_response(response, context: "search")
-        return parse_search_results(data.fetch("books", []), limit)
+        results = parse_search_results(data.fetch("books", []), limit)
+        cache_auth(auth[:signature], auth)
+        remember_search_origin!(auth, exchange)
+        return results
       end
 
       nil
@@ -1119,6 +1155,7 @@ class ZLibraryClient
 
     def get_download_url_from_alternate_domains(current_auth, id:, hash:, html_fallback_auths: nil, after_attempt: nil)
       each_alternate_auth(current_auth, after_attempt: after_attempt) do |auth|
+        cache_auth(auth[:signature], auth)
         exchange = get_file_exchange(auth, id: id, hash: hash, after_attempt: after_attempt)
         if search_exchange_walled?(exchange)
           html_fallback_auths << auth if html_fallback_auths
@@ -1173,7 +1210,6 @@ class ZLibraryClient
 
         Rails.logger.info "[ZLibraryClient] Retrying eAPI via #{auth[:domain]}"
         auth = auth.merge(signature: signature)
-        cache_auth(signature, auth)
         yield auth
       rescue JSON::ParserError, Faraday::Error, Error => e
         Rails.logger.debug "[ZLibraryClient] eAPI retry failed on #{uri.host}: #{e.message}"
@@ -1220,7 +1256,7 @@ class ZLibraryClient
       nil
     end
 
-    def html_search_or_bot_wall(auth, walled_domains, query:, file_types:, limit:, language:, after_attempt:)
+    def html_search_or_bot_wall(auth, walled_domains, rejected_domains:, query:, file_types:, limit:, language:, after_attempt:)
       result = read_html_search(
         auth,
         query: query,
@@ -1232,7 +1268,7 @@ class ZLibraryClient
       return result unless result == :bot_wall
 
       walled_domains << auth[:domain]
-      raise_search_bot_wall!(walled_domains)
+      raise_search_fallback_error!(walled_domains, rejected_domains)
     end
 
     def read_html_search(auth, query:, file_types:, limit:, language:, after_attempt:)
@@ -1442,6 +1478,25 @@ class ZLibraryClient
 
     def search_html_fallback_response?(response)
       response.status == 400 || eapi_html_response?(response) || generic_zlibrary_error?(response)
+    end
+
+    def eapi_access_denied?(response)
+      return false unless response&.status == 400
+
+      data = parse_json_body(response)
+      data.is_a?(Hash) && data["success"] == 0 && data["error"].to_s.strip.casecmp?("Access denied")
+    rescue JSON::ParserError => error
+      RemoteResult::Failed.new(error)
+    end
+
+    def raise_search_fallback_error!(walled_domains, rejected_domains)
+      raise_search_rejected!(rejected_domains) if rejected_domains.any?
+
+      raise_search_bot_wall!(walled_domains)
+    end
+
+    def raise_search_rejected!(domains)
+      raise SearchRejectedError, "Z-Library eAPI rejected the search (#{domains.uniq.join(', ')})"
     end
 
     def download_html_fallback_response?(response)
