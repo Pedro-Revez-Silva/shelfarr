@@ -81,7 +81,7 @@ class SetupWizard
 
     def suggested_remote_path(local_path)
       diagnostics = diagnostics_for
-      return if diagnostics.nil? || visible_save_path?(diagnostics, local_path)
+      return if diagnostics.nil? || RemoteResult.failed?(diagnostics) || visible_save_path?(diagnostics, local_path)
 
       mapping_save_path(diagnostics)
     end
@@ -242,7 +242,7 @@ class SetupWizard
 
     def container_save_path?(local_path)
       diagnostics = diagnostics_for
-      diagnostics.present? && visible_save_path?(diagnostics, local_path)
+      diagnostics.present? && !RemoteResult.failed?(diagnostics) && visible_save_path?(diagnostics, local_path)
     end
 
     # qBittorrent already writes inside this container when the path it uses
