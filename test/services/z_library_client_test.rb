@@ -991,7 +991,7 @@ class ZLibraryClientTest < ActiveSupport::TestCase
     VCR.turned_off do
       stub_zlibrary_login_success
       search = stub_request(:post, "https://z-library.sk/eapi/book/search")
-        .with(headers: { "Source" => "android", "Cookie" => "remix_userid=12345; remix_userkey=abc123" })
+        .with(headers: { "Cookie" => "remix_userid=12345; remix_userkey=abc123" })
         .to_return(
           status: 400,
           body: { success: 0, error: "Access denied" }.to_json,
