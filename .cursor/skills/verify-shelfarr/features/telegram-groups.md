@@ -20,23 +20,20 @@ Preconditions:
 
 - The sign-in recipe in [sign-in.md](./sign-in.md) has succeeded in this browser.
 - The viewport is 1280 by 900.
-- One approved group is already stored with title `Book Club` and chat id `-100999`. This recipe does not insert that row.
-- If `Book Club` is not on the page, stop. Name the missing row as `Book Club`, chat id `-100999`. Do not click `Authorize Group`.
+- Use the disposable app and database from the launch recipe. The approved test group must already exist with title `Book Club` and chat id `-100999`.
+- Match both the title and the chat id before acting. If that row is missing, stop and report `Book Club` (`-100999`).
 
-- **Open Integrations.** Load the Integrations page. Run `ruby "$WT/.cursor/skills/verify-shelfarr/drive.rb" open --state "$STATE" --url "$BASE/admin/settings#integrations"` and `ruby "$WT/.cursor/skills/verify-shelfarr/drive.rb" wait --state "$STATE" --text "Telegram Group Authorization" --timeout 30` and `ruby "$WT/.cursor/skills/verify-shelfarr/drive.rb" wait --state "$STATE" --text "Book Club" --timeout 30` and `ruby "$WT/.cursor/skills/verify-shelfarr/drive.rb" wait --state "$STATE" --text "Authorized" --timeout 30`. The heading reads `Telegram Group Authorization` and the Book Club row reads `Authorized`.
-- **Pause.** The visit above is the document for this click. Run `ruby "$WT/.cursor/skills/verify-shelfarr/drive.rb" click --state "$STATE" --role submit --name "Pause Book Club"` and `ruby "$WT/.cursor/skills/verify-shelfarr/drive.rb" wait --state "$STATE" --text "Telegram group paused: Book Club" --timeout 30`. The page says the group is paused.
-- **Open Integrations again before Resume.** Run `ruby "$WT/.cursor/skills/verify-shelfarr/drive.rb" open --state "$STATE" --url "$BASE/admin/settings#integrations"` and `ruby "$WT/.cursor/skills/verify-shelfarr/drive.rb" wait --state "$STATE" --text "Paused" --timeout 30`. The Book Club row reads `Paused`.
-- **Resume.** Find `Resume Book Club` on this visit. Run `ruby "$WT/.cursor/skills/verify-shelfarr/drive.rb" click --state "$STATE" --role submit --name "Resume Book Club"` and `ruby "$WT/.cursor/skills/verify-shelfarr/drive.rb" wait --state "$STATE" --text "Telegram group resumed: Book Club" --timeout 30`. The page says the group is authorized again.
-- **Open Integrations again before Delete.** Run `ruby "$WT/.cursor/skills/verify-shelfarr/drive.rb" open --state "$STATE" --url "$BASE/admin/settings#integrations"` and `ruby "$WT/.cursor/skills/verify-shelfarr/drive.rb" wait --state "$STATE" --text "Authorized" --timeout 30`. The Book Club row reads `Authorized`.
-- **Delete.** Find `Delete Book Club` on this visit. Run `ruby "$WT/.cursor/skills/verify-shelfarr/drive.rb" click --state "$STATE" --role submit --name "Delete Book Club"` and `ruby "$WT/.cursor/skills/verify-shelfarr/drive.rb" wait --state "$STATE" --text "Telegram group removed: Book Club" --timeout 30`. The page says the group was removed.
-- **Confirm the row is gone.** Run `ruby "$WT/.cursor/skills/verify-shelfarr/drive.rb" open --state "$STATE" --url "$BASE/admin/settings#integrations"` and `ruby "$WT/.cursor/skills/verify-shelfarr/drive.rb" wait --state "$STATE" --text "Telegram Group Authorization" --timeout 30`. `Book Club` and `-100999` are absent.
+- **Open Integrations.** Load `$BASE/admin/settings#integrations` and wait for `Telegram Group Authorization`. Find the `Book Club` row with chat id `-100999` and confirm it reads `Authorized`.
+- **Pause.** Click `Pause Book Club` within that row. Wait for `Telegram group paused: Book Club`.
+- **Resume.** Reopen Integrations, find the same row by chat id, and confirm it reads `Paused`. Click `Resume Book Club` in that row and wait for `Telegram group resumed: Book Club`.
+- **Delete.** Reopen Integrations, find the same row by chat id, and confirm it reads `Authorized`. Click `Delete Book Club` in that row, confirm if prompted, and wait for `Telegram group removed: Book Club`.
+- **Confirm the row is gone.** Reopen Integrations and confirm that no row has chat id `-100999`.
 - **Proof.** Run `ruby "$WT/.cursor/skills/verify-shelfarr/drive.rb" shot --state "$STATE" --path "$EVIDENCE/telegram-groups-deleted.png"`. The PNG shows `Telegram Group Authorization` without the Book Club row.
 
 ## Gotchas
 
-- Pause, Resume, and Delete each start with `open` of `$BASE/admin/settings#integrations`. Find the button on that visit. Do not click a control left on the page by the previous action.
-- If the wait for `Book Club` exits non-zero, stop and name the missing `Book Club` row, chat id `-100999`. Do not click `Authorize Group`.
-- A second group row stays as it is. Click only `Pause Book Club`, `Resume Book Club`, and `Delete Book Club`.
+- Locate controls in the matching row after each visit. The `drive.rb click` command searches by label across the page, so use row-scoped browser interaction for these actions.
+- Leave other group rows alone, including any with the same title.
 - The pairing code field is a different example. Do not type a code, and do not submit `Authorize Group`.
 - The tab labels are Search, Downloads, Integrations, Queue & System, and Security. Leave that order.
 - Below 1024px the Admin link is inside `Toggle navigation menu`. Keep the 1280 by 900 viewport.
