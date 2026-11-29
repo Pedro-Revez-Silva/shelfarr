@@ -526,7 +526,28 @@ class RequestsControllerTest < ActionDispatch::IntegrationTest
 
     assert_response :success
     assert_select "input[name='book_types[]'][value='comicbook'][checked]"
+    assert_select "input[type='submit'][value='Request']:not([disabled])"
     assert_select "button[data-select-both-formats]", count: 0
+  end
+
+  test "new disables Request when the comic is already owned" do
+    Book.create!(
+      title: "Existing Issue",
+      author: "Creator",
+      book_type: :comicbook,
+      comic_vine_id: "4000-owned-comic",
+      file_path: "/comics/existing-issue.cbz"
+    )
+
+    get new_request_path, params: {
+      work_id: "comic_vine:4000-owned-comic",
+      title: "Existing Issue",
+      content_kind: "graphic"
+    }
+
+    assert_response :success
+    assert_select "input[name='book_types[]'][value='comicbook'][disabled]:not([checked])"
+    assert_select "input[type='submit'][disabled][value='Request']"
   end
 
   test "new leaves both unchecked when both is the default request format" do
@@ -575,6 +596,7 @@ class RequestsControllerTest < ActionDispatch::IntegrationTest
     assert_select "input[name='book_types[]'][value='audiobook'][checked]", count: 0
     assert_select "input[name='book_types[]'][value='ebook'][disabled]"
     assert_select "input[name='book_types[]'][value='ebook'][checked]", count: 0
+    assert_select "input[type='submit'][disabled][value='Request']"
   end
 
   test "new shows a nonblocking BookOrbit warning only for the matching format" do

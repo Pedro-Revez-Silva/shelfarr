@@ -4,6 +4,7 @@
   <% format_checks = requestable_book_types.index_with do |book_type| %>
     <% DuplicateDetectionService.check(work_id: @work_id, source_work_ids: @source_work_ids, book_type: book_type) %>
   <% end %>
+  <% comic_selected = format_checks.key?("comicbook") && !format_checks.fetch("comicbook").block? %>
   <h1 class="font-bold text-4xl mb-8 text-white">Request</h1>
 
   <div class="bg-gray-900 rounded-lg shadow p-6 border border-gray-800">
@@ -105,7 +106,7 @@
               check = format_checks.fetch(book_type)
               library_match = Array(@synced_library_matches_by_book_type[book_type]).first
               label, description, border_class, text_class = format_labels.fetch(book_type)
-              selected = book_type == "comicbook" && !check.block?
+              selected = book_type == "comicbook" && comic_selected
             %>
             <label class="relative flex cursor-pointer rounded-lg border p-4 shadow-sm focus-within:ring-2 focus-within:ring-blue-500 focus-within:ring-offset-2 focus-within:ring-offset-gray-900 <%= check.block? ? 'bg-gray-800/50 border-gray-700 opacity-60 cursor-not-allowed' : 'bg-gray-800 border-gray-700 hover:' + border_class %>" data-format="<%= book_type %>" data-border-class="<%= border_class %>">
               <input
@@ -143,7 +144,6 @@
                   <% end %>
                 </span>
               </span>
-
             </label>
           <% end %>
         </div>
@@ -175,7 +175,7 @@
       </div>
 
       <div class="flex gap-4">
-        <%= form.submit "Request", disabled: requestable_book_types.size > 1, class: "flex-1 px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white font-medium rounded-lg transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed", id: "submit-btn" %>
+        <%= form.submit "Request", disabled: !comic_selected, class: "flex-1 px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white font-medium rounded-lg transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed", id: "submit-btn" %>
         <%= link_to "Cancel", search_path, class: "px-4 py-2 bg-gray-700 hover:bg-gray-600 text-gray-300 font-medium rounded-lg transition" %>
       </div>
     <% end %>
@@ -207,7 +207,7 @@
   }
 
   function updateSubmitButton() {
-    const checked = document.querySelectorAll('input[name="book_types[]"]:checked');
+    const checked = document.querySelectorAll('input[name="book_types[]"]:checked:enabled');
     const submitBtn = document.getElementById('submit-btn');
     const count = checked.length;
 
@@ -228,7 +228,6 @@
     submitBtn.textContent = text;
     submitBtn.setAttribute('value', text);
   }
-
 
   updateCheckboxVisuals();
   updateSubmitButton();

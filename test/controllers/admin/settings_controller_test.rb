@@ -341,7 +341,7 @@ class Admin::SettingsControllerTest < ActionDispatch::IntegrationTest
       assert_select "option[value='ebook']", text: "Ebook"
       assert_select "option[value='both']", text: "Both"
     end
-    assert_select "p", text: /Format pre-selected on the request form/
+    assert_select "p", text: "Saved default for API compatibility. In Shelfarr, requesters choose the formats for each book."
 
     queue = response.body.index("Queue Settings")
     approve = response.body.index("Auto Approve Requests")

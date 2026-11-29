@@ -304,7 +304,7 @@ class RealServerRequestTest {
         val chosen = compose.onAllNodes(result).onFirst()
         evidence("chose ${chosen.fetchSemanticsNode().config[SemanticsProperties.TestTag]}")
         chosen.performClick()
-        waitForText("Choose a format")
+        waitForText("Choose formats")
         compose.onNodeWithTag("format:$format").performClick()
         capture("$prefix-request-format.png")
         compose.onNodeWithTag("request-submit").performClick()
