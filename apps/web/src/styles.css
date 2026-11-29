@@ -2335,14 +2335,35 @@ thead th {
   display: none;
 }
 .request-ebook,
-.request-format {
+.request-format-form {
   display: grid;
-  gap: 6px;
+  gap: 0.5rem;
   justify-items: start;
+  margin-block-start: 0.5rem;
 }
-.request-both {
+.request-format-choices {
   display: flex;
-  margin-top: 12px;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-inline-size: 0;
+}
+.request-format-choices label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-block-size: 44px;
+  cursor: pointer;
+}
+.request-format-choices input {
+  accent-color: var(--accent);
+}
+.request-format-form > button[aria-disabled="true"],
+.request-format-choices:disabled label {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 .request-extras {
   margin-top: 12px;

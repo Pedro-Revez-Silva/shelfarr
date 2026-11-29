@@ -15,7 +15,7 @@ import { CopyTable } from "./CopyTable";
 import { actionFailure, Time } from "./requestText";
 import { BookSeries } from "./BookSeries";
 import { FORMAT_NAMES } from "./formatNames";
-import { choiceFor, FALLBACK_OPTIONS, NO_EXTRAS, NOUNS, offered, RejectedFormats, RequestExtrasFields, requestLabel, requestPlan, type RequestFormat } from "./RequestChoices";
+import { choiceFor, FALLBACK_OPTIONS, NO_EXTRAS, NOUNS, RejectedFormats, RequestExtrasFields, RequestFormatForm, type RequestFormat } from "./RequestChoices";
 import { EmptyState, ErrorPanel, Loading } from "./States";
 
 const routeApi = getRouteApi("/books/$source/$sourceId");
@@ -148,9 +148,7 @@ function firstParagraph(text: string): string {
 
 function ServerCard({ book, location }: { book: Book; location: BookLocation }) {
   const options = book.request_options ?? FALLBACK_OPTIONS;
-  const plan = requestPlan(book.formats, options);
   const request = useRequestBook(location);
-  const [pressed, setPressed] = useState<RequestFormat | null>(null);
   const [extras, setExtras] = useState(NO_EXTRAS);
   const [focusTarget, setFocusTarget] = useState<string | null>(null);
   useEffect(() => {
@@ -162,7 +160,6 @@ function ServerCard({ book, location }: { book: Book; location: BookLocation }) 
   const unavailable = book.title === null;
   const send = (format: RequestFormat) => {
     if (request.isPending || unavailable) return;
-    setPressed(format);
     request.mutate(choiceFor(format, extras, options), {
       onSuccess: (answer) => {
         setExtras((current) => ({ ...current, notes: "" }));
@@ -171,10 +168,6 @@ function ServerCard({ book, location }: { book: Book; location: BookLocation }) 
       },
     });
   };
-  const pressedShown = plan.some((entry) => entry.format === pressed) || (pressed !== "both" && book.formats.some((format) => format.book_type === pressed && offered(format, options)));
-  const button = (format: RequestFormat, accent: boolean) => (
-    <RequestButton format={format} accent={accent} title={book.title} busy={request.isPending || unavailable} mine={pressed === format} pending={request.isPending} error={request.isError ? request.error : null} onPress={send} />
-  );
   return (
     <section className="server-card" aria-labelledby="server-heading">
       <h2 id="server-heading">On this server</h2>
@@ -184,45 +177,21 @@ function ServerCard({ book, location }: { book: Book; location: BookLocation }) 
             <span className="format-name">{FORMAT_NAMES[format.book_type]}</span>
             <FormatState format={format} />
             <span className="format-action">
-              {offered(format, options) ? button(format.book_type, plan.some((entry) => entry.format === format.book_type && entry.accent)) : <FormatAction format={format} />}
+              <FormatAction format={format} />
             </span>
           </li>
         ))}
       </ul>
-      {plan.some((entry) => entry.format === "both") ? <div className="request-both">{button("both", true)}</div> : null}
-      {plan.length > 0 ? <RequestExtrasFields options={options} extras={extras} onChange={setExtras} disabled={request.isPending} /> : null}
+      <RequestFormatForm formats={book.formats} options={options} title={book.title ?? "this book"} busy={request.isPending || unavailable} pending={request.isPending} failed={request.isError} onRequest={send}>
+        <RequestExtrasFields options={options} extras={extras} onChange={setExtras} disabled={request.isPending} />
+      </RequestFormatForm>
       {request.isSuccess ? <RejectedFormats results={request.data.results} /> : null}
-      {request.isError && !pressedShown ? (
+      {request.isError ? (
         <p className="field-error" role="alert">
           {actionFailure(request.error, "The request could not be made. Nothing was changed.")}
         </p>
       ) : null}
     </section>
-  );
-}
-
-function RowRequestLabel({ format }: { format: BookFormat["book_type"] }) {
-  return (
-    <>
-      Request<span className="sr-only"> {NOUNS[format]}</span>
-    </>
-  );
-}
-
-function RequestButton({ format, accent, title, busy, mine, pending, error, onPress }: { format: RequestFormat; accent: boolean; title: string | null; busy: boolean; mine: boolean; pending: boolean; error: unknown; onPress: (format: RequestFormat) => void }) {
-  const failed = mine && error !== null;
-  return (
-    <span className="request-format">
-      <button type="button" className={accent ? "button button--primary" : "button"} aria-disabled={busy ? true : undefined} onClick={() => onPress(format)}>
-        {mine && pending ? "Requesting…" : failed ? "Try requesting again" : format === "both" ? requestLabel(format) : <RowRequestLabel format={format} />}
-        <span className="sr-only"> of {title ?? "this book"}</span>
-      </button>
-      {failed ? (
-        <span className="field-error" role="alert">
-          {actionFailure(error, "The request could not be made. Nothing was changed.")}
-        </span>
-      ) : null}
-    </span>
   );
 }
 

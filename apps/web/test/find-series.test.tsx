@@ -99,7 +99,7 @@ describe("Find with comics", () => {
     expect(within(comic).getByText("Comic · Part of Saga · First published 2012 · From Comic Vine")).toBeTruthy();
     expect(within(comic).getByRole("list", { name: "On this server" }).textContent).toBe("Comic: not in library");
     const book = screen.getByRole("link", { name: "Middlemarch" }).closest("article") as HTMLElement;
-    expect(within(book).getAllByRole("button").map((button) => button.textContent)).toEqual(["Request ebook of Middlemarch"]);
+    expect(within(book).getAllByRole("button").map((button) => button.textContent)).toEqual(["Request of Middlemarch"]);
 
     await userEvent.click(within(comic).getByRole("button", { name: "Request comic of Saga - #1" }));
     await waitFor(() => expect(server.called("POST", /requests/)).toHaveLength(1));

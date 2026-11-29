@@ -185,7 +185,7 @@ class SettingsService
     setup_wizard_completed: { type: "boolean", default: false, category: "setup", description: "The first-run setup wizard has been finished or skipped" },
     immediate_search_enabled: { type: "boolean", default: true, category: "queue", description: "Start searching immediately when a request is created (instead of waiting for queue cycle)" },
     auto_approve_requests: { type: "boolean", default: false, category: "queue", description: "Automatically enqueue search immediately for requests created by non-admin users" },
-    default_request_format: { type: "string", default: "ask", category: "queue", description: "Format pre-selected on the request form. Ask leaves the choice to the requester. Both selects the ebook and the audiobook." },
+    default_request_format: { type: "string", default: "ask", category: "queue", description: "Saved default for API compatibility. In Shelfarr, requesters choose the formats for each book." },
     queue_batch_size: { type: "integer", default: 5, category: "queue", description: "Number of requests to process per queue run" },
     rate_limit_delay: { type: "integer", default: 2, category: "queue", description: "Seconds between API calls" },
     max_retries: { type: "integer", default: 10, category: "queue", description: "Maximum retry attempts before flagging for attention" },

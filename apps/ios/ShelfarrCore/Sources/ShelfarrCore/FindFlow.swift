@@ -13,7 +13,7 @@ public protocol FindBackend: AnyObject {
     func discover(_ query: String) async throws -> [DiscoverItem]
     func requests() async throws -> [RequestItem]
     func request(_ id: String) async throws -> RequestItem
-    func create(_ request: NewRequest) async throws -> RequestOutcome
+    func requestSender() throws -> (NewRequest) async throws -> RequestOutcome
     func cancel(_ id: String) async throws -> RequestItem
 }
 
@@ -34,13 +34,13 @@ public struct FindState: Equatable, Sendable {
 
 public struct TitleState: Equatable, Sendable {
     public var item: DiscoverItem?
-    public var format: BookType?
+    public var formats: [BookType]
     public var submitting = false
     public var message: String?
 
-    public init(item: DiscoverItem? = nil, format: BookType? = nil) {
+    public init(item: DiscoverItem? = nil, formats: [BookType] = []) {
         self.item = item
-        self.format = format
+        self.formats = formats
     }
 }
 
@@ -74,6 +74,7 @@ public final class FindFlow {
     private var trackTask: Task<Void, Never>?
     private var listTask: Task<Void, Never>?
     private var submitTask: Task<Void, Never>?
+    private var titleVersion = 0
 
     public init(backend: FindBackend, pollIntervalNanoseconds: UInt64 = 5_000_000_000) {
         self.backend = backend
@@ -153,49 +154,57 @@ public final class FindFlow {
     }
 
     public func choose(_ item: DiscoverItem) {
-        let requestable = [BookType.ebook, .audiobook].first { item.format($0)?.state == .requestable }
-        title = TitleState(item: item, format: requestable)
+        titleVersion += 1
+        title = TitleState(item: item)
     }
 
-    public func selectFormat(_ type: BookType) {
-        guard title.item?.format(type)?.state == .requestable else { return }
-        title.format = type
+    public func toggleFormat(_ type: BookType) {
+        guard !title.submitting, title.item?.format(type)?.state == .requestable else { return }
+        let selected = title.formats.contains(type) ? title.formats.filter { $0 != type } : title.formats + [type]
+        title.formats = [BookType.ebook, .audiobook].filter { selected.contains($0) }
         title.message = nil
     }
 
-    /// Requests the chosen format once. Further taps while it is in flight do nothing.
-    public func submit() {
-        guard let item = title.item, let format = title.format, !title.submitting else { return }
+    public func submit(_ selected: [BookType]? = nil) {
+        let formats = selected ?? title.formats
+        guard let item = title.item, !formats.isEmpty, formats == title.formats, !title.submitting else { return }
+        let version = titleVersion
         title.submitting = true
         title.message = nil
         submitTask = Task {
+            var accepted: [RequestItem] = []
+            var messages: [String] = []
             do {
-                switch try await backend.create(NewRequest(item, format)) {
-                case let .created(request), let .existing(request):
-                    updateFormat(item, format) { $0.state = .requested; $0.request = request }
-                    find.requests = [request] + find.requests.filter { $0.id != request.id }
-                    title.submitting = false
-                    track = TrackState(request: request)
-                    onShowRequest?(request.id)
-                case let .inLibrary(publicationId, _):
-                    updateFormat(item, format) { $0.state = .inLibrary; $0.publicationId = publicationId }
-                    title.submitting = false
-                    title.format = nil
-                    title.message = "This \(format.word) is already in the library."
-                case let .requestedBySomeone(message):
-                    updateFormat(item, format) { $0.state = .requestedBySomeone }
-                    title.submitting = false
-                    title.format = nil
-                    title.message = message ?? "Someone on this server already asked for this \(format.word). It will appear in the library when it arrives."
-                case let .refused(message):
-                    title.submitting = false
-                    title.message = message ?? "The server didn't accept this request."
+                let send = try backend.requestSender()
+                for format in formats {
+                    switch try await send(NewRequest(item, format)) {
+                    case let .created(request), let .existing(request):
+                        updateFormat(item, format) { $0.state = .requested; $0.request = request }
+                        find.requests = [request] + find.requests.filter { $0.id != request.id }
+                        accepted.append(request)
+                    case let .inLibrary(publicationId, _):
+                        updateFormat(item, format) { $0.state = .inLibrary; $0.publicationId = publicationId }
+                        messages.append("This \(format.word) is already in the library.")
+                    case let .requestedBySomeone(message):
+                        updateFormat(item, format) { $0.state = .requestedBySomeone }
+                        messages.append(message ?? "Someone on this server already asked for this \(format.word). It will appear in the library when it arrives.")
+                    case let .refused(message):
+                        let detail = message ?? "The server didn't accept this request."
+                        messages.append(formats.count == 1 ? detail : "\(format.label): \(detail)")
+                    }
                 }
             } catch {
                 if error as? APIError == .forbidden { await backend.refreshScopes() }
-                title.submitting = false
-                title.message = requestFailureMessage(error)
+                messages.append(requestFailureMessage(error))
             }
+            guard titleVersion == version else { return }
+            if formats.count > 1, !accepted.isEmpty {
+                let names = accepted.map { $0.bookType.word }.joined(separator: " and ")
+                messages.insert("You can now follow the \(names) request\(accepted.count == 1 ? "" : "s").", at: 0)
+            }
+            title.submitting = false
+            title.message = messages.isEmpty ? nil : messages.joined(separator: "\n")
+            if formats.count == 1, let request = accepted.first { openRequest(request) }
         }
     }
 
@@ -257,14 +266,21 @@ public final class FindFlow {
     }
 
     private func updateFormat(_ item: DiscoverItem, _ type: BookType, _ change: (inout FormatOption) -> Void) {
-        var updated = item
-        updated.formats = item.formats.map { option in
-            var option = option
-            if option.bookType == type { change(&option) }
-            return option
+        func updated(_ item: DiscoverItem) -> DiscoverItem {
+            var result = item
+            result.formats = item.formats.map { option in
+                var option = option
+                if option.bookType == type { change(&option) }
+                return option
+            }
+            return result
         }
-        if title.item?.id == item.id { title.item = updated }
-        find.results = find.results.map { $0.id == item.id ? updated : $0 }
+        if let current = title.item, current.id == item.id {
+            title.item = updated(current)
+            let available = title.item
+            title.formats.removeAll { available?.format($0)?.state != .requestable }
+        }
+        find.results = find.results.map { $0.id == item.id ? updated($0) : $0 }
     }
 
     private func replaceInList(_ request: RequestItem) {

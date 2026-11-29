@@ -395,7 +395,7 @@ module WebPreview
       comic_vine_search_limit: "Results per search",
       metadata_source: "Sources to search",
       metadata_provider_priority: "Source priority",
-      default_request_format: "Format chosen on the request form",
+      default_request_format: "Saved request format default",
       auto_approve_requests: "Start everyone's requests automatically",
       immediate_search_enabled: "Search as soon as a request is made",
       max_retries: "Attempts before asking for attention",

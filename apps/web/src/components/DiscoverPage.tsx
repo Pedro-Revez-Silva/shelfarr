@@ -1,4 +1,5 @@
 import { getRouteApi, Link, Navigate, useNavigate } from "@tanstack/react-router";
+import { FALLBACK_OPTIONS, RequestFormatForm } from "./RequestChoices";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ApiError, failureKind, unconfirmed } from "../api/errors";
 import { coverStyles, type DiscoverAnswer, type DiscoverItem, type DiscoverState, type LibraryCopyType, type RequestCreation } from "../contract";
@@ -344,10 +345,7 @@ function RequestEbook({ item, onRefresh, refreshing }: { item: DiscoverItem; onR
   return (
     <div className="discover-request">
       {request.isSuccess ? null : (
-        <button type="button" className="button button--primary" aria-disabled={request.isPending || refreshing ? true : undefined} onClick={send}>
-          {request.isPending ? "Requesting…" : request.isError ? "Try requesting again" : "Request ebook"}
-          <span className="sr-only"> of {item.title}</span>
-        </button>
+        <RequestFormatForm formats={[{ book_type: "ebook", state: "requestable" }]} options={FALLBACK_OPTIONS} title={item.title} busy={request.isPending || refreshing} pending={request.isPending} failed={request.isError} onRequest={send} />
       )}
       <div role="status" className="discover-request-status" ref={status} tabIndex={-1}>
         {request.isPending ? <p>Sending the request for “{item.title}”…</p> : null}

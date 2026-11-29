@@ -54,9 +54,10 @@ final class AppFindBackend: FindBackend {
         return try await app.api(for: session).request(server: session.server, id: id)
     }
 
-    func create(_ request: NewRequest) async throws -> RequestOutcome {
+    func requestSender() throws -> (NewRequest) async throws -> RequestOutcome {
         let session = try session()
-        return try await app.api(for: session).createRequest(server: session.server, request)
+        let api = app.api(for: session)
+        return { request in try await api.createRequest(server: session.server, request) }
     }
 
     func cancel(_ id: String) async throws -> RequestItem {
@@ -326,7 +327,7 @@ private struct ResultRow: View {
         .padding(.vertical, 8)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .accessibilityHint("Choose a format")
+        .accessibilityHint("Choose formats")
     }
 }
 
@@ -371,23 +372,25 @@ struct FindTitleView: View {
                             if !extra.isEmpty { Text(extra).font(.footnote).foregroundStyle(Palette.inkMuted) }
                         }
                     }
-                    Text("Choose a format").font(Typeface.serifBold(19)).foregroundStyle(Palette.ink).padding(.top, 28).padding(.bottom, 10)
+                    Text("Choose formats").font(Typeface.serifBold(19)).foregroundStyle(Palette.ink).padding(.top, 28).padding(.bottom, 10)
                         .accessibilityAddTraits(.isHeader)
                     VStack(spacing: 10) {
                         ForEach([BookType.ebook, .audiobook], id: \.self) { type in
-                            FormatRow(option: item.format(type) ?? FormatOption(bookType: type), selected: state.format == type, model: model)
+                            FormatRow(option: item.format(type) ?? FormatOption(bookType: type), selected: state.formats.contains(type), model: model)
                         }
                     }
                     if let message = state.message { NoticeView(text: message).padding(.top, 16) }
-                    if let format = state.format {
-                        Button(state.submitting ? "Requesting…" : "Request \(format.word)") { model.flow.submit() }
+                    if item.formats.contains(where: { $0.state == .requestable }) || state.submitting {
+                        let chosen = state.formats.map(\.word).joined(separator: " and ")
+                        let label = state.submitting ? "Requesting…" : chosen.isEmpty ? "Request" : "Request \(chosen)"
+                        Button(label) { model.flow.submit(state.formats) }
                             .buttonStyle(PrimaryButtonStyle())
-                            .disabled(state.submitting)
+                            .disabled(state.formats.isEmpty || state.submitting)
                             .padding(.top, 20)
                             .accessibilityIdentifier("request-submit")
                         Text("Shelfarr looks for a copy and adds it to the library for everyone on this server. It can take a while; you can follow it here.")
                             .font(.footnote).foregroundStyle(Palette.inkMuted).padding(.top, 10).fixedSize(horizontal: false, vertical: true)
-                    } else if !item.formats.contains(where: { $0.state == .requestable }) {
+                    } else {
                         Text("There's nothing left to request for this title.").foregroundStyle(Palette.inkMuted).padding(.top, 20)
                     }
                     if let description = item.description, !description.isEmpty {
@@ -433,12 +436,13 @@ private struct FormatRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
+        .disabled(option.state == .requestable && model.flow.title.submitting)
         .accessibilityIdentifier("format:\(option.bookType.word)")
     }
 
     private var icon: String {
         switch option.state {
-        case .requestable: return selected ? "largecircle.fill.circle" : "circle"
+        case .requestable: return selected ? "checkmark.square.fill" : "square"
         case .inLibrary: return "checkmark.circle"
         default: return option.bookType == .audiobook ? "headphones" : "book"
         }
@@ -446,7 +450,7 @@ private struct FormatRow: View {
 
     private func activate() {
         switch option.state {
-        case .requestable: model.flow.selectFormat(option.bookType)
+        case .requestable: model.flow.toggleFormat(option.bookType)
         case .inLibrary: if let id = option.publicationId { model.path.append(.details(id)) }
         case .requested: if let request = option.request { model.flow.openRequest(request) }
         default: break

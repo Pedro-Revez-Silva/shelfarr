@@ -4,7 +4,7 @@ import { ApiError, failureKind } from "../api/errors";
 import type { BookSearch, CatalogueAnswer, CatalogueItem, CatalogueKind, RequestOptions } from "../contract";
 import { useCatalogue, useRequestBook } from "../queries";
 import { actionFailure } from "./requestText";
-import { choiceFor, NO_EXTRAS, offersLanguage, outcomeSentence, RejectedFormats, RequestExtrasFields, requestLabel, requestPlan, type RequestFormat } from "./RequestChoices";
+import { choiceFor, NO_EXTRAS, offersLanguage, outcomeSentence, RejectedFormats, RequestExtrasFields, RequestFormatForm, offered, type RequestFormat } from "./RequestChoices";
 import { FORMAT_NAMES, STATE_TEXT } from "./formatNames";
 import { Cover } from "./Cover";
 import { FindTabs, YourRequests } from "./FindRequests";
@@ -234,10 +234,9 @@ export function CatalogueResult({ item, search, options, current, meta }: { item
 
 function ResultRequest({ item, search, options, current }: { item: CatalogueItem; search: BookSearch; options: RequestOptions; current: boolean }) {
   const request = useRequestBook({ source: item.book.source, id: item.book.id, metadata: item.book.metadata ?? undefined, contentKind: item.content_kind });
-  const [pressed, setPressed] = useState<RequestFormat | null>(null);
   const [extras, setExtras] = useState(NO_EXTRAS);
   const done = useRef<HTMLParagraphElement>(null);
-  const plan = requestPlan(item.formats, options);
+  const formats = item.formats;
   const busy = request.isPending || !current;
   const succeeded = request.isSuccess;
   useEffect(() => {
@@ -245,10 +244,9 @@ function ResultRequest({ item, search, options, current }: { item: CatalogueItem
   }, [succeeded]);
   const send = (format: RequestFormat) => {
     if (busy) return;
-    setPressed(format);
     request.mutate(choiceFor(format, extras, options), { onSuccess: () => setExtras((current) => ({ ...current, notes: "" })) });
   };
-  if (plan.length === 0 && request.isIdle) return null;
+  if (!formats.some((format) => offered(format, options)) && request.isIdle) return null;
   return (
     <div className="result-request">
       {request.isSuccess ? (
@@ -259,20 +257,9 @@ function ResultRequest({ item, search, options, current }: { item: CatalogueItem
           </Link>
         </p>
       ) : null}
-      {plan.length > 0 ? (
-        <div className="result-request-actions">
-          {plan.map((entry) => {
-            const mine = pressed === entry.format;
-            return (
-              <button key={entry.format} type="button" className="button" aria-disabled={busy ? true : undefined} onClick={() => send(entry.format)}>
-                {mine && request.isPending ? "Requesting…" : mine && request.isError ? "Try requesting again" : requestLabel(entry.format)}
-                <span className="sr-only"> of {item.title}</span>
-              </button>
-            );
-          })}
-        </div>
-      ) : null}
-      {plan.length > 0 && offersLanguage(options) ? <RequestExtrasFields options={options} extras={extras} onChange={setExtras} disabled={request.isPending} /> : null}
+      <RequestFormatForm formats={formats} options={options} title={item.title} busy={busy} pending={request.isPending} failed={request.isError} onRequest={send}>
+        {offersLanguage(options) ? <RequestExtrasFields options={options} extras={extras} onChange={setExtras} disabled={request.isPending} /> : null}
+      </RequestFormatForm>
       {request.isError ? (
         <p className="field-error" role="alert">
           {actionFailure(request.error, "The request could not be made. Nothing was changed.")}

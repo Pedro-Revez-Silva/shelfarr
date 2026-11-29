@@ -74,9 +74,10 @@ describe("the Book page", () => {
     expect(screen.getByRole("link", { name: /^Find ?: results for “middlemarch”$/ }).getAttribute("href")).toBe("/sub/preview/find?q=middlemarch");
     const card = screen.getByRole("region", { name: "On this server" });
     const rows = within(card).getAllByRole("listitem");
-    expect(rows.map((row) => row.textContent)).toEqual(["EbookNot in libraryRequest ebook of Middlemarch", "AudiobookNot in library"]);
+    expect(rows.map((row) => row.textContent)).toEqual(["EbookNot in library", "AudiobookNot in library"]);
     expect(within(card).queryByRole("button", { name: /audiobook/ })).toBeNull();
 
+    await userEvent.click(within(card).getByRole("checkbox", { name: "Ebook" }));
     await userEvent.click(within(card).getByRole("button", { name: "Request ebook of Middlemarch" }));
     expect(await within(card).findByText("Requested")).toBeTruthy();
     const [sent] = server.called("POST", /\/requests/);
@@ -255,7 +256,7 @@ describe("the Book page", () => {
     renderApp({ server, url: BOOK_URL });
     expect(await screen.findByRole("heading", { level: 1, name: "Details not available" })).toBeTruthy();
     expect(screen.getByText(/could not be reached for this book's details/)).toBeTruthy();
-    const button = screen.getByRole("button", { name: "Request ebook of this book" });
+    const button = screen.getByRole("button", { name: "Request of this book" });
     expect(button.getAttribute("aria-disabled")).toBe("true");
     await userEvent.click(button);
     expect(server.called("POST", /requests/)).toEqual([]);

@@ -241,7 +241,9 @@ private final class Harness: FindBackend {
     func discover(_ query: String) async throws -> [DiscoverItem] { try await api.discover(server: server, query: query) }
     func requests() async throws -> [RequestItem] { try await api.requests(server: server) }
     func request(_ id: String) async throws -> RequestItem { try await api.request(server: server, id: id) }
-    func create(_ request: NewRequest) async throws -> RequestOutcome { try await api.createRequest(server: server, request) }
+    func requestSender() throws -> (NewRequest) async throws -> RequestOutcome {
+        { request in try await self.api.createRequest(server: self.server, request) }
+    }
     func cancel(_ id: String) async throws -> RequestItem { try await api.cancelRequest(server: server, id: id) }
 }
 
@@ -372,8 +374,8 @@ final class RequestingTests: XCTestCase {
         XCTAssertEqual(flow.find.results.first?.formatsLine, "Ebook or audiobook")
 
         flow.choose(flow.find.results[0])
-        XCTAssertEqual(flow.title.format, .ebook)
-        flow.selectFormat(.audiobook)
+        XCTAssertTrue(flow.title.formats.isEmpty)
+        flow.toggleFormat(.audiobook)
         flow.submit()
         flow.submit()
         flow.submit()
@@ -390,6 +392,31 @@ final class RequestingTests: XCTestCase {
         XCTAssertTrue(flow.track.request?.isReady == true)
     }
 
+    func testBothFormatsStartUncheckedAndAreRequestedTogether() async {
+        let harness = Harness()
+        harness.signIn(RequestScopes.base + RequestScopes.requesting)
+        let flow = FindFlow(backend: harness)
+        flow.setQuery("light")
+        flow.search()
+        await flow.searchSettled()
+        flow.choose(flow.find.results[0])
+        flow.submit()
+        XCTAssertEqual(harness.fixture.creates, 0)
+        XCTAssertTrue(flow.title.formats.isEmpty)
+        flow.toggleFormat(.ebook)
+        flow.toggleFormat(.audiobook)
+        flow.toggleFormat(.ebook)
+        XCTAssertEqual(flow.title.formats, [.audiobook])
+        flow.toggleFormat(.ebook)
+        flow.submit()
+        await flow.submitSettled()
+        XCTAssertEqual(harness.fixture.creates, 2)
+        XCTAssertEqual(flow.title.item?.format(.ebook)?.state, .requested)
+        XCTAssertEqual(flow.title.item?.format(.audiobook)?.state, .requested)
+        XCTAssertEqual(Set(flow.find.requests.map(\.bookType)), Set([.ebook, .audiobook]))
+        XCTAssertTrue(flow.title.formats.isEmpty)
+    }
+
     func testARequestTheServerCannotProgressAloneWaitsForTheAdminWithoutClaimingCopies() async {
         let harness = Harness()
         harness.signIn(RequestScopes.base + RequestScopes.requesting)
@@ -401,6 +428,7 @@ final class RequestingTests: XCTestCase {
         flow.search()
         await flow.searchSettled()
         flow.choose(flow.find.results[0])
+        flow.toggleFormat(.ebook)
         flow.submit()
         await flow.submitSettled()
         XCTAssertEqual(harness.fixture.creates, 1)
@@ -436,8 +464,9 @@ final class RequestingTests: XCTestCase {
         XCTAssertEqual(flow.find.results.first { $0.title == "A Book Already Here" }?.formatsLine, "Ebook in your library · Audiobook can be requested")
 
         flow.choose(elsewhere)
-        flow.selectFormat(.audiobook)
-        XCTAssertEqual(flow.title.format, .ebook, "a format someone else requested can't be chosen")
+        flow.toggleFormat(.audiobook)
+        XCTAssertTrue(flow.title.formats.isEmpty, "a format someone else requested can't be chosen")
+        flow.toggleFormat(.ebook)
 
         harness.fixture.offline = true
         flow.submit()

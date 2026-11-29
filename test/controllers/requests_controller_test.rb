@@ -510,7 +510,8 @@ class RequestsControllerTest < ActionDispatch::IntegrationTest
     get new_request_path, params: book_request_params("OL_BOTH_FORM")
 
     assert_response :success
-    assert_select "button[type='button'][data-select-both-formats]", text: "Both"
+    assert_select "button[data-select-both-formats]", count: 0
+    assert_select "input[type='submit'][disabled][value='Request']"
     assert_select "input[name='book_types[]'][value='audiobook'][checked]", count: 0
     assert_select "input[name='book_types[]'][value='ebook'][checked]", count: 0
     assert_equal "ask", SettingsService.get(:default_request_format)
@@ -528,33 +529,33 @@ class RequestsControllerTest < ActionDispatch::IntegrationTest
     assert_select "button[data-select-both-formats]", count: 0
   end
 
-  test "new selects both formats when that is the default request format" do
+  test "new leaves both unchecked when both is the default request format" do
     SettingsService.set(:default_request_format, "both")
 
     get new_request_path, params: book_request_params("OL_BOTH_DEFAULT")
 
     assert_response :success
-    assert_select "input[name='book_types[]'][value='audiobook'][checked]:not([disabled])"
-    assert_select "input[name='book_types[]'][value='ebook'][checked]:not([disabled])"
+    assert_select "input[name='book_types[]'][value='audiobook'][checked]", count: 0
+    assert_select "input[name='book_types[]'][value='ebook'][checked]", count: 0
   end
 
-  test "new selects only the configured default format" do
+  test "new leaves the configured default format unchecked" do
     SettingsService.set(:default_request_format, "ebook")
 
     get new_request_path, params: book_request_params("OL_EBOOK_DEFAULT")
 
     assert_response :success
-    assert_select "input[name='book_types[]'][value='ebook'][checked]:not([disabled])"
+    assert_select "input[name='book_types[]'][value='ebook'][checked]", count: 0
     assert_select "input[name='book_types[]'][value='audiobook'][checked]", count: 0
   end
 
-  test "new keeps an explicit format choice ahead of the default" do
+  test "new leaves formats unchecked when opened from a format link" do
     SettingsService.set(:default_request_format, "both")
 
     get new_request_path, params: book_request_params("OL_EXPLICIT_FORMAT").merge(book_type: "audiobook")
 
     assert_response :success
-    assert_select "input[name='book_types[]'][value='audiobook'][checked]:not([disabled])"
+    assert_select "input[name='book_types[]'][value='audiobook'][checked]", count: 0
     assert_select "input[name='book_types[]'][value='ebook'][checked]", count: 0
   end
 
@@ -571,7 +572,7 @@ class RequestsControllerTest < ActionDispatch::IntegrationTest
     get new_request_path, params: book_request_params("OL_DEFAULT_OWNED", title: "Already Owned")
 
     assert_response :success
-    assert_select "input[name='book_types[]'][value='audiobook'][checked]:not([disabled])"
+    assert_select "input[name='book_types[]'][value='audiobook'][checked]", count: 0
     assert_select "input[name='book_types[]'][value='ebook'][disabled]"
     assert_select "input[name='book_types[]'][value='ebook'][checked]", count: 0
   end
@@ -614,7 +615,7 @@ class RequestsControllerTest < ActionDispatch::IntegrationTest
         text: /You can still request this format/
       assert_select "span", text: /This title exists as an ebook/
       assert_select "[data-synced-library-warning]", text: /by Format & Author/
-      assert_select "input[name='book_types[]'][value='audiobook'][checked]:not([disabled])"
+      assert_select "input[name='book_types[]'][value='audiobook'][checked]", count: 0
     end
     assert_select "label[data-format='ebook'] [data-synced-library-warning]", count: 0
   ensure

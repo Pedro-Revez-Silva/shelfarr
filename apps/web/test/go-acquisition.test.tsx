@@ -89,8 +89,9 @@ describe("requesting from Discover", () => {
     await screen.findByText("3 results from Open Library for “pride”.");
     expect(screen.getByText(/This server is a test setup/)).toBeTruthy();
     expect(within(card("The Lord of the Rings")).queryByRole("button", { name: /Request ebook/ })).toBeNull();
-    expect(within(card("Harbor Panels")).getByRole("button", { name: "Request ebook of Harbor Panels" })).toBeTruthy();
+    expect(within(card("Harbor Panels")).getByRole("button", { name: "Request of Harbor Panels" }).getAttribute("aria-disabled")).toBe("true");
     const user = userEvent.setup();
+    await user.click(within(card("Pride and Prejudice")).getByRole("checkbox", { name: "Ebook" }));
     const button = within(card("Pride and Prejudice")).getByRole("button", { name: "Request ebook of Pride and Prejudice" });
     await user.click(button);
     await user.click(button);
@@ -120,9 +121,11 @@ describe("requesting from Discover", () => {
     render_(server, "/preview/discover?q=pride");
     await screen.findByText("3 results from Open Library for “pride”.");
     const user = userEvent.setup();
+    await user.click(within(card("Pride and Prejudice")).getByRole("checkbox", { name: "Ebook" }));
     await user.click(within(card("Pride and Prejudice")).getByRole("button", { name: /Request ebook/ }));
     await waitFor(() => expect(within(card("Pride and Prejudice")).getByRole("status").textContent).toContain("You have already requested this ebook. Nothing new was added."));
     expect(within(card("Pride and Prejudice")).getByRole("link", { name: /Track it in Requests/ }).getAttribute("href")).toBe("/preview/requests/41");
+    await user.click(within(card("Harbor Panels")).getByRole("checkbox", { name: "Ebook" }));
     await user.click(within(card("Harbor Panels")).getByRole("button", { name: /Request ebook/ }));
     await waitFor(() => expect(within(card("Harbor Panels")).getByRole("status").textContent).toBe("Someone else has already requested this ebook. Once it arrives it will be in the library for everyone here."));
     expect(within(within(card("Harbor Panels")).getByRole("status")).queryByRole("link")).toBeNull();
@@ -133,6 +136,7 @@ describe("requesting from Discover", () => {
     render_(server, "/preview/discover?q=pride");
     await screen.findByText("3 results from Open Library for “pride”.");
     const user = userEvent.setup();
+    await user.click(within(card("Pride and Prejudice")).getByRole("checkbox", { name: "Ebook" }));
     await user.click(within(card("Pride and Prejudice")).getByRole("button", { name: /Request ebook/ }));
     await waitFor(() => expect(within(card("Pride and Prejudice")).getByRole("status").textContent).toContain("The server did not confirm the request, so it may or may not have been received."));
     await act(async () => Bun.sleep(50));
@@ -145,6 +149,7 @@ describe("requesting from Discover", () => {
     render_(server, "/preview/discover?q=pride");
     await screen.findByText("3 results from Open Library for “pride”.");
     const user = userEvent.setup();
+    await user.click(within(card("Pride and Prejudice")).getByRole("checkbox", { name: "Ebook" }));
     await user.click(within(card("Pride and Prejudice")).getByRole("button", { name: /Request ebook/ }));
     await waitFor(() => expect(within(card("Pride and Prejudice")).getByRole("status").textContent).toContain("This result is from an earlier search. Search again, then request it."));
     const searched = () => server.called("GET", /\/api\/v1\/discover\?q=pride$/).length;
@@ -162,6 +167,7 @@ describe("requesting from Discover", () => {
     render_(server, "/preview/discover?q=pride");
     await screen.findByText("3 results from Open Library for “pride”.");
     const user = userEvent.setup();
+    await user.click(within(card("Pride and Prejudice")).getByRole("checkbox", { name: "Ebook" }));
     await user.click(within(card("Pride and Prejudice")).getByRole("button", { name: /Request ebook/ }));
     await within(card("Pride and Prejudice")).findByRole("button", { name: "Search again" });
     const held = deferred<{ body: unknown }>();
@@ -179,6 +185,7 @@ describe("requesting from Discover", () => {
     const server = discoverServer(true, () => ({ status: 201, body: { account: ACCOUNT, outcome: "created" } }));
     render_(server, "/preview/discover?q=pride");
     await screen.findByText("3 results from Open Library for “pride”.");
+    await userEvent.setup().click(within(card("Pride and Prejudice")).getByRole("checkbox", { name: "Ebook" }));
     await userEvent.setup().click(within(card("Pride and Prejudice")).getByRole("button", { name: /Request ebook/ }));
     await waitFor(() => expect(within(card("Pride and Prejudice")).getByRole("status").textContent).toContain("The server did not confirm the request, so it may or may not have been received."));
     expect(within(card("Pride and Prejudice")).getByRole("status").textContent).not.toContain("Nothing was changed");

@@ -1,9 +1,8 @@
-import { useId } from "react";
+import { useId, useState, type ReactNode } from "react";
 import type { RequestChoice } from "../api/client";
 import type { BookFormat, BookRequestResult, RequestOptions } from "../contract";
 
 export type RequestFormat = RequestChoice["format"];
-export type PlannedRequest = { format: RequestFormat; accent: boolean };
 export type RequestExtras = { language: string | null; notes: string };
 
 type FormatState = Pick<BookFormat, "book_type" | "state">;
@@ -20,16 +19,46 @@ export function offered(format: FormatState, options: RequestOptions): boolean {
   return format.state === "requestable" && options.formats.includes(format.book_type);
 }
 
-export function requestPlan(formats: readonly FormatState[], options: RequestOptions): PlannedRequest[] {
-  const defaultFormat = options.default_format;
-  const open = formats.filter((format) => offered(format, options)).map((format) => format.book_type);
-  if (open.length === 0) return [];
-  if (options.formats.length === 1) return open.map((format) => ({ format, accent: true }));
-  if (open.length > 1 && defaultFormat === "both") return [{ format: "both", accent: true }];
-  if (defaultFormat === "ebook" || defaultFormat === "audiobook") {
-    return open.includes(defaultFormat) ? [{ format: defaultFormat, accent: true }] : open.map((format) => ({ format, accent: false }));
-  }
-  return open.map((format) => ({ format, accent: defaultFormat === "both" }));
+export function RequestFormatForm({ formats, options, title, busy, pending, failed, onRequest, children }: {
+  formats: readonly FormatState[];
+  options: RequestOptions;
+  title: string;
+  busy: boolean;
+  pending: boolean;
+  failed: boolean;
+  onRequest: (format: RequestFormat) => void;
+  children?: ReactNode;
+}) {
+  const [selected, setSelected] = useState<BookFormat["book_type"][]>([]);
+  const available = formats.filter((format) => offered(format, options)).map((format) => format.book_type);
+  const chosen = available.filter((format) => selected.includes(format));
+  const format = available[0] === "comicbook" ? "comicbook" : chosen.length > 1 ? "both" : chosen[0];
+  if (available.length === 0) return null;
+
+  return (
+    <form className="request-format-form" aria-label={`Request formats for ${title}`} onSubmit={(event) => {
+      event.preventDefault();
+      if (format && !busy) onRequest(format);
+    }}>
+      {format !== "comicbook" ? <fieldset className="request-format-choices" disabled={busy}>
+        <legend>Choose formats</legend>
+        {available.map((type) => (
+          <label key={type}>
+            <input type="checkbox" name="formats" value={type} disabled={busy} checked={selected.includes(type)} onChange={(event) => {
+              const checked = event.target.checked;
+              setSelected((current) => checked ? [...current, type] : current.filter((value) => value !== type));
+            }} />
+            {NOUNS[type].charAt(0).toUpperCase() + NOUNS[type].slice(1)}
+          </label>
+        ))}
+      </fieldset> : null}
+      {children}
+      <button type="submit" className="button button--primary" aria-disabled={!format || busy ? true : undefined}>
+        {pending ? "Requesting…" : failed && format ? "Try requesting again" : format ? requestLabel(format) : "Request"}
+        <span className="sr-only"> of {title}</span>
+      </button>
+    </form>
+  );
 }
 
 export const NO_EXTRAS: RequestExtras = { language: null, notes: "" };

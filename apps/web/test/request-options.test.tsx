@@ -71,16 +71,30 @@ function card() {
   return screen.getByRole("region", { name: "On this server" });
 }
 
+async function pickRequest(format: "ebook" | "audiobook" | "both", parent = within(document.body)) {
+  const container = within(await parent.findByRole("form", { name: "Request formats for Middlemarch" }));
+  const names = format === "both" ? ["Ebook", "Audiobook"] : [format === "ebook" ? "Ebook" : "Audiobook"];
+  for (const name of names) {
+    const checkbox = await container.findByRole("checkbox", { name }) as HTMLInputElement;
+    if (!checkbox.checked) await userEvent.click(checkbox);
+  }
+  const label = format === "both" ? "ebook and audiobook" : format;
+  return container.findByRole("button", { name: `Request ${label} of Middlemarch` });
+}
+
 describe("choosing what to request on the Book page", () => {
-  test("the server's default format is accented, the other format is offered quietly, and a chosen language and note go with the press", async () => {
+  test("formats start unchecked and a chosen language and note go with the request", async () => {
     let current = book([format("ebook"), format("audiobook")]);
     const answer = deferred<ReturnType<typeof outcome>>();
     const server = bookServer(() => current).on("POST", /\/requests/, () => answer.promise);
     renderApp({ server, url: BOOK_URL });
-    const ebook = await within(await screen.findByRole("region", { name: "On this server" })).findByRole("button", { name: "Request ebook of Middlemarch" });
-    const audiobook = within(card()).getByRole("button", { name: "Request audiobook of Middlemarch" });
-    expect([ebook.className, audiobook.className]).toEqual(["button button--primary", "button"]);
-    expect(within(card()).queryByRole("button", { name: /ebook and audiobook/ })).toBeNull();
+    await screen.findByRole("region", { name: "On this server" });
+    const boxes = within(card()).getAllByRole("checkbox") as HTMLInputElement[];
+    expect(boxes.map((box) => box.checked)).toEqual([false, false]);
+    const empty = within(card()).getByRole("button", { name: "Request of Middlemarch" });
+    expect(empty.getAttribute("aria-disabled")).toBe("true");
+    await userEvent.click(empty);
+    expect(server.called("POST", /\/requests/)).toHaveLength(0);
 
     const user = userEvent.setup();
     await user.click(within(card()).getByText("Language and note"));
@@ -96,11 +110,12 @@ describe("choosing what to request on the Book page", () => {
     expect(note.getAttribute("maxlength")).toBe("1000");
     await user.type(note, "  Unabridged, please. ");
 
+    const audiobook = await pickRequest("audiobook", within(card()));
     await user.click(audiobook);
     expect(audiobook.textContent).toBe("Requesting… of Middlemarch");
-    expect([ebook.getAttribute("aria-disabled"), audiobook.getAttribute("aria-disabled")]).toEqual(["true", "true"]);
+    expect(audiobook.getAttribute("aria-disabled")).toBe("true");
+    expect(boxes.every((box) => box.matches(":disabled"))).toBe(true);
     await user.click(audiobook);
-    await user.click(ebook);
     expect(server.called("POST", /\/requests/)).toHaveLength(1);
     expect(server.called("POST", /\/requests/)[0]?.body).toEqual({ book_type: "audiobook", language: "de", notes: "Unabridged, please." });
 
@@ -109,19 +124,19 @@ describe("choosing what to request on the Book page", () => {
     const panel = await screen.findByRole("region", { name: "Audiobook request" });
     await waitFor(() => expect(document.activeElement).toBe(panel));
     expect(screen.getByRole("region", { name: "Audiobook request progress" })).toBeTruthy();
-    expect(within(card()).getAllByRole("listitem").map((row) => row.textContent)).toEqual(["EbookNot in libraryRequest ebook of Middlemarch", "AudiobookRequested"]);
+    expect(within(card()).getAllByRole("listitem").map((row) => row.textContent)).toEqual(["EbookNot in library", "AudiobookRequested"]);
     expect((within(card()).getByLabelText("Note (optional)") as HTMLTextAreaElement).value).toBe("");
     expect((within(card()).getByLabelText("Language") as HTMLSelectElement).value).toBe("de");
   });
 
-  test("a one-click default sends only the format, so the server's own default language applies", async () => {
+  test("an explicitly chosen format sends only that format, so the server's own default language applies", async () => {
     let current = book([format("ebook"), format("audiobook")], options({ languages: [LANGUAGES[0]!] }));
     const server = bookServer(() => current).on("POST", /\/requests/, () => {
       current = book([requested("ebook", "41"), format("audiobook")], current.request_options);
       return outcome(current, [{ book_type: "ebook", outcome: "created" }]);
     });
     renderApp({ server, url: `${BOOK_URL}?metadata=${HANDOFF}` });
-    await userEvent.click(await within(await screen.findByRole("region", { name: "On this server" })).findByRole("button", { name: "Request ebook of Middlemarch" }));
+    await userEvent.click(await pickRequest("ebook"));
     expect(await screen.findByRole("region", { name: "Ebook request progress" })).toBeTruthy();
     const [sent] = server.called("POST", /\/requests/);
     expect([sent?.path, sent?.body, sent?.headers["x-csrf-token"], sent?.headers["x-shelfarr-account"]]).toEqual([
@@ -134,7 +149,7 @@ describe("choosing what to request on the Book page", () => {
     expect(within(card()).getByText("Add a note")).toBeTruthy();
   });
 
-  test("with a both default one accented action asks for the two formats, and a format the server refused says why", async () => {
+  test("both choices are explicit even with a both default, and a refused format says why", async () => {
     let current = book([format("ebook"), format("audiobook")], options({ default_format: "both" }));
     const server = bookServer(() => current).on("POST", /\/requests/, () => {
       current = book([format("ebook"), requested("audiobook", "52")], current.request_options);
@@ -144,10 +159,8 @@ describe("choosing what to request on the Book page", () => {
       ]);
     });
     renderApp({ server, url: BOOK_URL });
-    const both = await within(await screen.findByRole("region", { name: "On this server" })).findByRole("button", { name: "Request ebook and audiobook of Middlemarch" });
+    const both = await pickRequest("both");
     expect(both.className).toBe("button button--primary");
-    expect(within(card()).getByRole("button", { name: "Request ebook of Middlemarch" }).className).toBe("button");
-    expect(within(card()).getByRole("button", { name: "Request audiobook of Middlemarch" }).className).toBe("button");
     await userEvent.click(both);
     expect((await within(card()).findByRole("alert")).textContent).toBe("The ebook was not requested: Middlemarch Ebook: This ebook is blocked from being acquired again");
     expect(server.called("POST", /\/requests/)[0]?.body).toEqual({ book_type: "both" });
@@ -155,20 +168,19 @@ describe("choosing what to request on the Book page", () => {
     expect(within(card()).getByRole("button", { name: "Request ebook of Middlemarch" }).className).toBe("button button--primary");
   });
 
-  test("with an ask default the formats sit side by side and neither is accented", async () => {
+  test("the format checkboxes can be toggled independently", async () => {
     renderApp({ server: bookServer(() => book([format("ebook"), format("audiobook")], options({ default_format: "ask" }))), url: BOOK_URL });
-    const ebook = await within(await screen.findByRole("region", { name: "On this server" })).findByRole("button", { name: "Request ebook of Middlemarch" });
-    expect([ebook.className, within(card()).getByRole("button", { name: "Request audiobook of Middlemarch" }).className]).toEqual(["button", "button"]);
-    cleanup();
-    renderApp({ server: bookServer(() => book([format("ebook", { state: "requested_by_someone" }), format("audiobook")])), url: BOOK_URL });
-    const quiet = await within(await screen.findByRole("region", { name: "On this server" })).findByRole("button", { name: "Request audiobook of Middlemarch" });
-    expect(quiet.className).toBe("button");
+    await pickRequest("both");
+    await userEvent.click(screen.getByRole("checkbox", { name: "Ebook" }));
+    expect(screen.getByRole("button", { name: "Request audiobook of Middlemarch" })).toBeTruthy();
+    await userEvent.click(screen.getByRole("checkbox", { name: "Audiobook" }));
+    expect(screen.getByRole("button", { name: "Request of Middlemarch" }).getAttribute("aria-disabled")).toBe("true");
   });
 
   test("only formats that can still be requested are offered, and nothing is offered when none can", async () => {
     let current = book([format("ebook", { state: "requested_by_someone" }), format("audiobook")], options({ default_format: "both" }));
     renderApp({ server: bookServer(() => current), url: BOOK_URL });
-    const audiobook = await within(await screen.findByRole("region", { name: "On this server" })).findByRole("button", { name: "Request audiobook of Middlemarch" });
+    const audiobook = await pickRequest("audiobook");
     expect(audiobook.className).toBe("button button--primary");
     expect(within(card()).getAllByRole("button").map((button) => button.textContent)).toEqual(["Request audiobook of Middlemarch"]);
     expect(screen.getByRole("heading", { name: "Already requested" })).toBeTruthy();
@@ -180,7 +192,7 @@ describe("choosing what to request on the Book page", () => {
     expect(within(card()).queryByText("Language and note")).toBeNull();
   });
 
-  test("a refused request stays on the pressed row with its reason and can be tried again", async () => {
+  test("a refused request shows its reason and keeps the chosen format for retry", async () => {
     let refuse = true;
     let current = book([format("ebook"), format("audiobook")]);
     const server = bookServer(() => current).on("POST", /\/requests/, () => {
@@ -189,14 +201,12 @@ describe("choosing what to request on the Book page", () => {
       return outcome(current, [{ book_type: "audiobook", outcome: "created" }]);
     });
     renderApp({ server, url: BOOK_URL });
-    const audiobook = await within(await screen.findByRole("region", { name: "On this server" })).findByRole("button", { name: "Request audiobook of Middlemarch" });
+    const audiobook = await pickRequest("audiobook");
     await userEvent.click(audiobook);
-    const rows = within(card()).getAllByRole("listitem");
-    expect((await within(rows[1]!).findByRole("alert")).textContent).toContain("Not today");
-    expect(within(rows[0]!).queryByRole("alert")).toBeNull();
-    expect(within(rows[1]!).getByRole("button").textContent).toBe("Try requesting again of Middlemarch");
+    expect((await within(card()).findByRole("alert")).textContent).toContain("Not today");
+    const retry = within(card()).getByRole("button", { name: "Try requesting again of Middlemarch" });
     refuse = false;
-    await userEvent.click(within(rows[1]!).getByRole("button"));
+    await userEvent.click(retry);
     expect(await screen.findByRole("region", { name: "Audiobook request progress" })).toBeTruthy();
     expect(server.called("POST", /\/requests/)).toHaveLength(2);
   });
@@ -204,7 +214,7 @@ describe("choosing what to request on the Book page", () => {
   test("a different account answering the press locks the page and writes nothing from the answer", async () => {
     const server = bookServer(() => book([format("ebook"), format("audiobook")])).on("POST", /\/requests/, () => ({ status: 401, body: { error: "account_changed" } }));
     const { services } = renderApp({ server, url: BOOK_URL });
-    await userEvent.click(await within(await screen.findByRole("region", { name: "On this server" })).findByRole("button", { name: "Request ebook of Middlemarch" }));
+    await userEvent.click(await pickRequest("ebook"));
     await waitFor(() => expect(services.guard.getState().status).toBe("account_changed"));
     await waitFor(() => expect(screen.queryByRole("region", { name: "On this server" })).toBeNull());
   });
@@ -213,7 +223,7 @@ describe("choosing what to request on the Book page", () => {
     const answer = deferred<ReturnType<typeof outcome>>();
     const server = bookServer(() => book([format("ebook"), format("audiobook")])).on("POST", /\/requests/, () => answer.promise);
     const { services } = renderApp({ server, url: BOOK_URL });
-    await userEvent.click(await within(await screen.findByRole("region", { name: "On this server" })).findByRole("button", { name: "Request ebook of Middlemarch" }));
+    await userEvent.click(await pickRequest("ebook"));
     await act(async () => services.guard.lock("signed_out"));
     await act(async () => answer.resolve(outcome(book([requested("ebook", "41"), format("audiobook")]), [{ book_type: "ebook", outcome: "created" }])));
     expect(services.queryClient.getQueryData(services.keys.book("openlibrary", "OL900W", null))).toBeUndefined();
@@ -270,11 +280,11 @@ describe("what a press sends and shows after the answer", () => {
     const server = findServer(catalogue(options())).on("POST", /\/requests/, () => outcome(book([requested("ebook", "41"), format("audiobook")]), [{ book_type: "ebook", outcome: "created" }]));
     server.on("GET", /\/api\/v1\/discover\?/, () => ({ body: catalogue(options({ default_language: defaultLanguage })) }));
     const { services } = renderApp({ server, url: "/sub/preview/find?q=middlemarch" });
-    expect(await screen.findByRole("button", { name: "Request ebook of Middlemarch" })).toBeTruthy();
+    expect(await screen.findByRole("checkbox", { name: "Ebook" })).toBeTruthy();
     defaultLanguage = "fr";
     await act(async () => services.queryClient.refetchQueries({ queryKey: services.keys.catalogueAll }));
     await waitFor(() => expect((screen.getByLabelText("Language") as HTMLSelectElement).value).toBe("fr"));
-    await userEvent.click(screen.getByRole("button", { name: "Request ebook of Middlemarch" }));
+    await userEvent.click(await pickRequest("ebook"));
     await screen.findByText("Ebook requested.", { exact: false });
     expect(server.called("POST", /\/requests/)[0]?.body).toEqual({ book_type: "ebook" });
   });
@@ -287,7 +297,7 @@ describe("what a press sends and shows after the answer", () => {
     });
     server.on("GET", /\/api\/v1\/discover\?/, () => ({ body: catalogue(options(), [{ ...ITEM, formats: [{ book_type: "ebook", state: saved ? "requested" : "requestable" }, ITEM.formats[1]!] }]) }));
     renderApp({ server, url: "/sub/preview/find?q=middlemarch" });
-    await userEvent.click(await screen.findByRole("button", { name: "Request ebook of Middlemarch" }));
+    await userEvent.click(await pickRequest("ebook"));
     expect((await screen.findByRole("alert")).textContent).toBe("The server did not confirm this. The page now shows the current state; try again only if nothing changed.");
     await waitFor(() => expect(screen.getByRole("list", { name: "On this server" }).textContent).toBe("Ebook: requestedAudiobook: not in library"));
     expect(server.called("GET", /discover\?/)).toHaveLength(2);
@@ -300,11 +310,11 @@ describe("what a press sends and shows after the answer", () => {
       return outcome(book([format("ebook"), requested("audiobook", "52")]), [{ book_type: "audiobook", outcome: "created" }]);
     });
     renderApp({ server, url: "/sub/preview/find?q=middlemarch" });
-    await userEvent.click(await screen.findByRole("button", { name: "Request audiobook of Middlemarch" }));
+    await userEvent.click(await pickRequest("audiobook"));
     await screen.findByText("Audiobook requested.", { exact: false });
     await waitFor(() => expect(screen.getByRole("list", { name: "On this server" }).textContent).toBe("Ebook: not in libraryAudiobook: requested"));
     expect(server.called("GET", /discover\?/)).toHaveLength(2);
-    await waitFor(() => expect(screen.getByRole("button", { name: "Request ebook of Middlemarch" }).getAttribute("aria-disabled")).toBeNull());
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: "Ebook" }).matches(":disabled")).toBe(false));
   });
 
   test("a search still running when the press is answered is replaced by one made after it", async () => {
@@ -313,7 +323,7 @@ describe("what a press sends and shows after the answer", () => {
     const answer = deferred<ReturnType<typeof outcome>>();
     server.on("POST", /\/requests/, () => answer.promise);
     const { services } = renderApp({ server, url: "/sub/preview/find?q=middlemarch" });
-    await userEvent.click(await screen.findByRole("button", { name: "Request ebook of Middlemarch" }));
+    await userEvent.click(await pickRequest("ebook"));
     server.on("GET", /\/api\/v1\/discover\?/, () => slowSearch.promise);
     void services.queryClient.refetchQueries({ queryKey: services.keys.catalogueAll });
     server.on("GET", /\/api\/v1\/discover\?/, () => ({ body: catalogue(options(), [{ ...ITEM, formats: states("requested", "requestable") }]) }));
@@ -332,7 +342,7 @@ describe("what a press sends and shows after the answer", () => {
     });
     server.on("GET", /\/api\/v1\/discover\?/, () => ({ body: catalogue(options(), [{ ...ITEM, formats: [{ book_type: "ebook", state: saved ? "requested" : "requestable" }, { book_type: "audiobook", state: "in_library" }] }]) }));
     renderApp({ server, url: "/sub/preview/find?q=middlemarch" });
-    await userEvent.click(await screen.findByRole("button", { name: "Request ebook of Middlemarch" }));
+    await userEvent.click(await pickRequest("ebook"));
     await waitFor(() => expect(screen.getByRole("list", { name: "On this server" }).textContent).toBe("Ebook: requestedAudiobook: in library"));
     expect(screen.queryByRole("button", { name: /^Request/ })).toBeNull();
     expect(screen.getByRole("alert").textContent).toBe("The server did not confirm this. The page now shows the current state; try again only if nothing changed.");
@@ -345,11 +355,11 @@ describe("what a press sends and shows after the answer", () => {
       return { status: 500, body: { error: "server_error" } };
     });
     renderApp({ server, url: BOOK_URL });
-    await userEvent.click(await within(await screen.findByRole("region", { name: "On this server" })).findByRole("button", { name: "Request ebook and audiobook of Middlemarch" }));
+    await userEvent.click(await pickRequest("both"));
     expect(await screen.findByRole("region", { name: "Audiobook request progress" })).toBeTruthy();
     expect(within(card()).queryByRole("button", { name: /ebook and audiobook/ })).toBeNull();
     expect(within(card()).getByRole("alert").textContent).toBe("The server did not confirm this. The page now shows the current state; try again only if nothing changed.");
-    expect(within(card()).getByRole("button", { name: "Request ebook of Middlemarch" })).toBeTruthy();
+    expect(within(card()).getByRole("button", { name: "Try requesting again of Middlemarch" })).toBeTruthy();
   });
 
   test("Find opened while a Book request is still running searches again once it settles", async () => {
@@ -363,7 +373,7 @@ describe("what a press sends and shows after the answer", () => {
       return searches === 1 ? firstSearch.promise : { body: catalogue(options(), [{ ...ITEM, formats: states("requested", "requestable") }]) };
     });
     const { router } = renderApp({ server, url: `${BOOK_URL}?q=middlemarch` });
-    await userEvent.click(await within(await screen.findByRole("region", { name: "On this server" })).findByRole("button", { name: "Request ebook of Middlemarch" }));
+    await userEvent.click(await pickRequest("ebook"));
     await act(async () => router.navigate({ to: "/find", search: { q: "middlemarch" } }));
     await waitFor(() => expect(searches).toBe(1));
     current = book([requested("ebook", "41"), format("audiobook")]);
@@ -386,10 +396,10 @@ describe("what a press sends and shows after the answer", () => {
       failing ? { status: 503, body: { error: "search_unavailable" } } : { body: catalogue(options(), [ITEM]) },
     );
     renderApp({ server, url: "/sub/preview/find?q=middlemarch" });
-    await userEvent.click(await screen.findByRole("button", { name: "Request ebook of Middlemarch" }));
+    await userEvent.click(await pickRequest("ebook"));
     expect(await screen.findByRole("heading", { name: "The catalogue could not be reached" })).toBeTruthy();
     expect(screen.getByText("Ebook requested.", { exact: false })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Request ebook of Middlemarch" }).getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByRole("checkbox", { name: "Ebook" }).matches(":disabled")).toBe(true);
     await userEvent.click(screen.getByRole("button", { name: "Request ebook of Middlemarch" }));
     expect(server.called("POST", /\/requests/)).toHaveLength(1);
     failing = false;
@@ -410,9 +420,9 @@ describe("what a press sends and shows after the answer", () => {
       ]);
     });
     renderApp({ server, url: "/sub/preview/find?q=middlemarch" });
-    await userEvent.click(await screen.findByRole("button", { name: "Request ebook and audiobook of Middlemarch" }));
+    await userEvent.click(await pickRequest("both"));
     await waitFor(() => expect(screen.getByRole("list", { name: "On this server" }).textContent).toBe("Ebook: requestedAudiobook: not in library"));
-    const retry = await screen.findByRole("button", { name: "Request audiobook of Middlemarch" });
+    const retry = await pickRequest("audiobook");
     await waitFor(() => expect(retry.getAttribute("aria-disabled")).toBeNull());
     await userEvent.click(retry);
     expect((await screen.findByRole("alert")).textContent).toBe("Middlemarch Audiobook: Not today");
@@ -437,13 +447,13 @@ describe("what a press sends and shows after the answer", () => {
     const user = userEvent.setup();
     await user.click(within(first!).getByText("Language and note"));
     await user.type(within(first!).getByLabelText("Note (optional)"), "Unabridged narrator");
-    await user.click(within(first!).getByRole("button", { name: "Request audiobook of Middlemarch" }));
+    await user.click(await pickRequest("audiobook", within(first!)));
     await within(first!).findByText("Audiobook requested.", { exact: false });
     const [, second, third] = screen.getAllByRole("article");
     await waitFor(() => expect(within(second!).getByRole("list", { name: "On this server" }).textContent).toBe("Ebook: not in libraryAudiobook: requested"));
     expect(within(third!).getByRole("list", { name: "On this server" }).textContent).toBe("Ebook: not in libraryAudiobook: not in library");
     expect((within(first!).getByLabelText("Note (optional)") as HTMLTextAreaElement).value).toBe("");
-    const ebook = within(first!).getByRole("button", { name: "Request ebook of Middlemarch" });
+    const ebook = await pickRequest("ebook", within(first!));
     await waitFor(() => expect(ebook.getAttribute("aria-disabled")).toBeNull());
     await user.click(ebook);
     await waitFor(() => expect(server.called("POST", /OL900W\/requests/)).toHaveLength(2));
@@ -458,7 +468,7 @@ describe("what a press sends and shows after the answer", () => {
       return { body: { account: ACCOUNT, outcome: "existing", results: [{ book_type: "ebook", outcome: "existing" }], book: shelved } };
     });
     renderApp({ server, url: "/sub/preview/find?q=middlemarch" });
-    await userEvent.click(await screen.findByRole("button", { name: "Request ebook of Middlemarch" }));
+    await userEvent.click(await pickRequest("ebook"));
     expect(await screen.findByText("Already in the library.", { exact: false })).toBeTruthy();
     await waitFor(() => expect(screen.getByRole("list", { name: "On this server" }).textContent).toBe("Ebook: in libraryAudiobook: not in library"));
   });
@@ -470,8 +480,8 @@ describe("requesting from a Find result", () => {
     const { server, save } = liveFind([ITEM], options({ languages: [LANGUAGES[0]!] }));
     server.on("POST", /\/requests/, () => answer.promise);
     renderApp({ server, url: "/sub/preview/find?q=middlemarch" });
-    const press = await screen.findByRole("button", { name: "Request ebook of Middlemarch" });
-    expect(press.className).toBe("button");
+    const press = await pickRequest("ebook");
+    expect(press.className).toBe("button button--primary");
     expect(screen.queryByRole("button", { name: /audiobook/ })).toBeNull();
     expect(screen.queryByText("Add a note")).toBeNull();
     const user = userEvent.setup();
@@ -485,7 +495,7 @@ describe("requesting from a Find result", () => {
     await waitFor(() => expect(document.activeElement).toBe(done));
     expect(within(done).getByRole("link", { name: /^Follow it on its page ?: Middlemarch$/ }).getAttribute("href")).toBe(`/sub/preview/books/openlibrary/OL900W?q=middlemarch&metadata=${HANDOFF}`);
     await waitFor(() => expect(screen.getByRole("list", { name: "On this server" }).textContent).toBe("Ebook: requestedAudiobook: not in library"));
-    expect(screen.getAllByRole("button", { name: /Request/ }).map((button) => [button.textContent, button.className])).toEqual([["Request audiobook of Middlemarch", "button"]]);
+    expect(screen.getAllByRole("checkbox").map((box) => [(box as HTMLInputElement).value, (box as HTMLInputElement).checked])).toEqual([["audiobook", false]]);
     const [sent] = server.called("POST", /\/requests/);
     expect([sent?.path, sent?.body]).toEqual([`/sub/preview/api/v1/books/openlibrary/OL900W/requests?metadata=${HANDOFF}`, { book_type: "ebook" }]);
     expect(server.called("GET", /discover\?/)).toHaveLength(2);
@@ -497,21 +507,21 @@ describe("requesting from a Find result", () => {
       outcome(book([format("ebook"), requested("audiobook", "52")]), [{ book_type: "audiobook", outcome: "created" }]),
     );
     renderApp({ server, url: "/sub/preview/find?q=middlemarch" });
-    expect(await screen.findByRole("button", { name: "Request ebook of Middlemarch" })).toBeTruthy();
+    expect(await screen.findByRole("checkbox", { name: "Ebook" })).toBeTruthy();
     const user = userEvent.setup();
     await user.click(screen.getByText("Language and note"));
     await user.selectOptions(screen.getByLabelText("Language"), "fr");
-    await user.click(screen.getByRole("button", { name: "Request audiobook of Middlemarch" }));
+    await user.click(await pickRequest("audiobook"));
     expect(await screen.findByText("Audiobook requested.", { exact: false })).toBeTruthy();
     expect(server.called("POST", /\/requests/)[0]?.body).toEqual({ book_type: "audiobook", language: "fr" });
-    expect(screen.getByRole("button", { name: "Request ebook of Middlemarch" })).toBeTruthy();
+    expect(screen.getByRole("checkbox", { name: "Ebook" })).toBeTruthy();
   });
 
   test("a refused request is explained on its row only, and an older answer without options offers no request", async () => {
     const other = { ...ITEM, book: { ...ITEM.book, id: "OL901W" }, title: "Persuasion" };
     const server = findServer(catalogue(options(), [ITEM, other])).on("POST", /OL900W\/requests/, () => ({ status: 422, body: { error: "request_rejected", message: "Middlemarch Ebook: Not today" } }));
     renderApp({ server, url: "/sub/preview/find?q=middlemarch" });
-    await userEvent.click(await screen.findByRole("button", { name: "Request ebook of Middlemarch" }));
+    await userEvent.click(await pickRequest("ebook"));
     const [first, second] = screen.getAllByRole("article");
     expect((await within(first!).findByRole("alert")).textContent).toContain("Not today");
     expect(within(second!).queryByRole("alert")).toBeNull();

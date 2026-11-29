@@ -158,7 +158,9 @@ describe("Find with Hardcover", () => {
     await waitFor(() => expect(router.state.location.search).toEqual({ shelf: "trending", period: "week" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "This week" }).getAttribute("aria-pressed")).toBe("true"));
 
-    await userEvent.click(within(screen.getByRole("link", { name: "Fresh" }).closest("article") as HTMLElement).getByRole("button", { name: "Request ebook of Fresh" }));
+    const result = within(screen.getByRole("link", { name: "Fresh" }).closest("article") as HTMLElement);
+    await userEvent.click(result.getByRole("checkbox", { name: "Ebook" }));
+    await userEvent.click(result.getByRole("button", { name: "Request ebook of Fresh" }));
     await waitFor(() => expect(server.called("POST", /requests/)).toHaveLength(1));
     expect(server.called("POST", /requests/)[0]).toMatchObject({ path: `/sub/preview/api/v1/books/hardcover/103/requests?metadata=${TOKEN}&content_kind=book`, body: { book_type: "ebook" } });
   });
@@ -175,7 +177,8 @@ describe("Find with Hardcover", () => {
         };
       });
     renderApp({ server, url: "/sub/preview/find" });
-    await userEvent.click(await screen.findByRole("button", { name: "Request ebook of Fresh" }));
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Ebook" }));
+    await userEvent.click(screen.getByRole("button", { name: "Request ebook of Fresh" }));
     await waitFor(() => expect(within(screen.getByRole("link", { name: "Fresh" }).closest("article") as HTMLElement).getByRole("list", { name: "On this server" }).textContent).toBe("Ebook: requested"));
   });
 
