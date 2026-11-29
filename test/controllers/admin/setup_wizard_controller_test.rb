@@ -427,6 +427,26 @@ class Admin::SetupWizardControllerTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "folders opens without a remote path suggestion when qBittorrent diagnostics fail" do
+    with_unavailable_qbittorrent_diagnostics do
+      get admin_setup_wizard_url(step: "folders")
+
+      assert_response :success
+      assert_select "input[name='wizard[download_remote_path]'][value='']"
+    end
+  end
+
+  test "folders preserves an entered remote path when qBittorrent diagnostics fail" do
+    with_unavailable_qbittorrent_diagnostics do
+      patch admin_setup_wizard_url(step: "folders"), params: {
+        wizard: { download_local_path: "/downloads", download_remote_path: "/mnt/torrents" }
+      }
+
+      assert_redirected_to admin_setup_wizard_path(step: "audiobookshelf")
+      assert_equal "/mnt/torrents", SettingsService.get(:download_remote_path)
+    end
+  end
+
   test "audiobookshelf with no libraries is not saved and says what to do" do
     VCR.turned_off do
       stub_request(:get, "http://audiobookshelf:13378/api/libraries")
@@ -516,6 +536,17 @@ class Admin::SetupWizardControllerTest < ActionDispatch::IntegrationTest
   end
 
   private
+
+  def with_unavailable_qbittorrent_diagnostics
+    DownloadClient.create!(name: "qBittorrent", client_type: "qbittorrent", url: "http://qbittorrent:8080",
+      username: "admin", password: "secret", category: "books", enabled: true)
+    VCR.turned_off do
+      stub_qbittorrent_connection("http://qbittorrent:8080")
+      stub_request(:get, "http://qbittorrent:8080/api/v2/app/preferences").to_raise(Faraday::TimeoutError)
+
+      yield
+    end
+  end
 
   def reset_client_caches
     LibraryPlatformClient.reset_connections!
