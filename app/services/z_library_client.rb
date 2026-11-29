@@ -80,7 +80,7 @@ class ZLibraryClient
 
       with_authenticated_retry(context: "search", after_attempt: after_attempt) do |auth|
         Rails.logger.info "[ZLibraryClient] Searching for '#{query}'"
-        fetch_search_results(
+        results = fetch_search_results(
           auth,
           query: query,
           file_types: file_types,
@@ -88,6 +88,8 @@ class ZLibraryClient
           language: language,
           after_attempt: after_attempt
         )
+        auth_cache_for(auth)&.delete(:search_rejected)
+        results
       end
     end
 
@@ -858,6 +860,11 @@ class ZLibraryClient
       }
     end
 
+    def auth_cache_for(auth)
+      cached = @auth_cache
+      cached if cached && cached[:auth].equal?(auth)
+    end
+
     def ensure_configured!
       raise NotConfiguredError, "Z-Library is not configured" unless configured?
       configured_uris
@@ -917,7 +924,15 @@ class ZLibraryClient
       rescue Faraday::ConnectionFailed, Faraday::TimeoutError, Faraday::SSLError,
              JSON::ParserError, Error => e
         # Refreshing the session repeats a rotation that already found every mirror walled.
-        raise if e.is_a?(SearchBotWallError) || (e.is_a?(SearchRejectedError) && saved_remix_auth)
+        raise if e.is_a?(SearchBotWallError)
+
+        if e.is_a?(SearchRejectedError)
+          raise if saved_remix_auth
+
+          cached = auth_cache_for(auth)
+          cached[:search_rejected] = true if cached && !using_cached_auth
+          raise if cached&.fetch(:search_rejected, false)
+        end
 
         raise ConnectionError, "Failed to connect to Z-Library: #{e.message}" if transport_error?(e) && attempted_retry
 

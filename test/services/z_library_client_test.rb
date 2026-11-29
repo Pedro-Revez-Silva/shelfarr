@@ -1073,6 +1073,33 @@ class ZLibraryClientTest < ActiveSupport::TestCase
     end
   end
 
+  test "search does not log in again after a refreshed session is also rejected" do
+    VCR.turned_off do
+      login = stub_zlibrary_login_success
+      search_url = "https://z-library.sk/eapi/book/search"
+      denial = { status: 400, body: { success: 0, error: "Access denied" }.to_json, headers: json_headers }
+      stub_request(:post, search_url)
+        .with(headers: { "Cookie" => "remix_userid=12345; remix_userkey=abc123" })
+        .to_return(status: 200, body: { success: 1, books: [] }.to_json, headers: json_headers).then
+        .to_return(denial)
+      assert_empty ZLibraryClient.search("Middlemarch")
+
+      stub_request(:post, "https://z-library.sk/eapi/user/login")
+        .to_return(status: 200, body: { success: 1, user: { id: "12345", remix_userkey: "new-key" } }.to_json,
+          headers: json_headers)
+      rejected = stub_request(:post, search_url)
+        .with(headers: { "Cookie" => "remix_userid=12345; remix_userkey=new-key" })
+        .to_return(denial)
+
+      2.times do
+        assert_raises(ZLibraryClient::SearchRejectedError) { ZLibraryClient.search("Middlemarch") }
+      end
+
+      assert_requested login, times: 2
+      assert_requested rejected, times: 2
+    end
+  end
+
   test "search falls back to HTML results when eAPI returns HTML" do
     VCR.turned_off do
       stub_zlibrary_login_success
