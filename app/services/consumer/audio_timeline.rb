@@ -16,8 +16,10 @@ class Consumer::AudioTimeline
     saved = AudioChapterOverride.where(book: @book, asset_id: assets.map(&:id)).index_by(&:asset_id)
     deadline = clock + PROBE_BUDGET
     assets.each_with_object({}) do |asset, timelines|
+      break timelines if clock >= deadline
+
       data = embedded(asset, deadline: deadline)
-      next unless data
+      next unless data && !RemoteResult.failed?(data)
 
       timelines[asset.id] = data.slice(:duration_seconds, :chapters)
       timelines[asset.id][:chapters] = saved[asset.id].chapters if saved.key?(asset.id)
@@ -34,12 +36,12 @@ class Consumer::AudioTimeline
     return if deadline <= clock
 
     file = @library.open_generation(asset)
-    raw = AudiobookProbeService.timeline(file, timeout: [deadline - clock, 0.05].max)
+    raw = AudiobookProbeService.timeline(file, timeout: [ deadline - clock, 0.05 ].max)
     data = normalize(raw)
     Rails.cache.write(key, data || false, expires_in: data ? 7.days : 30.seconds)
     data
-  rescue Consumer::LibraryAssets::Unavailable
-    nil
+  rescue Consumer::LibraryAssets::Unavailable => error
+    RemoteResult::Failed.new(error)
   ensure
     file&.close
   end
@@ -78,13 +80,14 @@ class Consumer::AudioTimeline
       { "title" => title, "start_seconds" => Float(chapter["start_time"], exception: false),
         "end_seconds" => Float(chapter["end_time"], exception: false) }
     end
-    { duration_seconds: duration, chapters: safe_chapters(chapters, duration), asin: asin&.match?(/\A[A-Z0-9]{10}\z/) ? asin : nil }
+    checked = safe_chapters(chapters, duration)
+    { duration_seconds: duration, chapters: RemoteResult.failed?(checked) ? [] : checked, asin: asin&.match?(/\A[A-Z0-9]{10}\z/) ? asin : nil }
   end
 
   def safe_chapters(chapters, duration)
     self.class.validated(chapters, duration: duration)
-  rescue Invalid
-    []
+  rescue Invalid => error
+    RemoteResult::Failed.new(error)
   end
 
   def clock

@@ -79,6 +79,7 @@ class WebPreview::Admin::AudioChaptersController < WebPreview::Admin::BaseContro
 
   def editor(book, file)
     original = Consumer::AudioTimeline.new(book).embedded(file)
+    original = nil if RemoteResult.failed?(original)
     saved = AudioChapterOverride.find_by(book: book, asset_id: file.id)
     chapters = saved&.chapters || original&.fetch(:chapters) || []
     duration = original&.fetch(:duration_seconds)

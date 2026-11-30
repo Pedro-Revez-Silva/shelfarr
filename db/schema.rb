@@ -56,8 +56,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_30_103000) do
   end
 
   create_table "audio_chapter_overrides", force: :cascade do |t|
-    t.string "asset_id", null: false
     t.integer "book_id", null: false
+    t.string "asset_id", null: false
     t.json "chapters", null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
@@ -959,8 +959,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_30_103000) do
 
   add_foreign_key "activity_logs", "users"
   add_foreign_key "api_tokens", "users"
-  add_foreign_key "consumer_device_grants", "users"
   add_foreign_key "audio_chapter_overrides", "books", on_delete: :cascade
+  add_foreign_key "consumer_device_grants", "users"
   add_foreign_key "consumer_progresses", "books"
   add_foreign_key "consumer_progresses", "users"
   add_foreign_key "consumer_reading_states", "books"
