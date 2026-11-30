@@ -142,11 +142,11 @@ describe("the Go audiobook chapters", () => {
     }
   });
 
-  test("Go to a time moves to that exact time in the track and explains a time it cannot use", async () => {
+  test("Go to a time seeks relative to the chapter and explains a time it cannot use", async () => {
     const restore = mediaLengths({ [tracks[0]!.url]: 3600, [tracks[1]!.url]: 1800 });
     try {
       openPlayer(chapteredTracks, savedAt(tracks[0]!.id, 700));
-      const field = (await screen.findByRole("textbox", { name: "Go to a time in this track" })) as HTMLInputElement;
+      const field = (await screen.findByRole("textbox", { name: "Go to a time in this chapter" })) as HTMLInputElement;
       await waitFor(() => expect(field.disabled).toBe(false));
       const go = screen.getByRole("button", { name: "Go" });
       const error = () => document.getElementById(field.getAttribute("aria-describedby")?.split(" ")[1] ?? "")?.textContent ?? null;
@@ -157,12 +157,12 @@ describe("the Go audiobook chapters", () => {
       fireEvent.change(field, { target: { value: "1:00:01" } });
       expect([field.getAttribute("aria-invalid"), field.getAttribute("aria-describedby")?.split(" ")]).toEqual(["false", [expect.any(String)]]);
       fireEvent.click(go);
-      expect(error()).toBe("That is past the end of this track, which is 1:00:00 long.");
+      expect(error()).toBe("That is past the end of this chapter, which is 15:00 long.");
       expect(audioElement().currentTime).toBe(700);
-      fireEvent.change(field, { target: { value: "0:25:03" } });
+      fireEvent.change(field, { target: { value: "5:03" } });
       fireEvent.submit(field.form!);
-      expect([audioElement().currentTime, field.value, field.getAttribute("aria-invalid")]).toEqual([1503, "", "false"]);
-      await waitFor(() => expect(playerText(".player-chapter")).toBe("Chapter 3 of 3: The Storm"));
+      expect([audioElement().currentTime, field.value, field.getAttribute("aria-invalid")]).toEqual([903, "", "false"]);
+      await waitFor(() => expect(playerText(".player-chapter")).toBe("Chapter 2 of 3"));
     } finally {
       restore();
     }

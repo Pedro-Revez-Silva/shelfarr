@@ -102,6 +102,25 @@ class WebPreview::AudioChaptersTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "a slow metadata probe still returns playable assets and an available editor" do
+    Dir.mktmpdir do |directory|
+      executable = File.join(directory, "ffprobe")
+      File.write(executable, "#!/bin/sh\nexec /bin/sleep 5\n")
+      File.chmod(0o700, executable)
+      with_env("PATH" => directory) do
+        get api_consumer_v1_library_path(@audiobook), headers: @headers
+        assert_response :success
+        assert_equal @asset.id, response.parsed_body.dig("assets", 0, "id")
+        assert_nil response.parsed_body.dig("assets", 0, "audio_timeline")
+
+        with_preview_users(users(:two)) do
+          sign_in_as(users(:two))
+          assert_nil read_editor.fetch("duration_seconds")
+        end
+      end
+    end
+  end
+
   private
 
   def as_editor

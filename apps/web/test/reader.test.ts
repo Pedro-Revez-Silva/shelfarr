@@ -353,11 +353,11 @@ describe("audiobook chapters and times", () => {
     expect(trackChapters(undefined, 24)).toEqual([]);
   });
 
-  test("the current chapter is the last one started, so a seek to a chapter's start lands in that chapter and a gap stays in the one before", () => {
+  test("the current chapter contains the position, and gaps use track seeking", () => {
     const chapters = [{ title: "A", start: 5, end: 60 }, { title: "B", start: 60, end: 100 }, { title: "C", start: 120, end: 200 }];
-    expect([0, 5, 59.98, 59.995, 60, 110, 500].map((position) => chapterAt(chapters, position))).toEqual([0, 0, 0, 1, 1, 1, 2]);
+    expect([0, 5, 59.98, 59.995, 60, 110, 500].map((position) => chapterAt(chapters, position))).toEqual([null, 0, 0, 1, 1, null, null]);
     expect(chapterAt([], 10)).toBeNull();
-    expect(segmentAt(chapters, 110, 300)).toEqual({ start: 60, end: 100, chapter: 1 });
+    expect(segmentAt(chapters, 110, 300)).toEqual({ start: 0, end: 300, chapter: null });
     expect(segmentAt([], 10, 24)).toEqual({ start: 0, end: 24, chapter: null });
     expect(segmentAt([], 10, Number.NaN)).toEqual({ start: 0, end: 0, chapter: null });
   });

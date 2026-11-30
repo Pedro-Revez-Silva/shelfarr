@@ -24,7 +24,9 @@ class WebPreview::Admin::AudioChaptersController < WebPreview::Admin::BaseContro
   def match
     book = audiobook
     file = selected_file(book)
-    raise Consumer::AudnexusChapters::Unavailable unless Consumer::LibraryAssets.new(book).list.one?
+    unless Consumer::LibraryAssets.new(book).list.one?
+      return render_error("invalid_edition", :unprocessable_entity, message: "Audnexus matching is available for single-file audiobooks.")
+    end
 
     current = editor(book, file)
     raise Conflict unless request.request_parameters["revision"] == current[:revision]
@@ -40,10 +42,11 @@ class WebPreview::Admin::AudioChaptersController < WebPreview::Admin::BaseContro
   def update
     book = audiobook
     file = selected_file(book)
+    original = embedded_timeline(book, file)
     saved = nil
     book.with_lock do
       confirm_editor!
-      current = editor(book, file)
+      current = editor(book, file, original: original)
       body = request.request_parameters
       raise Conflict unless body["revision"] == current[:revision]
       raise Consumer::AudioTimeline::Invalid unless body.key?("chapters")
@@ -56,7 +59,7 @@ class WebPreview::Admin::AudioChaptersController < WebPreview::Admin::BaseContro
         record.chapters = Consumer::AudioTimeline.validated(body["chapters"], duration: current[:duration_seconds])
         record.save!
       end
-      saved = editor(book, file)
+      saved = editor(book, file, original: original)
     end
     render json: { account: web_preview_account_id, editor: saved }
   end
@@ -77,9 +80,12 @@ class WebPreview::Admin::AudioChaptersController < WebPreview::Admin::BaseContro
     file
   end
 
-  def editor(book, file)
-    original = Consumer::AudioTimeline.new(book).embedded(file)
-    original = nil if RemoteResult.failed?(original)
+  def embedded_timeline(book, file)
+    timeline = Consumer::AudioTimeline.new(book).embedded(file)
+    timeline unless RemoteResult.failed?(timeline)
+  end
+
+  def editor(book, file, original: embedded_timeline(book, file))
     saved = AudioChapterOverride.find_by(book: book, asset_id: file.id)
     chapters = saved&.chapters || original&.fetch(:chapters) || []
     duration = original&.fetch(:duration_seconds)

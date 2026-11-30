@@ -119,14 +119,16 @@ function PlayerControls({ session, publication }: { session: AudioSession; publi
       scrubbing.current = null;
       setScrub(null);
       if (target.track !== session.getState().track) return;
-      session.seek(target.segment.start + Number(element.value));
+      const offset = Math.min(Math.max(Number(element.value), 0), target.segment.end - target.segment.start);
+      session.seek(target.segment.start + offset);
     };
     element.addEventListener("change", commit);
     return () => element.removeEventListener("change", commit);
   }, [session, tracks]);
 
   const drag = (value: number) => {
-    const next = scrubbing.current?.track === state.track ? { ...scrubbing.current, value } : heldAt(tracks, state, value);
+    if (scrubbing.current && scrubbing.current.track !== state.track) return;
+    const next = scrubbing.current ? { ...scrubbing.current, value } : heldAt(tracks, state, value);
     scrubbing.current = next;
     setScrub(next);
   };
@@ -214,7 +216,7 @@ function PlayerControls({ session, publication }: { session: AudioSession; publi
           </select>
         </label>
       </div>
-      <GoToTime session={session} ready={state.ready} duration={duration} />
+      <GoToTime key={`${state.track}:${live.chapter}`} session={session} ready={state.ready} segment={live} />
       {chapters.length > 0 ? (
         <ChapterList chapters={chapters} current={live.chapter} heading={tracks.length > 1 ? "Chapters in this track" : "Chapters"} ready={state.ready} onChoose={(start) => session.seek(start)} />
       ) : null}
@@ -228,30 +230,33 @@ function PlayerControls({ session, publication }: { session: AudioSession; publi
   );
 }
 
-function GoToTime({ session, ready, duration }: { session: AudioSession; ready: boolean; duration: number }) {
+function GoToTime({ session, ready, segment }: { session: AudioSession; ready: boolean; segment: Segment }) {
   const inputId = useId();
   const hintId = useId();
   const errorId = useId();
   const field = useRef<HTMLInputElement>(null);
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const duration = segment.end - segment.start;
+  const scope = segment.chapter === null ? "track" : "chapter";
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (!ready) return;
     const seconds = parseClock(text);
     if (seconds === null || seconds > duration) {
-      setError(seconds === null ? "Enter a time like 12:34 or 1:02:03." : `That is past the end of this track, which is ${clockTime(duration)} long.`);
+      setError(seconds === null ? "Enter a time like 12:34 or 1:02:03." : `That is past the end of this ${scope}, which is ${clockTime(duration)} long.`);
       field.current?.focus();
       return;
     }
     setError(null);
     setText("");
-    session.seek(seconds);
+    session.seek(segment.start + seconds);
   };
 
   return (
     <form className="player-goto" noValidate onSubmit={submit}>
-      <label htmlFor={inputId}>Go to a time in this track</label>
+      <label htmlFor={inputId}>{`Go to a time in this ${scope}`}</label>
       <p id={hintId} className="field-hint">
         Minutes and seconds (M:SS) or hours, minutes and seconds (H:MM:SS).
       </p>

@@ -37,6 +37,8 @@ class Consumer::AudioTimeline
 
     file = @library.open_generation(asset)
     raw = AudiobookProbeService.timeline(file, timeout: [ deadline - clock, 0.05 ].max)
+    return raw if RemoteResult.failed?(raw)
+
     data = normalize(raw)
     Rails.cache.write(key, data || false, expires_in: data ? 7.days : 30.seconds)
     data

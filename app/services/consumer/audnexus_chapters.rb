@@ -1,5 +1,6 @@
 require "net/http"
 require "timeout"
+require "zlib"
 
 class Consumer::AudnexusChapters
   class InvalidEdition < StandardError; end
@@ -80,7 +81,7 @@ class Consumer::AudnexusChapters
       end
     end
     parse(payload)
-  rescue JSON::ParserError, Timeout::Error, SocketError, SystemCallError, EOFError, IOError, OpenSSL::SSL::SSLError, Net::HTTPBadResponse
+  rescue JSON::ParserError, Timeout::Error, SocketError, SystemCallError, EOFError, IOError, OpenSSL::SSL::SSLError, Net::HTTPBadResponse, Net::ProtocolError, Zlib::Error
     raise Unavailable
   end
 

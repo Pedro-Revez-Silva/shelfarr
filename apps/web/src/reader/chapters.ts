@@ -16,10 +16,9 @@ export function trackChapters(asset: ReaderAsset | undefined, duration: number):
 }
 
 export function chapterAt(chapters: Chapter[], position: number): number | null {
-  if (chapters.length === 0) return null;
-  let found = 0;
+  let found: number | null = null;
   chapters.forEach((chapter, index) => {
-    if (chapter.start <= position + BOUNDARY_TOLERANCE) found = index;
+    if (chapter.start <= position + BOUNDARY_TOLERANCE && position < chapter.end) found = index;
   });
   return found;
 }
