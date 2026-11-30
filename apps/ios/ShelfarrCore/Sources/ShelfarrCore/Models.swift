@@ -159,8 +159,9 @@ public struct Asset: Codable, Equatable, Identifiable, Sendable {
     public let readingOrderUrl: String?
     /// An EPUB's read-along summary, only in details requested with `ReaderFeatures.header`.
     public let readAlong: ReadAlongSummary?
+    public let audioTimeline: AudioTimeline?
 
-    public init(id: String, filename: String = "", mediaType: String = "", format: String = "", sizeBytes: Int64 = 0, contentUrl: String, position: Int = 0, pageCount: Int? = nil, readingOrderUrl: String? = nil, readAlong: ReadAlongSummary? = nil) {
+    public init(id: String, filename: String = "", mediaType: String = "", format: String = "", sizeBytes: Int64 = 0, contentUrl: String, position: Int = 0, pageCount: Int? = nil, readingOrderUrl: String? = nil, readAlong: ReadAlongSummary? = nil, audioTimeline: AudioTimeline? = nil) {
         self.id = id
         self.filename = filename
         self.mediaType = mediaType
@@ -171,6 +172,7 @@ public struct Asset: Codable, Equatable, Identifiable, Sendable {
         self.pageCount = pageCount
         self.readingOrderUrl = readingOrderUrl
         self.readAlong = readAlong
+        self.audioTimeline = audioTimeline
     }
 
     enum CodingKeys: String, CodingKey {
@@ -181,6 +183,7 @@ public struct Asset: Codable, Equatable, Identifiable, Sendable {
         case pageCount = "page_count"
         case readingOrderUrl = "reading_order_url"
         case readAlong = "read_along"
+        case audioTimeline = "audio_timeline"
     }
 
     public init(from decoder: Decoder) throws {
@@ -199,6 +202,7 @@ public struct Asset: Codable, Equatable, Identifiable, Sendable {
         let summary = (try? container.decodeIfPresent(ReadAlongSummary.self, forKey: .readAlong)) ?? nil
         let epub = format.lowercased() == "epub" || mediaType == "application/epub+zip"
         readAlong = epub ? summary : nil
+        audioTimeline = (try? container.decodeIfPresent(AudioTimeline.self, forKey: .audioTimeline)) ?? nil
     }
 
     public var isEpub: Bool { format.lowercased() == "epub" || mediaType == "application/epub+zip" }

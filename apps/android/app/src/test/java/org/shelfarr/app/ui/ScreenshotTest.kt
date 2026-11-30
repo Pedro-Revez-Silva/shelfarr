@@ -39,7 +39,7 @@ import org.shelfarr.app.core.Publication
 import org.shelfarr.app.core.ServerAddress
 import org.shelfarr.app.core.Session
 import org.shelfarr.app.core.SyncStatus
-import org.shelfarr.app.playback.AudioChapter
+import org.shelfarr.app.core.AudioChapter
 import org.shelfarr.app.playback.PlaybackSnapshot
 import org.shelfarr.app.reader.ReaderBars
 import org.shelfarr.app.reader.ReaderSettings
@@ -138,7 +138,7 @@ class ScreenshotTest {
 
     private object NoControls : PlayerControls {
         override fun togglePlay() = Unit
-        override fun seekTo(positionMs: Long) = Unit
+        override fun seekTo(trackIndex: Int, positionMs: Long) = Unit
         override fun skipBack() = Unit
         override fun skipForward() = Unit
         override fun playTrack(index: Int) = Unit
@@ -225,6 +225,18 @@ class ScreenshotTest {
     @Test
     fun player_dark() = shot("06-player-dark", dark = true) {
         PlayerRoute(PlayerState.Active(), playing.copy(isPlaying = false), SyncStatus.Saved, "books.example.org", NoControls, {}, {}, {}, {}, {})
+    }
+
+    @Test
+    fun player_chapters() = shot("06-player-chapters") {
+        val timeline = org.shelfarr.app.core.ApiJson.parseToJsonElement(
+            """{"duration_seconds":2260,"chapters":[{"title":"The First Vestibule","start_seconds":0,"end_seconds":610},
+            {"title":"The Drowned Halls","start_seconds":610,"end_seconds":1480},{"title":"The Statues","start_seconds":1480,"end_seconds":2260}]}""",
+        )
+        val timed = tracks.map { it.copy(audioTimelineWire = org.shelfarr.app.core.ApiJson.parseToJsonElement("""{"duration_seconds":2260}""")) }
+            .mapIndexed { index, asset -> if (index == 2) asset.copy(audioTimelineWire = timeline) else asset }
+        val chaptered = playing.copy(tracks = timed, publication = audiobook.copy(assets = timed), chapters = timed[2].audioTimeline!!.chapters)
+        PlayerRoute(PlayerState.Active(), chaptered, SyncStatus.Saved, "books.example.org", NoControls, {}, {}, {}, {}, {})
     }
 
     @Test

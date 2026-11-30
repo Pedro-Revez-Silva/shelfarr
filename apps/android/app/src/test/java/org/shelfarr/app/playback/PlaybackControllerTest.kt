@@ -267,6 +267,42 @@ class PlaybackControllerTest {
     }
 
     @Test
+    fun `the server's chapters replace the file's own, which remain the fallback`() {
+        val timeline = """{"duration_seconds":600,"chapters":[
+            {"title":"Server one","start_seconds":0,"end_seconds":200},{"title":"Server two","start_seconds":200,"end_seconds":600}]}"""
+        val timed = book.copy(
+            assets = book.assets.mapIndexed { index, asset ->
+                if (index == 0) asset.copy(audioTimelineWire = org.shelfarr.app.core.ApiJson.parseToJsonElement(timeline)) else asset
+            },
+        )
+        runBlocking {
+            sync.begin(null, 0, null, timed.playableAssets.map { it.id })
+            controller.load(timed, address, sync, null)
+        }
+        idle()
+        val embedded = listOf(org.shelfarr.app.core.AudioChapter("Embedded", 0), org.shelfarr.app.core.AudioChapter("Later", 100_000))
+        controller.onChaptersFound("t0", embedded)
+        controller.onChaptersFound("t1", embedded)
+        idle(1_000)
+        assertEquals(listOf("Server one", "Server two"), controller.snapshot.value.chapters.map { it.title })
+        assertEquals(200_000L, controller.snapshot.value.activeChapter?.endMs)
+
+        controller.playTrack(1)
+        idle(1_000)
+        assertEquals(embedded, controller.snapshot.value.chapters)
+    }
+
+    @Test
+    fun `a seek pinned to a track moves there and is saved at once`() {
+        open(null)
+        idle(2_000)
+        controller.seekTo(2, 45_000)
+        idle()
+        assertEquals(2 to 45_000L, player.seeks.last())
+        assertEquals(SavedPosition("t2", positionSeconds = 45.0), saved())
+    }
+
+    @Test
     fun `pause, seek, track change, background and stop each checkpoint at once`() {
         open(null)
         idle(2_300)

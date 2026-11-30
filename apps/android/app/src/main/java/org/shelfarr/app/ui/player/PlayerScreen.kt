@@ -3,6 +3,8 @@ package org.shelfarr.app.ui.player
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -19,15 +21,21 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -42,14 +50,20 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.util.Locale
+import org.shelfarr.app.core.AudioChapter
+import org.shelfarr.app.core.ChapterSpan
+import org.shelfarr.app.core.GoToTarget
+import org.shelfarr.app.core.GoToTime
 import org.shelfarr.app.core.SyncStatus
-import org.shelfarr.app.playback.AudioChapter
 import org.shelfarr.app.playback.PlaybackProblem
 import org.shelfarr.app.playback.PlaybackSnapshot
 import org.shelfarr.app.reader.ResumeChoiceDialog
@@ -66,7 +80,7 @@ import org.shelfarr.app.ui.theme.ShelfarrTheme
 /** Actions the player exposes, so the screen can be drawn without a live service. */
 interface PlayerControls {
     fun togglePlay()
-    fun seekTo(positionMs: Long)
+    fun seekTo(trackIndex: Int, positionMs: Long)
     fun skipBack()
     fun skipForward()
     fun playTrack(index: Int)
@@ -142,6 +156,7 @@ private enum class PlayerSheet { NONE, CONTENTS, SPEED, SLEEP }
 fun PlayerContent(snapshot: PlaybackSnapshot, notice: String?, controls: PlayerControls) {
     val publication = snapshot.publication ?: return
     var sheet by remember { mutableStateOf(PlayerSheet.NONE) }
+    var goTo by remember { mutableStateOf<GoToScope?>(null) }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val coverSize = minOf(maxWidth - 72.dp, maxHeight * 0.44f, 420.dp)
@@ -217,6 +232,9 @@ fun PlayerContent(snapshot: PlaybackSnapshot, notice: String?, controls: PlayerC
 
             Spacer(Modifier.height(16.dp))
             Scrubber(snapshot, controls)
+            TimingDetails(snapshot) {
+                goTo = GoToScope(snapshot.trackIndex, snapshot.activeChapter, snapshot.trackDurationMs, singleFile = snapshot.tracks.size == 1)
+            }
             Spacer(Modifier.height(8.dp))
             Transport(snapshot, controls)
             Spacer(Modifier.height(20.dp))
@@ -247,6 +265,17 @@ fun PlayerContent(snapshot: PlaybackSnapshot, notice: String?, controls: PlayerC
             }
             Spacer(Modifier.height(16.dp))
         }
+    }
+
+    goTo?.let { scope ->
+        GoToTimeDialog(
+            scope,
+            onGo = { positionMs ->
+                controls.seekTo(scope.trackIndex, positionMs)
+                goTo = null
+            },
+            onDismiss = { goTo = null },
+        )
     }
 
     if (sheet != PlayerSheet.NONE) {
@@ -301,39 +330,138 @@ private fun problemCopy(problem: PlaybackProblem): String = when (problem) {
     PlaybackProblem.UNAVAILABLE -> "Your server couldn't provide this file."
 }
 
+private data class ScrubSegment(val trackIndex: Int, val startMs: Long, val endMs: Long, val chapterTitle: String?) {
+    val range: ClosedFloatingPointRange<Float> get() = startMs.toFloat()..endMs.toFloat()
+
+    fun clamp(positionMs: Long): Long = positionMs.coerceIn(startMs, endMs)
+}
+
+private fun scrubSegment(snapshot: PlaybackSnapshot): ScrubSegment? {
+    val chapter = snapshot.activeChapter
+    val chapterEnd = chapter?.endMs
+    if (chapter != null && chapterEnd != null) return ScrubSegment(snapshot.trackIndex, chapter.startMs, chapterEnd, chapter.title)
+    val trackEnd = snapshot.trackDurationMs?.takeIf { it > 0 } ?: return null
+    return ScrubSegment(snapshot.trackIndex, 0, trackEnd, chapterTitle = null)
+}
+
+private data class ScrubDrag(val segment: ScrubSegment, val targetMs: Long)
+
 @Composable
 private fun Scrubber(snapshot: PlaybackSnapshot, controls: PlayerControls) {
-    var scrubbing by remember { mutableStateOf<Float?>(null) }
-    val duration = snapshot.durationMs.coerceAtLeast(0)
-    val shown = scrubbing?.toLong() ?: snapshot.positionMs.coerceAtMost(duration.takeIf { it > 0 } ?: Long.MAX_VALUE)
+    var drag by remember { mutableStateOf<ScrubDrag?>(null) }
+    val segment = drag?.segment ?: scrubSegment(snapshot)
+    val shown = drag?.targetMs ?: segment?.clamp(snapshot.positionMs) ?: snapshot.positionMs
+    val elapsed = segment?.let { shown - it.startMs } ?: snapshot.activeChapter?.elapsedMs(shown) ?: shown
+    val remaining = segment?.let { it.endMs - shown }
+    val length = segment?.let { it.endMs - it.startMs }
 
     Column {
         QuietSlider(
             value = shown.toFloat(),
-            onValueChange = { scrubbing = it },
-            onValueChangeFinished = {
-                scrubbing?.let { controls.seekTo(it.toLong()) }
-                scrubbing = null
+            onValueChange = { value ->
+                val frozen = drag?.segment ?: segment
+                if (frozen != null) drag = ScrubDrag(frozen, frozen.clamp(value.toLong()))
             },
-            enabled = duration > 0,
-            valueRange = 0f..duration.toFloat().coerceAtLeast(1f),
+            onValueChangeFinished = {
+                drag?.let { controls.seekTo(it.segment.trackIndex, it.targetMs) }
+                drag = null
+            },
+            enabled = segment != null,
+            valueRange = segment?.range ?: 0f..1f,
             activeColor = MaterialTheme.colorScheme.primary,
             trackColor = ShelfarrTheme.extended.hairline,
             modifier = Modifier.semantics {
                 contentDescription = "Position"
-                stateDescription = "${formatDuration(shown)} of ${formatDuration(duration)}"
+                val of = "${formatDuration(elapsed)} of ${length?.let(::formatDuration) ?: "unknown length"}"
+                stateDescription = segment?.chapterTitle?.let { "$of in $it" } ?: of
             },
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             val style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")
-            Text(formatDuration(shown), style = style, color = ShelfarrTheme.extended.inkMuted)
+            Text(formatDuration(elapsed), style = style, color = ShelfarrTheme.extended.inkMuted)
             Text(
-                if (duration > 0) "-${formatDuration(duration - shown)}" else "--:--",
+                remaining?.let { "-${formatDuration(it)}" } ?: "--:--",
                 style = style,
                 color = ShelfarrTheme.extended.inkMuted,
             )
         }
     }
+}
+
+@Composable
+private fun TimingDetails(snapshot: PlaybackSnapshot, onGoTo: () -> Unit) {
+    val chapterLength = snapshot.activeChapter?.durationMs
+    val bookRemaining = snapshot.bookRemainingMs?.takeIf { snapshot.activeChapter != null || snapshot.tracks.size > 1 }
+    val style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")
+    if (chapterLength != null || bookRemaining != null) {
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(
+                chapterLength?.let { "Chapter length ${formatDuration(it)}" }.orEmpty(),
+                style = style,
+                color = ShelfarrTheme.extended.inkMuted,
+            )
+            Text(
+                bookRemaining?.let { "${formatDuration(it)} left in book" }.orEmpty(),
+                style = style,
+                color = ShelfarrTheme.extended.inkMuted,
+            )
+        }
+    }
+    TextButton(
+        onClick = onGoTo,
+        enabled = snapshot.trackDurationMs != null,
+        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onBackground),
+    ) {
+        Text("Go to time", style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+private data class GoToScope(val trackIndex: Int, val chapter: ChapterSpan?, val trackDurationMs: Long?, val singleFile: Boolean)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun GoToTimeDialog(scope: GoToScope, onGo: (Long) -> Unit, onDismiss: () -> Unit) {
+    var text by remember { mutableStateOf("") }
+    var inChapter by remember { mutableStateOf(scope.chapter != null) }
+    val target = GoToTime.resolve(text, scope.chapter.takeIf { inChapter }, scope.trackDurationMs, ::formatDuration)
+    val position = (target as? GoToTarget.Position)?.positionMs
+    val problem = (target as? GoToTarget.Invalid)?.message?.takeIf { text.isNotBlank() }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Go to time") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                scope.chapter?.let {
+                    FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = inChapter,
+                            onClick = { inChapter = true },
+                            label = { Text("From chapter start", maxLines = 1) },
+                            modifier = Modifier.semantics { role = Role.RadioButton },
+                        )
+                        FilterChip(
+                            selected = !inChapter,
+                            onClick = { inChapter = false },
+                            label = { Text(if (scope.singleFile) "From book start" else "From file start", maxLines = 1) },
+                            modifier = Modifier.semantics { role = Role.RadioButton },
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { value -> text = value.filter { it.isDigit() || it == ':' }.take(10) },
+                    label = { Text("Time (M:SS or H:MM:SS)") },
+                    isError = problem != null,
+                    supportingText = problem?.let { message -> { Text(message) } },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Go),
+                    keyboardActions = KeyboardActions(onGo = { position?.let(onGo) }),
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = { position?.let(onGo) }, enabled = position != null) { Text("Go") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable

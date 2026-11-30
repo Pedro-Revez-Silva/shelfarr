@@ -119,6 +119,7 @@ struct PlayerView: View {
     @ObservedObject private var playback: PlaybackEngine
     @Environment(\.dismiss) private var dismiss
     @State private var sheet: PlayerSheet?
+    @State private var goTo: GoToScope?
     private let host: String?
 
     init(publicationId: String, app: AppModel) {
@@ -144,6 +145,10 @@ struct PlayerView: View {
         .task { await model.start() }
         .sheet(item: $sheet) { which in
             PlayerOptionsSheet(which: which, playback: playback).presentationDetents([.medium, .large])
+        }
+        .sheet(item: $goTo) { scope in
+            GoToTimeSheet(scope: scope) { seconds in playback.seek(track: scope.trackIndex, to: seconds) }
+                .presentationDetents([.medium])
         }
     }
 
@@ -227,6 +232,14 @@ struct PlayerView: View {
                             .accessibilityIdentifier("progress-storage-failed")
                     }
                     Scrubber(playback: playback).padding(.top, 16)
+                    TimingDetails(playback: playback) {
+                        goTo = GoToScope(
+                            trackIndex: playback.trackIndex,
+                            chapter: playback.activeChapter,
+                            trackDuration: playback.trackDuration,
+                            singleFile: playback.tracks.count == 1
+                        )
+                    }
                     Transport(playback: playback).padding(.top, 8)
                     HStack {
                         Spacer()
@@ -271,34 +284,162 @@ func speedLabel(_ speed: Float) -> String {
     return trimmed + "×"
 }
 
+private struct ScrubSegment: Equatable {
+    let trackIndex: Int
+    let start: Double
+    let end: Double
+    let chapterTitle: String?
+
+    func clamp(_ position: Double) -> Double { min(max(position, start), end) }
+
+    @MainActor static func current(_ playback: PlaybackEngine) -> ScrubSegment? {
+        if let chapter = playback.activeChapter, let end = chapter.end {
+            return ScrubSegment(trackIndex: playback.trackIndex, start: chapter.start, end: end, chapterTitle: chapter.title)
+        }
+        guard let duration = playback.trackDuration, duration > 0 else { return nil }
+        return ScrubSegment(trackIndex: playback.trackIndex, start: 0, end: duration, chapterTitle: nil)
+    }
+}
+
+private struct ScrubDrag {
+    let segment: ScrubSegment
+    var target: Double
+}
+
 private struct Scrubber: View {
     @ObservedObject var playback: PlaybackEngine
-    @State private var scrubbing: Double?
+    @State private var drag: ScrubDrag?
 
     var body: some View {
-        let shown = scrubbing ?? playback.position
+        let segment = drag?.segment ?? ScrubSegment.current(playback)
+        let shown = drag?.target ?? segment?.clamp(playback.position) ?? playback.position
+        let elapsed = segment.map { shown - $0.start } ?? playback.activeChapter?.elapsed(at: shown) ?? shown
+        let remaining = segment.map { $0.end - shown }
+        let length = segment.map { $0.end - $0.start }
+        let spoken = "\(formatDuration(elapsed)) of \(length.map(formatDuration) ?? "unknown length")"
         VStack(spacing: 4) {
             Slider(
-                value: Binding(get: { shown }, set: { scrubbing = $0 }),
-                in: 0 ... max(playback.duration, 1),
+                value: Binding(get: { shown }, set: { value in
+                    guard let frozen = drag?.segment ?? segment else { return }
+                    drag = ScrubDrag(segment: frozen, target: frozen.clamp(value))
+                }),
+                in: (segment?.start ?? 0) ... (segment?.end ?? 1),
                 onEditingChanged: { editing in
-                    if !editing, let target = scrubbing {
-                        playback.seek(to: target)
-                        scrubbing = nil
+                    if editing {
+                        if drag == nil, let segment { drag = ScrubDrag(segment: segment, target: shown) }
+                    } else if let finished = drag {
+                        playback.seek(track: finished.segment.trackIndex, to: finished.target)
+                        drag = nil
                     }
                 }
             )
-            .disabled(playback.duration <= 0)
+            .disabled(segment == nil)
             .accessibilityLabel("Position")
-            .accessibilityValue("\(formatDuration(shown)) of \(formatDuration(playback.duration))")
+            .accessibilityValue(segment?.chapterTitle.map { "\(spoken) in \($0)" } ?? spoken)
             HStack {
-                Text(formatDuration(shown))
+                Text(formatDuration(elapsed))
                 Spacer()
-                Text(playback.duration > 0 ? "-\(formatDuration(playback.duration - shown))" : "--:--")
+                Text(remaining.map { "-\(formatDuration($0))" } ?? "--:--")
             }
             .font(.footnote.monospacedDigit())
             .foregroundStyle(Palette.inkMuted)
         }
+    }
+}
+
+private struct TimingDetails: View {
+    @ObservedObject var playback: PlaybackEngine
+    let goTo: () -> Void
+
+    var body: some View {
+        let chapterLength = playback.activeChapter?.duration
+        let bookRemaining = (playback.activeChapter != nil || playback.tracks.count > 1) ? playback.bookRemaining : nil
+        VStack(spacing: 2) {
+            if chapterLength != nil || bookRemaining != nil {
+                HStack {
+                    Text(chapterLength.map { "Chapter length \(formatDuration($0))" } ?? "")
+                    Spacer()
+                    Text(bookRemaining.map { "\(formatDuration($0)) left in book" } ?? "")
+                }
+                .font(.footnote.monospacedDigit())
+                .foregroundStyle(Palette.inkMuted)
+                .padding(.top, 6)
+            }
+            Button("Go to time", action: goTo)
+                .font(.subheadline.weight(.medium))
+                .tint(Palette.ink)
+                .disabled(playback.trackDuration == nil)
+                .padding(.top, 6)
+        }
+    }
+}
+
+private struct GoToScope: Identifiable {
+    let id = UUID()
+    let trackIndex: Int
+    let chapter: ChapterSpan?
+    let trackDuration: Double?
+    let singleFile: Bool
+}
+
+private struct GoToTimeSheet: View {
+    let scope: GoToScope
+    let go: (Double) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+    @State private var inChapter = true
+
+    private var target: GoToTarget {
+        GoToTime.resolve(text, chapter: inChapter ? scope.chapter : nil, trackDuration: scope.trackDuration, format: formatDuration)
+    }
+
+    private var position: Double? {
+        if case let .position(seconds) = target { return seconds }
+        return nil
+    }
+
+    private var problem: String? {
+        guard !text.trimmingCharacters(in: .whitespaces).isEmpty, case let .invalid(message) = target else { return nil }
+        return message
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if scope.chapter != nil {
+                    Picker("Measure from", selection: $inChapter) {
+                        Text("Chapter start").tag(true)
+                        Text(scope.singleFile ? "Book start" : "File start").tag(false)
+                    }
+                    .pickerStyle(.segmented)
+                }
+                Section {
+                    TextField("M:SS or H:MM:SS", text: $text)
+                        .keyboardType(.numbersAndPunctuation)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .submitLabel(.go)
+                        .onSubmit(submit)
+                        .accessibilityLabel("Time")
+                } footer: {
+                    if let problem {
+                        Text(problem).foregroundStyle(Palette.danger)
+                    }
+                }
+            }
+            .navigationTitle("Go to time")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Go", action: submit).disabled(position == nil) }
+            }
+        }
+    }
+
+    private func submit() {
+        guard let position else { return }
+        go(position)
+        dismiss()
     }
 }
 

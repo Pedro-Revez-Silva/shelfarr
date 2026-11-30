@@ -29,13 +29,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import org.shelfarr.app.core.Asset
+import org.shelfarr.app.core.AudioChapter
+import org.shelfarr.app.core.ChapterSpan
+import org.shelfarr.app.core.ChapterTimeline
 import org.shelfarr.app.core.NarrationPoint
 import org.shelfarr.app.core.ProgressSync
 import org.shelfarr.app.core.Publication
 import org.shelfarr.app.core.SavedPosition
 import org.shelfarr.app.core.ServerAddress
-
-data class AudioChapter(val title: String?, val startMs: Long)
 
 /** Which read-along narration is queued: one ebook publication and manifest generation. */
 data class NarrationInfo(val publicationId: String, val generation: String)
@@ -102,6 +103,19 @@ data class PlaybackSnapshot(
 
     val chapterIndex: Int
         get() = chapters.indexOfLast { it.startMs <= positionMs }
+
+    val trackDurationMs: Long?
+        get() = durationMs.takeIf { it > 0 } ?: currentAsset?.audioTimeline?.durationMs
+
+    val activeChapter: ChapterSpan?
+        get() = ChapterTimeline.active(chapters, positionMs, trackDurationMs)
+
+    val bookRemainingMs: Long?
+        get() = ChapterTimeline.bookRemainingMs(
+            tracks.mapIndexed { index, asset -> if (index == trackIndex) trackDurationMs else asset.audioTimeline?.durationMs },
+            trackIndex,
+            positionMs,
+        )
 }
 
 /**
@@ -408,6 +422,8 @@ class PlaybackController(
 
     fun seekTo(positionMs: Long) = deliberately { seekTo(positionMs) }
 
+    fun seekTo(trackIndex: Int, positionMs: Long) = deliberately { seekTo(trackIndex, positionMs.coerceAtLeast(0)) }
+
     fun skipBack() = deliberately { seekBack() }
 
     fun skipForward() = deliberately { seekForward() }
@@ -522,7 +538,8 @@ class PlaybackController(
                 positionMs = player.currentPosition.coerceAtLeast(0),
                 durationMs = player.duration.takeIf { it > 0 } ?: 0,
                 speed = player.playbackParameters.speed,
-                chapters = chapters[assetId].orEmpty(),
+                chapters = current.tracks.getOrNull(index)?.audioTimeline?.chapters?.takeIf { it.isNotEmpty() }
+                    ?: chapters[assetId].orEmpty(),
                 problem = if (player.playerError == null) null else current.problem,
             )
         }

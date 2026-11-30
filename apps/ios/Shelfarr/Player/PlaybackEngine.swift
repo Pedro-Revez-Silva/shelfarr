@@ -4,12 +4,6 @@ import Foundation
 import MediaPlayer
 import ShelfarrCore
 
-struct AudioChapter: Identifiable, Equatable {
-    let id: Int
-    let title: String?
-    let start: Double
-}
-
 enum PlaybackProblem {
     case connection, unsupported
 
@@ -114,6 +108,27 @@ final class PlaybackEngine: ObservableObject {
     static let skipForward = 30.0
 
     var chapterIndex: Int? { chapters.lastIndex { $0.start <= position } }
+
+    var trackDuration: Double? {
+        if duration > 0 { return duration }
+        guard program == nil, tracks.indices.contains(trackIndex) else { return nil }
+        return tracks[trackIndex].audioTimeline?.duration
+    }
+
+    var activeChapter: ChapterSpan? {
+        ChapterTimeline.active(chapters, position: position, trackDuration: trackDuration)
+    }
+
+    var bookRemaining: Double? {
+        guard program == nil else { return nil }
+        let durations = tracks.indices.map { $0 == trackIndex ? trackDuration : tracks[$0].audioTimeline?.duration }
+        return ChapterTimeline.bookRemaining(trackDurations: durations, trackIndex: trackIndex, position: position)
+    }
+
+    private func serverChapters(_ track: Int) -> [AudioChapter] {
+        guard program == nil, tracks.indices.contains(track) else { return [] }
+        return tracks[track].audioTimeline?.chapters ?? []
+    }
 
     init() {
         player.automaticallyWaitsToMinimizeStalling = true
@@ -331,7 +346,7 @@ final class PlaybackEngine: ObservableObject {
         trackIndex = index
         position = seconds
         duration = 0
-        chapters = []
+        chapters = serverChapters(index)
         player.replaceCurrentItem(with: item)
         if seconds > 0 { exactSeek(to: seconds) }
         if play {
@@ -351,9 +366,11 @@ final class PlaybackEngine: ObservableObject {
         for (index, group) in groups.enumerated() {
             let titles = AVMetadataItem.metadataItems(from: group.items, filteredByIdentifier: .commonIdentifierTitle)
             let title = try? await titles.first?.load(.stringValue)
-            found.append(AudioChapter(id: index, title: title ?? nil, start: group.timeRange.start.seconds))
+            let start = group.timeRange.start.seconds
+            let end = group.timeRange.end.seconds
+            found.append(AudioChapter(id: index, title: title ?? nil, start: start, end: end.isFinite && end > start ? end : nil))
         }
-        if trackIndex == track { chapters = found }
+        if trackIndex == track, serverChapters(track).isEmpty { chapters = found }
     }
 
     /// Seeks precisely, ignoring the player's reported time until it has arrived.
@@ -468,6 +485,15 @@ final class PlaybackEngine: ObservableObject {
         exactSeek(to: target)
         record()
         updateNowPlaying()
+    }
+
+    func seek(track: Int, to seconds: Double) {
+        guard track != trackIndex else { return seek(to: seconds) }
+        guard tracks.indices.contains(track) else { return }
+        record()
+        checkpoints.movedDeliberately()
+        open(track: track, at: max(0, seconds), play: isPlaying)
+        record()
     }
 
     func skip(by seconds: Double) {

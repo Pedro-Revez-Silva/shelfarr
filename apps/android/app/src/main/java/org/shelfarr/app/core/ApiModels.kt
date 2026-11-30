@@ -3,6 +3,7 @@ package org.shelfarr.app.core
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonObject
@@ -103,7 +104,10 @@ data class Asset(
      * narration is aligned to this exact file. Absent everywhere else and from older servers.
      */
     @SerialName("read_along") val readAlong: ReadAlongSummary? = null,
+    @SerialName("audio_timeline") val audioTimelineWire: JsonElement? = null,
 ) {
+    val audioTimeline: AudioTimeline? by lazy { AudioTimeline.from(audioTimelineWire) }
+
     val isEpub: Boolean get() = format.equals("epub", ignoreCase = true) || mediaType == "application/epub+zip"
 
     /**

@@ -83,7 +83,7 @@ import org.shelfarr.app.core.DownloadRecord
 import org.shelfarr.app.core.Publication
 import org.shelfarr.app.core.Session
 import org.shelfarr.app.core.SessionState
-import org.shelfarr.app.playback.AudioChapter
+import org.shelfarr.app.core.AudioChapter
 import org.shelfarr.app.playback.PlaybackController
 import org.shelfarr.app.reader.ReaderActivity
 import org.shelfarr.app.ui.components.ShelfarrIcons
@@ -622,7 +622,7 @@ private fun downloadsSummary(records: Collection<DownloadRecord>): String {
 
 private class ControllerControls(private val playback: PlaybackController) : PlayerControls {
     override fun togglePlay() = playback.togglePlay()
-    override fun seekTo(positionMs: Long) = playback.seekTo(positionMs)
+    override fun seekTo(trackIndex: Int, positionMs: Long) = playback.seekTo(trackIndex, positionMs)
     override fun skipBack() = playback.skipBack()
     override fun skipForward() = playback.skipForward()
     override fun playTrack(index: Int) = playback.playTrack(index)

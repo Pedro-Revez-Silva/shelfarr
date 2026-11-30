@@ -24,6 +24,7 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import org.shelfarr.app.R
 import org.shelfarr.app.ShelfarrApplication
+import org.shelfarr.app.core.AudioChapter
 import org.shelfarr.app.reader.ReaderActivity
 import org.shelfarr.app.ui.MainActivity
 
@@ -111,7 +112,11 @@ class PlaybackService : MediaSessionService() {
                 for (entry in 0 until metadata.length()) {
                     val chapter = metadata.get(entry) as? Chapter ?: continue
                     found.getOrPut(chapter.startTimeMs) {
-                        AudioChapter(chapter.title?.value?.takeIf(String::isNotBlank), chapter.startTimeMs)
+                        AudioChapter(
+                            chapter.title?.value?.takeIf(String::isNotBlank),
+                            chapter.startTimeMs,
+                            chapter.endTimeMs.takeIf { it != C.TIME_UNSET && it > chapter.startTimeMs },
+                        )
                     }
                 }
             }
