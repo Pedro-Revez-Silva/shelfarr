@@ -13,6 +13,8 @@ gem "nokogiri", ">= 1.19.5"
 gem "msgpack", ">= 1.8.7"
 # Safe-list sanitizer. 1.7.1 shares one scrubber across concurrent sanitize calls.
 gem "rails-html-sanitizer", ">= 1.7.2"
+# websocket-driver before 0.9.0 mis-parses a draft-protocol frame and can crash.
+gem "websocket-driver", ">= 0.9.0"
 gem "propshaft"
 # sqlite3 2.9.6 can truncate a SQL string of 4 GiB or larger.
 gem "sqlite3", ">= 2.10.2"
