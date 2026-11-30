@@ -120,7 +120,7 @@ final class AudioTimelineTests: XCTestCase {
     func testWholeBookRemainingNeedsEveryTracksLength() {
         XCTAssertEqual(ChapterTimeline.bookRemaining(trackDurations: [100, 100, 200, 300], trackIndex: 1, position: 60), 540)
         XCTAssertNil(ChapterTimeline.bookRemaining(trackDurations: [100, 100, nil], trackIndex: 1, position: 60))
-        XCTAssertNil(ChapterTimeline.bookRemaining(trackDurations: [nil, 100, 200], trackIndex: 1, position: 60))
+        XCTAssertEqual(ChapterTimeline.bookRemaining(trackDurations: [nil, 100, 200], trackIndex: 1, position: 60), 240)
         XCTAssertNil(ChapterTimeline.bookRemaining(trackDurations: [100, 0], trackIndex: 0, position: 0))
         XCTAssertEqual(ChapterTimeline.bookRemaining(trackDurations: [100], trackIndex: 0, position: 120), 0)
         XCTAssertNil(ChapterTimeline.bookRemaining(trackDurations: [], trackIndex: 0, position: 0))

@@ -139,7 +139,7 @@ class AudioTimelineTest {
     fun `whole-book remaining needs every track's length`() {
         assertEquals(40_000L + 200_000 + 300_000, ChapterTimeline.bookRemainingMs(listOf(100_000, 100_000, 200_000, 300_000), 1, 60_000))
         assertNull(ChapterTimeline.bookRemainingMs(listOf(100_000, 100_000, null), 1, 60_000))
-        assertNull(ChapterTimeline.bookRemainingMs(listOf(null, 100_000, 200_000), 1, 60_000))
+        assertEquals(240_000L, ChapterTimeline.bookRemainingMs(listOf(null, 100_000, 200_000), 1, 60_000))
         assertNull(ChapterTimeline.bookRemainingMs(listOf(100_000, 0), 0, 0))
         assertEquals(0L, ChapterTimeline.bookRemainingMs(listOf(100_000), 0, 120_000))
         assertNull(ChapterTimeline.bookRemainingMs(emptyList(), 0, 0))

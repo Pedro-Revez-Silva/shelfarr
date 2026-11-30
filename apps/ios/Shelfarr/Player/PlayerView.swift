@@ -267,9 +267,7 @@ struct PlayerView: View {
     }
 
     private var placeLine: String? {
-        if let index = playback.chapterIndex, playback.chapters.indices.contains(index) {
-            return playback.chapters[index].title ?? "Chapter \(index + 1)"
-        }
+        if let chapter = playback.activeChapter { return chapter.title }
         if playback.tracks.count > 1 { return "Track \(playback.trackIndex + 1) of \(playback.tracks.count)" }
         return nil
     }
@@ -492,8 +490,7 @@ private struct Transport: View {
     }
 
     private var hasNext: Bool {
-        if !playback.chapters.isEmpty { return (playback.chapterIndex ?? 0) < playback.chapters.count - 1 }
-        return playback.trackIndex < playback.tracks.count - 1
+        (playback.chapterIndex ?? -1) + 1 < playback.chapters.count || playback.trackIndex < playback.tracks.count - 1
     }
 
     private func previous() {
@@ -505,8 +502,9 @@ private struct Transport: View {
     }
 
     private func next() {
-        if !playback.chapters.isEmpty {
-            playback.playChapter(playback.chapters[(playback.chapterIndex ?? 0) + 1])
+        let index = (playback.chapterIndex ?? -1) + 1
+        if playback.chapters.indices.contains(index) {
+            playback.playChapter(playback.chapters[index])
         } else {
             playback.playTrack(playback.trackIndex + 1)
         }
@@ -539,17 +537,23 @@ private struct PlayerOptionsSheet: View {
                         row(minutes == 0 ? "Off" : "\(minutes) minutes", selected: false) { playback.setSleepTimer(minutes: minutes) }
                     }
                 case .contents:
-                    if playback.chapters.isEmpty {
-                        ForEach(Array(playback.tracks.enumerated()), id: \.element.id) { index, asset in
-                            row(asset.filename.isEmpty ? "Track \(index + 1)" : asset.filename, selected: index == playback.trackIndex) {
-                                playback.playTrack(index)
-                            }
-                        }
-                    } else {
-                        ForEach(playback.chapters) { chapter in
-                            row(chapter.title ?? "Chapter \(chapter.id + 1)", selected: chapter.id == playback.chapterIndex) {
+                    if !playback.chapters.isEmpty {
+                        ForEach(Array(playback.chapters.enumerated()), id: \.element.id) { index, chapter in
+                            let duration = ChapterTimeline.span(playback.chapters, index: index, trackDuration: playback.trackDuration)?.duration
+                            row(chapter.title ?? "Chapter \(index + 1)", selected: chapter.id == playback.activeChapter?.chapter.id, duration: duration) {
                                 playback.playChapter(chapter)
                             }
+                        }
+                    }
+                    if playback.chapters.isEmpty || playback.tracks.count > 1 {
+                        Section {
+                            ForEach(Array(playback.tracks.enumerated()), id: \.element.id) { index, asset in
+                                row(asset.filename.isEmpty ? "Track \(index + 1)" : asset.filename, selected: index == playback.trackIndex) {
+                                    playback.playTrack(index)
+                                }
+                            }
+                        } header: {
+                            if !playback.chapters.isEmpty { Text("Tracks") }
                         }
                     }
                 }
@@ -568,7 +572,7 @@ private struct PlayerOptionsSheet: View {
         }
     }
 
-    private func row(_ label: String, selected: Bool, action: @escaping () -> Void) -> some View {
+    private func row(_ label: String, selected: Bool, duration: Double? = nil, action: @escaping () -> Void) -> some View {
         Button {
             action()
             dismiss()
@@ -576,6 +580,7 @@ private struct PlayerOptionsSheet: View {
             HStack {
                 Text(label).foregroundStyle(selected ? Palette.accent : Palette.ink)
                 Spacer()
+                if let duration { Text(formatDuration(duration)).foregroundStyle(Palette.inkMuted) }
                 if selected { Image(systemName: "checkmark").foregroundStyle(Palette.accent) }
             }
         }

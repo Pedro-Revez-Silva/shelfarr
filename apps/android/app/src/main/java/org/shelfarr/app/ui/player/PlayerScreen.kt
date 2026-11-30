@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import java.util.Locale
 import org.shelfarr.app.core.AudioChapter
 import org.shelfarr.app.core.ChapterSpan
+import org.shelfarr.app.core.ChapterTimeline
 import org.shelfarr.app.core.GoToTarget
 import org.shelfarr.app.core.GoToTime
 import org.shelfarr.app.core.SyncStatus
@@ -315,9 +316,9 @@ private fun speedLabel(speed: Float): String = String.format(Locale.getDefault()
     .let { if (it.contains('.') || it.contains(',')) it else "$it.0" } + "×"
 
 private fun placeLine(snapshot: PlaybackSnapshot): String? {
-    val chapter = snapshot.chapters.getOrNull(snapshot.chapterIndex)
+    val chapter = snapshot.activeChapter
     return when {
-        chapter != null -> chapter.title ?: "Chapter ${snapshot.chapterIndex + 1}"
+        chapter != null -> chapter.title
         snapshot.tracks.size > 1 -> "Track ${snapshot.trackIndex + 1} of ${snapshot.tracks.size}"
         else -> null
     }
@@ -468,11 +469,8 @@ private fun GoToTimeDialog(scope: GoToScope, onGo: (Long) -> Unit, onDismiss: ()
 private fun Transport(snapshot: PlaybackSnapshot, controls: PlayerControls) {
     val chapters = snapshot.chapters
     val hasPrevious = chapters.isNotEmpty() || snapshot.trackIndex > 0
-    val hasNext = if (chapters.isNotEmpty()) {
-        snapshot.chapterIndex < chapters.lastIndex
-    } else {
-        snapshot.trackIndex < snapshot.tracks.lastIndex
-    }
+    val nextChapter = chapters.getOrNull(snapshot.chapterIndex + 1)
+    val hasNext = nextChapter != null || snapshot.trackIndex < snapshot.tracks.lastIndex
     val canStep = chapters.isNotEmpty() || snapshot.tracks.size > 1
 
     Row(
@@ -526,8 +524,8 @@ private fun Transport(snapshot: PlaybackSnapshot, controls: PlayerControls) {
         if (canStep) {
             IconButton(
                 onClick = {
-                    if (chapters.isNotEmpty()) {
-                        controls.playChapter(chapters[snapshot.chapterIndex + 1])
+                    if (nextChapter != null) {
+                        controls.playChapter(nextChapter)
                     } else {
                         controls.playTrack(snapshot.trackIndex + 1)
                     }
@@ -556,6 +554,7 @@ private fun SkipButton(icon: ImageVector, label: String, description: String, on
 @Composable
 private fun ContentsSheet(snapshot: PlaybackSnapshot, controls: PlayerControls, onDone: () -> Unit) {
     val chapters = snapshot.chapters
+    val showTracks = chapters.isEmpty() || snapshot.tracks.size > 1
     Column {
         Text(
             if (chapters.isNotEmpty()) "Chapters" else "Tracks",
@@ -567,14 +566,20 @@ private fun ContentsSheet(snapshot: PlaybackSnapshot, controls: PlayerControls, 
                 itemsIndexed(chapters) { index, chapter ->
                     SheetRow(
                         title = chapter.title ?: "Chapter ${index + 1}",
-                        trailing = formatDuration(chapter.startMs),
-                        selected = index == snapshot.chapterIndex,
+                        trailing = ChapterTimeline.span(chapters, index, snapshot.trackDurationMs)?.durationMs?.let(::formatDuration),
+                        selected = index == snapshot.activeChapter?.index,
                     ) {
                         controls.playChapter(chapter)
                         onDone()
                     }
                 }
-            } else {
+            }
+            if (showTracks) {
+                if (chapters.isNotEmpty()) {
+                    item {
+                        Text("Tracks", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+                    }
+                }
                 itemsIndexed(snapshot.tracks) { index, asset ->
                     SheetRow(
                         title = asset.filename.ifEmpty { "Track ${index + 1}" },

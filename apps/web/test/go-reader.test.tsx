@@ -168,6 +168,23 @@ describe("the Go audiobook chapters", () => {
     }
   });
 
+  test("typing a time keeps its chapter when playback crosses a boundary", async () => {
+    const restore = mediaLengths({ [tracks[0]!.url]: 3600 });
+    try {
+      openPlayer(chapteredTracks, savedAt(tracks[0]!.id, 590));
+      const field = await screen.findByRole<HTMLInputElement>("textbox", { name: "Go to a time in this chapter" });
+      await waitFor(() => expect(field.disabled).toBe(false));
+      fireEvent.change(field, { target: { value: "5:00" } });
+      audioElement().currentTime = 605;
+      fireEvent(audioElement(), new Event("timeupdate"));
+      expect(field.value).toBe("5:00");
+      fireEvent.submit(field.form!);
+      expect(audioElement().currentTime).toBe(300);
+    } finally {
+      restore();
+    }
+  });
+
   test("without a usable timeline the player keeps the track scrubber, takes an exact time and typing a space there does not toggle playback", async () => {
     const restore = mediaLengths({ [tracks[0]!.url]: 24, [tracks[1]!.url]: 24 });
     try {

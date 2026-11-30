@@ -246,6 +246,18 @@ book or replaying those seconds does not invent new progress. See the detailed
 activity-time, durability and rewind rules for [Android](native-progress-android.md)
 and [iOS/iPad](native-progress-ios.md).
 
+In a chapter with known boundaries, the slider covers that chapter. **Go to time**
+accepts a chapter-relative time such as `17:19`. Where chapter boundaries are
+unavailable, the slider uses the audio track. Whole-book time remaining is
+shown when the current track and the following tracks have known lengths.
+
+In the web preview, administrators can open **Manage audio chapters** under
+**Files on the server**. For a single-file audiobook with timed chapters, enter
+the Audible ID and marketplace to preview matching names from Audnexus.
+You can rename chapters, import a timed chapter list for an individual audio
+file, or restore its embedded chapters. The edits are bound to that audio
+generation and save separately from the media and listening positions.
+
 ## Implementation notes for the API
 
 - A server-relative `content_url` or `cover_url` is resolved against the configured
@@ -320,8 +332,8 @@ the cache directory, which the OS may still clear.
   server and stop after an explicit force-quit until the app is reopened.
 - EPUB only for reading. Other ebook formats show "can't be opened in the app yet", and
   DRM-protected files can't be opened.
-- Chapters come from the audio file's own metadata (ID3 `CHAP`, MP4 chapter tracks) as
-  each file loads; otherwise navigation is by file.
+- Chapter data from the server takes precedence. Native apps can fall back to
+  embedded audio chapters (ID3 `CHAP`, MP4 chapter tracks) as each file loads.
 - Readium does not handle a WebView renderer crash, so on Android such a crash ends the
   app process. The last saved position survives.
 - Signed distribution tooling is available; actual production publication and

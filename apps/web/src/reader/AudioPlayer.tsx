@@ -211,7 +211,7 @@ function PlayerControls({ session, publication }: { session: AudioSession; publi
           </select>
         </label>
       </div>
-      <GoToTime key={`${state.track}:${live.chapter}`} session={session} ready={state.ready} segment={live} />
+      <GoToTime key={state.track} session={session} ready={state.ready} segment={live} />
       {chapters.length > 0 ? (
         <ChapterList chapters={chapters} current={live.chapter} heading={tracks.length > 1 ? "Chapters in this track" : "Chapters"} ready={state.ready} onChoose={(start) => session.seek(start)} />
       ) : null}
@@ -232,8 +232,10 @@ function GoToTime({ session, ready, segment }: { session: AudioSession; ready: b
   const field = useRef<HTMLInputElement>(null);
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const duration = segment.end - segment.start;
-  const scope = segment.chapter === null ? "track" : "chapter";
+  const [frozen, setFrozen] = useState<Segment | null>(null);
+  const target = frozen ?? segment;
+  const duration = target.end - target.start;
+  const scope = target.chapter === null ? "track" : "chapter";
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -246,11 +248,14 @@ function GoToTime({ session, ready, segment }: { session: AudioSession; ready: b
     }
     setError(null);
     setText("");
-    session.seek(segment.start + seconds);
+    setFrozen(null);
+    session.seek(target.start + seconds);
   };
 
   return (
-    <form className="player-goto" noValidate onSubmit={submit}>
+    <form className="player-goto" noValidate onSubmit={submit} onBlur={(event) => {
+      if (!event.currentTarget.contains(event.relatedTarget) && text === "") setFrozen(null);
+    }}>
       <label htmlFor={inputId}>{`Go to a time in this ${scope}`}</label>
       <p id={hintId} className="field-hint">
         Minutes and seconds (M:SS) or hours, minutes and seconds (H:MM:SS).
@@ -267,7 +272,9 @@ function GoToTime({ session, ready, segment }: { session: AudioSession; ready: b
           disabled={!ready}
           aria-invalid={error !== null}
           aria-describedby={error === null ? hintId : `${hintId} ${errorId}`}
+          onFocus={() => setFrozen((held) => held ?? segment)}
           onChange={(event) => {
+            setFrozen((held) => held ?? segment);
             setText(event.currentTarget.value);
             setError(null);
           }}

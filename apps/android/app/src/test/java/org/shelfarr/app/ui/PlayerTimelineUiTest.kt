@@ -40,13 +40,16 @@ class PlayerTimelineUiTest {
 
     private class RecordingControls : PlayerControls {
         val seeks = mutableListOf<Pair<Int, Long>>()
+        val trackChanges = mutableListOf<Int>()
         override fun togglePlay() = Unit
         override fun seekTo(trackIndex: Int, positionMs: Long) {
             seeks += trackIndex to positionMs
         }
         override fun skipBack() = Unit
         override fun skipForward() = Unit
-        override fun playTrack(index: Int) = Unit
+        override fun playTrack(index: Int) {
+            trackChanges += index
+        }
         override fun playChapter(chapter: AudioChapter) = Unit
         override fun setSpeed(speed: Float) = Unit
         override fun setSleepTimer(minutes: Int?) = Unit
@@ -90,6 +93,17 @@ class PlayerTimelineUiTest {
         show(inFirstChapter.copy(tracks = unknown, chapters = tracks[0].audioTimeline!!.chapters), RecordingControls())
         compose.onNodeWithText("-0:50").assertExists()
         compose.onNodeWithText("left in book", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `chaptered audio still offers and advances to the next file`() {
+        val controls = RecordingControls()
+        show(inFirstChapter.copy(positionMs = 250_000, chapters = tracks[0].audioTimeline!!.chapters), controls)
+        compose.onNodeWithContentDescription("Next").assertIsEnabled().performClick()
+        assertEquals(listOf(1), controls.trackChanges)
+        compose.onNodeWithText("Chapters").performClick()
+        compose.onNodeWithText("b.m4b").performClick()
+        assertEquals(listOf(1, 1), controls.trackChanges)
     }
 
     @Test

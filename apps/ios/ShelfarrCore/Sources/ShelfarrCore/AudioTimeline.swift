@@ -130,11 +130,11 @@ public enum ChapterTimeline {
     public static func bookRemaining(trackDurations: [Double?], trackIndex: Int, position: Double) -> Double? {
         guard trackDurations.indices.contains(trackIndex) else { return nil }
         var known: [Double] = []
-        for duration in trackDurations {
+        for duration in trackDurations[trackIndex...] {
             guard let duration, duration > 0 else { return nil }
             known.append(duration)
         }
-        return max(known[trackIndex] - position, 0) + known[(trackIndex + 1)...].reduce(0, +)
+        return max(known[0] - position, 0) + known.dropFirst().reduce(0, +)
     }
 }
 
