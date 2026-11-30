@@ -765,9 +765,11 @@ class ZLibraryClient
 
     def bot_wall_response?(response)
       return true if redirect_location(response).match?(/diamwall/i)
-      # A book title can contain a challenge phrase. JSON, a results page, and a
-      # book page that already has a download link are not the wall.
+      # A book title can contain a challenge phrase. JSON, including an object
+      # labeled text/html, a results page, and a book page with a download link
+      # are not the wall.
       return false if response.headers["content-type"].to_s.match?(/\bjson\b/i)
+      return false if eapi_json_object?(response) == true
 
       body = response_body_string(response)
       return false if html_search_results_page?(body)
@@ -1514,12 +1516,24 @@ class ZLibraryClient
 
     def eapi_html_response?(response)
       return false unless response.status == 200
+      # Mirrors sometimes label a JSON eAPI object as text/html. Parse failures are
+      # RemoteResult::Failed, so only an exact true skips the HTML check.
+      return false if eapi_json_object?(response) == true
 
       content_type = response.headers["content-type"].to_s
       body = response.body.to_s.lstrip
 
       content_type.match?(%r{text/html|application/xhtml\+xml}i) ||
         body.start_with?("<!doctype", "<!DOCTYPE", "<html", "<HTML")
+    end
+
+    def eapi_json_object?(response)
+      text = response_body_string(response).lstrip
+      return false unless text.start_with?("{")
+
+      parse_json_body(response).is_a?(Hash)
+    rescue JSON::ParserError => error
+      RemoteResult::Failed.new(error)
     end
 
     def validate_download_url!(url)
