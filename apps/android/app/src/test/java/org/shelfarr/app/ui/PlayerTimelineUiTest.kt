@@ -11,6 +11,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
@@ -99,11 +100,11 @@ class PlayerTimelineUiTest {
     fun `chaptered audio still offers and advances to the next file`() {
         val controls = RecordingControls()
         show(inFirstChapter.copy(positionMs = 250_000, chapters = tracks[0].audioTimeline!!.chapters), controls)
-        compose.onNodeWithContentDescription("Next").assertIsEnabled().performClick()
-        assertEquals(listOf(1), controls.trackChanges)
-        compose.onNodeWithText("Chapters").performClick()
+        compose.onNodeWithContentDescription("Next").performScrollTo().assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals(listOf(1), controls.trackChanges) }
+        compose.onNodeWithText("Chapters").performScrollTo().performClick()
         compose.onNodeWithText("b.m4b").performClick()
-        assertEquals(listOf(1, 1), controls.trackChanges)
+        compose.runOnIdle { assertEquals(listOf(1, 1), controls.trackChanges) }
     }
 
     @Test
