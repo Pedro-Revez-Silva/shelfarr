@@ -8,7 +8,7 @@ class WebPreview::ReaderController < WebPreview::APIController
 
   def show
     book = web_book(params[:id])
-    representation = Consumer::Publication.new(book, user: Current.user, routes: self, reader_formats: web_reader_formats, read_along: true).representation
+    representation = Consumer::Publication.new(book, user: Current.user, routes: self, reader_formats: web_reader_formats, read_along: true, audio_timeline: true).representation
     render json: { account: web_preview_account_id, publication: reader_publication(book, representation) }
   end
 
@@ -50,7 +50,7 @@ class WebPreview::ReaderController < WebPreview::APIController
   end
 
   def reader_asset(book, asset)
-    value = asset.slice(:id, :filename, :format, :media_type, :size_bytes, :position)
+    value = asset.slice(:id, :filename, :format, :media_type, :size_bytes, :position, :audio_timeline)
       .merge(url: web_preview_api_media_path(account: web_preview_account_id, id: book.id, asset_id: asset.fetch(:id)))
     value[:read_along] = reader_read_along(book, asset) if asset.key?(:read_along)
     return value unless asset.fetch(:format) == "cbz"

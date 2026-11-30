@@ -85,13 +85,17 @@ class Consumer::LibraryAssets
     asset = find(asset_id)
     raise Unavailable, "This media edition has changed; refresh the publication" unless asset
 
+    [ asset, open_generation(asset) ]
+  end
+
+  def open_generation(asset)
     file = FileCopyService.open_pinned_regular_file(asset.path, root: asset.root,
       expected_device: asset.device, expected_inode: asset.inode)
     unless asset.id == identity(file.stat, asset.path)
       file.close
       raise Unavailable, "This media edition changed while opening"
     end
-    [ asset, file ]
+    file
   rescue FileCopyService::UnsafePathError, SystemCallError, ArgumentError
     file&.close unless file&.closed?
     raise Unavailable, "This media edition is unavailable"

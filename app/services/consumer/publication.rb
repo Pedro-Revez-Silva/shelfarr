@@ -18,9 +18,10 @@ class Consumer::Publication
   end
 
   def initialize(book, user:, routes:, reader_formats: Consumer::ReaderFormats::LEGACY, read_along: false,
-    progress: user.consumer_progresses.find_by(book: book), reading_state: user.consumer_reading_states.find_by(book: book))
+    audio_timeline: false, progress: user.consumer_progresses.find_by(book: book), reading_state: user.consumer_reading_states.find_by(book: book))
     @book = book
     @read_along = read_along
+    @audio_timeline = audio_timeline
     @routes = routes
     @reader_formats = reader_formats
     @progress = progress
@@ -37,20 +38,22 @@ class Consumer::Publication
 
   def represent(assets)
     cover = safe_cover
+    timelines = @audio_timeline ? Consumer::AudioTimeline.new(@book).for_assets(assets) : {}
     value = { id: @book.id.to_s, title: @book.title, author: @book.author, description: @book.description.to_s.first(20_000),
       book_type: @book.audiobook? ? "audiobook" : "ebook" }
     value[:content_kind] = graphic? ? "graphic" : "book" if @reader_formats.declared
     value.merge(cover_url: RemoteResult.failed?(cover) ? nil : cover,
-      assets: assets.map { |asset| asset_representation(asset) },
+      assets: assets.map { |asset| asset_representation(asset, timelines[asset.id]) },
       progress: @progress&.representation, reading_status: @reading_state&.status || (@progress ? "in_progress" : "unread"))
   end
 
-  def asset_representation(asset)
+  def asset_representation(asset, timeline)
     value = { id: asset.id, filename: asset.filename, format: asset.format, media_type: asset.media_type,
       size_bytes: asset.size_bytes, position: asset.position, content_url: @routes.api_consumer_v1_asset_path(@book, asset.id) }
     if @read_along && asset.format == "epub"
       value[:read_along] = Consumer::ReadAlong.summary(Consumer::ReadAlong.for(@book, asset), url: @routes.api_consumer_v1_asset_read_along_path(@book, asset.id))
     end
+    value[:audio_timeline] = timeline if timeline
     return value unless asset.format == "cbz"
 
     value.merge(page_count: asset.page_count, reading_order_url: @routes.api_consumer_v1_asset_reading_order_path(@book, asset.id))

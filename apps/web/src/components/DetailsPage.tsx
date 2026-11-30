@@ -12,6 +12,7 @@ import { ErrorPanel, Loading } from "./States";
 import { OfflineNotSavable, SaveForOffline } from "../offline/SaveForOffline";
 import { SendToKobo, sendsToKobo } from "../devices/kobo/SendToKobo";
 import { LibraryFileManagement, RetryOutcome, type Retry } from "./LibraryManagement";
+import { AudioChapterEditor } from "./AudioChapterEditor";
 
 const routeApi = getRouteApi("/library/$publicationId");
 
@@ -191,6 +192,7 @@ function Details({ publication, retry }: { publication: PublicationDetail; retry
             </div>
           ) : null}
           {management ? <LibraryFileManagement publicationId={publication.id} management={management} retry={retry} /> : null}
+          {management && available && publication.action === "listen" ? <AudioChapterEditor key={publication.id} publicationId={publication.id} /> : null}
           <RetryOutcome publicationId={publication.id} retry={retry} />
         </section>
       ) : null}

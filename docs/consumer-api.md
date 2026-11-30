@@ -66,7 +66,7 @@ Personal responses use `Cache-Control: private, no-store`.
 | `GET /me` | `{id,name,username,scopes}` |
 | `GET /library?type=ebook\|audiobook&q=...&status=...&sort=...&limit=30&cursor=...` | `{items:[publication],next_cursor}` |
 | `GET /continue?limit=10` | `{items:[publication]}` across the library, most recent activity first |
-| `GET /library/:id` | One publication |
+| `GET /library/:id` | One publication. Audio assets may include an `audio_timeline`. |
 | `PUT /library/:id/reading_status` with `{status}` | Updated publication; requires `progress:write` |
 | `GET /library/:id/assets/:asset_id` | Original media bytes; GET, HEAD, single byte ranges, strong ETag, If-Range |
 | `GET /library/:id/assets/:asset_id/reading_order` | `{asset_id,format:"cbz",items:[page]}`: a CBZ asset's page order; see [formats](consumer-formats.md#cbz-reading-order) |
@@ -312,6 +312,12 @@ matches. It defaults to ten items, capped at twenty, and inspects at most the
 200 most recently active candidates. There is no Continue cursor.
 
 ## Saved progress
+
+An audio asset in the publication detail may include
+`audio_timeline: {duration_seconds, chapters: [{title, start_seconds, end_seconds}]}`.
+All times are presentation seconds within that asset. The duration and chapter titles
+can be null. The chapter list can be empty and can leave gaps. This field is additive.
+Clients can fall back to track seeking or local chapter metadata when it is absent.
 
 Positions belong to a user and publication and name the exact `asset_id`. Ebook
 positions carry a Readium-style locator with ZIP-root-relative `href` and bounded

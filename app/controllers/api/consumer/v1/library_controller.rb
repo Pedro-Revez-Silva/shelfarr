@@ -23,7 +23,7 @@ class API::Consumer::V1::LibraryController < API::Consumer::V1::BaseController
   def show
     formats = reader_formats
     render json: Consumer::Publication.new(consumer_book(graphic: formats.graphic?), user: Current.user, routes: self, reader_formats: formats,
-      read_along: reader_features.read_along?).representation
+      read_along: reader_features.read_along?, audio_timeline: true).representation
   end
 
   def asset

@@ -238,6 +238,9 @@ Rails.application.routes.draw do
     get "library/:id", to: "library#show"
     put "library/:id/reading_status", to: "library#reading_status"
     post "library/:id/retry_post_processing", to: "library#retry_post_processing"
+    get "library/:id/audio_chapters", to: "admin/audio_chapters#show"
+    post "library/:id/audio_chapters/:asset_id/match", to: "admin/audio_chapters#match"
+    put "library/:id/audio_chapters/:asset_id", to: "admin/audio_chapters#update"
     get "auth/bootstrap", to: "bootstrap#show"
     get "library/:id/reader", to: "reader#show", as: :reader
     get "library/:id/progress", to: "reader#progress", as: :progress
