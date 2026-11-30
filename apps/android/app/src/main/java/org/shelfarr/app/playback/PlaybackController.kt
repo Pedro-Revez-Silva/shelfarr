@@ -110,9 +110,15 @@ data class PlaybackSnapshot(
     val activeChapter: ChapterSpan?
         get() = ChapterTimeline.active(chapters, positionMs, trackDurationMs)
 
+    val trackDurationsMs: List<Long?>
+        get() = if (tracks.size == 1) listOf(trackDurationMs) else tracks.map { it.audioTimeline?.durationMs }
+
+    val bookPositionMs: Long?
+        get() = ChapterTimeline.bookPositionMs(trackDurationsMs, trackIndex, positionMs)
+
     val bookRemainingMs: Long?
         get() = ChapterTimeline.bookRemainingMs(
-            tracks.mapIndexed { index, asset -> if (index == trackIndex) trackDurationMs else asset.audioTimeline?.durationMs },
+            trackDurationsMs.mapIndexed { index, length -> length ?: trackDurationMs.takeIf { index == trackIndex } },
             trackIndex,
             positionMs,
         )

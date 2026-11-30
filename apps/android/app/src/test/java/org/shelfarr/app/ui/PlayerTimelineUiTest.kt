@@ -83,6 +83,7 @@ class PlayerTimelineUiTest {
         compose.onNodeWithText("2:30").assertExists()
         compose.onNodeWithText("-0:50").assertExists()
         compose.onNodeWithText("Chapter length 3:20").assertExists()
+        compose.onNodeWithText("Book position 2:30").assertExists()
         compose.onNodeWithText("27:30 left in book").assertExists()
         compose.onNodeWithContentDescription("Position")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "2:30 of 3:20 in The Vestibule"))
@@ -140,7 +141,8 @@ class PlayerTimelineUiTest {
     fun `go to time seeks to an exact place in the chapter and refuses one past its end`() {
         val controls = RecordingControls()
         show(inFirstChapter.copy(positionMs = 250_000, chapters = tracks[0].audioTimeline!!.chapters), controls)
-        compose.onNodeWithText("Go to time").performClick()
+        compose.onNodeWithText("Go to time").performScrollTo().performClick()
+        compose.onNodeWithText("From chapter start").performClick()
         compose.onNodeWithText("Time (M:SS or H:MM:SS)").performTextInput("6:41")
         compose.onNodeWithText("That's past the end of this chapter (6:40).").assertExists()
         compose.onNodeWithText("Go").assertIsNotEnabled()
@@ -153,10 +155,51 @@ class PlayerTimelineUiTest {
     fun `go to time can measure from the start of the file instead`() {
         val controls = RecordingControls()
         show(inFirstChapter.copy(positionMs = 250_000, chapters = tracks[0].audioTimeline!!.chapters), controls)
-        compose.onNodeWithText("Go to time").performClick()
+        compose.onNodeWithText("Go to time").performScrollTo().performClick()
         compose.onNodeWithText("From file start").performClick()
         compose.onNodeWithText("Time (M:SS or H:MM:SS)").performTextInput("1:05")
         compose.onNodeWithText("Go").performClick()
         assertEquals(listOf(0 to 65_000L), controls.seeks)
+    }
+
+    @Test
+    fun `39 minutes 56 seconds seeks from the book start and the player shows where it landed`() {
+        val audio = track("a", 0, """{"duration_seconds":34432.252,"chapters":[
+            {"title":"Introduction","start_seconds":1357.206,"end_seconds":3005.266}]}""")
+        val controls = RecordingControls()
+        val state = show(inFirstChapter.copy(tracks = listOf(audio), positionMs = 1_500_000,
+            durationMs = 34_432_252, chapters = audio.audioTimeline!!.chapters), controls)
+        compose.onNodeWithText("Go to time").performScrollTo().performClick()
+        compose.onNodeWithText("Time (M:SS or H:MM:SS)").performTextInput("39:56")
+        compose.onNodeWithText("Go").assertIsEnabled().performClick()
+        assertEquals(listOf(0 to 2_396_000L), controls.seeks)
+        state.value = state.value.copy(positionMs = controls.seeks.single().second)
+        compose.onNodeWithText("Book position 39:56").assertExists()
+        compose.onNodeWithText("17:18").assertExists()
+        compose.onNodeWithText("Introduction").assertExists()
+    }
+
+    @Test
+    fun `a time measured from the book start can seek into the next file`() {
+        val controls = RecordingControls()
+        val state = show(inFirstChapter.copy(durationMs = 610_000), controls)
+        compose.onNodeWithText("Go to time").performScrollTo().performClick()
+        compose.onNodeWithText("Time (M:SS or H:MM:SS)").performTextInput("11:05")
+        compose.onNodeWithText("Go").assertIsEnabled().performClick()
+        assertEquals(listOf(1 to 65_000L), controls.seeks)
+        state.value = state.value.copy(trackIndex = 1, positionMs = 65_000, durationMs = 1_200_000)
+        compose.onNodeWithText("Book position 11:05").assertExists()
+    }
+
+    @Test
+    fun `go to time starts with file time when an earlier file length is missing`() {
+        val controls = RecordingControls()
+        val unknown = listOf(track("a", 0, null), tracks[1])
+        show(inFirstChapter.copy(tracks = unknown, trackIndex = 1, durationMs = 1_200_000), controls)
+        compose.onNodeWithText("File position 2:30").assertExists()
+        compose.onNodeWithText("Go to time").performScrollTo().performClick()
+        compose.onNodeWithText("Time (M:SS or H:MM:SS)").performTextInput("1:05")
+        compose.onNodeWithText("Go").assertIsEnabled().performClick()
+        assertEquals(listOf(1 to 65_000L), controls.seeks)
     }
 }

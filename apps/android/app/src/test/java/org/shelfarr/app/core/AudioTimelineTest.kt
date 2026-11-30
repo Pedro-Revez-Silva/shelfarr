@@ -146,6 +146,13 @@ class AudioTimelineTest {
     }
 
     @Test
+    fun `whole-book position needs only the lengths of earlier tracks`() {
+        assertEquals(160_000L, ChapterTimeline.bookPositionMs(listOf(100_000, 100_000, null), 1, 60_000))
+        assertNull(ChapterTimeline.bookPositionMs(listOf(null, 100_000), 1, 60_000))
+        assertEquals(60_000L, ChapterTimeline.bookPositionMs(listOf(null), 0, 60_000))
+    }
+
+    @Test
     fun `go to time reads M SS and H MM SS exactly`() {
         assertEquals(0L, GoToTime.parseMs("0:00"))
         assertEquals(754_000L, GoToTime.parseMs(" 12:34 "))
@@ -183,5 +190,17 @@ class AudioTimelineTest {
             GoToTarget.Invalid("That's past the end of this audio file (4000s)."),
             GoToTime.resolve("1:10:00", null, 4_000_000, ::format),
         )
+    }
+
+    @Test
+    fun `go to a book time uses the known file boundaries`() {
+        val lengths = listOf(100_000L, 200_000L)
+        assertEquals(GoToTarget.Position(0, 1), GoToTime.resolveBook("1:40", lengths, ::format))
+        assertEquals(GoToTarget.Position(200_000, 1), GoToTime.resolveBook("5:00", lengths, ::format))
+        assertEquals(GoToTarget.Invalid("That's past the end of this book (300s)."),
+            GoToTime.resolveBook("5:01", lengths, ::format))
+        assertEquals(GoToTarget.Position(60_000, 0), GoToTime.resolveBook("1:00", listOf(100_000, null), ::format))
+        assertEquals(GoToTarget.Invalid("A file length is unknown. Try From file start or choose a chapter."),
+            GoToTime.resolveBook("1:41", listOf(100_000, null), ::format))
     }
 }

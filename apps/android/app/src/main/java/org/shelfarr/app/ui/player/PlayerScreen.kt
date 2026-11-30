@@ -157,7 +157,7 @@ private enum class PlayerSheet { NONE, CONTENTS, SPEED, SLEEP }
 fun PlayerContent(snapshot: PlaybackSnapshot, notice: String?, controls: PlayerControls) {
     val publication = snapshot.publication ?: return
     var sheet by remember { mutableStateOf(PlayerSheet.NONE) }
-    var goTo by remember { mutableStateOf<GoToScope?>(null) }
+    var goTo by remember(publication.id, snapshot.tracks) { mutableStateOf<GoToScope?>(null) }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val coverSize = minOf(maxWidth - 72.dp, maxHeight * 0.44f, 420.dp)
@@ -195,8 +195,6 @@ fun PlayerContent(snapshot: PlaybackSnapshot, notice: String?, controls: PlayerC
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                     textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 8.dp),
                 )
             }
@@ -234,7 +232,7 @@ fun PlayerContent(snapshot: PlaybackSnapshot, notice: String?, controls: PlayerC
             Spacer(Modifier.height(16.dp))
             Scrubber(snapshot, controls)
             TimingDetails(snapshot) {
-                goTo = GoToScope(snapshot.trackIndex, snapshot.activeChapter, snapshot.trackDurationMs, singleFile = snapshot.tracks.size == 1)
+                goTo = GoToScope(snapshot.trackIndex, snapshot.activeChapter, snapshot.trackDurationMs, snapshot.trackDurationsMs)
             }
             Spacer(Modifier.height(8.dp))
             Transport(snapshot, controls)
@@ -271,8 +269,8 @@ fun PlayerContent(snapshot: PlaybackSnapshot, notice: String?, controls: PlayerC
     goTo?.let { scope ->
         GoToTimeDialog(
             scope,
-            onGo = { positionMs ->
-                controls.seekTo(scope.trackIndex, positionMs)
+            onGo = { position ->
+                controls.seekTo(position.trackIndex, position.positionMs)
                 goTo = null
             },
             onDismiss = { goTo = null },
@@ -392,20 +390,18 @@ private fun Scrubber(snapshot: PlaybackSnapshot, controls: PlayerControls) {
 @Composable
 private fun TimingDetails(snapshot: PlaybackSnapshot, onGoTo: () -> Unit) {
     val chapterLength = snapshot.activeChapter?.durationMs
-    val bookRemaining = snapshot.bookRemainingMs?.takeIf { snapshot.activeChapter != null || snapshot.tracks.size > 1 }
     val style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")
-    if (chapterLength != null || bookRemaining != null) {
+    chapterLength?.let {
+        Text("Chapter length ${formatDuration(it)}", style = style, color = ShelfarrTheme.extended.inkMuted)
+    }
+    if (snapshot.activeChapter != null || snapshot.tracks.size > 1) {
+        val position = snapshot.bookPositionMs?.let { "Book position ${formatDuration(it)}" }
+            ?: "File position ${formatDuration(snapshot.positionMs)}"
         Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(
-                chapterLength?.let { "Chapter length ${formatDuration(it)}" }.orEmpty(),
-                style = style,
-                color = ShelfarrTheme.extended.inkMuted,
-            )
-            Text(
-                bookRemaining?.let { "${formatDuration(it)} left in book" }.orEmpty(),
-                style = style,
-                color = ShelfarrTheme.extended.inkMuted,
-            )
+            Text(position, style = style, color = ShelfarrTheme.extended.inkMuted)
+            snapshot.bookRemainingMs?.let {
+                Text("${formatDuration(it)} left in book", style = style, color = ShelfarrTheme.extended.inkMuted)
+            }
         }
     }
     TextButton(
@@ -417,36 +413,58 @@ private fun TimingDetails(snapshot: PlaybackSnapshot, onGoTo: () -> Unit) {
     }
 }
 
-private data class GoToScope(val trackIndex: Int, val chapter: ChapterSpan?, val trackDurationMs: Long?, val singleFile: Boolean)
+private data class GoToScope(
+    val trackIndex: Int,
+    val chapter: ChapterSpan?,
+    val trackDurationMs: Long?,
+    val trackDurationsMs: List<Long?>,
+)
+
+private enum class TimeOrigin(val label: String) {
+    BOOK("From book start"), CHAPTER("From chapter start"), FILE("From file start")
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun GoToTimeDialog(scope: GoToScope, onGo: (Long) -> Unit, onDismiss: () -> Unit) {
+private fun GoToTimeDialog(scope: GoToScope, onGo: (GoToTarget.Position) -> Unit, onDismiss: () -> Unit) {
     var text by remember { mutableStateOf("") }
-    var inChapter by remember { mutableStateOf(scope.chapter != null) }
-    val target = GoToTime.resolve(text, scope.chapter.takeIf { inChapter }, scope.trackDurationMs, ::formatDuration)
-    val position = (target as? GoToTarget.Position)?.positionMs
+    var origin by remember {
+        val canMeasure = scope.trackDurationsMs.take(scope.trackIndex + 1).all { it != null }
+        mutableStateOf(if (canMeasure) TimeOrigin.BOOK else TimeOrigin.FILE)
+    }
+    val origins = buildList {
+        add(TimeOrigin.BOOK)
+        if (scope.chapter != null) add(TimeOrigin.CHAPTER)
+        if (scope.trackDurationsMs.size > 1) add(TimeOrigin.FILE)
+    }
+    val target = when (origin) {
+        TimeOrigin.BOOK -> GoToTime.resolveBook(text, scope.trackDurationsMs, ::formatDuration)
+        TimeOrigin.CHAPTER, TimeOrigin.FILE -> {
+            val chapter = scope.chapter.takeIf { origin == TimeOrigin.CHAPTER }
+            val local = GoToTime.resolve(text, chapter, scope.trackDurationMs, ::formatDuration)
+            if (local is GoToTarget.Position) local.copy(trackIndex = scope.trackIndex) else local
+        }
+    }
+    val position = target as? GoToTarget.Position
     val problem = (target as? GoToTarget.Invalid)?.message?.takeIf { text.isNotBlank() }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Go to time") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                scope.chapter?.let {
+                if (origins.size > 1) {
                     FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = inChapter,
-                            onClick = { inChapter = true },
-                            label = { Text("From chapter start", maxLines = 1) },
-                            modifier = Modifier.semantics { role = Role.RadioButton },
-                        )
-                        FilterChip(
-                            selected = !inChapter,
-                            onClick = { inChapter = false },
-                            label = { Text(if (scope.singleFile) "From book start" else "From file start", maxLines = 1) },
-                            modifier = Modifier.semantics { role = Role.RadioButton },
-                        )
+                        for (choice in origins) {
+                            FilterChip(
+                                selected = origin == choice,
+                                onClick = { origin = choice },
+                                label = { Text(choice.label, maxLines = 1) },
+                                modifier = Modifier.semantics { role = Role.RadioButton },
+                            )
+                        }
                     }
+                } else {
+                    Text(TimeOrigin.BOOK.label)
                 }
                 OutlinedTextField(
                     value = text,
@@ -456,7 +474,10 @@ private fun GoToTimeDialog(scope: GoToScope, onGo: (Long) -> Unit, onDismiss: ()
                     supportingText = problem?.let { message -> { Text(message) } },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Go),
-                    keyboardActions = KeyboardActions(onGo = { position?.let(onGo) }),
+                    keyboardActions = KeyboardActions(
+                        onGo = { position?.let(onGo) },
+                        onDone = { position?.let(onGo) },
+                    ),
                 )
             }
         },

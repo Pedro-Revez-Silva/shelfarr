@@ -71,10 +71,16 @@ object ChapterTimeline {
         val remaining = trackDurationsMs.drop(trackIndex).map { duration -> duration?.takeIf { it > 0 } ?: return null }
         return (remaining.first() - positionMs).coerceAtLeast(0) + remaining.drop(1).sum()
     }
+
+    fun bookPositionMs(trackDurationsMs: List<Long?>, trackIndex: Int, positionMs: Long): Long? {
+        if (trackIndex !in trackDurationsMs.indices) return null
+        val earlier = trackDurationsMs.take(trackIndex).map { duration -> duration?.takeIf { it > 0 } ?: return null }
+        return earlier.sum() + positionMs
+    }
 }
 
 sealed interface GoToTarget {
-    data class Position(val positionMs: Long) : GoToTarget
+    data class Position(val positionMs: Long, val trackIndex: Int = 0) : GoToTarget
     data class Invalid(val message: String) : GoToTarget
 }
 
@@ -108,5 +114,20 @@ object GoToTime {
             return GoToTarget.Invalid("That's past the end of this audio file (${format(trackDurationMs)}).")
         }
         return GoToTarget.Position(offsetMs)
+    }
+
+    fun resolveBook(text: String, trackDurationsMs: List<Long?>, format: (Long) -> String): GoToTarget {
+        val offsetMs = parseMs(text) ?: return GoToTarget.Invalid(FORMAT_MESSAGE)
+        var remainingMs = offsetMs
+        for ((index, length) in trackDurationsMs.withIndex()) {
+            if (remainingMs == 0L) return GoToTarget.Position(0, index)
+            val duration = length?.takeIf { it > 0 }
+                ?: return GoToTarget.Invalid("A file length is unknown. Try From file start or choose a chapter.")
+            if (remainingMs < duration || (remainingMs == duration && index == trackDurationsMs.lastIndex)) {
+                return GoToTarget.Position(remainingMs, index)
+            }
+            remainingMs -= duration
+        }
+        return GoToTarget.Invalid("That's past the end of this book (${format(offsetMs - remainingMs)}).")
     }
 }
