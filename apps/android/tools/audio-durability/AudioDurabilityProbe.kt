@@ -284,7 +284,6 @@ class AudioDurabilityProbe {
         val reopenCadence = cadence(firstLeg.filter { it.heard.pos >= savedPos }, label = "reopen", minWindowMs = PAST_PLACE_MS - 1_000)
         log("reopen-cadence", reopenCadence)
 
-        // A pause and an explicit play: one rewind again, replay not saved again.
         instrumentation.runOnMainSync { container.playback.pause() }
         samples.runUntil(10_000) { !it.heard.playing && it.disk.pos != null && abs(it.disk.pos - it.heard.pos) <= PAUSE_SLACK_MS }
         val paused = samples.last()
@@ -307,27 +306,12 @@ class AudioDurabilityProbe {
         samples.runUntil(10_000) { it.heard.playing }
         samples.runUntil(20_000) { it.heard.pos >= pausedPlace.first!! + PAST_PLACE_MS }
         val secondLeg = samples.all().drop(resumeMark)
-        val rewound = secondLeg.first { abs(it.heard.pos - paused.heard.pos) > 1_000 }
-        val pauseTarget = (pausedPlace.first!! - REWIND_MS).coerceAtLeast(0)
-        assertTrue("Play after a pause restarted at ${rewound.heard.pos}, not one rewind before ${pausedPlace.first}",
-            rewound.heard.pos in pauseTarget - START_SLACK_MS..pauseTarget + START_SLACK_MS)
-        secondLeg.filter { it.heard.pos < pausedPlace.first!! }.forEach {
-            assertEquals("The post-pause replay was saved: ${it.json()}", pausedPlace, it.disk.place())
-        }
-        // Exactly one rewind for the resume: to five seconds before where it paused. A
-        // MediaController reports its own seek once when it masks it and again, with the
-        // service player's slightly later "from", when the session echoes it; both name the
-        // same target. A second rewind would name a different, earlier one.
-        val resumeSeeks = samples.seeks(resumeEl)
-        assertTrue("after-pause: no rewind seek", resumeSeeks.isNotEmpty())
-        val rewindTarget = resumeSeeks.first().to
-        assertTrue("after-pause: more than one rewind: ${resumeSeeks.map { it.json() }}",
-            resumeSeeks.all { abs(it.to - rewindTarget) <= SEEK_ECHO_SLACK_MS })
-        assertTrue("after-pause: the rewind went to $rewindTarget, not ~$pauseTarget",
-            rewindTarget in pauseTarget - START_SLACK_MS..pauseTarget + START_SLACK_MS)
-        val lowest = secondLeg.dropWhile { it !== rewound }.minOf { it.heard.pos }
-        assertTrue("after-pause: heard $lowest, below the one rewind to $rewindTarget", lowest >= rewindTarget - SEEK_ECHO_SLACK_MS)
-        val pauseCorrection = noBackwardJump(secondLeg.dropWhile { it !== rewound }, "after-pause")
+        val resumed = secondLeg.first { it.heard.playing }
+        val pauseTarget = settled.heard.pos
+        assertTrue("Play after a short pause restarted at ${resumed.heard.pos}, expected near $pauseTarget",
+            resumed.heard.pos in pauseTarget - PAUSE_SLACK_MS..pauseTarget + START_SLACK_MS)
+        assertTrue("after-pause: unexpected seek", samples.seeks(resumeEl).isEmpty())
+        val pauseCorrection = noBackwardJump(secondLeg.dropWhile { it !== resumed }, "after-pause")
         assertTrue("A new checkpoint after passing the paused place", secondLeg.last().disk.pos!! > pausedPlace.first!!)
 
         runBlocking { container.playback.stop() }
@@ -346,7 +330,7 @@ class AudioDurabilityProbe {
             .put("firstReopenPos", first.heard.pos).put("expectedStart", expectedStart)
             .put("resumedCheckpoint", resumedCheckpoint.json())
             .put("pausedPlace", JSONArray().put(pausedPlace.first).put(pausedPlace.second))
-            .put("postPauseRestart", rewound.heard.pos).put("postPauseTarget", pauseTarget)
+            .put("postPauseRestart", resumed.heard.pos).put("postPauseTarget", pauseTarget)
             .put("pauseSettleMs", pausedPlace.first!! - settled.heard.pos).put("backgroundedWhilePaused", backgrounded.json())
             .put("seeks", JSONArray().apply { samples.jumps.forEach { put(it.json()) } })
             .put("maxEstimateCorrectionMs", maxOf(reopenCorrection, pauseCorrection))

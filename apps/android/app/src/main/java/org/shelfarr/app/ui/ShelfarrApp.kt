@@ -439,6 +439,7 @@ private fun MainShell(container: AppContainer, session: Session, requestedScreen
                 .collectAsStateWithLifecycle()
             val updateActions = rememberUpdateActions(container.updater, container::setAutoDownloadUpdates)
             val autoDownloadUpdates by container.autoDownloadUpdates.collectAsStateWithLifecycle()
+            val audiobookResume by container.audiobookResume.collectAsStateWithLifecycle()
             LifecycleResumeEffect(container.updater) {
                 container.updater.onForeground()
                 onPauseOrDispose {}
@@ -458,6 +459,8 @@ private fun MainShell(container: AppContainer, session: Session, requestedScreen
                 update = update,
                 updateActions = updateActions,
                 autoDownloadUpdates = autoDownloadUpdates,
+                audiobookResume = audiobookResume,
+                onAudiobookResume = container::setAudiobookResume,
             )
         }
         screen(DETAILS, listOf(navArgument("id") { type = NavType.StringType })) { entry ->

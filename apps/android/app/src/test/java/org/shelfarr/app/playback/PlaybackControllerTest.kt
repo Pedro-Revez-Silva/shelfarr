@@ -205,6 +205,7 @@ class PlaybackControllerTest {
     private val server = ContractServer(now = ::wallClock, assets = setOf("t0", "t1", "t2"))
     private lateinit var sync: ProgressSync
     private lateinit var controller: PlaybackController
+    private var resumeSettings = AudiobookResumeSettings()
 
     private val address = (ServerAddress.parse("https://books.example") as ServerAddress.ParseResult.Valid).address
     private val book = Publication(
@@ -225,6 +226,7 @@ class PlaybackControllerTest {
             connect = { player },
             wallClock = ::wallClock,
             elapsed = SystemClock::elapsedRealtime,
+            resumeSettings = { resumeSettings },
         )
     }
 
@@ -431,7 +433,7 @@ class PlaybackControllerTest {
         assertEquals(0, player.positionMs)
         idle(3_000)
         player.pauseFromOutside(Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY)
-        idle()
+        idle(31_000)
         player.playFromOutside()
         idle()
         assertEquals("clamped to the start of track three", 2 to 0L, player.seeks.last())
@@ -439,16 +441,42 @@ class PlaybackControllerTest {
     }
 
     @Test
-    fun `the lock screen's play after a pause rewinds like the app's button`() {
+    fun `a short headset pause resumes without a seek, then a long one rewinds three seconds`() {
         open(null)
         idle(20_000)
         player.pauseFromOutside(Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
         idle()
         assertEquals(20.0, seconds(saved()), 0.01)
+        idle(2_000)
         player.playFromOutside()
         idle()
-        assertEquals(0 to 15_000L, player.seeks.last())
+        assertEquals(20_000L, player.positionMs)
+        assertTrue(player.seeks.isEmpty())
+
+        idle(1_000)
+        player.pauseFromOutside(Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+        idle(31_000)
+        player.playFromOutside()
+        idle()
+        assertEquals(0 to 18_000L, player.seeks.last())
         assertEquals(1, player.seeks.size)
+    }
+
+    @Test
+    fun `saved-place and long-pause rewinds use separate device preferences`() {
+        resumeSettings = AudiobookResumeSettings(afterPauseSeconds = 0, onReopenSeconds = 8)
+        open(SavedPosition("t1", positionSeconds = 100.0))
+        assertEquals(92_000L, player.positionMs)
+        idle(9_000)
+        controller.togglePlay()
+        idle(31_000)
+        controller.togglePlay()
+        assertEquals(101_000L, player.positionMs)
+        assertTrue(player.seeks.isEmpty())
+
+        resumeSettings = AudiobookResumeSettings(onReopenSeconds = 0)
+        open(SavedPosition("t1", positionSeconds = 200.0))
+        assertEquals(200_000L, player.positionMs)
     }
 
     @Test

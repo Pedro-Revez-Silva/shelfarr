@@ -3,8 +3,6 @@ package org.shelfarr.app.ui.player
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -20,22 +18,14 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -48,22 +38,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.util.Locale
 import org.shelfarr.app.core.AudioChapter
-import org.shelfarr.app.core.ChapterSpan
 import org.shelfarr.app.core.ChapterTimeline
-import org.shelfarr.app.core.GoToTarget
-import org.shelfarr.app.core.GoToTime
 import org.shelfarr.app.core.SyncStatus
 import org.shelfarr.app.playback.PlaybackProblem
 import org.shelfarr.app.playback.PlaybackSnapshot
@@ -72,7 +56,6 @@ import org.shelfarr.app.reader.syncProblemCopy
 import org.shelfarr.app.ui.components.BookCover
 import org.shelfarr.app.ui.components.LoadingState
 import org.shelfarr.app.ui.components.MessageState
-import org.shelfarr.app.ui.components.QuietSlider
 import org.shelfarr.app.ui.components.ShelfarrIcons
 import org.shelfarr.app.ui.components.errorCopy
 import org.shelfarr.app.ui.formatDuration
@@ -155,126 +138,31 @@ private enum class PlayerSheet { NONE, CONTENTS, SPEED, SLEEP }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlayerContent(snapshot: PlaybackSnapshot, notice: String?, controls: PlayerControls) {
-    val publication = snapshot.publication ?: return
+    if (snapshot.publication == null) return
     var sheet by remember { mutableStateOf(PlayerSheet.NONE) }
-    var goTo by remember(publication.id, snapshot.tracks) { mutableStateOf<GoToScope?>(null) }
-
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val coverSize = minOf(maxWidth - 72.dp, maxHeight * 0.44f, 420.dp)
-        Column(
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 28.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Box(Modifier.size(coverSize), contentAlignment = Alignment.Center) {
-                BookCover(publication, Modifier.size(coverSize), corner = 8.dp, elevation = 12.dp)
+        val compact = maxHeight < 520.dp || maxWidth < 360.dp
+        val sideBySide = maxHeight < 460.dp && maxWidth >= 540.dp
+        val gutter = if (compact) 16.dp else 28.dp
+        if (sideBySide) {
+            Row(
+                Modifier.fillMaxSize().padding(horizontal = gutter),
+                horizontalArrangement = Arrangement.spacedBy(24.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PlayerTitle(snapshot, notice, compact, Modifier.weight(1f))
+                PlaybackControls(snapshot, controls, compact, Modifier.weight(1.35f)) { sheet = it }
             }
-            Spacer(Modifier.height(24.dp))
-            Text(
-                publication.title,
-                style = MaterialTheme.typography.headlineSmall,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            publication.author?.let {
-                Text(
-                    it,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = ShelfarrTheme.extended.inkMuted,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+        } else {
+            Column(
+                Modifier.fillMaxSize().padding(horizontal = gutter),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                PlayerTitle(snapshot, notice, compact, Modifier.weight(1f, fill = false))
+                PlaybackControls(snapshot, controls, compact) { sheet = it }
             }
-            placeLine(snapshot)?.let {
-                Text(
-                    it,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
-            }
-
-            if (snapshot.fromDevice && notice == null) {
-                Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(ShelfarrIcons.Downloaded, null, tint = ShelfarrTheme.extended.inkMuted, modifier = Modifier.size(14.dp))
-                    Text(
-                        "Playing the download on this device",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ShelfarrTheme.extended.inkMuted,
-                        modifier = Modifier.padding(start = 6.dp),
-                    )
-                }
-            }
-            notice?.let {
-                Text(
-                    it,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = ShelfarrTheme.extended.inkMuted,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(top = 10.dp),
-                )
-            }
-            snapshot.problem?.let { problem ->
-                Text(
-                    problemCopy(problem),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(top = 10.dp),
-                )
-            }
-
-            Spacer(Modifier.height(16.dp))
-            Scrubber(snapshot, controls)
-            TimingDetails(snapshot) {
-                goTo = GoToScope(snapshot.trackIndex, snapshot.activeChapter, snapshot.trackDurationMs, snapshot.trackDurationsMs)
-            }
-            Spacer(Modifier.height(8.dp))
-            Transport(snapshot, controls)
-            Spacer(Modifier.height(20.dp))
-
-            val quiet = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onBackground)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                TextButton(onClick = { sheet = PlayerSheet.SPEED }, colors = quiet) {
-                    Text(speedLabel(snapshot.speed), style = MaterialTheme.typography.labelLarge)
-                }
-                TextButton(onClick = { sheet = PlayerSheet.SLEEP }, colors = quiet) {
-                    Icon(ShelfarrIcons.Moon, null, modifier = Modifier.size(18.dp))
-                    Text(
-                        if (snapshot.sleepTimerEndsAtMs != null) "Sleep on" else "Sleep",
-                        style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.padding(start = 6.dp),
-                    )
-                }
-                if (snapshot.tracks.size > 1 || snapshot.chapters.isNotEmpty()) {
-                    TextButton(onClick = { sheet = PlayerSheet.CONTENTS }, colors = quiet) {
-                        Icon(ShelfarrIcons.Contents, null, modifier = Modifier.size(18.dp))
-                        Text(
-                            if (snapshot.chapters.isNotEmpty()) "Chapters" else "Tracks",
-                            style = MaterialTheme.typography.labelLarge,
-                            modifier = Modifier.padding(start = 6.dp),
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(16.dp))
         }
-    }
-
-    goTo?.let { scope ->
-        GoToTimeDialog(
-            scope,
-            onGo = { position ->
-                controls.seekTo(position.trackIndex, position.positionMs)
-                goTo = null
-            },
-            onDismiss = { goTo = null },
-        )
     }
 
     if (sheet != PlayerSheet.NONE) {
@@ -305,6 +193,108 @@ fun PlayerContent(snapshot: PlaybackSnapshot, notice: String?, controls: PlayerC
     }
 }
 
+@Composable
+private fun PlayerTitle(snapshot: PlaybackSnapshot, notice: String?, compact: Boolean, modifier: Modifier) {
+    val publication = requireNotNull(snapshot.publication)
+    val coverGap = if (compact) 10.dp else 24.dp
+    Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        BoxWithConstraints(Modifier.weight(1f, fill = false).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            val available = (maxHeight - coverGap).coerceAtLeast(0.dp)
+            val coverSize = minOf((maxWidth - 16.dp).coerceAtLeast(0.dp), available, 420.dp)
+            if (coverSize >= 48.dp) {
+                BookCover(publication, Modifier.padding(bottom = coverGap).size(coverSize), corner = 8.dp, elevation = 12.dp)
+            }
+        }
+        Text(
+            publication.title,
+            style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineSmall,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        publication.author?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.bodyMedium,
+                color = ShelfarrTheme.extended.inkMuted,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        placeLine(snapshot)?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = if (compact) 4.dp else 8.dp),
+            )
+        }
+        val message = snapshot.problem?.let(::problemCopy) ?: notice
+            ?: "Playing the download on this device".takeIf { snapshot.fromDevice }
+        message?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (snapshot.problem != null) MaterialTheme.colorScheme.error else ShelfarrTheme.extended.inkMuted,
+                textAlign = TextAlign.Center,
+                maxLines = if (compact) 2 else 3,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = if (compact) 4.dp else 10.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlaybackControls(
+    snapshot: PlaybackSnapshot,
+    controls: PlayerControls,
+    compact: Boolean,
+    modifier: Modifier = Modifier,
+    openSheet: (PlayerSheet) -> Unit,
+) {
+    BoxWithConstraints(modifier.fillMaxWidth().padding(top = if (compact) 2.dp else 12.dp, bottom = if (compact) 0.dp else 12.dp)) {
+        val showLabels = maxWidth.value / LocalDensity.current.fontScale >= 280
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Scrubber(snapshot, controls, compact)
+            Spacer(Modifier.height(if (compact) 4.dp else 8.dp))
+            Transport(snapshot, controls, compact)
+            Spacer(Modifier.height(if (compact) 0.dp else 12.dp))
+
+            val quiet = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onBackground)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                TextButton(onClick = { openSheet(PlayerSheet.SPEED) }, colors = quiet) {
+                    Text(speedLabel(snapshot.speed), style = MaterialTheme.typography.labelLarge)
+                }
+                PlayerOption(
+                    if (snapshot.sleepTimerEndsAtMs != null) "Sleep on" else "Sleep", ShelfarrIcons.Moon, showLabels,
+                ) { openSheet(PlayerSheet.SLEEP) }
+                if (snapshot.tracks.size > 1 || snapshot.chapters.isNotEmpty()) {
+                    PlayerOption(
+                        if (snapshot.chapters.isNotEmpty()) "Chapters" else "Tracks", ShelfarrIcons.Contents, showLabels,
+                    ) { openSheet(PlayerSheet.CONTENTS) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerOption(label: String, icon: ImageVector, showLabel: Boolean, onClick: () -> Unit) {
+    if (showLabel) {
+        TextButton(onClick = onClick, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onBackground)) {
+            Icon(icon, null, modifier = Modifier.size(18.dp))
+            Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 6.dp))
+        }
+    } else {
+        IconButton(onClick = onClick) { Icon(icon, label) }
+    }
+}
+
 private val SPEEDS = listOf(0.8f, 1f, 1.2f, 1.5f, 1.75f, 2f, 2.5f, 3f)
 private val SLEEP_MINUTES = listOf(0, 15, 30, 45, 60)
 
@@ -329,165 +319,8 @@ private fun problemCopy(problem: PlaybackProblem): String = when (problem) {
     PlaybackProblem.UNAVAILABLE -> "Your server couldn't provide this file."
 }
 
-private data class ScrubSegment(val trackIndex: Int, val startMs: Long, val endMs: Long, val chapterTitle: String?) {
-    val range: ClosedFloatingPointRange<Float> get() = startMs.toFloat()..endMs.toFloat()
-
-    fun clamp(positionMs: Long): Long = positionMs.coerceIn(startMs, endMs)
-}
-
-private fun scrubSegment(snapshot: PlaybackSnapshot): ScrubSegment? {
-    val chapter = snapshot.activeChapter
-    val chapterEnd = chapter?.endMs
-    if (chapter != null && chapterEnd != null) return ScrubSegment(snapshot.trackIndex, chapter.startMs, chapterEnd, chapter.title)
-    val trackEnd = snapshot.trackDurationMs?.takeIf { it > 0 } ?: return null
-    return ScrubSegment(snapshot.trackIndex, 0, trackEnd, chapterTitle = null)
-}
-
-private data class ScrubDrag(val segment: ScrubSegment, val targetMs: Long)
-
 @Composable
-private fun Scrubber(snapshot: PlaybackSnapshot, controls: PlayerControls) {
-    var drag by remember { mutableStateOf<ScrubDrag?>(null) }
-    val segment = drag?.segment ?: scrubSegment(snapshot)
-    val shown = drag?.targetMs ?: segment?.clamp(snapshot.positionMs) ?: snapshot.positionMs
-    val elapsed = segment?.let { shown - it.startMs } ?: snapshot.activeChapter?.elapsedMs(shown) ?: shown
-    val remaining = segment?.let { it.endMs - shown }
-    val length = segment?.let { it.endMs - it.startMs }
-
-    Column {
-        QuietSlider(
-            value = shown.toFloat(),
-            onValueChange = { value ->
-                val frozen = drag?.segment ?: segment
-                if (frozen != null) drag = ScrubDrag(frozen, frozen.clamp(value.toLong()))
-            },
-            onValueChangeFinished = {
-                drag?.let { controls.seekTo(it.segment.trackIndex, it.targetMs) }
-                drag = null
-            },
-            enabled = segment != null,
-            valueRange = segment?.range ?: 0f..1f,
-            activeColor = MaterialTheme.colorScheme.primary,
-            trackColor = ShelfarrTheme.extended.hairline,
-            modifier = Modifier.semantics {
-                contentDescription = "Position"
-                val of = "${formatDuration(elapsed)} of ${length?.let(::formatDuration) ?: "unknown length"}"
-                stateDescription = segment?.chapterTitle?.let { "$of in $it" } ?: of
-            },
-        )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            val style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")
-            Text(formatDuration(elapsed), style = style, color = ShelfarrTheme.extended.inkMuted)
-            Text(
-                remaining?.let { "-${formatDuration(it)}" } ?: "--:--",
-                style = style,
-                color = ShelfarrTheme.extended.inkMuted,
-            )
-        }
-    }
-}
-
-@Composable
-private fun TimingDetails(snapshot: PlaybackSnapshot, onGoTo: () -> Unit) {
-    val chapterLength = snapshot.activeChapter?.durationMs
-    val style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")
-    chapterLength?.let {
-        Text("Chapter length ${formatDuration(it)}", style = style, color = ShelfarrTheme.extended.inkMuted)
-    }
-    if (snapshot.activeChapter != null || snapshot.tracks.size > 1) {
-        val position = snapshot.bookPositionMs?.let { "Book position ${formatDuration(it)}" }
-            ?: "File position ${formatDuration(snapshot.positionMs)}"
-        Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(position, style = style, color = ShelfarrTheme.extended.inkMuted)
-            snapshot.bookRemainingMs?.let {
-                Text("${formatDuration(it)} left in book", style = style, color = ShelfarrTheme.extended.inkMuted)
-            }
-        }
-    }
-    TextButton(
-        onClick = onGoTo,
-        enabled = snapshot.trackDurationMs != null,
-        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onBackground),
-    ) {
-        Text("Go to time", style = MaterialTheme.typography.labelLarge)
-    }
-}
-
-private data class GoToScope(
-    val trackIndex: Int,
-    val chapter: ChapterSpan?,
-    val trackDurationMs: Long?,
-    val trackDurationsMs: List<Long?>,
-)
-
-private enum class TimeOrigin(val label: String) {
-    BOOK("From book start"), CHAPTER("From chapter start"), FILE("From file start")
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun GoToTimeDialog(scope: GoToScope, onGo: (GoToTarget.Position) -> Unit, onDismiss: () -> Unit) {
-    var text by remember { mutableStateOf("") }
-    var origin by remember {
-        val canMeasure = scope.trackDurationsMs.take(scope.trackIndex + 1).all { it != null }
-        mutableStateOf(if (canMeasure) TimeOrigin.BOOK else TimeOrigin.FILE)
-    }
-    val origins = buildList {
-        add(TimeOrigin.BOOK)
-        if (scope.chapter != null) add(TimeOrigin.CHAPTER)
-        if (scope.trackDurationsMs.size > 1) add(TimeOrigin.FILE)
-    }
-    val target = when (origin) {
-        TimeOrigin.BOOK -> GoToTime.resolveBook(text, scope.trackDurationsMs, ::formatDuration)
-        TimeOrigin.CHAPTER, TimeOrigin.FILE -> {
-            val chapter = scope.chapter.takeIf { origin == TimeOrigin.CHAPTER }
-            val local = GoToTime.resolve(text, chapter, scope.trackDurationMs, ::formatDuration)
-            if (local is GoToTarget.Position) local.copy(trackIndex = scope.trackIndex) else local
-        }
-    }
-    val position = target as? GoToTarget.Position
-    val problem = (target as? GoToTarget.Invalid)?.message?.takeIf { text.isNotBlank() }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Go to time") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (origins.size > 1) {
-                    FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for (choice in origins) {
-                            FilterChip(
-                                selected = origin == choice,
-                                onClick = { origin = choice },
-                                label = { Text(choice.label, maxLines = 1) },
-                                modifier = Modifier.semantics { role = Role.RadioButton },
-                            )
-                        }
-                    }
-                } else {
-                    Text(TimeOrigin.BOOK.label)
-                }
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { value -> text = value.filter { it.isDigit() || it == ':' }.take(10) },
-                    label = { Text("Time (M:SS or H:MM:SS)") },
-                    isError = problem != null,
-                    supportingText = problem?.let { message -> { Text(message) } },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Go),
-                    keyboardActions = KeyboardActions(
-                        onGo = { position?.let(onGo) },
-                        onDone = { position?.let(onGo) },
-                    ),
-                )
-            }
-        },
-        confirmButton = { TextButton(onClick = { position?.let(onGo) }, enabled = position != null) { Text("Go") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
-}
-
-@Composable
-private fun Transport(snapshot: PlaybackSnapshot, controls: PlayerControls) {
+private fun Transport(snapshot: PlaybackSnapshot, controls: PlayerControls, compact: Boolean) {
     val chapters = snapshot.chapters
     val hasPrevious = chapters.isNotEmpty() || snapshot.trackIndex > 0
     val nextChapter = chapters.getOrNull(snapshot.chapterIndex + 1)
@@ -512,11 +345,11 @@ private fun Transport(snapshot: PlaybackSnapshot, controls: PlayerControls) {
                 enabled = hasPrevious,
             ) { Icon(ShelfarrIcons.PreviousTrack, "Previous") }
         }
-        SkipButton(ShelfarrIcons.SkipBack, "15", "Back 15 seconds", controls::skipBack)
+        SkipButton(ShelfarrIcons.SkipBack, "15", "Back 15 seconds", compact, controls::skipBack)
 
         Box(
             Modifier
-                .size(76.dp)
+                .size(if (compact) 56.dp else 76.dp)
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.primary)
                 .clickable(role = Role.Button, onClick = controls::togglePlay)
@@ -541,7 +374,7 @@ private fun Transport(snapshot: PlaybackSnapshot, controls: PlayerControls) {
             }
         }
 
-        SkipButton(ShelfarrIcons.SkipForward, "30", "Forward 30 seconds", controls::skipForward)
+        SkipButton(ShelfarrIcons.SkipForward, "30", "Forward 30 seconds", compact, controls::skipForward)
         if (canStep) {
             IconButton(
                 onClick = {
@@ -558,10 +391,10 @@ private fun Transport(snapshot: PlaybackSnapshot, controls: PlayerControls) {
 }
 
 @Composable
-private fun SkipButton(icon: ImageVector, label: String, description: String, onClick: () -> Unit) {
+private fun SkipButton(icon: ImageVector, label: String, description: String, compact: Boolean, onClick: () -> Unit) {
     Box(
         Modifier
-            .size(56.dp)
+            .size(if (compact) 48.dp else 56.dp)
             .clip(CircleShape)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = description },

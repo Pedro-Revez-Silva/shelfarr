@@ -8,38 +8,35 @@ import org.shelfarr.app.core.SavedPosition
  * Pure state, driven by [PlaybackController] from Media3 callbacks so it can be tested
  * without a player:
  * - While playing, a checkpoint is due at most every [intervalMs] of elapsed time.
- * - A genuine resume (opening a saved place, or playing again after a pause) restarts
- *   [REWIND_MS] earlier, clamped to the start of the current track. It applies once
- *   per resume, never after a deliberate seek or track choice.
  * - The rewound pre-roll is not new activity: the place resumed from stays the saved
  *   checkpoint until playback passes it or the listener deliberately moves.
  */
 class ListeningCheckpoints(private val intervalMs: Long = CHECKPOINT_INTERVAL_MS) {
     private var held: SavedPosition? = null
     private var lastCheckpointAt: Long? = null
-    private var rewindArmed = false
+    private var pausedAtMs: Long? = null
 
     /**
      * A saved place, or the start of [firstTrack] when there is none, is being opened.
      * Returns where to start in its track, in milliseconds. Opening is not activity, so
      * the place itself is held until playback moves beyond it.
      */
-    fun open(saved: SavedPosition?, firstTrack: String): Long {
+    fun open(saved: SavedPosition?, firstTrack: String, rewindMs: Long = REWIND_MS): Long {
         val savedMs = saved?.millis() ?: 0
         held = saved ?: SavedPosition(firstTrack, positionSeconds = 0.0)
-        rewindArmed = false
+        pausedAtMs = null
         lastCheckpointAt = null
-        return rewound(savedMs)
+        return rewound(savedMs, rewindMs)
     }
 
     /** Playback was paused, by anyone: the next requested play is a resume. */
-    fun paused() {
-        rewindArmed = true
+    fun paused(elapsedMs: Long) {
+        if (pausedAtMs == null) pausedAtMs = elapsedMs
     }
 
     /** The listener chose a place or track: no rewind for it, and it is real activity. */
     fun movedDeliberately() {
-        rewindArmed = false
+        pausedAtMs = null
         held = null
     }
 
@@ -47,11 +44,17 @@ class ListeningCheckpoints(private val intervalMs: Long = CHECKPOINT_INTERVAL_MS
      * Someone asked to play at [current]. Returns the earlier place to restart from when
      * this resumes paused playback, or null to carry on where it is.
      */
-    fun resumed(current: SavedPosition): Long? {
-        if (!rewindArmed) return null
-        rewindArmed = false
+    fun resumed(
+        current: SavedPosition,
+        elapsedMs: Long,
+        rewindMs: Long,
+        quickPauseMs: Long = AudiobookResumeSettings.QUICK_PAUSE_MS,
+    ): Long? {
+        val pausedAt = pausedAtMs ?: return null
+        pausedAtMs = null
+        if (rewindMs <= 0 || (quickPauseMs > 0 && elapsedMs - pausedAt <= quickPauseMs)) return null
         val currentMs = current.millis()
-        val target = rewound(currentMs)
+        val target = rewound(currentMs, rewindMs)
         if (target >= currentMs) return null
         // A pause inside the same replay continues it without another rewind.
         val place = held
@@ -86,6 +89,6 @@ class ListeningCheckpoints(private val intervalMs: Long = CHECKPOINT_INTERVAL_MS
          */
         const val CHECKPOINT_INTERVAL_MS = 4_000L
 
-        fun rewound(positionMs: Long): Long = (positionMs - REWIND_MS).coerceAtLeast(0)
+        fun rewound(positionMs: Long, rewindMs: Long): Long = (positionMs - rewindMs).coerceAtLeast(0)
     }
 }

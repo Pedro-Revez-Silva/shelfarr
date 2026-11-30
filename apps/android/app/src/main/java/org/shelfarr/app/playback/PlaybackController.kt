@@ -113,15 +113,6 @@ data class PlaybackSnapshot(
     val trackDurationsMs: List<Long?>
         get() = if (tracks.size == 1) listOf(trackDurationMs) else tracks.map { it.audioTimeline?.durationMs }
 
-    val bookPositionMs: Long?
-        get() = ChapterTimeline.bookPositionMs(trackDurationsMs, trackIndex, positionMs)
-
-    val bookRemainingMs: Long?
-        get() = ChapterTimeline.bookRemainingMs(
-            trackDurationsMs.mapIndexed { index, length -> length ?: trackDurationMs.takeIf { index == trackIndex } },
-            trackIndex,
-            positionMs,
-        )
 }
 
 /**
@@ -140,6 +131,7 @@ class PlaybackController(
     private val connect: (suspend () -> Player)? = null,
     private val wallClock: () -> Long = System::currentTimeMillis,
     private val elapsed: () -> Long = SystemClock::elapsedRealtime,
+    private val resumeSettings: () -> AudiobookResumeSettings = { AudiobookResumeSettings() },
 ) {
     private var controller: Player? = null
     private var sink: ListeningSink? = null
@@ -188,16 +180,10 @@ class PlaybackController(
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             if (!playWhenReady) {
-                checkpoints.paused()
+                checkpoints.paused(elapsed())
                 return
             }
-            // Only someone pressing play resumes: not audio focus coming back, nor a new queue.
-            if (reason != Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) return
-            val player = controller ?: return
-            val here = currentPosition() ?: return
-            val target = checkpoints.resumed(here) ?: return
-            rewinding = Rewind(player.currentMediaItemIndex, target, elapsed())
-            player.seekTo(player.currentMediaItemIndex, target)
+            controller?.let { resumePosition(it, reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) }
         }
 
         override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
@@ -233,6 +219,17 @@ class PlaybackController(
         return matches
     }
 
+    private fun resumePosition(player: Player, userRequested: Boolean) {
+        val here = currentPosition() ?: return
+        val audiobook = state.value.narration == null
+        val rewind = if (!userRequested) 0L else if (audiobook) resumeSettings().afterPauseMs else ListeningCheckpoints.REWIND_MS
+        val grace = if (audiobook) AudiobookResumeSettings.QUICK_PAUSE_MS else 0L
+        val now = elapsed()
+        val target = checkpoints.resumed(here, now, rewind, grace) ?: return
+        rewinding = Rewind(player.currentMediaItemIndex, target, now)
+        player.seekTo(player.currentMediaItemIndex, target)
+    }
+
     suspend fun load(
         publication: Publication,
         server: ServerAddress,
@@ -258,7 +255,9 @@ class PlaybackController(
         rewinding = null
         lastRecorded = null
         stillSinceStopped = false
-        val positionMs = checkpoints.open(start?.takeIf { tracks[index].id == it.assetId }, tracks[index].id)
+        val positionMs = checkpoints.open(
+            start?.takeIf { tracks[index].id == it.assetId }, tracks[index].id, resumeSettings().onReopenMs,
+        )
         state.update {
             PlaybackSnapshot(publication = publication, tracks = tracks, trackIndex = index, speed = it.speed, fromDevice = local != null)
         }
@@ -408,7 +407,10 @@ class PlaybackController(
                 player.play()
             }
             player.isPlaying -> player.pause()
-            else -> player.play()
+            else -> {
+                if (state.value.narration == null) resumePosition(player, userRequested = true)
+                player.play()
+            }
         }
     }
 
@@ -481,7 +483,8 @@ class PlaybackController(
     fun restore(trackIndex: Int, positionMs: Long) {
         val player = controller ?: return
         val track = state.value.tracks.getOrNull(trackIndex) ?: return
-        val target = checkpoints.open(SavedPosition(track.id, positionSeconds = positionMs.coerceAtLeast(0) / 1_000.0), track.id)
+        val rewind = if (state.value.narration == null) resumeSettings().onReopenMs else ListeningCheckpoints.REWIND_MS
+        val target = checkpoints.open(SavedPosition(track.id, positionSeconds = positionMs.coerceAtLeast(0) / 1_000.0), track.id, rewind)
         rewinding = Rewind(trackIndex, target, elapsed())
         player.seekTo(trackIndex, target)
         controller?.let(::refresh)

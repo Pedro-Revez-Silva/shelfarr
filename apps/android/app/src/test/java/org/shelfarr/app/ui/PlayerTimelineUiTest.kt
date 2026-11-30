@@ -6,14 +6,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.assertIsEnabled
 import org.junit.Assert.assertEquals
@@ -22,6 +21,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.shelfarr.app.core.ApiJson
 import org.shelfarr.app.core.Asset
@@ -29,7 +29,10 @@ import org.shelfarr.app.core.AudioChapter
 import org.shelfarr.app.core.BookType
 import org.shelfarr.app.core.Publication
 import org.shelfarr.app.playback.PlaybackSnapshot
+import org.shelfarr.app.core.SyncStatus
 import org.shelfarr.app.ui.player.PlayerContent
+import org.shelfarr.app.ui.player.PlayerRoute
+import org.shelfarr.app.ui.player.PlayerState
 import org.shelfarr.app.ui.player.PlayerControls
 import org.shelfarr.app.ui.theme.AppearanceMode
 import org.shelfarr.app.ui.theme.ShelfarrTheme
@@ -101,9 +104,9 @@ class PlayerTimelineUiTest {
     fun `chaptered audio still offers and advances to the next file`() {
         val controls = RecordingControls()
         show(inFirstChapter.copy(positionMs = 250_000, chapters = tracks[0].audioTimeline!!.chapters), controls)
-        compose.onNodeWithContentDescription("Next").performScrollTo().assertIsEnabled().performClick()
+        compose.onNodeWithContentDescription("Next").assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals(listOf(1), controls.trackChanges) }
-        compose.onNodeWithText("Chapters").performScrollTo().performClick()
+        compose.onNodeWithText("Chapters").performClick()
         compose.onNodeWithText("b.m4b").performClick()
         compose.runOnIdle { assertEquals(listOf(1, 1), controls.trackChanges) }
     }
@@ -138,68 +141,81 @@ class PlayerTimelineUiTest {
     }
 
     @Test
-    fun `go to time seeks to an exact place in the chapter and refuses one past its end`() {
+    fun `swiping up narrows the ruler and releasing seeks once`() {
         val controls = RecordingControls()
-        show(inFirstChapter.copy(positionMs = 250_000, chapters = tracks[0].audioTimeline!!.chapters), controls)
-        compose.onNodeWithText("Go to time").performScrollTo().performClick()
-        compose.onNodeWithText("From chapter start").performClick()
-        compose.onNodeWithText("Time (M:SS or H:MM:SS)").performTextInput("6:41")
-        compose.onNodeWithText("That's past the end of this chapter (6:40).").assertExists()
-        compose.onNodeWithText("Go").assertIsNotEnabled()
-        compose.onNodeWithText("Time (M:SS or H:MM:SS)").performTextReplacement("1:05")
-        compose.onNodeWithText("Go").assertIsEnabled().performClick()
-        assertEquals(listOf(0 to 265_000L), controls.seeks)
+        show(inFirstChapter.copy(positionMs = 100_000, chapters = tracks[0].audioTimeline!!.chapters), controls)
+        val slider = compose.onNodeWithContentDescription("Position")
+
+        slider.performTouchInput {
+            down(center)
+            moveTo(center.copy(y = -3f * height))
+        }
+        compose.onNodeWithText("Precise seek · 1:40").assertIsDisplayed()
+        assertTrue(controls.seeks.isEmpty())
+        slider.performTouchInput { moveTo(center.copy(x = width * 0.75f, y = -3f * height)) }
+        compose.waitForIdle()
+        assertTrue(controls.seeks.isEmpty())
+        slider.performTouchInput { up() }
+
+        val (trackIndex, positionMs) = controls.seeks.single()
+        assertEquals(0, trackIndex)
+        assertTrue("sought $positionMs", positionMs in 111_000..115_000)
+        compose.onNodeWithText("Precise seek", substring = true).assertDoesNotExist()
     }
 
     @Test
-    fun `go to time can measure from the start of the file instead`() {
+    fun `cancelling precise scrubbing leaves the listening position alone`() {
         val controls = RecordingControls()
-        show(inFirstChapter.copy(positionMs = 250_000, chapters = tracks[0].audioTimeline!!.chapters), controls)
-        compose.onNodeWithText("Go to time").performScrollTo().performClick()
-        compose.onNodeWithText("From file start").performClick()
-        compose.onNodeWithText("Time (M:SS or H:MM:SS)").performTextInput("1:05")
-        compose.onNodeWithText("Go").performClick()
-        assertEquals(listOf(0 to 65_000L), controls.seeks)
+        show(inFirstChapter.copy(positionMs = 100_000, chapters = tracks[0].audioTimeline!!.chapters), controls)
+        val slider = compose.onNodeWithContentDescription("Position")
+        slider.performTouchInput {
+            down(center)
+            moveTo(center.copy(y = -3f * height))
+        }
+        compose.onNodeWithText("Precise seek · 1:40").assertIsDisplayed()
+        slider.performTouchInput { cancel() }
+
+        compose.onNodeWithText("Precise seek", substring = true).assertDoesNotExist()
+        assertTrue(controls.seeks.isEmpty())
+        compose.onNodeWithText("Book position 1:40").assertExists()
     }
 
     @Test
-    fun `39 minutes 56 seconds seeks from the book start and the player shows where it landed`() {
-        val audio = track("a", 0, """{"duration_seconds":34432.252,"chapters":[
-            {"title":"Introduction","start_seconds":1357.206,"end_seconds":3005.266}]}""")
-        val controls = RecordingControls()
-        val state = show(inFirstChapter.copy(tracks = listOf(audio), positionMs = 1_500_000,
-            durationMs = 34_432_252, chapters = audio.audioTimeline!!.chapters), controls)
-        compose.onNodeWithText("Go to time").performScrollTo().performClick()
-        compose.onNodeWithText("Time (M:SS or H:MM:SS)").performTextInput("39:56")
-        compose.onNodeWithText("Go").assertIsEnabled().performClick()
-        assertEquals(listOf(0 to 2_396_000L), controls.seeks)
-        state.value = state.value.copy(positionMs = controls.seeks.single().second)
-        compose.onNodeWithText("Book position 39:56").assertExists()
-        compose.onNodeWithText("17:18").assertExists()
-        compose.onNodeWithText("Introduction").assertExists()
+    @Config(qualifiers = "w320dp-h450dp")
+    fun `all player controls fit in a short portrait window`() {
+        showControlsInViewport()
     }
 
     @Test
-    fun `a time measured from the book start can seek into the next file`() {
-        val controls = RecordingControls()
-        val state = show(inFirstChapter.copy(durationMs = 610_000), controls)
-        compose.onNodeWithText("Go to time").performScrollTo().performClick()
-        compose.onNodeWithText("Time (M:SS or H:MM:SS)").performTextInput("11:05")
-        compose.onNodeWithText("Go").assertIsEnabled().performClick()
-        assertEquals(listOf(1 to 65_000L), controls.seeks)
-        state.value = state.value.copy(trackIndex = 1, positionMs = 65_000, durationMs = 1_200_000)
-        compose.onNodeWithText("Book position 11:05").assertExists()
+    @Config(qualifiers = "w640dp-h320dp-land")
+    fun `all player controls fit in a landscape window`() {
+        showControlsInViewport()
     }
 
     @Test
-    fun `go to time starts with file time when an earlier file length is missing`() {
-        val controls = RecordingControls()
-        val unknown = listOf(track("a", 0, null), tracks[1])
-        show(inFirstChapter.copy(tracks = unknown, trackIndex = 1, durationMs = 1_200_000), controls)
-        compose.onNodeWithText("File position 2:30").assertExists()
-        compose.onNodeWithText("Go to time").performScrollTo().performClick()
-        compose.onNodeWithText("Time (M:SS or H:MM:SS)").performTextInput("1:05")
-        compose.onNodeWithText("Go").assertIsEnabled().performClick()
-        assertEquals(listOf(1 to 65_000L), controls.seeks)
+    @Config(qualifiers = "w320dp-h450dp")
+    fun `all player controls fit with larger text`() {
+        RuntimeEnvironment.setFontScale(1.6f)
+        showControlsInViewport()
+    }
+
+    private fun showControlsInViewport() {
+        compose.setContent {
+            ShelfarrTheme(AppearanceMode.LIGHT) {
+                PlayerRoute(
+                    PlayerState.Active("This audiobook plays from the download on your device."),
+                    inFirstChapter.copy(chapters = tracks[0].audioTimeline!!.chapters),
+                    SyncStatus.Saved, null, RecordingControls(), {}, {}, {}, {}, {},
+                )
+            }
+        }
+        for (control in listOf("Back", "Position", "Play", "Previous", "Back 15 seconds", "Forward 30 seconds", "Next")) {
+            compose.onNodeWithContentDescription(control).assertIsDisplayed()
+        }
+        compose.onNodeWithText("1.0×").assertIsDisplayed()
+        for (control in listOf("Sleep", "Chapters")) {
+            compose.onNode(hasText(control) or hasContentDescription(control)).assertIsDisplayed()
+        }
+        compose.onNodeWithText("Go to time").assertDoesNotExist()
     }
 }

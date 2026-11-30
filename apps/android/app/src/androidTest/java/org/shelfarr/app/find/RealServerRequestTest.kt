@@ -86,14 +86,6 @@ import org.shelfarr.app.ui.MainActivity
  * in the production reader. A page turned by a tap is saved to that server, read back from
  * it, and the book reopens on the same text.
  *
- * The audiobook journey is the same up to the request, which asks for the audiobook while
- * the server's jobs search LibriVox and file the archive's tracks. *Listen now* streams the
- * acquired file into the production player, which must decode it in real time, pause from
- * the visible button with the server holding exactly the paused place and its pause time,
- * and resume with the documented single five-second rewind, both after reopening the player
- * screen and after reopening the book from the saved place, without that replay ever being
- * saved as new listening.
- *
  * Only the two browser approvals happen outside the app: the harness decides each grant
  * for its synthetic account on the server (see the acceptance report). Run one test
  * (`-e class …RealServerRequestTest#method`) per fresh harness server with
@@ -466,9 +458,8 @@ class RealServerRequestTest {
         evidence("player reopened paused at ${reshown.positionMs}ms; server still version ${firstPause.version}")
         playerScreenshot(item.title, playing = false, "real-listen-reopened-paused.png")
 
-        // Play after a pause: one five-second rewind, and the replay is not new listening.
         compose.onNode(hasContentDescription("Play")).performClick()
-        resumeFrom(publication, firstPause, sync, "play after pause")
+        resumeFrom(publication, firstPause, sync, "play after pause", rewindMs = 0)
         awaitUi("well past the first pause", 60_000) { playback.snapshot.value.positionMs >= firstPause.ms + LISTEN_AFTER_RESUME_MS }
         val secondPause = pause(publication, first.id, sync, "second pause")
         assertTrue("${secondPause.ms} after ${firstPause.ms}", secondPause.ms > firstPause.ms)
@@ -534,14 +525,10 @@ class RealServerRequestTest {
         return Paused(assetId, place, observed, saved.version)
     }
 
-    /**
-     * Playback resumed toward [from]: it must restart once, five seconds earlier, and replay
-     * up to [from] without the device or the server moving the saved place.
-     */
-    private fun resumeFrom(publication: String, from: Paused, sync: org.shelfarr.app.core.ProgressSync, label: String) {
+    private fun resumeFrom(publication: String, from: Paused, sync: org.shelfarr.app.core.ProgressSync, label: String, rewindMs: Long = REWIND_MS) {
         val account = requireNotNull(container.currentAccount())
         val playback = container.playback
-        val expected = (from.ms - REWIND_MS).coerceAtLeast(0)
+        val expected = (from.ms - rewindMs).coerceAtLeast(0)
         val samples = mutableListOf<Long>()
         // Sample the player until it has replayed past the held place. Each poll lets the
         // Compose test clock advance a frame: opening the player from the request page
@@ -565,10 +552,10 @@ class RealServerRequestTest {
         val lowest = samples.minOrNull()!!
         val lowestAt = samples.indexOf(lowest)
         evidence("$label: from ${from.ms}ms restarted at ${lowest}ms (expected $expected); ${samples.size} samples, first ${samples.take(4)}")
-        assertTrue("$label: one rewind to about $expected ms, saw $lowest", lowest in (expected - 300)..(expected + 1_000))
+        assertTrue("$label: resume at about $expected ms, saw $lowest", lowest in (expected - 300)..(expected + 1_000))
         // Once: after the restart point the player only moves forward.
         samples.drop(lowestAt).zipWithNext().forEach { (a, b) -> assertTrue("$label: moved back again $a -> $b", b >= a - 250) }
-        runBlocking { account.api.progress(account.session.server, publication) }.let { saved ->
+        if (rewindMs > 0) runBlocking { account.api.progress(account.session.server, publication) }.let { saved ->
             assertEquals("$label: the server's place was not moved by the replay", from.version, saved?.version)
         }
     }

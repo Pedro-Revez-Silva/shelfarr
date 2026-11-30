@@ -19,6 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -30,10 +31,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import org.shelfarr.app.core.Session
+import org.shelfarr.app.playback.AudiobookResumeSettings
 import org.shelfarr.app.ui.components.ShelfarrIcons
 import org.shelfarr.app.ui.theme.AppearanceMode
 import org.shelfarr.app.ui.theme.ShelfarrTheme
@@ -53,6 +57,8 @@ fun SettingsScreen(
     updateActions: UpdateActions = UpdateActions.None,
     nowMs: Long = System.currentTimeMillis(),
     autoDownloadUpdates: Boolean = false,
+    audiobookResume: AudiobookResumeSettings = AudiobookResumeSettings(),
+    onAudiobookResume: (AudiobookResumeSettings) -> Unit = {},
 ) {
     var confirming by remember { mutableStateOf(false) }
 
@@ -102,6 +108,15 @@ fun SettingsScreen(
                         modifier = Modifier.padding(start = 12.dp),
                     )
                 }
+            }
+        }
+
+        Section("Audiobook playback") {
+            RewindSlider("After a pause over 30 seconds", audiobookResume.afterPauseSeconds) {
+                onAudiobookResume(audiobookResume.copy(afterPauseSeconds = it))
+            }
+            RewindSlider("When reopening a book", audiobookResume.onReopenSeconds) {
+                onAudiobookResume(audiobookResume.copy(onReopenSeconds = it))
             }
         }
 
@@ -164,6 +179,32 @@ fun SettingsScreen(
             dismissButton = { TextButton(onClick = { confirming = false }) { Text("Cancel") } },
         )
     }
+}
+
+@Composable
+private fun RewindSlider(label: String, seconds: Int, onChange: (Int) -> Unit) {
+    val max = AudiobookResumeSettings.MAX_SECONDS
+    var selected by remember(seconds) { mutableStateOf(seconds.coerceIn(0, max)) }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(end = 8.dp))
+        Text(
+            when (selected) {
+                0 -> "Off"
+                1 -> "1 second"
+                else -> "$selected seconds"
+            },
+            style = MaterialTheme.typography.labelMedium,
+            color = ShelfarrTheme.extended.inkMuted,
+        )
+    }
+    Slider(
+        value = selected.toFloat(),
+        onValueChange = { selected = it.roundToInt() },
+        onValueChangeFinished = { onChange(selected) },
+        valueRange = 0f..max.toFloat(),
+        steps = max - 1,
+        modifier = Modifier.semantics { contentDescription = label },
+    )
 }
 
 @Composable

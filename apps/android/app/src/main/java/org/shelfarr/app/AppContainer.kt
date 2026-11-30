@@ -50,6 +50,7 @@ import org.shelfarr.app.core.SessionManager
 import org.shelfarr.app.core.ServerAddress
 import org.shelfarr.app.core.StorageLayout
 import org.shelfarr.app.core.buildHttpClient
+import org.shelfarr.app.playback.AudiobookResumeSettings
 import org.shelfarr.app.playback.PlaybackController
 import org.shelfarr.app.reader.ReaderSettingsStore
 import org.shelfarr.app.transfer.DownloadActionReceiver
@@ -188,10 +189,20 @@ class AppContainer(context: Context) {
         CLIENT_NAME,
     )
     val epubCache = EpubCache(File(appContext.cacheDir, StorageLayout.EPUB_CACHE_DIRECTORY), httpClient)
-    val playback = PlaybackController(appContext, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
 
     // Display preferences only. No credential or identifier belongs here.
     private val preferences: SharedPreferences = appContext.getSharedPreferences(StorageLayout.PREFERENCES, Context.MODE_PRIVATE)
+    private val resumeDefaults = AudiobookResumeSettings()
+    private val audiobookResumeState = MutableStateFlow(
+        AudiobookResumeSettings(
+            preferences.getInt(StorageLayout.KEY_AUDIOBOOK_PAUSE_REWIND, resumeDefaults.afterPauseSeconds),
+            preferences.getInt(StorageLayout.KEY_AUDIOBOOK_REOPEN_REWIND, resumeDefaults.onReopenSeconds),
+        ),
+    )
+    val audiobookResume = audiobookResumeState.asStateFlow()
+    val playback = PlaybackController(
+        appContext, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate), resumeSettings = { audiobookResumeState.value },
+    )
     val readerSettings = ReaderSettingsStore(preferences)
 
     /** True while one of the app's screens is visible, which is when Android lets it start user-initiated work. */
@@ -384,6 +395,14 @@ class AppContainer(context: Context) {
     fun setAppearance(mode: AppearanceMode) {
         preferences.edit().putInt(KEY_APPEARANCE, mode.ordinal).apply()
         appearanceState.value = mode
+    }
+
+    fun setAudiobookResume(settings: AudiobookResumeSettings) {
+        preferences.edit()
+            .putInt(StorageLayout.KEY_AUDIOBOOK_PAUSE_REWIND, settings.afterPauseSeconds)
+            .putInt(StorageLayout.KEY_AUDIOBOOK_REOPEN_REWIND, settings.onReopenSeconds)
+            .apply()
+        audiobookResumeState.value = settings
     }
 
     /**

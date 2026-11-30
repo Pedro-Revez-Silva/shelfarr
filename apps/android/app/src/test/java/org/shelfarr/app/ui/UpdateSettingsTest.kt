@@ -8,14 +8,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -26,6 +29,7 @@ import org.robolectric.annotation.Config
 import org.shelfarr.app.core.Me
 import org.shelfarr.app.core.ServerAddress
 import org.shelfarr.app.core.Session
+import org.shelfarr.app.playback.AudiobookResumeSettings
 import org.shelfarr.app.ui.settings.SettingsScreen
 import org.shelfarr.app.ui.settings.UpdateActions
 import org.shelfarr.app.ui.theme.AppearanceMode
@@ -189,5 +193,25 @@ class UpdateSettingsTest {
     fun `a build without updates shows no automatic download choice`() {
         render(UpdateState.Disabled, UpdateActions.None)
         compose.onAllNodesWithText("Download updates automatically").assertCountEquals(0)
+    }
+
+    @Test
+    fun `resume settings adjust each rewind independently and can turn one off`() {
+        var playback by mutableStateOf(AudiobookResumeSettings())
+        compose.setContent {
+            ShelfarrTheme(AppearanceMode.LIGHT) {
+                SettingsScreen(
+                    session, AppearanceMode.SYSTEM, "0.1.1-debug", false, {}, {},
+                    audiobookResume = playback, onAudiobookResume = { playback = it },
+                )
+            }
+        }
+        compose.onNodeWithContentDescription("After a pause over 30 seconds").performScrollTo()
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
+        compose.onNodeWithText("Off").assertExists()
+        compose.onNodeWithContentDescription("When reopening a book").performScrollTo()
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(8f) }
+        compose.onNodeWithText("8 seconds").assertExists()
+        compose.runOnIdle { assertEquals(AudiobookResumeSettings(afterPauseSeconds = 0, onReopenSeconds = 8), playback) }
     }
 }

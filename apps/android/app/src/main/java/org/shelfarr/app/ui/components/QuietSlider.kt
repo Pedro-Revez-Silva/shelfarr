@@ -32,6 +32,7 @@ fun QuietSlider(
     enabled: Boolean = true,
     valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
     onValueChangeFinished: (() -> Unit)? = null,
+    showTicks: Boolean = false,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -59,6 +60,13 @@ fun QuietSlider(
                     stroke,
                     StrokeCap.Round,
                 )
+                if (showTicks) {
+                    for (tick in 0..10) {
+                        val x = size.width * tick / 10
+                        val half = if (tick % 5 == 0) 7.dp.toPx() else 4.dp.toPx()
+                        drawLine(trackColor, Offset(x, y - half), Offset(x, y + half), 1.dp.toPx())
+                    }
+                }
             }
         },
     )

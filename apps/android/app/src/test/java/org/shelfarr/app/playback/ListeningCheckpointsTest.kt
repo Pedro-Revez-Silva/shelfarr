@@ -40,10 +40,10 @@ class ListeningCheckpointsTest {
     fun `restarting paused playback rewinds once`() {
         val checkpoints = ListeningCheckpoints()
         checkpoints.open(null, "t1")
-        checkpoints.paused()
-        assertEquals(195_000L, checkpoints.resumed(at(200.0)))
-        assertNull("only once per resume", checkpoints.resumed(at(195.0)))
-        assertFalse("the place it was paused at stays saved", checkpoints.isActivity(at(197.0)))
+        checkpoints.paused(0)
+        assertEquals(197_000L, checkpoints.resumed(at(200.0), elapsedMs = 31_000, rewindMs = 3_000))
+        assertNull("only once per resume", checkpoints.resumed(at(195.0), elapsedMs = 31_000, rewindMs = 3_000))
+        assertFalse("the place it was paused at stays saved", checkpoints.isActivity(at(198.0)))
         assertTrue(checkpoints.isActivity(at(200.5)))
     }
 
@@ -51,14 +51,14 @@ class ListeningCheckpointsTest {
     fun `a pause during the pre-roll keeps the original place, not the earlier one`() {
         val checkpoints = ListeningCheckpoints()
         checkpoints.open(at(100.0), "t1")
-        checkpoints.paused()
-        assertNull("a paused replay continues without rewinding again", checkpoints.resumed(at(97.0)))
-        checkpoints.paused()
-        assertNull("repeated pauses cannot walk back through the track", checkpoints.resumed(at(97.1)))
+        checkpoints.paused(0)
+        assertNull("a paused replay continues without rewinding again", checkpoints.resumed(at(97.0), elapsedMs = 31_000, rewindMs = 3_000))
+        checkpoints.paused(0)
+        assertNull("repeated pauses cannot walk back through the track", checkpoints.resumed(at(97.1), elapsedMs = 31_000, rewindMs = 3_000))
         assertFalse(checkpoints.isActivity(at(99.0)))
         assertTrue(checkpoints.isActivity(at(100.1)))
-        checkpoints.paused()
-        assertEquals("new listening arms the next rewind", 95_100L, checkpoints.resumed(at(100.1)))
+        checkpoints.paused(0)
+        assertEquals("new listening arms the next rewind", 97_100L, checkpoints.resumed(at(100.1), elapsedMs = 31_000, rewindMs = 3_000))
     }
 
     @Test
@@ -73,19 +73,19 @@ class ListeningCheckpointsTest {
     fun `a rewind is clamped to the start of the current track`() {
         val checkpoints = ListeningCheckpoints()
         checkpoints.open(null, "t1")
-        checkpoints.paused()
-        assertEquals(0L, checkpoints.resumed(at(2.0, "t3")))
-        checkpoints.paused()
-        assertNull("nothing earlier in this track", checkpoints.resumed(at(0.0, "t3")))
+        checkpoints.paused(0)
+        assertEquals(0L, checkpoints.resumed(at(2.0, "t3"), elapsedMs = 31_000, rewindMs = 3_000))
+        checkpoints.paused(0)
+        assertNull("nothing earlier in this track", checkpoints.resumed(at(0.0, "t3"), elapsedMs = 31_000, rewindMs = 3_000))
     }
 
     @Test
     fun `a deliberate seek or track choice is never rewound and counts at once`() {
         val checkpoints = ListeningCheckpoints()
         checkpoints.open(at(100.0), "t1")
-        checkpoints.paused()
+        checkpoints.paused(0)
         checkpoints.movedDeliberately()
-        assertNull(checkpoints.resumed(at(40.0)))
+        assertNull(checkpoints.resumed(at(40.0), elapsedMs = 31_000, rewindMs = 3_000))
         assertTrue(checkpoints.isActivity(at(40.0)))
     }
 
@@ -93,7 +93,17 @@ class ListeningCheckpointsTest {
     fun `playing without a pause first never rewinds`() {
         val checkpoints = ListeningCheckpoints()
         checkpoints.open(at(100.0), "t1")
-        assertNull(checkpoints.resumed(at(95.0)))
+        assertNull(checkpoints.resumed(at(95.0), elapsedMs = 31_000, rewindMs = 3_000))
+    }
+
+    @Test
+    fun `rapid resumes and disabled rewinds keep the current position`() {
+        val checkpoints = ListeningCheckpoints()
+        checkpoints.open(at(100.0), "t1", rewindMs = 0)
+        checkpoints.paused(5_000)
+        assertNull(checkpoints.resumed(at(110.0), elapsedMs = 35_000, rewindMs = 3_000))
+        checkpoints.paused(60_000)
+        assertNull(checkpoints.resumed(at(120.0), elapsedMs = 90_001, rewindMs = 0))
     }
 
     @Test

@@ -14,6 +14,8 @@ object StorageLayout {
     /** Display preferences (appearance, reader settings, update choices). No credential belongs here. */
     const val PREFERENCES = "preferences"
     const val KEY_APPEARANCE = "appearance"
+    const val KEY_AUDIOBOOK_PAUSE_REWIND = "audiobook_pause_rewind_seconds"
+    const val KEY_AUDIOBOOK_REOPEN_REWIND = "audiobook_reopen_rewind_seconds"
     const val KEY_ASKED_NOTIFICATIONS = "asked_notifications"
     const val KEY_READER_SETTINGS = "reader_settings"
     const val KEY_AUTO_DOWNLOAD_UPDATES = "auto_download_updates"
