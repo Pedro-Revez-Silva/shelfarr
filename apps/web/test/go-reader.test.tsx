@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { resetFirstPage } from "../src/components/PageHeading";
@@ -39,6 +39,152 @@ describe("the Go reader view", () => {
     render(<GoApp boot={{ ...goBoot("reader"), reader_engine: "/preview/assets/reader-engine.0123456789abcdef.js" }} fetcher={server.fetcher} />);
     await screen.findByRole("heading", { level: 2, name: "This book can't be opened in this browser yet" });
     expect(screen.getByRole("note").textContent).toContain("Its PDF file is kept on the server");
+  });
+});
+
+const chapteredTracks = [
+  { ...tracks[0]!, audio_timeline: { duration_seconds: 3600, chapters: [{ title: "Opening", start_seconds: 0, end_seconds: 600 }, { title: null, start_seconds: 600, end_seconds: 1500 }, { title: "The Storm", start_seconds: 1500, end_seconds: 3600 }] } },
+  { ...tracks[1]!, audio_timeline: { duration_seconds: 1800, chapters: [] } },
+];
+
+function mediaLengths(lengths: Record<string, number>): () => void {
+  const prototype = window.HTMLMediaElement.prototype;
+  const load = prototype.load;
+  const duration = Object.getOwnPropertyDescriptor(prototype, "duration");
+  Object.defineProperty(prototype, "duration", { configurable: true, get: function (this: HTMLMediaElement) { return lengths[this.getAttribute("src") ?? ""] ?? Number.NaN; } });
+  prototype.load = function (this: HTMLMediaElement) {
+    queueMicrotask(() => this.dispatchEvent(new Event("loadedmetadata")));
+  };
+  return () => {
+    prototype.load = load;
+    if (duration) Object.defineProperty(prototype, "duration", duration);
+  };
+}
+
+function openPlayer(assets: unknown[], progress: unknown = null) {
+  const server = libraryServer(() => signedIn())
+    .on("GET", /\/api\/v1\/library\/8\/reader$/, () => ({
+      body: { account: ACCOUNT, publication: { id: "8", title: "Spoken Sampler", author: "S. Voice", book_type: "audiobook", content_kind: "book", reading_status: "in_progress", assets, other_formats: [], progress } },
+    }))
+    .on("PUT", /\/api\/v1\/library\/8\/progress$/, (request) => ({
+      body: { account: ACCOUNT, progress: { ...(request.body as object), locator: null, version: 2, updated_at: "2026-11-30T12:00:00.000Z" } },
+    }));
+  resetFirstPage();
+  window.history.replaceState(null, "", "/preview/library/8/read");
+  render(<GoApp boot={{ ...goBoot("reader"), reader_engine: "/preview/assets/reader-engine.0123456789abcdef.js" }} fetcher={server.fetcher} />);
+  return server;
+}
+
+const savedAt = (asset_id: string, position_seconds: number) => ({ asset_id, locator: null, position_seconds, version: 1, observed_at: "2026-11-30T11:00:00.000Z", updated_at: "2026-11-30T11:00:01.000Z", client_mutation_id: "server-1" });
+const audioElement = () => document.querySelector("audio") as HTMLAudioElement;
+const playerText = (selector: string) => document.querySelector(selector)?.textContent;
+
+describe("the Go audiobook chapters", () => {
+  test("shows the chapter at the saved place with its elapsed and remaining time, the track position and the time left in the book", async () => {
+    const restore = mediaLengths({ [tracks[0]!.url]: 3600, [tracks[1]!.url]: 1800 });
+    try {
+      openPlayer(chapteredTracks, savedAt(tracks[0]!.id, 700));
+      const slider = await screen.findByRole("slider", { name: "Position in this chapter" });
+      await waitFor(() => expect((slider as HTMLInputElement).disabled).toBe(false));
+      expect(playerText(".player-chapter")).toBe("Chapter 2 of 3");
+      expect([slider.getAttribute("max"), (slider as HTMLInputElement).value, slider.getAttribute("aria-valuetext")]).toEqual(["900", "100", "1:40 of 15:00, 13:20 left in this chapter"]);
+      expect(playerText(".player-times")).toBe("1:4013:20 left");
+      expect([...document.querySelectorAll(".player-overall > span")].map((span) => span.textContent)).toEqual(["11:40 of 1:00:00 in this track", "1:18:20 left in the book"]);
+      const list = document.querySelector("details.player-chapters") as HTMLDetailsElement;
+      expect([list.open, within(list).getByText("Chapters in this track (3)").tagName]).toEqual([false, "SUMMARY"]);
+      fireEvent.click(within(list).getByText("Chapters in this track (3)"));
+      await waitFor(() => expect(list.open).toBe(true));
+      const choices = within(list).getAllByRole("button");
+      expect(choices.map((choice) => [choice.getAttribute("aria-label"), choice.textContent, choice.getAttribute("aria-current")])).toEqual([
+        ["Opening, 10:00", "Opening10:00", null],
+        ["Chapter 2, 15:00", "Chapter 215:00", "true"],
+        ["The Storm, 35:00", "The Storm35:00", null],
+      ]);
+    } finally {
+      restore();
+    }
+  });
+
+  test("choosing a chapter plays from its start and saves that place in the track's own time", async () => {
+    const restore = mediaLengths({ [tracks[0]!.url]: 3600, [tracks[1]!.url]: 1800 });
+    try {
+      const server = openPlayer(chapteredTracks, savedAt(tracks[0]!.id, 700));
+      const slider = await screen.findByRole("slider", { name: "Position in this chapter" });
+      await waitFor(() => expect((slider as HTMLInputElement).disabled).toBe(false));
+      fireEvent.click(screen.getByText("Chapters in this track (3)"));
+      fireEvent.click(await screen.findByRole("button", { name: "The Storm, 35:00" }));
+      expect(audioElement().currentTime).toBe(1500);
+      await waitFor(() => expect(playerText(".player-chapter")).toBe("Chapter 3 of 3: The Storm"));
+      expect(screen.getByRole("button", { name: "The Storm, 35:00" }).getAttribute("aria-current")).toBe("true");
+      await waitFor(() => expect(server.called("PUT", /progress$/).length).toBeGreaterThan(0));
+      expect(server.called("PUT", /progress$/).at(-1)?.body).toMatchObject({ asset_id: tracks[0]!.id, position_seconds: 1500 });
+    } finally {
+      restore();
+    }
+  });
+
+  test("a drag started in one chapter lands in that chapter even when playback reaches the next one first", async () => {
+    const restore = mediaLengths({ [tracks[0]!.url]: 3600, [tracks[1]!.url]: 1800 });
+    try {
+      openPlayer(chapteredTracks, savedAt(tracks[0]!.id, 590));
+      const slider = (await screen.findByRole("slider", { name: "Position in this chapter" })) as HTMLInputElement;
+      await waitFor(() => expect(slider.disabled).toBe(false));
+      fireEvent.input(slider, { target: { value: "300" } });
+      audioElement().currentTime = 605;
+      fireEvent(audioElement(), new Event("timeupdate"));
+      expect(playerText(".player-chapter")).toBe("Chapter 1 of 3: Opening");
+      expect([slider.getAttribute("max"), slider.value]).toEqual(["600", "300"]);
+      fireEvent.change(slider, { target: { value: "300" } });
+      expect(audioElement().currentTime).toBe(300);
+      await waitFor(() => expect(playerText(".player-chapter")).toBe("Chapter 1 of 3: Opening"));
+    } finally {
+      restore();
+    }
+  });
+
+  test("Go to a time moves to that exact time in the track and explains a time it cannot use", async () => {
+    const restore = mediaLengths({ [tracks[0]!.url]: 3600, [tracks[1]!.url]: 1800 });
+    try {
+      openPlayer(chapteredTracks, savedAt(tracks[0]!.id, 700));
+      const field = (await screen.findByRole("textbox", { name: "Go to a time in this track" })) as HTMLInputElement;
+      await waitFor(() => expect(field.disabled).toBe(false));
+      const go = screen.getByRole("button", { name: "Go" });
+      const error = () => document.getElementById(field.getAttribute("aria-describedby")?.split(" ")[1] ?? "")?.textContent ?? null;
+      fireEvent.change(field, { target: { value: "1:2" } });
+      fireEvent.click(go);
+      expect([field.getAttribute("aria-invalid"), error(), document.activeElement === field]).toEqual(["true", "Enter a time like 12:34 or 1:02:03.", true]);
+      expect(audioElement().currentTime).toBe(700);
+      fireEvent.change(field, { target: { value: "1:00:01" } });
+      expect([field.getAttribute("aria-invalid"), field.getAttribute("aria-describedby")?.split(" ")]).toEqual(["false", [expect.any(String)]]);
+      fireEvent.click(go);
+      expect(error()).toBe("That is past the end of this track, which is 1:00:00 long.");
+      expect(audioElement().currentTime).toBe(700);
+      fireEvent.change(field, { target: { value: "0:25:03" } });
+      fireEvent.submit(field.form!);
+      expect([audioElement().currentTime, field.value, field.getAttribute("aria-invalid")]).toEqual([1503, "", "false"]);
+      await waitFor(() => expect(playerText(".player-chapter")).toBe("Chapter 3 of 3: The Storm"));
+    } finally {
+      restore();
+    }
+  });
+
+  test("without a usable timeline the player keeps the track scrubber, takes an exact time and typing a space there does not toggle playback", async () => {
+    const restore = mediaLengths({ [tracks[0]!.url]: 24, [tracks[1]!.url]: 24 });
+    try {
+      openPlayer([{ ...tracks[0]!, audio_timeline: { duration_seconds: 24, chapters: [{ title: "Backwards", start_seconds: 10, end_seconds: 4 }] } }, { ...tracks[1]!, audio_timeline: { duration_seconds: "unknown" } }]);
+      const slider = (await screen.findByRole("slider", { name: "Position in this track" })) as HTMLInputElement;
+      await waitFor(() => expect(slider.disabled).toBe(false));
+      expect([slider.getAttribute("max"), playerText(".player-times"), document.querySelector(".player-chapter"), document.querySelector(".player-chapters"), document.querySelector(".player-overall")]).toEqual(["24", "0:000:24", null, null, null]);
+      const field = screen.getByRole("textbox", { name: "Go to a time in this track" });
+      fireEvent.keyDown(field, { key: " " });
+      expect(audioElement().paused).toBe(true);
+      fireEvent.change(field, { target: { value: "0:12" } });
+      fireEvent.click(screen.getByRole("button", { name: "Go" }));
+      expect(audioElement().currentTime).toBe(12);
+      await waitFor(() => expect(slider.value).toBe("12"));
+    } finally {
+      restore();
+    }
   });
 });
 

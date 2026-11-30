@@ -1,7 +1,8 @@
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import type { ProgressPlace, ReaderPublication, StoredProgress } from "../contract";
 import { useServices } from "../services";
 import { AudioSession, PLAYBACK_RATES, type AudioState } from "./audio";
+import { bookRemaining, chapterName, parseClock, segmentAt, trackChapters, type Chapter, type Segment } from "./chapters";
 import { playKey } from "./keys";
 import { clockTime } from "./progress";
 
@@ -86,52 +87,91 @@ function problemText(state: AudioState): string | null {
   }
 }
 
+type Scrub = { track: number; segment: Segment; value: number };
+
+function heldAt(tracks: ReaderPublication["assets"], state: AudioState, value: number): Scrub {
+  return { track: state.track, segment: segmentAt(trackChapters(tracks[state.track], state.duration), state.position, state.duration), value };
+}
+
 function PlayerControls({ session, publication }: { session: AudioSession; publication: ReaderPublication }) {
   const state = useSyncExternalStore(session.subscribe, session.getState, session.getState);
   const seekId = useId();
   const trackId = useId();
   const speedId = useId();
   const seek = useRef<HTMLInputElement>(null);
-  const [scrub, setScrub] = useState<number | null>(null);
+  const [scrub, setScrub] = useState<Scrub | null>(null);
+  const scrubbing = useRef<Scrub | null>(null);
   const tracks = publication.assets;
   const duration = Number.isFinite(state.duration) ? state.duration : 0;
-  const shown = scrub ?? state.position;
+  const chapters = useMemo(() => trackChapters(tracks[state.track], state.duration), [tracks, state.track, state.duration]);
+  const live = segmentAt(chapters, state.position, state.duration);
+  const held = scrub && scrub.track === state.track ? scrub : null;
+  const segment = held?.segment ?? live;
+  const length = Math.max(segment.end - segment.start, 0);
+  const offset = held?.value ?? Math.min(Math.max(state.position - segment.start, 0), length);
+  const chapter = segment.chapter === null ? undefined : chapters[segment.chapter];
 
   useEffect(() => {
     const element = seek.current;
     if (!element) return;
     const commit = () => {
-      session.seek(Number(element.value));
+      const target = scrubbing.current ?? heldAt(tracks, session.getState(), Number(element.value));
+      scrubbing.current = null;
       setScrub(null);
+      if (target.track !== session.getState().track) return;
+      session.seek(target.segment.start + Number(element.value));
     };
     element.addEventListener("change", commit);
     return () => element.removeEventListener("change", commit);
-  }, [session]);
+  }, [session, tracks]);
+
+  const drag = (value: number) => {
+    const next = scrubbing.current?.track === state.track ? { ...scrubbing.current, value } : heldAt(tracks, state, value);
+    scrubbing.current = next;
+    setScrub(next);
+  };
 
   const problem = problemText(state);
+  const bookLeft = bookRemaining(tracks, state.track, state.position, state.duration);
   return (
     <>
       <p className="player-track">
         Track {state.track + 1} of {tracks.length}: <span className="player-track-name">{tracks[state.track]?.filename}</span>
       </p>
+      {chapter && segment.chapter !== null ? (
+        <p className="player-chapter">
+          {`Chapter ${segment.chapter + 1} of ${chapters.length}`}
+          {chapter.title ? (
+            <>
+              : <span className="player-track-name">{chapter.title}</span>
+            </>
+          ) : null}
+        </p>
+      ) : null}
       <div className="player-seek">
-        <label htmlFor={seekId}>Position in this track</label>
+        <label htmlFor={seekId}>{chapter ? "Position in this chapter" : "Position in this track"}</label>
         <input
           ref={seek}
           id={seekId}
           type="range"
           min={0}
-          max={Math.max(duration, 0)}
+          max={length}
           step={1}
-          value={Math.min(shown, duration)}
+          value={offset}
           disabled={!state.ready}
-          aria-valuetext={`${clockTime(shown)} of ${clockTime(duration)}`}
-          onChange={(event) => setScrub(Number(event.currentTarget.value))}
+          aria-valuetext={chapter ? `${clockTime(offset)} of ${clockTime(length)}, ${clockTime(length - offset)} left in this chapter` : `${clockTime(offset)} of ${clockTime(length)}`}
+          onChange={(event) => drag(Number(event.currentTarget.value))}
         />
         <p className="player-times">
-          <span>{clockTime(shown)}</span>
-          <span>{state.ready ? clockTime(duration) : "—"}</span>
+          <span>{clockTime(offset)}</span>
+          {chapter ? <span>{`${clockTime(length - offset)} left`}</span> : <span>{state.ready ? clockTime(duration) : "—"}</span>}
         </p>
+        {chapter || bookLeft !== null ? (
+          <p className="player-overall">
+            {chapter ? <span>{`${clockTime(state.position)} of ${state.ready ? clockTime(duration) : "—"} in this track`}</span> : null}
+            {bookLeft !== null ? <span>{`${clockTime(bookLeft)} left in the book`}</span> : null}
+          </p>
+        ) : null}
       </div>
       <div className="player-buttons">
         <button type="button" className="button" disabled={!state.ready} onClick={() => session.skipBack()}>
@@ -174,6 +214,10 @@ function PlayerControls({ session, publication }: { session: AudioSession; publi
           </select>
         </label>
       </div>
+      <GoToTime session={session} ready={state.ready} duration={duration} />
+      {chapters.length > 0 ? (
+        <ChapterList chapters={chapters} current={live.chapter} heading={tracks.length > 1 ? "Chapters in this track" : "Chapters"} ready={state.ready} onChoose={(start) => session.seek(start)} />
+      ) : null}
       <p className="player-state">{stateLabel(state)}</p>
       {problem ? (
         <p className="form-error reader-error" role="alert">
@@ -181,5 +225,82 @@ function PlayerControls({ session, publication }: { session: AudioSession; publi
         </p>
       ) : null}
     </>
+  );
+}
+
+function GoToTime({ session, ready, duration }: { session: AudioSession; ready: boolean; duration: number }) {
+  const inputId = useId();
+  const hintId = useId();
+  const errorId = useId();
+  const field = useRef<HTMLInputElement>(null);
+  const [text, setText] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const seconds = parseClock(text);
+    if (seconds === null || seconds > duration) {
+      setError(seconds === null ? "Enter a time like 12:34 or 1:02:03." : `That is past the end of this track, which is ${clockTime(duration)} long.`);
+      field.current?.focus();
+      return;
+    }
+    setError(null);
+    setText("");
+    session.seek(seconds);
+  };
+
+  return (
+    <form className="player-goto" noValidate onSubmit={submit}>
+      <label htmlFor={inputId}>Go to a time in this track</label>
+      <p id={hintId} className="field-hint">
+        Minutes and seconds (M:SS) or hours, minutes and seconds (H:MM:SS).
+      </p>
+      <div className="player-goto-row">
+        <input
+          ref={field}
+          id={inputId}
+          type="text"
+          autoComplete="off"
+          spellCheck={false}
+          placeholder="0:00"
+          value={text}
+          disabled={!ready}
+          aria-invalid={error !== null}
+          aria-describedby={error === null ? hintId : `${hintId} ${errorId}`}
+          onChange={(event) => {
+            setText(event.currentTarget.value);
+            setError(null);
+          }}
+        />
+        <button type="submit" className="button" disabled={!ready}>
+          Go
+        </button>
+      </div>
+      <p id={errorId} className="field-error" aria-live="polite">
+        {error}
+      </p>
+    </form>
+  );
+}
+
+function ChapterList({ chapters, current, heading, ready, onChoose }: { chapters: Chapter[]; current: number | null; heading: string; ready: boolean; onChoose: (start: number) => void }) {
+  return (
+    <details className="player-chapters">
+      <summary>{`${heading} (${chapters.length})`}</summary>
+      <ol className="player-chapter-list">
+        {chapters.map((chapter, index) => {
+          const name = chapterName(chapter, index);
+          const length = clockTime(chapter.end - chapter.start);
+          return (
+            <li key={`${index}-${chapter.start}`}>
+              <button type="button" className="player-chapter-choice" disabled={!ready} aria-label={`${name}, ${length}`} aria-current={index === current ? "true" : undefined} onClick={() => onChoose(chapter.start)}>
+                <span className="player-chapter-name">{name}</span>
+                <span className="player-chapter-length">{length}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+    </details>
   );
 }

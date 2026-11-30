@@ -559,6 +559,11 @@ export const readAlongSummarySchema = z.object({
 });
 export type ReadAlongSummary = z.infer<typeof readAlongSummarySchema>;
 
+const audioTimelineSchema = z.object({
+  duration_seconds: z.number().nonnegative().nullable(),
+  chapters: z.array(z.object({ title: z.string().nullable(), start_seconds: z.number().nonnegative(), end_seconds: z.number().nonnegative() })),
+});
+
 export const readerAssetSchema = z.object({
   id: assetIdentifier,
   filename: z.string(),
@@ -570,6 +575,7 @@ export const readerAssetSchema = z.object({
   page_count: z.number().int().positive().optional(),
   reading_order_url: sitePath.optional(),
   read_along: readAlongSummarySchema.optional(),
+  audio_timeline: audioTimelineSchema.optional().catch(undefined),
 });
 export type ReaderAsset = z.infer<typeof readerAssetSchema>;
 

@@ -5,6 +5,7 @@ import { ApiError } from "../src/api/errors";
 import type { ProgressRequest, StoredProgress } from "../src/contract";
 import { readerEnvelopeSchema } from "../src/contract";
 import { AudioSession } from "../src/reader/audio";
+import { bookRemaining, chapterAt, parseClock, segmentAt, trackChapters } from "../src/reader/chapters";
 import { loadEngine, type ReaderEngine } from "../src/reader/engine";
 import { EpubSession } from "../src/reader/epub";
 import { NarrationSession } from "../src/reader/narration";
@@ -333,6 +334,54 @@ describe("the audiobook player rules", () => {
     player.setRate(1.5);
     expect(recorded).toHaveLength(4);
     player.destroy();
+  });
+});
+
+describe("audiobook chapters and times", () => {
+  const timed = (duration_seconds: number | null, chapters: { title: string | null; start_seconds: number; end_seconds: number }[] = []) => ({ duration_seconds, chapters });
+
+  test("a typed time is minutes and seconds or hours, minutes and seconds, and nothing looser", () => {
+    expect(["0:00", "7:05", "75:00", "1:02:03", " 10:00:59 ", "0:25:03"].map(parseClock)).toEqual([0, 425, 4500, 3723, 36059, 1503]);
+    expect(["", "12", "1:2", "1:60", "1:02:60", "-1:00", "1.5:00", "1:00:00:00", "a:bc", "1:02:3"].map(parseClock)).toEqual(Array(10).fill(null));
+  });
+
+  test("a track's chapters keep only usable ranges, in start order, ending at the track's real length", () => {
+    const asset = { ...audioTracks[0]!, audio_timeline: timed(100, [{ title: "  Late ", start_seconds: 60, end_seconds: 140 }, { title: "", start_seconds: 0, end_seconds: 30 }, { title: "Empty", start_seconds: 30, end_seconds: 30 }, { title: "Past the end", start_seconds: 95, end_seconds: 120 }]) };
+    expect(trackChapters(asset, 90)).toEqual([{ title: null, start: 0, end: 30 }, { title: "Late", start: 60, end: 90 }]);
+    expect(trackChapters(asset, Number.NaN)).toEqual([{ title: null, start: 0, end: 30 }, { title: "Late", start: 60, end: 140 }, { title: "Past the end", start: 95, end: 120 }]);
+    expect(trackChapters(audioTracks[0], 24)).toEqual([]);
+    expect(trackChapters(undefined, 24)).toEqual([]);
+  });
+
+  test("the current chapter is the last one started, so a seek to a chapter's start lands in that chapter and a gap stays in the one before", () => {
+    const chapters = [{ title: "A", start: 5, end: 60 }, { title: "B", start: 60, end: 100 }, { title: "C", start: 120, end: 200 }];
+    expect([0, 5, 59.98, 59.995, 60, 110, 500].map((position) => chapterAt(chapters, position))).toEqual([0, 0, 0, 1, 1, 1, 2]);
+    expect(chapterAt([], 10)).toBeNull();
+    expect(segmentAt(chapters, 110, 300)).toEqual({ start: 60, end: 100, chapter: 1 });
+    expect(segmentAt([], 10, 24)).toEqual({ start: 0, end: 24, chapter: null });
+    expect(segmentAt([], 10, Number.NaN)).toEqual({ start: 0, end: 0, chapter: null });
+  });
+
+  test("time left in the book is known only when every remaining track's length is", () => {
+    const book = [
+      { ...audioTracks[0]!, audio_timeline: timed(null) },
+      { ...audioTracks[1]!, audio_timeline: timed(600) },
+      { ...audioTracks[1]!, id: "c".repeat(64), audio_timeline: timed(30.5) },
+    ];
+    expect(bookRemaining(book, 0, 100, 400)).toBe(930.5);
+    expect(bookRemaining(book, 0, 100, Number.NaN)).toBeNull();
+    expect(bookRemaining(book, 1, 650, Number.NaN)).toBe(30.5);
+    expect(bookRemaining(book, 2, 10, 30.5)).toBe(20.5);
+    expect(bookRemaining([book[0]!, audioTracks[1]!], 0, 0, 400)).toBeNull();
+  });
+
+  test("an asset's timeline is optional, and one the client cannot read is dropped instead of failing the reader", () => {
+    const publication = (audio_timeline: unknown) => ({ id: "8", title: "T", author: null, book_type: "audiobook", content_kind: "book", reading_status: "unread", assets: [{ ...audioTracks[0], audio_timeline }], other_formats: [], progress: null });
+    const parsed = (audio_timeline: unknown) => readerEnvelopeSchema.parse({ account: ACCOUNT, publication: publication(audio_timeline) }).publication.assets[0]?.audio_timeline;
+    const valid = timed(24, [{ title: null, start_seconds: 0, end_seconds: 24 }]);
+    expect(parsed(valid)).toEqual(valid);
+    expect(parsed(undefined)).toBeUndefined();
+    for (const broken of [null, timed(-1), { duration_seconds: 24 }, timed(24, [{ title: 3, start_seconds: 0, end_seconds: 4 } as never]), timed(24, [{ title: null, start_seconds: "0", end_seconds: 4 } as never])]) expect(parsed(broken)).toBeUndefined();
   });
 });
 

@@ -1359,8 +1359,91 @@ thead th {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
+.player-overall {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 16px;
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
 .player-play {
   min-width: 8rem;
+}
+.player-goto {
+  display: grid;
+  gap: 6px;
+}
+.player-goto-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.player-goto input {
+  flex: 0 1 10rem;
+  min-width: 0;
+  min-height: var(--reader-target);
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+.player-goto input[aria-invalid="true"] {
+  border-color: var(--danger);
+  border-width: 2px;
+}
+.player-goto .field-error:empty {
+  display: none;
+}
+.player-chapters > summary {
+  min-block-size: var(--reader-target);
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  font-weight: 550;
+}
+.player-chapter-list {
+  display: grid;
+  gap: 4px;
+  max-block-size: 22rem;
+  overflow-y: auto;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.player-chapter-choice {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  inline-size: 100%;
+  min-block-size: var(--reader-target);
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.player-chapter-choice[aria-current="true"] {
+  border-color: var(--accent);
+  border-inline-start-width: 4px;
+  font-weight: 600;
+}
+.player-chapter-choice:disabled {
+  cursor: default;
+}
+.player-chapter-name {
+  overflow-wrap: anywhere;
+}
+.player-chapter-length {
+  flex: none;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 .player-state {
   color: var(--muted);
