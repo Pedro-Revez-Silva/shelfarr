@@ -56,9 +56,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation.NamedNavArgument
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -347,7 +351,26 @@ private fun MainShell(container: AppContainer, session: Session, requestedScreen
         if (publication.bookType == BookType.EBOOK) {
             context.startActivity(ReaderActivity.intent(context, publication.id))
         } else {
-            navController.navigate("player/${Uri.encode(publication.id)}")
+            val route = "player/${Uri.encode(publication.id)}"
+            navController.navigate(route)
+            if (explicit) {
+                val entry = navController.getBackStackEntry(route)
+                val factory = viewModelFactory { initializer { PlayerViewModel(container, publication.id, playOnOpen = true) } }
+                ViewModelProvider.create(entry, factory)[PlayerViewModel::class]
+            }
+        }
+    }
+
+    fun continueFromHome(publication: Publication) {
+        val current = container.playback.snapshot.value
+        if (publication.bookType == BookType.AUDIOBOOK && current.publication?.id == publication.id) {
+            if (current.ended || container.playback.isListening) {
+                start(publication, explicit = false)
+            } else {
+                container.playback.togglePlay()
+            }
+        } else {
+            start(publication)
         }
     }
 
@@ -367,7 +390,12 @@ private fun MainShell(container: AppContainer, session: Session, requestedScreen
     val find: FindViewModel = viewModel { FindViewModel(container) }
     FindNavigation(find, navController, openBrowser = { context.openInBrowser(it) })
 
-    MainShellLayout(navController, miniPlayer, badges = if (update.hasUpdate) setOf(SETTINGS) else emptySet()) {
+    val launch: ShellLaunch = viewModel { ShellLaunch() }
+    val hadPlaybackAtEntry = remember { container.playback.snapshot.value.isLoaded }
+    MainShellLayout(
+        navController, miniPlayer, badges = if (update.hasUpdate) setOf(SETTINGS) else emptySet(),
+        returnToHomeFromRestoredPlayer = { launch.consumeInitialNavigation() && !hadPlaybackAtEntry },
+    ) {
         screen(HOME) {
             val viewModel: HomeViewModel = viewModel { HomeViewModel(container) }
             val state by viewModel.state.collectAsStateWithLifecycle()
@@ -375,7 +403,7 @@ private fun MainShell(container: AppContainer, session: Session, requestedScreen
                 viewModel.refresh()
                 onPauseOrDispose {}
             }
-            HomeScreen(state, session.server.host, ::open, { start(it) }, viewModel::retry, onDownloads = { navController.navigate(DOWNLOADS) })
+            HomeScreen(state, session.server.host, ::open, ::continueFromHome, viewModel::retry, onDownloads = { navController.navigate(DOWNLOADS) })
         }
         screen(LIBRARY) {
             val viewModel: LibraryViewModel = viewModel { LibraryViewModel(container) }
@@ -412,8 +440,7 @@ private fun MainShell(container: AppContainer, session: Session, requestedScreen
             val updateActions = rememberUpdateActions(container.updater, container::setAutoDownloadUpdates)
             val autoDownloadUpdates by container.autoDownloadUpdates.collectAsStateWithLifecycle()
             LifecycleResumeEffect(container.updater) {
-                // Android may have dropped an installation without saying so.
-                container.updater.reconcileInstalling()
+                container.updater.onForeground()
                 onPauseOrDispose {}
             }
             SettingsScreen(
@@ -539,6 +566,12 @@ private data class ShellBars(val systemBottom: Dp = 0.dp, val miniPlayer: Dp = 0
 
 private val LocalShellBars = compositionLocalOf { ShellBars() }
 
+internal class ShellLaunch : ViewModel() {
+    private var initialNavigation = true
+
+    fun consumeInitialNavigation(): Boolean = initialNavigation.also { initialNavigation = false }
+}
+
 /**
  * The signed-in shell: tab bar, mini player and the destination graph. Kept apart
  * from [MainShell] so tests can drive real navigation without account fixtures.
@@ -548,8 +581,15 @@ internal fun MainShellLayout(
     navController: NavHostController,
     miniPlayer: (@Composable () -> Unit)?,
     badges: Set<String> = emptySet(),
+    returnToHomeFromRestoredPlayer: () -> Boolean = { false },
     builder: NavGraphBuilder.() -> Unit,
 ) {
+    LaunchedEffect(navController) {
+        val initial = navController.currentBackStackEntryFlow.first()
+        if (returnToHomeFromRestoredPlayer() && initial.destination.route == PLAYER && navController.currentBackStackEntry == initial) {
+            navController.popBackStack(HOME, inclusive = false)
+        }
+    }
     val backStack by navController.currentBackStackEntryAsState()
     val route = backStack?.destination?.route
     val density = LocalDensity.current

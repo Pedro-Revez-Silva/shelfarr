@@ -233,16 +233,13 @@ class PlaybackController(
         return matches
     }
 
-    /**
-     * Queues a publication and starts it a little before [start] (see [ListeningCheckpoints]),
-     * or at the beginning. The saved place itself is left as it was.
-     */
     suspend fun load(
         publication: Publication,
         server: ServerAddress,
         sync: ProgressSync,
         start: SavedPosition?,
         localFiles: Map<String, File>? = null,
+        playOnLoad: Boolean = false,
     ) {
         val tracks = publication.audioAssets
         // Downloaded files are used only when every track is on the device.
@@ -254,6 +251,7 @@ class PlaybackController(
         val target = (sink as? AudiobookSink)?.takeIf { it.sync === sync } ?: AudiobookSink(sync)
         // Switching books: the one being left gets its last place first.
         if (sink != null && sink !== target) checkpoint(flush = true)
+        if (!playOnLoad) player.pause()
         this.sink = target
         chapters.clear()
         val index = tracks.indexOfFirst { it.id == start?.assetId }.coerceAtLeast(0)
@@ -266,7 +264,7 @@ class PlaybackController(
         }
         player.setMediaItems(items, index, positionMs)
         player.prepare()
-        player.play()
+        if (playOnLoad) player.play()
     }
 
     /**

@@ -200,6 +200,14 @@ fun ContinueCard(publication: Publication, onClick: () -> Unit, modifier: Modifi
                     )
                 }
             }
+            if (publication.bookType == BookType.AUDIOBOOK) {
+                Icon(
+                    ShelfarrIcons.Play,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(start = 12.dp).size(28.dp),
+                )
+            }
         }
     }
 }

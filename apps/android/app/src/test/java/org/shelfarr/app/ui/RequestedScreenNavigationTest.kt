@@ -4,10 +4,16 @@ import android.app.Application
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import androidx.navigation.NavType
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -67,6 +73,45 @@ class RequestedScreenNavigationTest {
             compose.runOnIdle { assertNull(requested.value) }
             compose.onNodeWithText("Back").performClick()
             compose.onNodeWithText("Home destination").assertExists()
+        }
+    }
+
+    @Test
+    fun `a restored player with no active queue returns to the Home shelves`() {
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent { RestorablePlayer(remember { ShellLaunch() }::consumeInitialNavigation) }
+        compose.onNodeWithText("Continue listening").performClick()
+        compose.onNodeWithText("Player destination").assertExists()
+
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithText("Continue listening").assertExists()
+        compose.onNodeWithText("Player destination").assertDoesNotExist()
+    }
+
+    @Test
+    fun `recreating the activity leaves the player open while the book is loading`() {
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            val launch: ShellLaunch = viewModel { ShellLaunch() }
+            RestorablePlayer(launch::consumeInitialNavigation)
+        }
+        compose.onNodeWithText("Continue listening").performClick()
+        compose.onNodeWithText("Player destination").assertExists()
+
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithText("Player destination").assertExists()
+    }
+
+    @Composable
+    private fun RestorablePlayer(firstNavigation: () -> Boolean) {
+        ShelfarrTheme {
+            val navController = rememberNavController()
+            MainShellLayout(navController, miniPlayer = null, returnToHomeFromRestoredPlayer = firstNavigation) {
+                screen(HOME) {
+                    Button(onClick = { navController.navigate("player/1") }) { Text("Continue listening") }
+                }
+                screen(PLAYER, listOf(navArgument("id") { type = NavType.StringType })) { Text("Player destination") }
+            }
         }
     }
 }

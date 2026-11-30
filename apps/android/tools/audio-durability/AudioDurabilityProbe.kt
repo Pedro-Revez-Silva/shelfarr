@@ -164,7 +164,7 @@ class AudioDurabilityProbe {
 
         // The app in front, as a listener with Shelfarr open; the kill comes while it is visible.
         ActivityScenario.launch(MainActivity::class.java)
-        instrumentation.runOnMainSync { PlayerViewModel(container, BOOK_ID) }
+        instrumentation.runOnMainSync { PlayerViewModel(container, BOOK_ID, playOnOpen = true) }
         val samples = Sampler("play", progressFile)
         val started = samples.awaitPlaying(START_DEADLINE_MS)
         log("playing", started.json())
@@ -258,7 +258,7 @@ class AudioDurabilityProbe {
 
         // Reopen the book: one rewind, and the replay is not saved.
         val reopenWall = System.currentTimeMillis()
-        instrumentation.runOnMainSync { PlayerViewModel(container, BOOK_ID) }
+        instrumentation.runOnMainSync { PlayerViewModel(container, BOOK_ID, playOnOpen = true) }
         val samples = Sampler("reopen", progressFile)
         val first = samples.awaitTrack(10_000)
         log("first-position", first.json())

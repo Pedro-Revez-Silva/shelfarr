@@ -20,6 +20,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -237,15 +238,36 @@ class PlaybackControllerTest {
         if (ms > 0) looper.idleFor(Duration.ofMillis(ms)) else looper.idle()
     }
 
-    private fun open(start: SavedPosition?, version: Int = 0, observedAt: Long? = null) = runBlocking {
+    private fun open(start: SavedPosition?, version: Int = 0, observedAt: Long? = null, playOnLoad: Boolean = true) = runBlocking {
         sync.begin(start, version, observedAt, book.playableAssets.map { it.id })
-        controller.load(book, address, sync, start)
+        controller.load(book, address, sync, start, playOnLoad = playOnLoad)
         idle()
     }
 
     private fun saved(): SavedPosition? = store.memory.records["p"]?.position
 
     private fun seconds(position: SavedPosition?) = position?.positionSeconds ?: -1.0
+
+    @Test
+    fun `restoring a saved book is silent until the listener presses play`() {
+        open(null)
+        idle(2_000)
+        val savedPlace = SavedPosition("t1", positionSeconds = 40.0)
+        open(savedPlace, playOnLoad = false)
+        val restored = controller.snapshot.value
+        val writes = store.writes.size
+        idle(12_000)
+        assertFalse(controller.isListening)
+        assertFalse(controller.snapshot.value.isPlaying)
+        assertEquals(1, restored.trackIndex)
+        assertEquals(restored.positionMs, player.positionMs)
+        assertEquals(writes, store.writes.size)
+
+        controller.togglePlay()
+        idle(7_000)
+        assertTrue(controller.snapshot.value.isPlaying)
+        assertTrue(player.positionMs > 40_000L)
+    }
 
     @Test
     fun `local checkpoints while playing are never more than five seconds apart or behind`() {
@@ -277,7 +299,7 @@ class PlaybackControllerTest {
         )
         runBlocking {
             sync.begin(null, 0, null, timed.playableAssets.map { it.id })
-            controller.load(timed, address, sync, null)
+            controller.load(timed, address, sync, null, playOnLoad = true)
         }
         idle()
         val embedded = listOf(org.shelfarr.app.core.AudioChapter("Embedded", 0), org.shelfarr.app.core.AudioChapter("Later", 100_000))

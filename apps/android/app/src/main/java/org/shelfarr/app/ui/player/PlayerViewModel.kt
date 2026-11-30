@@ -23,7 +23,11 @@ sealed interface PlayerState {
     data object NoAudio : PlayerState
 }
 
-class PlayerViewModel(private val container: AppContainer, private val publicationId: String) : ViewModel() {
+class PlayerViewModel(
+    private val container: AppContainer,
+    private val publicationId: String,
+    private val playOnOpen: Boolean = false,
+) : ViewModel() {
     private val account = container.currentAccount()
     private val sync: ProgressSync? = account?.progress?.sync(publicationId)
 
@@ -67,12 +71,12 @@ class PlayerViewModel(private val container: AppContainer, private val publicati
                 if (offline && localFiles == null) throw ApiException.Offline()
                 val offlineNotice = if (offline) "Playing the download on this device. Your place will sync when you're back online." else null
                 when (val decision = ResumeDecision.decide(publication, publication.progress, sync?.snapshot(), offline = offline)) {
-                    ResumeDecision.Beginning -> play(publication, null, 0, offlineNotice)
+                    ResumeDecision.Beginning -> openAudio(publication, null, 0, offlineNotice)
                     is ResumeDecision.Continue ->
-                        play(publication, decision.position, decision.baseVersion, offlineNotice, decision.observedAtEpochMs)
+                        openAudio(publication, decision.position, decision.baseVersion, offlineNotice, decision.observedAtEpochMs)
                     is ResumeDecision.Choose ->
                         mutableState.value = PlayerState.ChooseResume(publication, decision.local, decision.server)
-                    is ResumeDecision.EditionChanged -> play(
+                    is ResumeDecision.EditionChanged -> openAudio(
                         publication,
                         null,
                         decision.staleVersion,
@@ -92,11 +96,11 @@ class PlayerViewModel(private val container: AppContainer, private val publicati
         viewModelScope.launch {
             val position = if (keepLocal) choice.local else SavedPosition.from(choice.server)
             sync?.chooseAtOpen(position, choice.server, keepLocal)
-            play(choice.publication, position, choice.server.version)
+            openAudio(choice.publication, position, choice.server.version)
         }
     }
 
-    private suspend fun play(
+    private suspend fun openAudio(
         publication: Publication,
         start: SavedPosition?,
         baseVersion: Int,
@@ -106,7 +110,7 @@ class PlayerViewModel(private val container: AppContainer, private val publicati
         val session = account?.session ?: return
         val target = sync ?: return
         target.begin(start, baseVersion, observedAtEpochMs, publication.playableAssets.map { it.id })
-        container.playback.load(publication, session.server, target, start, localFiles)
+        container.playback.load(publication, session.server, target, start, localFiles, playOnLoad = playOnOpen)
         mutableState.value = PlayerState.Active(notice)
     }
 

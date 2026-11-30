@@ -57,11 +57,6 @@ interface UpdateActions {
     }
 }
 
-/**
- * The app's own updates, at the foot of Settings. Quiet when there is nothing to do;
- * nothing here starts an installation unless the person asks, and downloads start on
- * their own only when [autoDownload] is on.
- */
 @Composable
 internal fun UpdateSection(state: UpdateState, nowMs: Long, actions: UpdateActions, autoDownload: Boolean = false) {
     var askToPause by remember { mutableStateOf(false) }

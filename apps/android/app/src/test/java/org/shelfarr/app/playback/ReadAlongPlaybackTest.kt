@@ -243,7 +243,7 @@ class ReadAlongPlaybackTest {
         )
         runBlocking {
             audiobook.begin(null, 0, null, listOf("lh-1", "lh-2"))
-            controller.load(book, address, audiobook, null)
+            controller.load(book, address, audiobook, null, playOnLoad = true)
         }
         idle(7_250)
         load(queue(overlay()), NarrationStart(0, 0, resume = false))
@@ -276,7 +276,7 @@ class ReadAlongPlaybackTest {
         )
         runBlocking {
             audiobook.begin(null, 0, null, listOf("lh-1", "lh-2"))
-            controller.load(book, address, audiobook, null)
+            controller.load(book, address, audiobook, null, playOnLoad = true)
         }
         idle(3_000)
         controller.togglePlay()

@@ -545,7 +545,7 @@ class AppUpdaterTest {
     }
 
     @Test
-    fun `checks on its own at most every few hours, and retries a failure sooner`() {
+    fun `checks on its own after half an hour, and retries a failure sooner`() {
         val updater = updater()
         publish(versionCode = 2)
         updater.onForeground()
@@ -554,14 +554,14 @@ class AppUpdaterTest {
         Thread.sleep(200)
         assertEquals(1, origin.requestCount)
 
-        now += AppUpdater.AUTO_CHECK_INTERVAL_MS
+        now += 30 * 60_000
         origin.enqueue(MockResponse.Builder().code(503).build())
         updater.onForeground()
         waitUntil { origin.requestCount == 2 }
         Thread.sleep(200)
         assertNull("An automatic check fails quietly", (updater.state.value as UpdateState.Idle).problem)
 
-        now += AppUpdater.RETRY_INTERVAL_MS - 1
+        now += 5 * 60_000 - 1
         updater.onForeground()
         Thread.sleep(200)
         assertEquals(2, origin.requestCount)
@@ -569,6 +569,21 @@ class AppUpdaterTest {
         publish(versionCode = 3)
         updater.onForeground()
         updater.await { it is UpdateState.Available }
+    }
+
+    @Test
+    fun `opening a new process finds an update after a check three hours earlier`() {
+        val first = updater()
+        publish(versionCode = 2)
+        first.onForeground()
+        first.await { it is UpdateState.Idle && it.lastCheckedAtMs == now }
+
+        now += 3 * 60 * 60_000
+        val reopened = updater()
+        publish(versionCode = 3)
+        reopened.onForeground()
+        val next = reopened.await { it is UpdateState.Available }
+        assertEquals(3, next.release?.versionCode)
     }
 
     @Test

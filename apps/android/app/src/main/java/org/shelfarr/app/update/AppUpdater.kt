@@ -804,8 +804,8 @@ class AppUpdater(
         private const val KIND_BUILT_IN = "built_in"
         private const val KIND_SERVER = "server"
         private const val KIND_NONE = "none"
-        const val AUTO_CHECK_INTERVAL_MS = 6L * 60 * 60 * 1_000
-        const val RETRY_INTERVAL_MS = 30L * 60 * 1_000
+        const val AUTO_CHECK_INTERVAL_MS = 30L * 60 * 1_000
+        const val RETRY_INTERVAL_MS = 5L * 60 * 1_000
         private const val SPACE_MARGIN_BYTES = 32L * 1024 * 1024
     }
 }

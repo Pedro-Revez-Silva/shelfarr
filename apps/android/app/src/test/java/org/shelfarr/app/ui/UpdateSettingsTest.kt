@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -94,6 +95,35 @@ class UpdateSettingsTest {
         render(UpdateState.Idle(lastCheckedAtMs = System.currentTimeMillis()), actions)
         compose.onNodeWithText("Check for updates").performScrollTo().performClick()
         assertEquals(1, actions.checks)
+    }
+
+    @Test
+    fun `the Updates section stays in place through a check and download`() {
+        var update by mutableStateOf<UpdateState>(UpdateState.Idle())
+        val actions = object : UpdateActions {
+            override fun check() {
+                update = UpdateState.Idle(checking = true)
+            }
+        }
+        compose.setContent {
+            ShelfarrTheme(AppearanceMode.LIGHT) {
+                SettingsScreen(session, AppearanceMode.SYSTEM, "0.1.1-debug", false, {}, {},
+                    update = update, updateActions = actions)
+            }
+        }
+        val heading = compose.onNodeWithText("Updates")
+        val top = heading.fetchSemanticsNode().boundsInRoot.top
+        compose.onNodeWithText("Check for updates").performClick()
+        compose.onNodeWithText("Checking for updates…").assertExists()
+        assertEquals(top, heading.fetchSemanticsNode().boundsInRoot.top)
+
+        compose.runOnIdle { update = UpdateState.Downloading(release, 12_000) }
+        compose.onNodeWithText("Downloading update").assertExists()
+        assertEquals(top, heading.fetchSemanticsNode().boundsInRoot.top)
+
+        compose.runOnIdle { update = UpdateState.Ready(release) }
+        compose.onNodeWithText("Install update").assertExists()
+        assertEquals(top, heading.fetchSemanticsNode().boundsInRoot.top)
     }
 
     @Test
