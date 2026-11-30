@@ -114,7 +114,7 @@ describe("the Go audiobook chapters", () => {
       fireEvent.click(screen.getByText("Chapters in this track (3)"));
       fireEvent.click(await screen.findByRole("button", { name: "The Storm, 35:00" }));
       expect(audioElement().currentTime).toBe(1500);
-      await waitFor(() => expect(playerText(".player-chapter")).toBe("Chapter 3 of 3: The Storm"));
+      await waitFor(() => expect(playerText(".player-chapter")).toBe("The Storm"));
       expect(screen.getByRole("button", { name: "The Storm, 35:00" }).getAttribute("aria-current")).toBe("true");
       await waitFor(() => expect(server.called("PUT", /progress$/).length).toBeGreaterThan(0));
       expect(server.called("PUT", /progress$/).at(-1)?.body).toMatchObject({ asset_id: tracks[0]!.id, position_seconds: 1500 });
@@ -132,11 +132,11 @@ describe("the Go audiobook chapters", () => {
       fireEvent.input(slider, { target: { value: "300" } });
       audioElement().currentTime = 605;
       fireEvent(audioElement(), new Event("timeupdate"));
-      expect(playerText(".player-chapter")).toBe("Chapter 1 of 3: Opening");
+      expect(playerText(".player-chapter")).toBe("Opening");
       expect([slider.getAttribute("max"), slider.value]).toEqual(["600", "300"]);
       fireEvent.change(slider, { target: { value: "300" } });
       expect(audioElement().currentTime).toBe(300);
-      await waitFor(() => expect(playerText(".player-chapter")).toBe("Chapter 1 of 3: Opening"));
+      await waitFor(() => expect(playerText(".player-chapter")).toBe("Opening"));
     } finally {
       restore();
     }

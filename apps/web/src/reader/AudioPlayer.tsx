@@ -142,12 +142,7 @@ function PlayerControls({ session, publication }: { session: AudioSession; publi
       </p>
       {chapter && segment.chapter !== null ? (
         <p className="player-chapter">
-          {`Chapter ${segment.chapter + 1} of ${chapters.length}`}
-          {chapter.title ? (
-            <>
-              : <span className="player-track-name">{chapter.title}</span>
-            </>
-          ) : null}
+          {chapter.title ?? `Chapter ${segment.chapter + 1} of ${chapters.length}`}
         </p>
       ) : null}
       <div className="player-seek">
