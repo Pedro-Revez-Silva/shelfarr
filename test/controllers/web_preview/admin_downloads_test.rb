@@ -451,12 +451,22 @@ class WebPreview::AdminDownloadsTest < ActionDispatch::IntegrationTest
     assert_empty labels
   end
 
-  test "the classic download screens and their writes keep working" do
+  test "classic download screens hand off to Server while their old forms still work" do
     sign_in_as(@admin)
     get admin_download_clients_url
-    assert_response :success
+    assert_redirected_to web_preview_server_category_path(category: "downloads", anchor: "download_clients")
+    get edit_admin_download_client_path(@qbit)
+    assert_redirected_to web_preview_server_category_path(category: "downloads", anchor: "download-client-#{@qbit.id}-edit")
     get admin_download_routing_rules_url
-    assert_response :success
+    assert_redirected_to web_preview_server_category_path(category: "downloads", anchor: "routing_rules")
+
+    with_preview_users(@member) do
+      get admin_download_clients_url
+      assert_response :success
+      get admin_download_routing_rules_url
+      assert_response :success
+    end
+
     post move_down_admin_download_client_url(@qbit)
     assert_equal [ 1, 0 ], [ @qbit.reload.priority, @second.reload.priority ]
     get web_preview_server_category_path(category: "downloads")
@@ -602,5 +612,4 @@ class WebPreview::AdminDownloadsTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_equal 2_147_483_648, @qbit.reload.torrent_verification_wait_time
   end
-
 end

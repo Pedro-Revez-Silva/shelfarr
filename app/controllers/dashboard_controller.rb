@@ -1,5 +1,7 @@
 class DashboardController < ApplicationController
   def index
+    return if open_web_app { web_preview_library_path }
+
     @pending_requests = Current.user.admin? ? Request.active.count : Request.for_user(Current.user).active.count
     @completed_requests = Current.user.admin? ? Request.completed.count : Request.for_user(Current.user).completed.count
     @active_downloads = Download.active.count

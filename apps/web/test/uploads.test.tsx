@@ -520,7 +520,8 @@ describe("Server ▸ Library and files", () => {
     const user = userEvent.setup();
     const card = (await screen.findByRole("region", { name: "Uploads" })) as HTMLElement;
     expect(card.id).toBe("uploads");
-    expect(screen.getByRole("navigation", { name: "Library and files cards" }).querySelector('a[href="#uploads"]')).toBeTruthy();
+    await userEvent.click(screen.getByText("On this page"));
+    expect(screen.getByRole("navigation", { name: "Library and files sections" }).querySelector('a[href="#uploads"]')).toBeTruthy();
     expect(within(card).getByRole("link", { name: "Add a book" }).getAttribute("href")).toBe("/sub/preview/library/uploads");
     expect(await within(card).findByRole("heading", { name: "unrecognized.m4b", level: 5 })).toBeTruthy();
     expect(within(card).getByRole("button", { name: "Retry unrecognized.m4b" })).toBeTruthy();

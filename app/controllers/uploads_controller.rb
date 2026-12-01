@@ -7,6 +7,8 @@ class UploadsController < ApplicationController
   rescue_from ActiveRecord::RecordNotFound, with: :record_not_found
 
   def index
+    return if open_web_app { web_preview_uploads_path }
+
     @uploads = policy_scope(Upload)
   end
 
@@ -14,6 +16,7 @@ class UploadsController < ApplicationController
   end
 
   def new
+    return if open_web_app { web_preview_uploads_path(request: @request&.id) }
     @upload = Upload.new(request: @request)
   end
 

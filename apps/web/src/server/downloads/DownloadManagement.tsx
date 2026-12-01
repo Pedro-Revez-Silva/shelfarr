@@ -1,5 +1,6 @@
 import type { UseQueryResult } from "@tanstack/react-query";
 import { useQueryClient } from "@tanstack/react-query";
+import { useLocation } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useServices } from "../../services";
 import { useServerKeys } from "../queries";
@@ -160,11 +161,25 @@ export function CardBody<T>({ query, label, denied = "Only administrators can ma
   return <Loading label={label} />;
 }
 
+function useBookmarkedEditor(target: string, ready = true) {
+  const hash = useLocation({ select: (location) => location.hash });
+  const handled = useRef(false);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (hash !== target) handled.current = false;
+    else if (ready && !handled.current) {
+      handled.current = true;
+      setOpen(true);
+    }
+  }, [hash, target, ready]);
+  return [open, setOpen] as const;
+}
+
 function ClientsCard({ query, onDirtyChange }: { query: UseQueryResult<Downloads>; onDirtyChange: DirtyReporter }) {
   const scope = useScope();
   const headingId = `${scope}-heading`;
   const { said, say } = useSay();
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useBookmarkedEditor("new-download-client");
   const addButton = useRef<HTMLButtonElement>(null);
   const denied = query.isError && failureKind(query.error) === "not_found";
   const health = denied ? undefined : query.data?.health;
@@ -221,7 +236,8 @@ function typeLabel(downloads: Downloads, value: string): string {
 }
 
 function ClientRow({ client, downloads, say, onDirtyChange, onRemoving, onRemoved }: { client: DownloadClient; downloads: Downloads; say: Say; onDirtyChange: DirtyReporter; onRemoving: RemovalMarker; onRemoved: () => void }) {
-  const [editing, setEditing] = useState(false);
+  const rowId = `download-client-${client.id}`;
+  const [editing, setEditing] = useBookmarkedEditor(`${rowId}-edit`);
   const { version, restart, adoptOnceShown } = useEditVersion(client.version);
   const [test, setTest] = useState<TestOutcome | null>(null);
   const [formDirty, setFormDirty] = useState(false);
@@ -229,7 +245,6 @@ function ClientRow({ client, downloads, say, onDirtyChange, onRemoving, onRemove
   const moveButtons = useRef(new Map<string, HTMLButtonElement>());
   const neighbours = sameTypeNeighbours(downloads.clients, client);
   const label = typeLabel(downloads, client.client_type);
-  const rowId = `download-client-${client.id}`;
   const reportDirty = useCallback<DirtyReporter>(
     (id, dirty) => {
       setFormDirty(dirty);
@@ -607,7 +622,7 @@ function RulesCard({ query, onDirtyChange }: { query: UseQueryResult<Downloads>;
   const scope = useScope();
   const headingId = `${scope}-heading`;
   const { said, say } = useSay();
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useBookmarkedEditor("new-routing-rule", Boolean(query.data?.clients.length));
   const addButton = useRef<HTMLButtonElement>(null);
   const denied = query.isError && failureKind(query.error) === "not_found";
   const ruleRecords = useRuleRecords(query.data?.rules);
@@ -669,10 +684,10 @@ function useRuleRecords(rules: RoutingRule[] | undefined) {
 }
 
 function RuleRow({ rule, downloads, say, onDirtyChange, onRemoving, onRemoved }: { rule: RoutingRule; downloads: Downloads; say: Say; onDirtyChange: DirtyReporter; onRemoving: RemovalMarker; onRemoved: () => void }) {
-  const [editing, setEditing] = useState(false);
+  const rowId = `routing-rule-${rule.id}`;
+  const [editing, setEditing] = useBookmarkedEditor(`${rowId}-edit`);
   const { version, restart, adoptOnceShown } = useEditVersion(rule.version);
   const [formDirty, setFormDirty] = useState(false);
-  const rowId = `routing-rule-${rule.id}`;
   const reportDirty = useCallback<DirtyReporter>(
     (id, dirty) => {
       setFormDirty(dirty);

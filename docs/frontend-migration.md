@@ -1,22 +1,18 @@
-# Frontend migration: the static library preview
+# TypeScript web experience
 
-This is the first working slice of the TypeScript frontend described in
-[`backend-migration.md`](backend-migration.md). It is a pilot: **off by default,
-enabled per user by an operator, served by the existing Rails app**. It does not replace
-`/read`, the offline worker, the installable app or any native client.
+The TypeScript app runs on the existing Rails server. It covers Library and the online reader,
+Find and requests, Account, and the administrator's Server pages. Rails continues to handle
+authentication, account permissions, media files, settings and background jobs.
 
-## What it is
+For enabled accounts, signing in normally lands in Library. Everyday web bookmarks for search,
+requests, uploads, profile and administrator settings open the corresponding TypeScript screen.
+The Server sections group settings by task, with one save per settings card. On narrow screens
+all section links remain visible without a sideways swipe.
 
-A static TypeScript/React app (TanStack Router and Query, strict TypeScript, runtime-validated
-JSON) with two pages:
-
-- **Library** — the books and audiobooks on this server: search, type/status/sort filters,
-  load more, "Keep going" (continue reading), real covers and availability.
-- **Publication details** — metadata, files, a Read/Listen action that opens the existing web
-  reader or player, and a reading-status control.
-
-Discover, Requests, Account and Admin stay in the classic app. The shared navigation labels
-them as such ("opens the classic Shelfarr app"); nothing here pretends to implement them.
+The rollout preserves the native APIs, established reader and offline worker URLs, and the
+installed web app's start address. The TypeScript reader has its own saved EPUBs. Existing
+browser downloads and offline formats it cannot save still use the established reader. Accounts
+outside the rollout continue through their existing web interface.
 
 ## Enabling it
 
@@ -31,8 +27,9 @@ never enable a different set of people. There is no database change, and removin
 restores the previous behaviour for everybody immediately; saved places, reading statuses and
 downloads are untouched because the preview never owns them.
 
-Nothing links to the preview. An enabled user opens `<your server>/preview`. The classic
-library, header and `/read` are unchanged for everyone, enabled or not.
+An enabled user can open `<your server>/preview` directly or enter through the normal home
+address. Redirects require the TypeScript bundle and an enabled session. Existing partial page
+requests and notices from Rails forms continue to use their existing views.
 
 Enforcement is server-side, in one concern (`WebPreviewAccess`), on the shell and on every JSON
 action:
@@ -52,10 +49,9 @@ action:
 | JSON | `/preview/api/v1/...` |
 | static assets | `/assets/web/preview-<digest>.js` and `.css` |
 
-It is deliberately **outside `/read`**: the offline worker's scope, the installed app's id and
-start URL, offline downloads and outbox, and every reader URL are unchanged. The preview
-registers no service worker and stores no API data in the browser (no `localStorage`,
-IndexedDB or Cache Storage); scroll positions live in the browser's history entry.
+The TypeScript app runs **outside `/read`**. Its EPUB downloads use a separate worker and
+storage described below. The installed app's id and start URL still use `/read`. Library
+scroll positions live in the browser's history entry.
 `RAILS_RELATIVE_URL_ROOT` is supported: the server builds the mount, API base and every
 handoff link, and the browser tests run the full flow under `/shelf`.
 
@@ -109,11 +105,11 @@ observed_at|null, updated_at}`: exact asset identity, the device activity time a
 receipt time are passed through unchanged. `description` is plain text (markup stripped by the
 server, and rendered as text, never HTML, by the client). `cover.url` is a plain `https` address
 (no credentials) fetched by the browser directly, exactly as in the classic UI; the generated
-cover is the fallback for a missing or failing image. `reader_url` is the existing `/read/:id`
-(reader or player), including the deployment subpath.
+cover is the fallback for a missing or failing image. `reader_url` retains the `/read/:id`
+fallback address, including the deployment subpath. The TypeScript app uses the boot's
+`reader_formats` to open supported files in its own reader.
 
-Progress writes are not part of this contract: they stay in the existing reader, with its
-outbox, conflict and `observed_at` rules.
+The reader and progress endpoints below share the existing conflict and `observed_at` rules.
 
 The shapes are defined once, in `apps/web/src/contract.ts` (zod schemas, types inferred). The
 client validates every response and boot payload against them instead of casting.
@@ -167,9 +163,8 @@ SPA itself can move to `/` or `/read` only with the transition described in
 - `bun test`: contract, client, account-guard, library, details and restoration behaviour.
 - Rails: access/flag, CSRF, account binding, catalogue/continue/details/status contracts, plain
   text sanitising, subpath.
-- Real Chromium (`test/system/web_preview_test.rb`, root and `/shelf`): the flows above through
-  the real API and database, including the hand-off to the existing EPUB reader and audiobook
-  player and the saved place that comes back to the preview.
+- Real Chromium (`test/system/web_release_journey_test.rb`): Library as the entry point, local
+  matches in Find, online file selection, and Server navigation at desktop and phone widths.
 
 ## Go-served reader (later slice)
 
@@ -177,7 +172,7 @@ When the experimental Go runtime serves these screens, Details and "Keep going" 
 reader and player at `/preview/library/:id/read` instead of the Rails `/read/:id` (the JSON `reader_url` keeps its Rails
 meaning; the Go link is derived in the client). PDFs and comics open there too when the asset build carries the page
 engine, and stay honestly unavailable otherwise. See
-[`go-http-migration.md`](go-http-migration.md#online-epub-reader-and-audiobook-player-opt-in). Under Rails nothing changes.
+[`go-http-migration.md`](go-http-migration.md#online-epub-reader-and-audiobook-player-opt-in).
 
 With the Go runtime's `-web-offline` option an EPUB can also be saved in the browser and read from Downloads while the
 server is unreachable, through a worker scoped to `/preview/library/` and kept apart from the Rails `/read` worker and
@@ -245,19 +240,14 @@ the Go runtime granted when it last confirmed that account. It never sees what w
 `/read/downloads` for what was saved there. Turning the preview off leaves a dormant worker that only answers when the
 server is unreachable, exactly as after a Go rollback; the first page or API answer under the preview after that hides the saved books.
 
-Read-along narration plays in this reader when it is online and the EPUB's summary is `available` within the 32 MiB text
-limit, with the classic reader's controls, highlight, page-follow and saved-place rules (`docs/read-along.md`); offline
-copies read without narration. When another file of the book has narration but the opened one has none available, the
-reader keeps the link to `/read/:id`; the Go runtime sends no summary and no `classic_reader`, so its reader is unchanged.
+Read-along narration plays online when the EPUB's summary is `available` within the 32 MiB
+text limit. Choose another listed file in the reader to open its narration. Offline copies read
+without narration. See [Read-along](read-along.md) for its controls and saved-place rules.
 
-Not ported yet (each says so on screen and links to `/read/:id` or `/read/downloads`): choosing among a book's several files, offline audiobooks, PDFs and comics, and showing the `/read` downloads in the new Downloads
-list. The reader still lives under
-`/preview`; moving it to `/read/:id` needs the worker, outbox and manifest transition in `backend-migration.md`.
+## Remaining release work
 
-## Not in this slice
-
-Full frontend parity, Go authentication or write ownership, moving `/read` or the PWA identity,
-rewriting Discover/Requests/Admin, production rollout. (A later slice added the preview's reader, progress writes and
-offline EPUBs; see "Rails-served reader and Downloads" above.) Safari and real devices have not been exercised:
-only Chromium ran. The patterns used (popover-free navigation, native form controls, CSS
-`:has`, grid, `dvh`) are Baseline, but that is not an acceptance claim.
+The existing reader still handles offline audiobooks, PDFs, comics, and files saved through the
+old Downloads screen. Keep `/read` and the installed app's start address until those downloads,
+the offline worker and the progress outbox can move together. The library's destructive file
+management and unsupported legacy filters also still have their existing routes. End-to-end
+acceptance on Safari and physical devices remains separate from the Chromium checks.

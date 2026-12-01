@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Book, BookCollection, BookCollectionItem, CatalogueAnswer, RequestOptions } from "../src/contract";
-import { ACCOUNT, deferred, renderApp, session, standardServer, type FakeServer } from "./helpers";
+import { ACCOUNT, deferred, page, renderApp, session, standardServer, summary, type FakeServer } from "./helpers";
 
 afterEach(cleanup);
 
@@ -85,6 +85,20 @@ describe("Find with comics", () => {
     request_options: BOOK_OPTIONS,
     graphic_request_options: COMIC_OPTIONS,
   };
+
+  test("opens a matching library copy while the catalogue is still loading", async () => {
+    const catalogues = deferred<{ body: CatalogueAnswer }>();
+    const server = standardServer()
+      .on("GET", /\/api\/v1\/library\?/, () => ({ body: page([summary({ title: "Saga from my shelf" })]) }))
+      .on("GET", /\/api\/v1\/discover\?/, () => catalogues.promise);
+    renderApp({ server, url: "/sub/preview/find?q=saga" });
+
+    const shelf = await screen.findByRole("region", { name: "On your shelf" });
+    expect(within(shelf).getByRole("link", { name: "Saga from my shelf" }).getAttribute("href")).toBe("/sub/preview/library/7");
+    expect(server.called("GET", /\/api\/v1\/library\?q=saga/)).toHaveLength(1);
+    expect(screen.queryByRole("heading", { name: "From the catalogue" })).toBeNull();
+    catalogues.resolve({ body: answer });
+  });
 
   test("searches everything by default, shows a comic with its series and single format, and requests the comic in one click", async () => {
     const server = standardServer()

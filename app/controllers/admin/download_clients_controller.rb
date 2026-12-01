@@ -2,16 +2,21 @@
 
 module Admin
   class DownloadClientsController < BaseController
-    before_action :set_download_client, only: [:show, :edit, :update, :destroy, :test, :move_up, :move_down]
+    before_action :set_download_client, only: [ :show, :edit, :update, :destroy, :test, :move_up, :move_down ]
 
     def index
+      return if open_web_app { web_preview_server_category_path(category: "downloads", anchor: "download_clients") }
+
       @download_clients = DownloadClientAdministration.ordered
     end
 
     def show
+      open_web_app { web_preview_server_category_path(category: "downloads", anchor: "download-client-#{@download_client.id}") }
     end
 
     def new
+      return if open_web_app { web_preview_server_category_path(category: "downloads", anchor: "new-download-client") }
+
       @download_client = DownloadClient.new(category: "")
     end
 
@@ -26,6 +31,7 @@ module Admin
     end
 
     def edit
+      open_web_app { web_preview_server_category_path(category: "downloads", anchor: "download-client-#{@download_client.id}-edit") }
     end
 
     def update

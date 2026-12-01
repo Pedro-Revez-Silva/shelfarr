@@ -202,19 +202,6 @@ select {
   font-weight: 600;
 }
 
-.classic-link {
-  grid-column: 2;
-  grid-row: 2;
-  justify-self: end;
-  color: var(--muted);
-  font-size: 13px;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  min-height: 48px;
-  display: inline-flex;
-  align-items: center;
-}
-.classic-link::after,
 .nav-link--handoff::after {
   content: "↗";
   margin-inline-start: 4px;
@@ -286,10 +273,6 @@ select {
   .account-bar {
     grid-column: 2;
     justify-self: end;
-  }
-  .classic-link {
-    grid-column: 3;
-    grid-row: 1;
   }
   .primary-nav {
     grid-column: 1 / -1;
@@ -3317,9 +3300,6 @@ thead th {
     grid-column: 3;
     grid-row: 1;
   }
-  .bell ~ .classic-link {
-    grid-column: 4;
-  }
 }
 .file-management {
   display: grid;
@@ -3341,4 +3321,17 @@ thead th {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.8125rem;
   overflow-wrap: anywhere;
+}
+
+.reader-file-choices {
+  display: grid;
+  gap: 8px;
+  margin-block: 12px 0;
+  padding-inline-start: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+.reader-file-choices .button {
+  max-inline-size: 100%;
+  white-space: normal;
 }

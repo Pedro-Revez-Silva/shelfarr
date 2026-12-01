@@ -69,9 +69,7 @@ function CategoryView({ category }: { category: keyof typeof CATEGORY_LABELS }) 
               }
             />
           ) : null}
-          {category === "people" ? <PeopleCard /> : null}
           <CategoryCards category={found} settings={settings.data} />
-          {category === "system" ? <RunSetupAgainCard /> : null}
         </>
       ) : settings.isError ? (
         <ErrorPanel error={settings.error} onRetry={() => void settings.refetch()} />
@@ -118,18 +116,29 @@ function CategoryCards({ category, settings }: { category: SettingCategory; sett
     withResolver: true,
   });
   useScrollToCard(category.id);
+  const cards = [
+    ...(category.id === "people" ? [{ id: "users", title: "People" }] : []),
+    ...(category.id === "downloads" ? DOWNLOAD_CARDS : []),
+    ...(category.id === "system" ? ACTIVITY_CARDS : []),
+    ...category.groups,
+    ...(category.id === "sources" ? PROVIDER_CARDS : []),
+    ...(category.id === "library" ? [...AUDIBLE_CARDS, ...UPLOAD_CARDS] : []),
+    ...(category.id === "system" ? [{ id: "setup", title: "Setup" }] : []),
+  ];
 
   return (
     <>
-      <nav className="card-index" aria-label={`${category.title} cards`}>
-        <ul>
-          {[...(category.id === "downloads" ? DOWNLOAD_CARDS : []), ...(category.id === "system" ? ACTIVITY_CARDS : []), ...category.groups, ...(category.id === "sources" ? PROVIDER_CARDS : []), ...(category.id === "library" ? [...AUDIBLE_CARDS, ...UPLOAD_CARDS] : [])].map((group) => (
-            <li key={group.id}>
-              <a href={`#${group.id}`}>{group.title}</a>
-            </li>
-          ))}
-        </ul>
-      </nav>
+      <details className="card-index">
+        <summary>On this page</summary>
+        <nav aria-label={`${category.title} sections`}>
+          <ul>
+            {cards.map(({ id, title }) => (
+              <li key={id}><a href={`#${id}`}>{title}</a></li>
+            ))}
+          </ul>
+        </nav>
+      </details>
+      {category.id === "people" ? <PeopleCard /> : null}
       {category.id === "downloads" ? <DownloadManagement onDirtyChange={onDirtyChange} /> : null}
       {category.id === "system" ? <ActivityLogCard /> : null}
       {headings(category.groups).map((run, index, runs) => (
@@ -143,6 +152,7 @@ function CategoryCards({ category, settings }: { category: SettingCategory; sett
       ))}
       {category.id === "library" ? <AudibleBackup onDirtyChange={onDirtyChange} /> : null}
       {category.id === "library" ? <ServerUploads /> : null}
+      {category.id === "system" ? <RunSetupAgainCard /> : null}
       {blocker.status === "blocked" ? <LeaveDialog count={dirtyCount} onStay={blocker.reset} onLeave={blocker.proceed} /> : null}
     </>
   );

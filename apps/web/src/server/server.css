@@ -33,28 +33,27 @@
   min-width: 0;
 }
 .settings-rail ul {
-  display: flex;
-  gap: 8px;
-  margin: 0 calc(var(--gutter) * -1);
-  padding: 4px var(--gutter) 8px;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  scrollbar-width: thin;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: 6px;
+  margin: 0;
+  padding: 0;
 }
 .settings-rail li {
-  flex: none;
+  min-inline-size: 0;
 }
 .settings-rail-link {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   min-height: 44px;
-  padding: 0 16px;
+  height: 100%;
+  padding: 6px 12px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: 12px;
   background: var(--surface);
   color: var(--muted);
   font-weight: 550;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .settings-rail-link:hover {
   color: var(--ink);
@@ -71,7 +70,7 @@
     top: 24px;
   }
   .settings-rail ul {
-    flex-direction: column;
+    grid-template-columns: minmax(0, 1fr);
     gap: 2px;
     margin: 0;
     padding: 0;
@@ -97,6 +96,18 @@
   }
 }
 
+.card-index {
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.card-index summary {
+  min-block-size: 44px;
+  padding-block: 10px;
+  cursor: pointer;
+  font-weight: 600;
+}
 .card-index ul {
   display: flex;
   flex-wrap: wrap;
@@ -109,11 +120,6 @@
   color: var(--accent);
   text-decoration: underline;
   text-underline-offset: 3px;
-}
-@media (min-width: 960px) {
-  .card-index {
-    display: none;
-  }
 }
 
 .card-run {

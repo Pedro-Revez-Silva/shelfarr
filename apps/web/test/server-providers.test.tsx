@@ -132,7 +132,8 @@ describe("Server ▸ Catalogues and sources ▸ Custom providers in the Rails pr
 
   test("providers are listed in priority order under File sources with their facts and the token only as Saved", async () => {
     await openSources(adminServer());
-    const index = screen.getByRole("navigation", { name: "Catalogues and sources cards" });
+    await userEvent.click(screen.getByText("On this page"));
+    const index = screen.getByRole("navigation", { name: "Catalogues and sources sections" });
     expect(within(index).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(["#open_library", "#gutenberg", "#acquisition_providers"]);
     expect(within(screen.getByRole("group", { name: "File sources" })).getByRole("heading", { name: "Custom providers", level: 3 })).toBeTruthy();
     expect(within(card()).getAllByRole("heading", { level: 5 }).map((heading) => heading.textContent)).toEqual(["Local provider", "Comic shelf"]);

@@ -141,7 +141,8 @@ describe("Server ▸ Library and files ▸ Audible backup in the Rails preview",
 
   test("the card sits in the card index before Uploads and shows status, the token only as Saved and the shared-library warning", async () => {
     await openLibrary(adminServer());
-    const index = screen.getByRole("navigation", { name: "Library and files cards" });
+    await userEvent.click(screen.getByText("On this page"));
+    const index = screen.getByRole("navigation", { name: "Library and files sections" });
     expect(within(index).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(["#audible", "#uploads"]);
     const card = section("audible");
     expect(within(card).getByRole("heading", { name: "Audible backup", level: 3 })).toBeTruthy();

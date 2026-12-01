@@ -476,7 +476,7 @@ class WebPreview::FollowingTest < ActionDispatch::IntegrationTest
     assert subscription.reload.active?
   end
 
-  test "every Find browse and Following address opens the warm shell, and the classic addresses still work" do
+  test "every Find browse and Following address opens the warm shell, including from old bookmarks" do
     [ web_preview_find_lists_path, web_preview_find_list_path(77), web_preview_find_authors_path, web_preview_find_author_path(501),
       web_preview_following_path, web_preview_following_item_path(1) ].each do |path|
       get path
@@ -485,10 +485,17 @@ class WebPreview::FollowingTest < ActionDispatch::IntegrationTest
       assert_select "script#shelfarr-boot"
     end
 
-    stub_hardcover_graphql("ShelfarrPopularLists" => { "lists" => [] })
     get hardcover_subscriptions_path
-    assert_response :success
-    get discover_lists_path
-    assert_response :success
+    assert_redirected_to web_preview_following_path
+    get discover_lists_path(q: "history")
+    assert_redirected_to web_preview_find_lists_path(q: "history")
+
+    with_preview_users(@other) do
+      stub_hardcover_graphql("ShelfarrPopularLists" => { "lists" => [] })
+      get hardcover_subscriptions_path
+      assert_response :success
+      get discover_lists_path
+      assert_response :success
+    end
   end
 end

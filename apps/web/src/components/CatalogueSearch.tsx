@@ -2,7 +2,7 @@ import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { ApiError, failureKind } from "../api/errors";
 import type { BookSearch, CatalogueAnswer, CatalogueItem, CatalogueKind, RequestOptions } from "../contract";
-import { useCatalogue, useRequestBook } from "../queries";
+import { useCatalogue, useLibrary, useRequestBook } from "../queries";
 import { actionFailure } from "./requestText";
 import { choiceFor, NO_EXTRAS, offersLanguage, outcomeSentence, RejectedFormats, RequestExtrasFields, RequestFormatForm, offered, type RequestFormat } from "./RequestChoices";
 import { FORMAT_NAMES, STATE_TEXT } from "./formatNames";
@@ -10,6 +10,7 @@ import { Cover } from "./Cover";
 import { FindTabs, YourRequests } from "./FindRequests";
 import { Shelves } from "../browse/Shelves";
 import { checkQuery, MAX_QUERY_CHARACTERS } from "./DiscoverPage";
+import { PublicationCard } from "./PublicationCard";
 import { PageHeading } from "./PageHeading";
 import { EmptyState, ErrorPanel, Loading } from "./States";
 
@@ -25,9 +26,8 @@ export function CatalogueSearch() {
   return (
     <section className="discover" aria-labelledby="discover-heading">
       <header className="page-heading">
-        <p className="eyebrow">Find books</p>
         <PageHeading id="discover-heading">Find</PageHeading>
-        <p className="lede">Search the catalogues this server uses for books, comics and manga by title or author, see what is already in the library, and request a title, or several from its series, from its result or its page.</p>
+        <p className="lede">Search by title or author to find a book on your shelf or request something new.</p>
       </header>
       <FindTabs />
       <SearchForm
@@ -37,6 +37,7 @@ export function CatalogueSearch() {
         problem={checked.kind === "too_long" || checked.kind === "invalid" ? checked.kind : null}
         onSearch={(text, chosen) => void navigate({ to: "/find", search: chosen === "all" ? { q: text } : { q: text, kind: chosen } })}
       />
+      {query !== null ? <LibraryMatches query={query} kind={kind} /> : null}
       <p className="result-count" role="status">
         {query === null ? "" : answer.isFetching ? `Searching for “${query}”…` : answer.data ? countText(answer.data) : answer.isError ? `The search for “${query}” did not finish.` : ""}
       </p>
@@ -50,13 +51,35 @@ export function CatalogueSearch() {
           </button>
         </p>
       ) : null}
-      {answer.data ? <Results answer={answer.data} kind={kind} current={!answer.isFetching && !answer.isError} /> : null}
+      {answer.data ? (
+        <section aria-labelledby="catalogue-results-heading">
+          <h2 id="catalogue-results-heading">From the catalogue</h2>
+          <Results answer={answer.data} kind={kind} current={!answer.isFetching && !answer.isError} />
+        </section>
+      ) : null}
       {query === null ? (
         <>
-          <YourRequests />
           <Shelves />
+          <YourRequests />
         </>
       ) : null}
+    </section>
+  );
+}
+
+function LibraryMatches({ query, kind }: { query: string; kind: CatalogueKind }) {
+  const filters = { q: query };
+  const library = useLibrary(filters);
+  const matches = library.data?.pages.flatMap((page) => page.items).filter((book) => kind === "all" || book.content_kind === kind) ?? [];
+  if (matches.length === 0) return null;
+
+  return (
+    <section className="shelf" aria-labelledby="find-library-heading">
+      <h2 id="find-library-heading">On your shelf</h2>
+      <ul className="book-grid">
+        {matches.slice(0, 4).map((book) => <li key={book.id}><PublicationCard publication={book} /></li>)}
+      </ul>
+      {matches.length > 4 || library.hasNextPage ? <Link to="/library" search={filters}>See all library matches</Link> : null}
     </section>
   );
 }

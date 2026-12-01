@@ -10,6 +10,8 @@ class RequestsController < ApplicationController
   rescue_from ActiveRecord::RecordNotFound, with: :record_not_found
 
   def index
+    return if open_web_app { web_preview_requests_path(web_app_query(:status, :attention, :q, :page)) }
+
     listing = RequestListing.new(user: Current.user, status: params[:status], attention: params[:attention], query: params[:q], page: params[:page])
     @requests = listing.requests
     @request_query = listing.query
@@ -41,6 +43,8 @@ class RequestsController < ApplicationController
   private :library_matches, :library_ids_for_book_type, :library_id_settings, :explicitly_assigned_library_ids_by_book_type
 
   def show
+    return if open_web_app { web_preview_request_path(@request) }
+
     @request_events = Current.user.admin? ? @request.request_events.recent.limit(10) : RequestEvent.none
     @store_offers = StoreProviderRegistry.visible_offers_for(@request).best_first.to_a
   end
@@ -77,6 +81,12 @@ class RequestsController < ApplicationController
     if @work_id.blank? || @title.blank?
       redirect_to search_path, alert: "Missing book information"
       return
+    end
+
+    return if open_web_app do
+      web_app_book(@work_id, links: @source_work_ids, title: @title, author: @author, year: @first_publish_year,
+        description: @description, cover_url: @cover_url, content_kind: @content_kind, collection_source: @collection_source,
+        collection_id: @collection_id, collection_title: @collection_title)
     end
 
     load_synced_library_matches

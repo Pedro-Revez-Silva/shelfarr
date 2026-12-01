@@ -305,7 +305,8 @@ describe("Activity log in the Rails preview", () => {
     const server = activityServer();
     renderApp({ server, url: "/sub/preview/server/system" });
     const card = (await screen.findByRole("heading", { level: 3, name: "Activity log" })).closest("section") as HTMLElement;
-    expect(within(screen.getByRole("navigation", { name: "System cards" })).getByRole("link", { name: "Activity log" }).getAttribute("href")).toBe("#activity");
+    await userEvent.click(screen.getByText("On this page"));
+    expect(within(screen.getByRole("navigation", { name: "System sections" })).getByRole("link", { name: "Activity log" }).getAttribute("href")).toBe("#activity");
     await userEvent.setup().click(within(card).getByRole("link", { name: "Open the activity log" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Activity log" })).toBeTruthy();
     expect(await screen.findByText("6 entries")).toBeTruthy();

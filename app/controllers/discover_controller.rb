@@ -8,6 +8,8 @@ class DiscoverController < ApplicationController
   before_action :set_page
 
   def index
+    return if open_web_app { web_preview_find_path(web_app_query(:period, :genre, :page).merge(shelf: web_app_query(:view)["view"]).compact) }
+
     @view = Hardcover::Discovery::BOOK_VIEWS.include?(params[:view]) ? params[:view] : "trending"
     @period = Hardcover::Discovery::TRENDING_PERIODS.key?(params[:period]) ? params[:period] : "month"
     @genre = params[:genre].to_s.squish.first(60)
@@ -18,6 +20,8 @@ class DiscoverController < ApplicationController
   end
 
   def lists
+    return if open_web_app { web_preview_find_lists_path(web_app_query(:q, :page)) }
+
     @query = params[:q].to_s.squish.first(100)
     with_catalog do |credential|
       result = Hardcover::Discovery.lists(credential: credential, query: @query, page: @page)
@@ -28,6 +32,7 @@ class DiscoverController < ApplicationController
 
   def list
     list_id = positive_id_param(:id)
+    return if list_id && open_web_app { web_preview_find_list_path(list_id, web_app_query(:page)) }
     return if performed?
 
     with_catalog do |credential|
@@ -39,6 +44,8 @@ class DiscoverController < ApplicationController
   end
 
   def authors
+    return if open_web_app { web_preview_find_authors_path(web_app_query(:q, :page)) }
+
     @query = params[:q].to_s.squish.first(100)
     with_catalog do |credential|
       result = Hardcover::Discovery.authors(@query, credential: credential, page: @page)
@@ -49,6 +56,7 @@ class DiscoverController < ApplicationController
 
   def author
     author_id = positive_id_param(:id)
+    return if author_id && open_web_app { web_preview_find_author_path(author_id, web_app_query(:page)) }
     return if performed?
 
     with_catalog do |credential|

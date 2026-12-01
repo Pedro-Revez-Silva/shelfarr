@@ -511,6 +511,8 @@ describe("choosing what to open", () => {
     const saved = book.progress;
     if (!saved) throw new Error("no saved place");
     expect(firstOpening(book)).toEqual({ asset: book.assets[1] ?? null, start: null, savedElsewhere: false });
+    expect(firstOpening(book, book.assets[0]?.id)).toEqual({ asset: book.assets[0] ?? null, start: null, savedElsewhere: true });
+    expect(firstOpening(book, "expired-file")).toEqual(firstOpening(book));
     const elsewhere = publication("book", ["epub"], "f".repeat(64));
     expect(firstOpening(elsewhere)).toEqual({ asset: elsewhere.assets[0] ?? null, start: null, savedElsewhere: true });
     const pdfPlace = { ...saved, locator: { href: "document.pdf", type: "application/pdf", locations: { position: 4 } } };

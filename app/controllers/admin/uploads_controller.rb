@@ -6,10 +6,13 @@ module Admin
     before_action :set_upload, only: [ :show, :destroy, :retry, :match_and_retry ]
 
     def index
+      return if open_web_app { web_preview_server_category_path(category: "library", anchor: "uploads") }
+
       @uploads = Upload.includes(:user, :book).recent
     end
 
     def new
+      return if open_web_app { web_preview_uploads_path(request: @request&.id) }
       @upload = Upload.new(request: @request)
     end
 

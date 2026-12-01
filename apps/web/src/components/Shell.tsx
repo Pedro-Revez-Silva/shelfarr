@@ -1,10 +1,9 @@
 import { Link, Outlet } from "@tanstack/react-router";
-import { useGuardState } from "../services";
+import { useGuardState, useServices } from "../services";
 import { useSession } from "../queries";
 import { AccountBar } from "./AccountBar";
 import { NotificationBell, PrimaryNavigation } from "./Navigation";
 import { LockedScreen } from "./LockedScreen";
-import { useServices } from "../services";
 import { useAccountRevalidation } from "../revalidation";
 import { SignOutButton } from "../go/SignOutButton";
 import { useOffline } from "../offline/context";
@@ -17,10 +16,10 @@ export function Shell() {
     return <LockedScreen reason={guard.status} classicLibrary={boot.classic_library} />;
   }
 
-  return <ActiveShell classicLibrary={boot.classic_library} />;
+  return <ActiveShell />;
 }
 
-function ActiveShell({ classicLibrary }: { classicLibrary: string | null }) {
+function ActiveShell() {
   const session = useSession();
   const { mode } = useServices();
   useAccountRevalidation();
@@ -40,18 +39,11 @@ function ActiveShell({ classicLibrary }: { classicLibrary: string | null }) {
             </svg>
             shelfarr
           </Link>
-          <span className="preview-badge">{go ? "Experimental server" : "Library preview"}</span>
+          {go ? <span className="preview-badge">Experimental server</span> : null}
         </div>
         <AccountBar session={session.data} loading={session.isPending} />
         <NotificationBell session={session.data} />
-        {go ? (
-          <SignOutButton />
-        ) : (
-          <a className="classic-link" href={session.data?.links.legacy_library ?? classicLibrary ?? "."}>
-            Classic library
-            <span className="sr-only"> (opens the classic Shelfarr app)</span>
-          </a>
-        )}
+        {go ? <SignOutButton /> : null}
         <PrimaryNavigation session={session.data} />
       </header>
       <main id="main" className="shell-main">

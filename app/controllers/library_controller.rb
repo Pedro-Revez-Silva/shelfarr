@@ -410,6 +410,8 @@ class LibraryController < ApplicationController
   rescue_from ActiveRecord::RecordNotFound, with: :record_not_found
 
   def index
+    return if params[:source].blank? && params[:page].blank? && open_web_app { web_preview_library_path(web_app_query(:q, :type)) }
+
     @query = params[:q].to_s.strip.first(200)
     @type_filter = params[:type].presence_in(Book.book_types.keys)
     @source_filter = params[:source].presence_in(SOURCE_FILTERS)
@@ -420,6 +422,10 @@ class LibraryController < ApplicationController
 
   def show
     @book = Book.acquired.find(params[:id])
+    if !Current.user.admin? && Consumer::LibraryScope.types(nil, graphic: true).include?(@book.book_type)
+      return if open_web_app { web_preview_publication_path(@book) }
+    end
+
     @kobo_devices = Current.user.kobo_devices.order(:name) if @book.ebook?
     @user_request = @book.requests.completed.first
     @attention_request = @book.requests.where(attention_needed: true).first

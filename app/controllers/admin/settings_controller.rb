@@ -3,6 +3,8 @@ module Admin
     before_action :ensure_settings_seeded, only: :index
 
     def index
+      return if open_web_app { web_preview_admin_settings_path }
+
       @settings_by_category = SettingsService.all_by_category
       libraries = ServerSettings::LibraryInventory.platform_libraries
       @audiobookshelf_libraries = case libraries

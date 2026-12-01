@@ -11,6 +11,8 @@ module Hardcover
     before_action :set_subscription, except: [ :index, :create ]
 
     def index
+      return if open_web_app { web_preview_following_path }
+
       @connection = Current.user.hardcover_connection
       @subscriptions = Current.user.hardcover_subscriptions.order(Arel.sql("status = 'draft'"), :title).to_a
       @item_counts = HardcoverSubscriptionItem.where(hardcover_subscription_id: @subscriptions.map(&:id)).group(:hardcover_subscription_id, :state).count
@@ -42,6 +44,8 @@ module Hardcover
     end
 
     def show
+      return if open_web_app { web_preview_following_item_path(@subscription, web_app_query(:filter, :page)) }
+
       @filter = FILTERS.key?(params[:filter]) ? params[:filter] : Following.default_filter(@subscription)
       scope = Following.items(@subscription, @filter)
       @state_counts = @subscription.items.group(:state).count

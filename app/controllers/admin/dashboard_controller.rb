@@ -1,6 +1,8 @@
 module Admin
   class DashboardController < BaseController
     def index
+      return if open_web_app { web_preview_server_path }
+
       @total_users = User.active.count
       @total_books = Book.count
       @pending_requests = Request.active.count

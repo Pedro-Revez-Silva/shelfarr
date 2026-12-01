@@ -1,5 +1,5 @@
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
 import type { Locator, PageEngine, ProgressPlace, ReaderAsset, ReaderPublication, StoredProgress } from "../contract";
 import { failureKind } from "../api/errors";
 import { LockedScreen } from "../components/LockedScreen";
@@ -96,8 +96,8 @@ export function chosenAsset(publication: ReaderPublication): ReaderAsset | null 
 
 export type Opening = { asset: ReaderAsset | null; start: Locator | null; savedElsewhere: boolean };
 
-export function firstOpening(publication: ReaderPublication): Opening {
-  const asset = chosenAsset(publication);
+export function firstOpening(publication: ReaderPublication, assetId?: string | null): Opening {
+  const asset = publication.assets.find((candidate) => candidate.id === assetId) ?? chosenAsset(publication);
   const saved = publication.progress;
   const here = asset !== null && saved?.asset_id === asset.id;
   return { asset, start: here ? (saved?.locator ?? null) : null, savedElsewhere: saved !== null && !here };
@@ -129,7 +129,9 @@ function OpenReader({ publication, engine, pageEngine }: { publication: ReaderPu
       }),
   );
   const showPlace = useRef<((progress: StoredProgress) => void) | null>(null);
-  const [opening, setOpening] = useState(() => firstOpening(publication));
+  const [opening, setOpening] = useState(() => firstOpening(publication, new URLSearchParams(window.location.search).get("asset")));
+  const [fileProblem, setFileProblem] = useState(false);
+  const changingFile = useRef(false);
   const [remoteNote, setRemoteNote] = useState<string | null>(null);
   const leaving = useRef<(() => void | Promise<void>) | null>(null);
   const settling = useRef<(() => void) | null>(null);
@@ -224,6 +226,26 @@ function OpenReader({ publication, engine, pageEngine }: { publication: ReaderPu
     const target = publication.assets.find((candidate) => candidate.id === elsewhere?.assetId);
     if (target && elsewhere) setOpening({ asset: target, start: elsewhere.locator, savedElsewhere: false });
   };
+  const openFile = async (event: MouseEvent<HTMLAnchorElement>) => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    if (changingFile.current) return;
+    const href = event.currentTarget.href;
+    changingFile.current = true;
+    setFileProblem(false);
+    try {
+      await beforeLeave();
+      if (session.unsaved) {
+        setFileProblem(true);
+        return;
+      }
+      window.location.replace(href);
+    } catch {
+      setFileProblem(true);
+    } finally {
+      changingFile.current = false;
+    }
+  };
   return (
     <ReaderFrame id={publication.id} title={publication.title} author={publication.author} kind={listening ? "Listening" : "Reading"} footer={footer} tools={tools} beforeLeave={beforeLeave}>
       {remoteNote ? (
@@ -231,21 +253,22 @@ function OpenReader({ publication, engine, pageEngine }: { publication: ReaderPu
           {remoteNote}
         </p>
       ) : null}
-      {publication.classic_reader?.read_along && asset?.read_along?.status !== "available" ? (
-        <div className="notice reader-notice reader-offer" role="note">
-          <p>This book has read-along narration, which this reader doesn't play yet. Your place is shared, so you can switch at any time.</p>
-          <a className="button" href={publication.classic_reader.url}>
-            Open with read-along
-          </a>
-        </div>
-      ) : null}
-      {publication.classic_reader && !listening && publication.assets.length > 1 ? (
-        <div className="notice reader-notice reader-offer" role="note">
-          <p>{`This book has ${publication.assets.length} files and this reader opens one. To read another, choose it in the web reader.`}</p>
-          <a className="button" href={publication.classic_reader.url}>
-            Choose a file
-          </a>
-        </div>
+      {!listening && publication.assets.length > 1 ? (
+        <details className="notice reader-notice">
+          <summary>Choose a file</summary>
+          <ul className="reader-file-choices">
+            {publication.assets.map((file) => (
+              <li key={file.id}>
+                {file.id === asset?.id ? <span aria-current="true">{file.filename}</span> : (
+                  <a className="button" href={fileAddress(file.id)} onClick={(event) => void openFile(event)}>
+                    {file.filename}{file.read_along?.status === "available" ? " · Read-along" : ""}
+                  </a>
+                )}
+              </li>
+            ))}
+          </ul>
+          {fileProblem ? <p role="alert">Your place could not be saved. Try again before changing files.</p> : null}
+        </details>
       ) : null}
       {elsewhere ? (
         <div className="notice reader-notice reader-offer" role="note">
@@ -258,6 +281,12 @@ function OpenReader({ publication, engine, pageEngine }: { publication: ReaderPu
       {body}
     </ReaderFrame>
   );
+}
+
+function fileAddress(assetId: string): string {
+  const url = new URL(window.location.href);
+  url.searchParams.set("asset", assetId);
+  return `${url.pathname}${url.search}`;
 }
 
 function narrationSetup(publication: ReaderPublication, asset: ReaderAsset, opening: Opening): NarrationSetup | null {

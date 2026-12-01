@@ -191,9 +191,16 @@ describe("Server ▸ Downloads in the Rails preview", () => {
     expect(server.requests.filter((request) => request.path.includes("/admin/"))).toEqual([]);
   });
 
+  test("an old edit bookmark opens the matching client's editor", async () => {
+    renderApp({ server: adminServer(), url: "/sub/preview/server/downloads#download-client-1-edit" });
+    expect(await screen.findByRole("form", { name: "Home qBittorrent" })).toBeTruthy();
+    expect(screen.queryByRole("form", { name: "Seedbox qBittorrent" })).toBeNull();
+  });
+
   test("clients are grouped by kind with health on the card, and secrets appear only as Saved", async () => {
     await openDownloads(adminServer());
-    const index = screen.getByRole("navigation", { name: "Downloads cards" });
+    await userEvent.click(screen.getByText("On this page"));
+    const index = screen.getByRole("navigation", { name: "Downloads sections" });
     expect(within(index).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(["#download_clients", "#routing_rules", "#path_mapping"]);
     const card = clientsCard();
     expect(within(card).getByText("Degraded")).toBeTruthy();

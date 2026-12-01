@@ -443,13 +443,14 @@ describe("what a press sends and shows after the answer", () => {
       return outcome({ ...book([ebook ? requested("ebook", "41") : format("ebook"), requested("audiobook", "52")]), also: ["google_books:gb-77"] }, [{ book_type: ebook ? "ebook" : "audiobook", outcome: "created" }]);
     });
     renderApp({ server, url: "/sub/preview/find?q=middlemarch" });
-    const [first] = await screen.findAllByRole("article");
+    const catalogue = within(await screen.findByRole("region", { name: "From the catalogue" }));
+    const [first] = catalogue.getAllByRole("article");
     const user = userEvent.setup();
     await user.click(within(first!).getByText("Language and note"));
     await user.type(within(first!).getByLabelText("Note (optional)"), "Unabridged narrator");
     await user.click(await pickRequest("audiobook", within(first!)));
     await within(first!).findByText("Audiobook requested.", { exact: false });
-    const [, second, third] = screen.getAllByRole("article");
+    const [, second, third] = catalogue.getAllByRole("article");
     await waitFor(() => expect(within(second!).getByRole("list", { name: "On this server" }).textContent).toBe("Ebook: not in libraryAudiobook: requested"));
     expect(within(third!).getByRole("list", { name: "On this server" }).textContent).toBe("Ebook: not in libraryAudiobook: not in library");
     expect((within(first!).getByLabelText("Note (optional)") as HTMLTextAreaElement).value).toBe("");
@@ -522,7 +523,7 @@ describe("requesting from a Find result", () => {
     const server = findServer(catalogue(options(), [ITEM, other])).on("POST", /OL900W\/requests/, () => ({ status: 422, body: { error: "request_rejected", message: "Middlemarch Ebook: Not today" } }));
     renderApp({ server, url: "/sub/preview/find?q=middlemarch" });
     await userEvent.click(await pickRequest("ebook"));
-    const [first, second] = screen.getAllByRole("article");
+    const [first, second] = within(await screen.findByRole("region", { name: "From the catalogue" })).getAllByRole("article");
     expect((await within(first!).findByRole("alert")).textContent).toContain("Not today");
     expect(within(second!).queryByRole("alert")).toBeNull();
     expect(within(first!).getByRole("button", { name: "Try requesting again of Middlemarch" })).toBeTruthy();

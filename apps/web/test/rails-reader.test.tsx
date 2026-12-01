@@ -63,12 +63,12 @@ function withWorker(): () => void {
 }
 
 describe("the reader served by Rails", () => {
-  test("opens the player from the Rails session, offers the narrating reader for read-along books and says audiobooks can't be saved here", async () => {
-    const publication = { id: "8", title: "Spoken Sampler", author: null, book_type: "audiobook", content_kind: "book", reading_status: "unread", assets: [track], other_formats: [], progress: null, classic_reader: { url: "/sub/read/8", read_along: true } };
+  test("opens the player from the Rails session and says audiobooks can't be saved here", async () => {
+    const publication = { id: "8", title: "Spoken Sampler", author: null, book_type: "audiobook", content_kind: "book", reading_status: "unread", assets: [track], other_formats: [], progress: null, classic_reader: { url: "/sub/read/8", read_along: false } };
     const server = readerServer(() => ({ ...signedIn(), offline_expires_in: 3600 }), publication);
     renderReader(server);
     await screen.findByRole("heading", { level: 1, name: "Spoken Sampler" });
-    expect(screen.getByRole("link", { name: "Open with read-along" }).getAttribute("href")).toBe("/sub/read/8");
+    expect(screen.queryByText("Choose a file")).toBeNull();
     expect(screen.getByRole("link", { name: "Back to the book" }).getAttribute("href")).toBe(`${MOUNT}/library/8`);
     expect(screen.getByText("This book can't be saved here yet: this reader keeps EPUBs offline, not audiobooks.")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Download it in the web reader" }).getAttribute("href")).toBe("/sub/read/8");
@@ -76,7 +76,7 @@ describe("the reader served by Rails", () => {
     expect(server.called("PUT", /progress$/)).toEqual([]);
   });
 
-  test("a book with several files points to the web reader to choose another, and a stored place with a null type is accepted", async () => {
+  test("a book with several files lets the reader choose another without changing the saved place", async () => {
     const first = { id: "c".repeat(64), filename: "First.pdf", format: "pdf", media_type: "application/pdf", size_bytes: 10, position: 0, url: `${API}/accounts/${ACCOUNT}/library/8/assets/${"c".repeat(64)}` };
     const second = { ...first, id: "d".repeat(64), filename: "Second.pdf", position: 1, url: `${API}/accounts/${ACCOUNT}/library/8/assets/${"d".repeat(64)}` };
     const progress = { asset_id: second.id, locator: { href: "document.pdf", type: null, locations: { position: 1 } }, position_seconds: null, version: 2, observed_at: null, updated_at: "2026-11-22T10:00:00.000Z", client_mutation_id: "m" };
@@ -84,9 +84,10 @@ describe("the reader served by Rails", () => {
     expect(readerEnvelopeSchema.safeParse({ account: ACCOUNT, publication }).success).toBe(true);
     const server = readerServer(() => ({ ...signedIn(), offline_expires_in: 3600 }), publication);
     renderReader(server);
-    expect((await screen.findByRole("link", { name: "Choose a file" })).getAttribute("href")).toBe("/sub/read/8");
-    expect(screen.getByText("This book has 2 files and this reader opens one. To read another, choose it in the web reader.")).toBeTruthy();
-    expect(screen.queryByRole("combobox", { name: "File" })).toBeNull();
+    const picker = (await screen.findByText("Choose a file")).closest("details") as HTMLDetailsElement;
+    picker.open = true;
+    expect(within(picker).getByText("Second.pdf").getAttribute("aria-current")).toBe("true");
+    expect(within(picker).getByRole("link", { name: "First.pdf" }).getAttribute("href")).toBe(`${MOUNT}/read/8?asset=${first.id}`);
     expect(server.called("PUT", /progress$/)).toEqual([]);
   });
 
@@ -137,14 +138,16 @@ describe("the reader served by Rails", () => {
       expect(fetched.find(([path]) => path === manifestUrl)?.[1]).toMatchObject({ credentials: "same-origin", redirect: "error", cache: "no-store" });
       first.unmount();
 
-      const second = renderReader(readerServer(() => ({ ...signedIn(), offline_expires_in: 3600 }), book(epub())));
-      await screen.findByRole("heading", { level: 1, name: "The Narrated Garden" });
-      expect(screen.getByRole("link", { name: "Open with read-along" }).getAttribute("href")).toBe("/sub/read/8");
+      const alternate = { ...epub(narrated), id: "f".repeat(64), filename: "Narrated Garden.epub", position: 1 };
+      const second = renderReader(readerServer(() => ({ ...signedIn(), offline_expires_in: 3600 }), { ...book(epub()), assets: [epub(), alternate] }));
+      const picker = (await screen.findByText("Choose a file")).closest("details") as HTMLDetailsElement;
+      picker.open = true;
+      expect(within(picker).getByRole("link", { name: "Narrated Garden.epub · Read-along" }).getAttribute("href")).toBe(`${MOUNT}/read/8?asset=${alternate.id}`);
       second.unmount();
 
       renderReader(readerServer(() => ({ ...signedIn(), offline_expires_in: 3600 }), book(epub({ status: "stale", source: "imported", reason: "The audiobook's files changed since the alignment was imported." }))));
       await screen.findByText("The audiobook's files changed since the alignment was imported. Reading works as usual.");
-      expect(screen.getByRole("link", { name: "Open with read-along" }).getAttribute("href")).toBe("/sub/read/8");
+      expect(screen.queryByText("Choose a file")).toBeNull();
     } finally {
       globalThis.fetch = network;
     }

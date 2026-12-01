@@ -520,10 +520,14 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
     sign_in = leave_for_provider(SIGN_IN)
 
     cookies["_shelfarr_session"] = older_session
-    [ profile_path, WARM_RETURN.delete_suffix("#single-sign-on") ].each do |page|
-      get page
+    with_env(WebPreview::Access::VARIABLE => nil) do
+      get profile_path
       assert_response :success
     end
+    get profile_path
+    assert_redirected_to web_preview_account_path
+    get WARM_RETURN.delete_suffix("#single-sign-on")
+    assert_response :success
 
     assert_difference("Session.count", 1) { provider_answers(sign_in, "other-uid") }
     assert_redirected_to root_path
