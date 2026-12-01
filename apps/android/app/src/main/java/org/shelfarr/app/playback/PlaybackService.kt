@@ -1,8 +1,10 @@
 package org.shelfarr.app.playback
 
 import android.app.PendingIntent
+import android.app.SearchManager
 import android.app.TaskStackBuilder
 import android.content.Intent
+import android.provider.MediaStore
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -10,6 +12,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.util.Util
 import androidx.media3.datasource.DataSourceBitmapLoader
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
@@ -126,6 +129,21 @@ class PlaybackService : MediaSessionService() {
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val result = super.onStartCommand(intent, flags, startId)
+        if (intent?.action != MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH) return result
+
+        val active = session
+        val query = intent.getStringExtra(SearchManager.QUERY).orEmpty()
+        if (active != null && matchesCurrentBook(active.player, query)) {
+            addSession(active)
+            Util.handlePlayButtonAction(active.player)
+        } else if (sessions.isEmpty()) {
+            stopSelf(startId)
+        }
+        return START_NOT_STICKY
+    }
+
     override fun onTaskRemoved(rootIntent: Intent?) {
         pauseAllPlayersAndStopSelf()
     }
@@ -140,6 +158,25 @@ class PlaybackService : MediaSessionService() {
     }
 
     private object Callback : MediaSession.Callback {
+        override fun onSetMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: MutableList<MediaItem>,
+            startIndex: Int,
+            startPositionMs: Long,
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            val query = mediaItems.singleOrNull()?.requestMetadata?.searchQuery
+                ?: return super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
+            val player = mediaSession.player
+            if (!matchesCurrentBook(player, query)) {
+                return Futures.immediateFailedFuture(IllegalArgumentException("The requested book is not queued"))
+            }
+            val queue = List(player.mediaItemCount, player::getMediaItemAt)
+            return Futures.immediateFuture(
+                MediaSession.MediaItemsWithStartPosition(queue, player.currentMediaItemIndex, player.currentPosition),
+            )
+        }
+
         // Controllers do not carry a URI across, so restore it from the request.
         override fun onAddMediaItems(
             mediaSession: MediaSession,
@@ -156,5 +193,10 @@ class PlaybackService : MediaSessionService() {
     companion object {
         const val SEEK_BACK_MS = 15_000L
         const val SEEK_FORWARD_MS = 30_000L
+
+        private fun matchesCurrentBook(player: Player, query: String): Boolean {
+            val current = player.currentMediaItem ?: return false
+            return query.isBlank() || current.mediaMetadata.title?.toString().equals(query.trim(), ignoreCase = true)
+        }
     }
 }
