@@ -38,6 +38,8 @@ class ReleaseParserService
   # More specific patterns should come before generic ones.
   # Case-sensitive two-letter codes reject letters of either case as neighbors,
   # so EN does not match inside an all-caps word such as FRENCH.
+  # Three-letter codes that are also ordinary words or names match only in
+  # uppercase, so "Dan" or "nor" is not a language tag. A separator-bounded DAN still is.
   LANGUAGE_PATTERNS = [
     { code: "en", pattern: /\benglish\b/i },
     { code: "en", pattern: /(?<![a-z])eng(?![a-z])/i },
@@ -54,7 +56,7 @@ class ReleaseParserService
     { code: "de", pattern: /\bswissgerman\b/i },
     { code: "de", pattern: /\bger\.dub\b/i },
     { code: "de", pattern: /\bvideomann\b/i },
-    { code: "de", pattern: /(?<![a-z])ger(?![a-z])/i },
+    { code: "de", pattern: /(?<![A-Za-z])GER(?![A-Za-z])/ },
     { code: "de", pattern: /(?<![A-Za-z])DE(?![A-Za-z])/ },
     { code: "de", pattern: /\.DE\./i },
 
@@ -75,7 +77,7 @@ class ReleaseParserService
     { code: "es", pattern: /\blatino\b/i },
 
     { code: "it", pattern: /\bitalian\b/i },
-    { code: "it", pattern: /(?<![a-z])ita(?![a-z])/i },
+    { code: "it", pattern: /(?<![A-Za-z])ITA(?![A-Za-z])/ },
     { code: "it", pattern: /(?<![A-Za-z])IT(?![A-Za-z])/ },
     { code: "it", pattern: /\.IT\./i },
 
@@ -90,7 +92,7 @@ class ReleaseParserService
     { code: "pt-BR", pattern: /\.BR\./i },
 
     { code: "ru", pattern: /\brussian\b/i },
-    { code: "ru", pattern: /(?<![a-z])rus(?![a-z])/i },
+    { code: "ru", pattern: /(?<![A-Za-z])RUS(?![A-Za-z])/ },
     { code: "ru", pattern: /(?<![A-Za-z])RU(?![A-Za-z])/ },
 
     { code: "ja", pattern: /\bjapanese\b/i },
@@ -118,13 +120,13 @@ class ReleaseParserService
     { code: "sv", pattern: /(?<![a-z])swe(?![a-z])/i },
 
     { code: "da", pattern: /\bdanish\b/i },
-    { code: "da", pattern: /(?<![a-z])dan(?![a-z])/i },
+    { code: "da", pattern: /(?<![A-Za-z])DAN(?![A-Za-z])/ },
 
     { code: "no", pattern: /\bnorwegian\b/i },
-    { code: "no", pattern: /(?<![a-z])nor(?![a-z])/i },
+    { code: "no", pattern: /(?<![A-Za-z])NOR(?![A-Za-z])/ },
 
     { code: "fi", pattern: /\bfinnish\b/i },
-    { code: "fi", pattern: /(?<![a-z])fin(?![a-z])/i },
+    { code: "fi", pattern: /(?<![A-Za-z])FIN(?![A-Za-z])/ },
 
     { code: "tr", pattern: /\bturkish\b/i },
     { code: "tr", pattern: /(?<![a-z])tur(?![a-z])/i },
@@ -139,14 +141,14 @@ class ReleaseParserService
     { code: "th", pattern: /\bthai\b/i },
 
     { code: "vi", pattern: /\bvietnamese\b/i },
-    { code: "vi", pattern: /(?<![a-z])VIE(?![a-z])/i },
+    { code: "vi", pattern: /(?<![A-Za-z])VIE(?![A-Za-z])/ },
 
     { code: "cs", pattern: /\bczech\b/i },
     { code: "cs", pattern: /(?<![A-Za-z])CZ(?![A-Za-z])/ },
 
     { code: "hu", pattern: /\bhungarian\b/i },
     { code: "hu", pattern: /\bhundub\b/i },
-    { code: "hu", pattern: /(?<![a-z])HUN(?![a-z])/i },
+    { code: "hu", pattern: /(?<![A-Za-z])HUN(?![A-Za-z])/ },
 
     { code: "ro", pattern: /\bromanian\b/i },
     { code: "ro", pattern: /\brodubbed\b/i },

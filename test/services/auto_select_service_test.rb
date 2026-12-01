@@ -26,6 +26,28 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     SettingsService.set(:ebook_preferred_formats, [])
   end
 
+  test "auto-selects an exact ebook whose author is named Dan" do
+    @book.update!(title: "Hyperion", author: "Dan Simmons")
+    result = create_search_result(
+      title: "Dan Simmons - Hyperion (epub)",
+      seeders: 20,
+      magnet_url: "magnet:?xt=urn:btih:danhyperion",
+      confidence_score: nil,
+      detected_language: nil
+    )
+    result.calculate_score!
+
+    assert_nil result.detected_language
+    assert_equal 50, result.score_breakdown["language"]
+
+    assert_enqueued_with(job: DownloadJob) do
+      selection = AutoSelectService.call(@request)
+
+      assert selection.success?, selection.reason.to_s
+      assert_equal result, selection.search_result
+    end
+  end
+
   test "selects best downloadable result meeting seeder threshold" do
     result = create_search_result(seeders: 10, magnet_url: "magnet:?test")
 
