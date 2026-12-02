@@ -242,9 +242,11 @@ export function OfflineNotSavable({ kind, fallback, compact }: { kind: string; f
 }
 
 export function OfflineChoice({ publication }: { publication: PublicationSummary }) {
-  const { api, mode } = useServices();
+  const { api, mode, boot } = useServices();
   const offline = useOffline();
-  if (!offline?.confirmation || mode !== "rails") return null;
+  if (mode !== "rails") return null;
+  if (boot.read) return <OfflineInReader href={publication.reader_url} />;
+  if (!offline?.confirmation) return null;
   const savable = publication.action === "read" && publication.format_label === "Ebook";
   return (
     <li>
@@ -254,6 +256,18 @@ export function OfflineChoice({ publication }: { publication: PublicationSummary
       ) : (
         <OfflineNotSavable kind={publication.action === "listen" ? "listen" : publication.format_label} fallback={publication.reader_url} compact />
       )}
+    </li>
+  );
+}
+
+function OfflineInReader({ href }: { href: string | null }) {
+  if (!href) return null;
+  return (
+    <li>
+      <span>Offline</span>
+      <a className="button button--subtle" href={href}>
+        Download in the reader
+      </a>
     </li>
   );
 }

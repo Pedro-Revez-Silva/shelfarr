@@ -3,7 +3,7 @@ import type { Locator, ProgressPlace, ReadAlongSummary, StoredProgress } from ".
 import type { EpubSession, NarrationHooks } from "./epub";
 import { NARRATED_CLASS } from "./epub";
 import { ReaderFailure, refusalCode, refusalMessage, sessionEnded } from "./media";
-import type { ProgressSession } from "./progress";
+import type { ProgressPort } from "./progress";
 import { ListeningCheckpoints, readAlong, type CueDetail, type ListeningPlace, type NarrationPlace, type PreparedManifest, type SessionState } from "./shared";
 
 export const FOLLOW_PREFERENCE = "shelfarr.reader.readAlongFollow.v1";
@@ -22,7 +22,7 @@ export type NarrationState = {
   pairedConflict: boolean;
 };
 
-export type PairedAudiobook = { id: string; title: string; progress: StoredProgress | null; session: ProgressSession };
+export type PairedAudiobook = { id: string; title: string; progress: StoredProgress | null; session: ProgressPort };
 
 export type NarrationOptions = {
   prepared: PreparedManifest;

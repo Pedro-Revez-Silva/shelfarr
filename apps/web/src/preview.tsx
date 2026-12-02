@@ -4,6 +4,8 @@ import { App } from "./App";
 import { BootError, readCsrfToken, readStartup } from "./boot";
 import { GoApp } from "./go/GoApp";
 import { RailsOffline } from "./offline/RailsOffline";
+import { ReadApp } from "./read/ReadApp";
+import { ClassicPresence } from "./read/presence";
 import { createAppRouter } from "./router";
 import { createServices } from "./services";
 import "./styles.css";
@@ -14,7 +16,13 @@ if (!container) throw new Error("The page has no root element");
 
 try {
   const startup = readStartup(document);
-  if (startup.kind === "go") {
+  if (startup.kind === "read") {
+    createRoot(container).render(
+      <StrictMode>
+        <ReadApp boot={startup.boot} />
+      </StrictMode>,
+    );
+  } else if (startup.kind === "go") {
     createRoot(container).render(
       <StrictMode>
         <GoApp boot={startup.boot} />
@@ -26,6 +34,7 @@ try {
     createRoot(container).render(
       <StrictMode>
         <RailsOffline services={services}>
+          <ClassicPresence links={startup.boot.read} guard={services.guard} marker={startup.boot.offline?.continuity_cookie} />
           <App services={services} router={router} />
         </RailsOffline>
       </StrictMode>,

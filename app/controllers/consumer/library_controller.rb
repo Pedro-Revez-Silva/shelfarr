@@ -4,11 +4,14 @@ class Consumer::LibraryController < ApplicationController
   include ConsumerMediaResponse
   include ConsumerWebPublication
   include ConsumerReadAlongResponse
+  include ConsumerReadShell
   layout "consumer"
   before_action :private_response
   before_action :verify_progress_account, only: :progress
 
   def index
+    return if params[:cursor].blank? && open_web_app { web_preview_library_path(web_app_library_query) }
+
     @query = params[:q] || ""
     @type = params[:type]
     @status = params[:status]
@@ -25,6 +28,8 @@ class Consumer::LibraryController < ApplicationController
 
   def show
     @book = find_book
+    return render_read_shell if read_in_web_app?
+
     # Binds this browser's progress outbox and downloads to the account and deployment subpath.
     @publication = web_publication(@book, Consumer::Publication.new(@book, user: Current.user, routes: self, reader_formats: web_reader_formats, read_along: true).representation)
   end
@@ -79,6 +84,12 @@ class Consumer::LibraryController < ApplicationController
   end
 
   private
+
+  def web_app_library_query
+    query = web_app_query(:q, :type, :status, :sort)
+    query.delete("sort") if query["sort"] == "recent"
+    query.reject { |_, value| value.blank? }
+  end
 
   # A reader tab may outlive its cookie session after another tab switches users.
   # Its durable outbox belongs to the account that rendered that reader.

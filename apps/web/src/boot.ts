@@ -1,11 +1,17 @@
 import { bootSchema, goBootSchema, type Boot, type GoBoot } from "./contract";
+import { readBootSchema, type ReadBoot } from "./read/contract";
 
 export class BootError extends Error {}
 
-export type Startup = { kind: "rails"; boot: Boot } | { kind: "go"; boot: GoBoot };
+export type Startup = { kind: "rails"; boot: Boot } | { kind: "go"; boot: GoBoot } | { kind: "read"; boot: ReadBoot };
 
 export function readStartup(document: Document): Startup {
   const value = readBootValue(document);
+  if (typeof value === "object" && value !== null && "runtime" in value && value.runtime === "read") {
+    const read = readBootSchema.safeParse(value);
+    if (!read.success) throw new BootError("The page's startup data has an unexpected shape");
+    return { kind: "read", boot: read.data };
+  }
   if (typeof value === "object" && value !== null && "runtime" in value) {
     const go = goBootSchema.safeParse(value);
     if (!go.success) throw new BootError("The page's startup data has an unexpected shape");

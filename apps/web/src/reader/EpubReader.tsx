@@ -8,7 +8,7 @@ import { pageKey, playKey } from "./keys";
 import { fetchBook, ReaderFailure } from "./media";
 import { NarrationControls, NarrationPill } from "./NarrationControls";
 import { describeNarration, loadManifest, narratedSummary, narrationNote, NarrationSession, NarrationUnavailable } from "./narration";
-import { LEAVE_WAIT_MS, ProgressSession } from "./progress";
+import { LEAVE_WAIT_MS, ProgressSession, type ProgressPort } from "./progress";
 import type { PreparedManifest } from "./shared";
 
 export const WEB_EBOOK_LIMIT = 32 * 1024 * 1024;
@@ -26,7 +26,10 @@ type Props = {
   flush?: (options?: { keepalive?: boolean }) => void;
   registerLeave?: (leave: (() => void | Promise<void>) | null) => void;
   registerSettle?: (settle: (() => void) | null) => void;
+  pairedProgress?: PairedProgress;
 };
+
+export type PairedProgress = (audiobook: { id: string; progress: StoredProgress | null }, assets: ReadonlySet<string>) => ProgressPort;
 
 export type NarrationSetup = {
   summary: ReadAlongSummary;
@@ -61,7 +64,7 @@ function currentChapter(chapters: Chapter[], position: EpubPosition | null): str
   return chapters.find((chapter) => chapter.href.split("#")[0] === position.href)?.href ?? "";
 }
 
-export function EpubReader({ asset, start, savedElsewhere, engine, record, registerPlace, source, offer, narration: setup, flush = NO_FLUSH, registerLeave, registerSettle }: Props) {
+export function EpubReader({ asset, start, savedElsewhere, engine, record, registerPlace, source, offer, narration: setup, flush = NO_FLUSH, registerLeave, registerSettle, pairedProgress }: Props) {
   const { api, guard } = useServices();
   const audio = useRef<HTMLAudioElement>(null);
   const [narrated, setNarrated] = useState<Narrated | null>(null);
@@ -92,7 +95,7 @@ export function EpubReader({ asset, start, savedElsewhere, engine, record, regis
     const controller = new AbortController();
     let opened: EpubSession | null = null;
     let narration: NarrationSession | null = null;
-    let paired: ProgressSession | null = null;
+    let paired: ProgressPort | null = null;
     let cancelled = false;
     const bookSource = async (): Promise<{ input: EpubSource; prepared: PreparedManifest | null }> => {
       if (plan.summary) {
@@ -123,14 +126,16 @@ export function EpubReader({ asset, start, savedElsewhere, engine, record, regis
       if (prepared && audio.current) {
         const audiobook = plan.setup?.audiobook ?? null;
         const pairedId = audiobook?.id;
+        const pairedAssets = new Set(prepared.audio.flatMap((track) => (track.asset_id ? [track.asset_id] : [])));
         paired =
           prepared.source === "imported" && audiobook && pairedId
-            ? new ProgressSession({
+            ? (pairedProgress?.({ id: pairedId, progress: audiobook.progress }, pairedAssets) ??
+              new ProgressSession({
                 write: (body, options) => api.saveProgress(pairedId, body, options),
                 guard,
-                assets: new Set(prepared.audio.flatMap((track) => (track.asset_id ? [track.asset_id] : []))),
+                assets: pairedAssets,
                 saved: audiobook.progress,
-              })
+              }))
             : null;
         narration = new NarrationSession({
           prepared,
@@ -164,7 +169,7 @@ export function EpubReader({ asset, start, savedElsewhere, engine, record, regis
       session.current = null;
       setNarrated(null);
     };
-  }, [assetId, assetUrl, assetSize, engine, guard, initial, load, record, flush, api, plan]);
+  }, [assetId, assetUrl, assetSize, engine, guard, initial, load, record, flush, api, plan, pairedProgress]);
 
   const narrator = narrated?.session ?? null;
 

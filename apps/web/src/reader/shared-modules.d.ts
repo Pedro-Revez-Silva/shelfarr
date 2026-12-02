@@ -97,6 +97,142 @@ declare module "*/app/javascript/consumer_progress_sync.js" {
 
   export function plausibleObservedAt(value: unknown, now: number): number | null;
   export function samePlace(left: unknown, right: unknown): boolean;
+
+  export type SyncStatus = "local" | "storage" | "syncing" | "saved" | "offline" | "signin" | "reload" | "rejected" | "conflict";
+
+  export type SyncedPlace = { asset_id: string; locator?: unknown; position_seconds?: number | null };
+
+  export type RestoredPlace<Progress> = { source: "server"; progress: Progress } | { source: "local"; progress: SyncedPlace; observedAt: string };
+
+  export type ProgressSyncOptions<Progress> = {
+    url: string;
+    account: string;
+    base?: string;
+    publication: string;
+    version?: number;
+    assets?: string[];
+    storage?: Storage | null;
+    now?: () => number;
+    onStatus?: (kind: SyncStatus, detail: string | null) => void;
+    onConflict?: (remote: Progress | null) => void;
+    onRemote?: (remote: Progress) => void;
+    onServerProgress?: (progress: Progress) => void;
+    syncDelay?: number;
+    retryDelays?: number[];
+  };
+
+  export default class ConsumerProgressSync<Progress = unknown> {
+    constructor(options: ProgressSyncOptions<Progress>);
+    serverVersion: number;
+    readonly durable: boolean;
+    readonly blocked: boolean;
+    readonly conflict: { remote: Progress | null } | null;
+    readonly waiting: boolean;
+    restorePlace(server: Progress | null): RestoredPlace<Progress> | null;
+    record(place: SyncedPlace, observedAt?: string): boolean;
+    flush(): Promise<void>;
+    retry(): Promise<void>;
+    keepLocal(): Promise<void>;
+    useRemote(): Progress | null;
+    close(): Promise<void>;
+  }
+}
+
+declare module "*/app/javascript/consumer_offline.js" {
+  export const DB_NAME: string;
+  export const ACCOUNT_LIMIT_BYTES: number;
+  export const MESSAGES: Record<string, string>;
+
+  export class OfflineError extends Error {
+    kind: string;
+  }
+
+  export type OfflineAsset = {
+    id: string;
+    filename: string;
+    format: string;
+    media_type: string;
+    size_bytes: number;
+    position: number;
+    content_url: string;
+    page_count?: number;
+    reading_order_url?: string;
+    read_along?: Record<string, unknown>;
+  };
+
+  export type OfflinePublication = {
+    id: string;
+    title: string;
+    author: string;
+    description: string;
+    book_type: string;
+    content_kind: string | null;
+    cover_style: string;
+    reading_status: string | null;
+    progress: unknown;
+    progress_url: string;
+    progress_scope: { account: string; base: string };
+    assets: OfflineAsset[];
+    read_along_audiobook?: unknown;
+  };
+
+  export type DownloadRecord = {
+    key: string;
+    scope: string;
+    deployment: string;
+    account: string;
+    id: string;
+    publication: OfflinePublication | null;
+    pending: OfflinePublication | null;
+    done: string[];
+    error: { kind: string; message: string } | null;
+    gone?: boolean;
+    latest?: OfflinePublication | null;
+    createdAt?: number;
+    completedAt?: number | null;
+    updatedAt?: number;
+  };
+
+  export type DownloadState =
+    | { kind: "none" }
+    | { kind: "ready"; total: number }
+    | { kind: "downloading" | "paused" | "failed"; update: boolean; total: number; done: number; files: number; filesDone: number; error: { kind: string; message: string } | null };
+
+  export type ActiveAccount = { deployment: string; account: string; confirmedAt: number; maxAgeDays: number; expired: boolean };
+
+  export function support(env?: unknown): { ok: true } | { ok: false; reason: "insecure" | "unsupported" };
+  export function deploymentOf(base: string, origin?: string): string;
+  export function scopeOf(deployment: string, account: string): string;
+  export function recordKey(scope: string, id: string): string;
+  export function snapshot(publication: unknown): OfflinePublication;
+  export function editionOf(publication: unknown): string;
+  export function bytesOf(publication: unknown): number;
+  export function storedBytes(record: DownloadRecord): number;
+  export function stateOf(record: DownloadRecord | null | undefined, running?: boolean): DownloadState;
+  export function formatBytes(bytes: number): string;
+  export function getRecord(key: string): Promise<DownloadRecord | undefined>;
+  export function listRecords(scope: string): Promise<DownloadRecord[]>;
+  export function confirmAccount(options: { base: string; account: string; maxAgeDays: number; current?: () => boolean }): Promise<boolean>;
+  export function clearAccount(base: string): Promise<void>;
+  export function activeAccount(base: string, now?: number): Promise<ActiveAccount | null>;
+  export function hasWorker(base: string): Promise<boolean>;
+  export function storageState(): Promise<{ quota: number | null; usage: number | null; persisted: boolean | null }>;
+  export function requestPersistence(): Promise<boolean>;
+  export function persistenceNote(persisted: boolean): string;
+  export function verify(record: DownloadRecord): Promise<boolean>;
+  export function markEvicted(record: DownloadRecord): Promise<DownloadRecord | null>;
+  export function subscribe(deployment: string, handler: (type: "change" | "progress", detail: { key?: string; received?: number } | undefined) => void): () => void;
+  export function liveProgress(key: string): { key: string; received: number; running: boolean } | null;
+  export function isRunning(key: string): Promise<boolean>;
+  export function download(publication: unknown): Promise<string>;
+  export function resume(key: string): Promise<void>;
+  export function cancel(key: string): Promise<void>;
+  export function remove(key: string): Promise<void>;
+  export function removeAll(scope: string): Promise<void>;
+  export function otherAccounts(deployment: string, account: string): Promise<{ count: number; bytes: number; scopes: string[] }>;
+  export function removeOtherAccounts(deployment: string, account: string): Promise<void>;
+  export function rememberProgress(key: string, progress: unknown, readingStatus?: string | null): Promise<void>;
+  export function refresh(records: DownloadRecord[], url: string, account: string): Promise<(DownloadRecord | undefined)[]>;
 }
 
 declare module "*/app/javascript/consumer_page_reader.js" {
@@ -216,4 +352,12 @@ declare module "*/app/javascript/consumer_read_along.js" {
     settle(): void;
     close(): void;
   }
+}
+
+declare module "*/app/javascript/web_app_install.js" {
+  export function runningAsInstalledApp(): boolean;
+  export function installOffered(): boolean;
+  export function installedDuringThisVisit(): boolean;
+  export function askToInstall(): Promise<"accepted" | "dismissed" | "unavailable">;
+  export function subscribe(subscriber: () => void): () => boolean;
 }

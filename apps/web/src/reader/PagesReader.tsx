@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import type { Locator, PageEngine, ProgressPlace, ReaderAsset, StoredProgress } from "../contract";
 import { Loading } from "../components/States";
 import { useServices } from "../services";
-import { guardedFetch, PageEngineError, PageSession, pageResources, pdfEngineLoader, type PageView } from "./pages";
+import { guardedFetch, PageEngineError, PageSession, pageResources, pdfEngineLoader, type PageFetcher, type PageView } from "./pages";
 import { PageError, type PageFormat } from "./shared";
 
 type Props = {
@@ -12,6 +12,7 @@ type Props = {
   pageEngine: PageEngine | undefined;
   record: (place: ProgressPlace, at?: number) => void;
   registerPlace: (show: ((progress: StoredProgress) => void) | null) => void;
+  fetcher?: PageFetcher;
 };
 
 const NAMES: Record<PageFormat, string> = { pdf: "PDF", cbz: "comic" };
@@ -30,7 +31,7 @@ function zoomLabel(view: PageView | null): string {
   return view?.zoomed ? `${Math.round(view.zoom * 100)}%` : "Fit";
 }
 
-export function PagesReader({ asset, start, savedElsewhere, pageEngine, record, registerPlace }: Props) {
+export function PagesReader({ asset, start, savedElsewhere, pageEngine, record, registerPlace, fetcher }: Props) {
   const { guard, revalidate } = useServices();
   const shownPosition = useRef(0);
   const stage = useRef<HTMLDivElement>(null);
@@ -59,7 +60,7 @@ export function PagesReader({ asset, start, savedElsewhere, pageEngine, record, 
     const opened = new PageSession(
       element,
       target,
-      { resources, fetch: guardedFetch(guard), loadEngine: engineAddress ? pdfEngineLoader(engineAddress) : undefined },
+      { resources, fetch: fetcher ?? guardedFetch(guard), loadEngine: engineAddress ? pdfEngineLoader(engineAddress) : undefined },
       {
         view: (next) => {
           setView(next);
@@ -94,7 +95,7 @@ export function PagesReader({ asset, start, savedElsewhere, pageEngine, record, 
       opened.destroy();
       session.current = null;
     };
-  }, [assetId, format, engineAddress, resources, target, guard, initial, record, revalidate]);
+  }, [assetId, format, engineAddress, resources, target, guard, initial, record, revalidate, fetcher]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => session.current?.key(event);

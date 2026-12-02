@@ -9,6 +9,7 @@
 # are personal and never cached by the worker.
 class Consumer::OfflineController < ApplicationController
   include ConsumerWebPublication
+  include ConsumerReadShell
 
   WORKER_SOURCE = Rails.root.join("app/javascript/consumer_offline_worker.js")
   OFFLINE_FONTS = %w[Newsreader-Regular.ttf Newsreader-SemiBold.ttf].freeze
@@ -21,6 +22,8 @@ class Consumer::OfflineController < ApplicationController
   before_action :private_response, only: %i[account publications downloads]
 
   def shell
+    return render_read_shell(cache_control: "no-cache") if offline_shell_in_web_app?
+
     headers["Cache-Control"] = "no-cache"
     render layout: "consumer_offline"
   end
@@ -29,8 +32,9 @@ class Consumer::OfflineController < ApplicationController
   # bytes change whenever they do, which is how browsers notice an update.
   def worker
     source = File.read(WORKER_SOURCE)
-    shell = render_to_string(:shell, layout: "consumer_offline", formats: [ :html ])
-    assets = offline_asset_paths
+    web_app = offline_shell_in_web_app?
+    shell = web_app ? read_shell_document : render_to_string(:shell, layout: "consumer_offline", formats: [ :html ])
+    assets = web_app ? read_shell_assets : offline_asset_paths
     config = { version: Digest::SHA256.hexdigest([ source, shell, *assets ].join("\0")).first(24),
       shell: consumer_offline_shell_path, assets: assets }
     headers["Cache-Control"] = "no-cache"
@@ -55,12 +59,15 @@ class Consumer::OfflineController < ApplicationController
     end
 
     books = Book.acquired.where(book_type: Consumer::LibraryScope.types(nil, graphic: true), id: ids).to_a
-    representations = Consumer::Publication.many(books, user: Current.user, routes: self, reader_formats: web_reader_formats, read_along: true)
+    representations = Consumer::Publication.many(books, user: Current.user, routes: self, reader_formats: web_reader_formats, read_along: true,
+      audio_timeline: params[:timeline] == "1" && ids.one?)
     render json: { account: Current.user.id.to_s, missing: ids - books.map { |book| book.id.to_s },
       publications: books.map { |book| web_publication(book, representations.fetch(book)) } }
   end
 
   def downloads
+    return render_read_shell if read_in_web_app?
+
     render layout: "consumer"
   end
 
@@ -70,6 +77,7 @@ class Consumer::OfflineController < ApplicationController
   def request_authentication
     return super unless request.format.json?
 
+    private_response
     rotate_offline_continuity if action_name == "account" && params[:continuity] == "1"
     render json: { error: "signed_out" }, status: :unauthorized
   end

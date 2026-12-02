@@ -15,6 +15,15 @@ export type SaveState =
   | { kind: "conflict"; remote: StoredProgress | null; local: ProgressPlace }
   | { kind: "stopped" };
 
+export type ProgressPort = {
+  getState: () => SaveState;
+  subscribe: (listener: () => void) => () => void;
+  record: (place: ProgressPlace, at?: number, observedAt?: string) => string | null;
+  flush: (options?: { keepalive?: boolean }) => void;
+  drain: (timeoutMs: number) => Promise<void>;
+  stop: () => void;
+};
+
 export type ProgressWriter = (body: ProgressRequest, options: { keepalive: boolean }) => Promise<ProgressAnswer>;
 
 type Observation = { place: ProgressPlace; observedAt: string };
@@ -48,7 +57,7 @@ function placeOf(source: ProgressPlace | ProgressRequest | StoredProgress): Prog
   return { asset_id: source.asset_id, position_seconds: source.position_seconds ?? 0 };
 }
 
-export class ProgressSession {
+export class ProgressSession implements ProgressPort {
   private state: SaveState = { kind: "idle" };
   private readonly listeners = new Set<() => void>();
   private readonly options: Required<Omit<ProgressSessionOptions, "saved" | "confirmed">>;

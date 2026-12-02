@@ -8,12 +8,13 @@
 # (the browser reader, or an API client declaring the feature) also receive an
 # EPUB asset's `read_along` summary; it never changes the asset itself.
 class Consumer::Publication
-  def self.many(books, user:, routes:, reader_formats: Consumer::ReaderFormats::LEGACY, read_along: false)
+  def self.many(books, user:, routes:, reader_formats: Consumer::ReaderFormats::LEGACY, read_along: false, audio_timeline: false)
     ids = books.map(&:id)
     progress = user.consumer_progresses.where(book_id: ids).index_by(&:book_id)
     states = user.consumer_reading_states.where(book_id: ids).index_by(&:book_id)
     books.index_with do |book|
-      new(book, user: user, routes: routes, reader_formats: reader_formats, read_along: read_along, progress: progress[book.id], reading_state: states[book.id]).representation
+      new(book, user: user, routes: routes, reader_formats: reader_formats, read_along: read_along, audio_timeline: audio_timeline,
+        progress: progress[book.id], reading_state: states[book.id]).representation
     end
   end
 

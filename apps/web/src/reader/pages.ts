@@ -43,7 +43,8 @@ export function pageResources(engine: PageEngine): PageResources {
   return { worker: engine.worker, files: engine.files };
 }
 
-type Fetcher = (input: string, init: RequestInit) => Promise<Response>;
+export type PageFetcher = (input: string, init: RequestInit) => Promise<Response>;
+type Fetcher = PageFetcher;
 
 const accountedSchema = z.looseObject({ account: z.string() });
 

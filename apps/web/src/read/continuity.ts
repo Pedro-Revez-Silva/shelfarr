@@ -1,0 +1,104 @@
+import { cookieValue } from "../offline/store";
+
+const PREFIX = "shelfarr.read.continuity";
+const RECHECK_MS = 30_000;
+const SEED_SUFFIX = "_initial";
+
+type Marker = { account: string; continuity: string; confirmedAt: number; expiresAt?: number };
+
+export type Continuity = {
+  cookie: string | undefined;
+  deployment: string;
+  storage?: Storage | null;
+  cookies?: () => string;
+};
+
+function storageOf(continuity: Continuity): Storage | null {
+  if (continuity.storage !== undefined) return continuity.storage;
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+function keyOf(continuity: Continuity): string {
+  return `${PREFIX}|${continuity.deployment}`;
+}
+
+export function currentMarker(continuity: Continuity): string | null {
+  if (!continuity.cookie) return null;
+  const cookies = continuity.cookies?.() ?? document.cookie;
+  return cookieValue(cookies, continuity.cookie) ?? cookieValue(cookies, `${continuity.cookie}${SEED_SUFFIX}`);
+}
+
+function readMarker(continuity: Continuity): Marker | null {
+  try {
+    const raw = storageOf(continuity)?.getItem(keyOf(continuity));
+    const value: unknown = raw ? JSON.parse(raw) : null;
+    if (typeof value !== "object" || value === null) return null;
+    const marker = value as Partial<Marker>;
+    if (typeof marker.account !== "string" || typeof marker.continuity !== "string" || typeof marker.confirmedAt !== "number") return null;
+    if (marker.expiresAt !== undefined && typeof marker.expiresAt !== "number") return null;
+    return marker as Marker;
+  } catch {
+    return null;
+  }
+}
+
+export function rememberMarker(continuity: Continuity, account: string, marker: string | undefined, expiresInSeconds: number | undefined, now: number = Date.now()): void {
+  const storage = storageOf(continuity);
+  if (!storage || !continuity.cookie) return;
+  try {
+    if (!marker) return storage.removeItem(keyOf(continuity));
+    const visible = currentMarker(continuity);
+    if (visible !== null && visible !== marker) return;
+    const value: Marker = { account, continuity: marker, confirmedAt: now };
+    if (expiresInSeconds !== undefined) value.expiresAt = now + expiresInSeconds * 1000;
+    storage.setItem(keyOf(continuity), JSON.stringify(value));
+  } catch {
+    return;
+  }
+}
+
+export function markerAllows(continuity: Continuity, account: string, now: number = Date.now()): boolean {
+  if (!continuity.cookie) return true;
+  const stored = readMarker(continuity);
+  const cookie = currentMarker(continuity);
+  if (stored === null || cookie === null || stored.account !== account || stored.continuity !== cookie) return false;
+  return stored.expiresAt === undefined || (now <= stored.expiresAt && stored.confirmedAt <= now + 86_400_000);
+}
+
+type CookieChange = Event & { changed?: { name: string }[]; deleted?: { name: string }[] };
+
+export function watchMarker(continuity: Continuity, changed: () => void): () => void {
+  if (!continuity.cookie) return () => undefined;
+  const name = continuity.cookie;
+  let last = currentMarker(continuity);
+  const check = () => {
+    const now = currentMarker(continuity);
+    if (now === last) return;
+    last = now;
+    changed();
+  };
+  const store = (globalThis as { cookieStore?: EventTarget }).cookieStore;
+  const onCookie = (event: Event) => {
+    const change = event as CookieChange;
+    if ([...(change.changed ?? []), ...(change.deleted ?? [])].some((cookie) => cookie.name === name || cookie.name === `${name}${SEED_SUFFIX}`)) check();
+  };
+  const onVisible = () => {
+    if (document.visibilityState === "visible") check();
+  };
+  store?.addEventListener("change", onCookie);
+  window.addEventListener("focus", check);
+  window.addEventListener("pageshow", check);
+  document.addEventListener("visibilitychange", onVisible);
+  const timer = setInterval(check, RECHECK_MS);
+  return () => {
+    store?.removeEventListener("change", onCookie);
+    window.removeEventListener("focus", check);
+    window.removeEventListener("pageshow", check);
+    document.removeEventListener("visibilitychange", onVisible);
+    clearInterval(timer);
+  };
+}

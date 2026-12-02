@@ -216,11 +216,14 @@ async function updateRecord(key, change) {
 // another account opens the reader, cleared when this browser shows the sign-in
 // page, and lapses after the server's session lifetime.
 
-export async function confirmAccount({ base, account, maxAgeDays }) {
+export async function confirmAccount({ base, account, maxAgeDays, current = () => true }) {
   const deployment = deploymentOf(base)
   const days = Number.isFinite(maxAgeDays) && maxAgeDays > 0 ? maxAgeDays : 30
-  await transaction("accounts", "readwrite", store => request(store.put({ deployment, account: String(account), confirmedAt: Date.now(), maxAgeDays: days })))
-  broadcast(deployment, { type: "account" })
+  const written = await transaction("accounts", "readwrite", store => current()
+    ? request(store.put({ deployment, account: String(account), confirmedAt: Date.now(), maxAgeDays: days })).then(() => true)
+    : false)
+  if (written) broadcast(deployment, { type: "account" })
+  return written
 }
 
 export async function clearAccount(base) {

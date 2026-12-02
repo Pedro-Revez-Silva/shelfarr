@@ -138,6 +138,7 @@ class OfflineContinuityTest < ActionDispatch::IntegrationTest
     assert_not_includes continuity_cookies(READ_NAME).sole, "#{READ_NAME}=#{primary};"
     get consumer_offline_account_path(continuity: "1")
     assert_response :unauthorized
+    assert_equal "private, no-store", response.headers["Cache-Control"]
     assert_equal({ "error" => "signed_out" }, response.parsed_body)
     assert_includes continuity_cookies(READ_NAME).sole, "path=/read"
   end
