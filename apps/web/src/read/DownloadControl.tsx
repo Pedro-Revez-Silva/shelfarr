@@ -63,6 +63,8 @@ export function DownloadControl({ base, account, id, publication, supported, lis
   const deployment = downloads.deploymentOf(base);
   const key = downloads.recordKey(downloads.scopeOf(deployment, account), id);
   const active = useRef(true);
+  const latest = useRef(publication);
+  latest.current = publication;
 
   const refresh = useCallback(
     async (verify = false) => {
@@ -133,6 +135,8 @@ export function DownloadControl({ base, account, id, publication, supported, lis
       }
       setWatching(true);
       await downloads.download(publication);
+      const { progress, reading_status: status } = latest.current as { progress?: unknown; reading_status?: string | null };
+      if (progress) await downloads.rememberProgress(key, progress, status ?? null);
       setNote(downloads.persistenceNote(await persistence));
       await refresh();
     } catch (error) {

@@ -22,18 +22,21 @@ module Authentication
       resume_session || request_authentication
     end
 
-    def resume_session
-      Current.session ||= find_session_by_cookie
+    def resume_session(update_cookies: true)
+      Current.session ||= find_session_by_cookie(update_cookies: update_cookies)
     end
 
-    def find_session_by_cookie
+    def find_session_by_cookie(update_cookies:)
       return nil unless cookies.signed[:session_id]
 
       session = Session.find_by(id: cookies.signed[:session_id])
-      return session_not_found unless session
+      return update_cookies ? session_not_found : nil unless session
 
       max_age_days = SettingsService.get(:session_max_age_days, default: 30)
-      return end_cookie_session(session) if session.created_at < max_age_days.days.ago || session.user&.deleted?
+      if session.created_at < max_age_days.days.ago || session.user&.deleted?
+        end_cookie_session(session) if update_cookies
+        return nil
+      end
 
       session
     end
@@ -80,7 +83,7 @@ module Authentication
           # Note: secure flag intentionally omitted for self-hosted HTTP access
           # If using HTTPS via reverse proxy, the proxy handles secure transport
         }
-        rotate_offline_continuity
+        rotate_offline_continuity(include_reader: true)
         OidcLinkFlow.rotate_sign_in_epoch(request.env)
       end
     end
@@ -88,7 +91,7 @@ module Authentication
     def terminate_session
       Current.session.destroy
       cookies.delete(:session_id)
-      rotate_offline_continuity
+      rotate_offline_continuity(include_reader: true)
       OidcLinkFlow.rotate_sign_in_epoch(request.env)
     end
 end

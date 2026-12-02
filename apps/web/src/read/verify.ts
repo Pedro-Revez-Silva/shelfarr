@@ -13,7 +13,9 @@ export function echoIsCurrent(continuity: Continuity, account: ClassicAccount): 
 
 export async function verifiedAccount(links: { account: string }, continuity: Continuity, fetcher: typeof fetch = fetch): Promise<VerifiedAnswer> {
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
+    const dispatched = currentMarker(continuity);
     const answer = await fetchAccount(links, fetcher);
+    if (answer.kind === "signed_out" && currentMarker(continuity) !== dispatched) continue;
     if (answer.kind !== "account" || echoIsCurrent(continuity, answer.account)) return answer;
   }
   return { kind: "stale" };

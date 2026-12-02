@@ -230,7 +230,7 @@ export async function clearAccount(base, confirmedBefore = Infinity) {
   const deployment = deploymentOf(base)
   const cleared = await transaction("accounts", "readwrite", async store => {
     const record = await request(store.get(deployment))
-    if (record && record.confirmedAt > confirmedBefore) return false
+    if (record && record.confirmedAt >= confirmedBefore) return false
     await request(store.delete(deployment))
     return true
   })

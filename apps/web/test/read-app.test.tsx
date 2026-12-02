@@ -192,16 +192,9 @@ describe("/read reconnecting", () => {
 });
 
 describe("/read marker changes", () => {
-  test("a signed-out page whose account check rotates the marker stays on the sign-in screen", async () => {
+  test("a signed-out page stays on the sign-in screen when the marker rotates later", async () => {
     const reload = spyOn(window.location, "reload").mockImplementation(() => undefined);
-    let rotation = 0;
-    globalThis.fetch = routedFetch([
-      (request) => {
-        if (new URL(request.url).pathname !== readBoot.account) return null;
-        setCookie(COOKIE, `refused-${++rotation}`);
-        return json({ error: "signed_out" }, 401);
-      },
-    ]);
+    globalThis.fetch = routedFetch([(request) => (new URL(request.url).pathname === readBoot.account ? json({ error: "signed_out" }, 401) : null)]);
     open(`${BASE}/read/offline`);
     await screen.findByRole("heading", { name: "Sign in to Shelfarr" });
     setCookie(COOKIE, "refused-again");

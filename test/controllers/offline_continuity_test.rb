@@ -140,7 +140,29 @@ class OfflineContinuityTest < ActionDispatch::IntegrationTest
     assert_response :unauthorized
     assert_equal "private, no-store", response.headers["Cache-Control"]
     assert_equal({ "error" => "signed_out" }, response.parsed_body)
-    assert_includes continuity_cookies(READ_NAME).sole, "path=/read"
+    assert_empty continuity_cookies(READ_NAME)
+    assert_empty continuity_cookies(initial_name)
+    assert_empty continuity_cookies
+  end
+
+  test "an installed reader account check with a revoked or expired session cannot overwrite a later sign-in" do
+    [ :revoked, :expired ].each do |state|
+      sign_in_as(users(:one))
+      session = Current.session
+      if state == :revoked
+        session.destroy!
+      else
+        session.update!(created_at: 31.days.ago)
+      end
+
+      get consumer_offline_account_path(continuity: "1")
+      assert_response :unauthorized
+      assert_equal({ "error" => "signed_out" }, response.parsed_body)
+      assert_empty continuity_cookies(READ_NAME)
+      assert_empty continuity_cookies("#{READ_NAME}_initial")
+      assert_empty continuity_cookies
+      assert_empty continuity_cookies("session_id")
+    end
   end
 
   test "installed reader continuity is scoped to the deployments HTTPS reader path" do
@@ -163,9 +185,11 @@ class OfflineContinuityTest < ActionDispatch::IntegrationTest
       get web_preview_api_auth_bootstrap_path
       assert_equal false, response.parsed_body.fetch("authenticated")
       first = issued_marker
+      assert_empty continuity_cookies(READ_NAME)
       get web_preview_downloads_path
       assert_redirected_to new_session_path
       assert_not_equal first, issued_marker
+      assert_empty continuity_cookies(READ_NAME)
     end
   end
 

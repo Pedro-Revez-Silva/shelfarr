@@ -138,6 +138,10 @@ export function ReadReader({ publication: classic, raw, place, online, engine, p
   const [refresh] = useState(() => refreshPlace);
 
   useEffect(() => {
+    if (online && classic.progress) void downloads.rememberProgress(key, classic.progress, classic.reading_status ?? null).catch(() => undefined);
+  }, [online, classic, key]);
+
+  useEffect(() => {
     if (latestPlace === null) return;
     let current = true;
     void refresh()

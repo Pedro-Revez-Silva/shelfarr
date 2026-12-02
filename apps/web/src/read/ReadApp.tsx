@@ -224,6 +224,11 @@ function Signed({ boot, route, initial }: { boot: ReadBoot; route: ReadRoute; in
         const current = await confirmOnline(boot, answer.account).catch(() => false);
         if (stopped) return;
         if (!current) return window.location.reload();
+        if (route.kind === "reader" && (await fetchPublications(boot, [route.id])).kind !== "publications") {
+          if (!stopped) timer = setTimeout(() => void reconnect(), RECONNECT_MS);
+          return;
+        }
+        if (stopped) return;
         if (connection.kind === "offline") setConnection({ ...connection, connected: "yes" });
         setDegraded(false);
         setReconnects((value) => value + 1);
@@ -253,14 +258,14 @@ function Signed({ boot, route, initial }: { boot: ReadBoot; route: ReadRoute; in
       window.removeEventListener("pageshow", expire);
       window.removeEventListener("focus", expire);
     };
-  }, [boot, connection, account, disconnected, services]);
+  }, [boot, connection, account, disconnected, services, route]);
 
   const current = useCallback(() => services.guard.isActive() && markerAllows(continuityOf(boot), account), [services, boot, account]);
 
   const banner =
     degraded ? (
       <p className="notice offline-reconnected read-offline" role="status">
-        Shelfarr can't be reached right now, so this book opened from this device. Your places sync when it's back.
+        Shelfarr can't be reached right now. Downloaded books open from this device, and your places sync when it's back.
       </p>
     ) : connection.kind === "offline" ? (
       connection.connected === "yes" ? (
@@ -360,6 +365,10 @@ function ReaderRoute({ boot, id, connection, reconnects, current, onUnreachable 
       }
     })();
   }, [boot, account, id, connection.kind, unreachable]);
+
+  useEffect(() => {
+    if (reconnects > 0 && (loaded.kind === "missing" || loaded.kind === "failed")) window.location.reload();
+  }, [reconnects, loaded.kind]);
 
   useDocumentTitle(loaded.kind === "loading" ? "Opening book" : loaded.kind === "open" ? loaded.publication.title : "Book unavailable");
 

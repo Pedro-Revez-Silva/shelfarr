@@ -49,7 +49,7 @@ function readMarker(continuity: Continuity): Marker | null {
 export function forgetMarker(continuity: Continuity, confirmedBefore: number): void {
   const storage = storageOf(continuity);
   const stored = readMarker(continuity);
-  if (!storage || (stored && stored.confirmedAt > confirmedBefore)) return;
+  if (!storage || (stored && stored.confirmedAt >= confirmedBefore)) return;
   try {
     storage.removeItem(keyOf(continuity));
   } catch {

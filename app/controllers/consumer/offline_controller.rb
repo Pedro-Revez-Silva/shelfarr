@@ -73,12 +73,17 @@ class Consumer::OfflineController < ApplicationController
 
   private
 
+  def require_authentication
+    return super unless action_name == "account" && params[:continuity] == "1" && request.format.json?
+
+    resume_session(update_cookies: false) || request_authentication
+  end
+
   # JSON callers get a status they can act on instead of the sign-in redirect.
   def request_authentication
     return super unless request.format.json?
 
     private_response
-    rotate_offline_continuity if action_name == "account" && params[:continuity] == "1"
     render json: { error: "signed_out" }, status: :unauthorized
   end
 

@@ -11,8 +11,8 @@ module OfflineContinuity
 
   private
 
-  def rotate_offline_continuity
-    write_offline_marker(consumer_library_path, read_offline_continuity_cookie)
+  def rotate_offline_continuity(include_reader: false)
+    write_offline_marker(consumer_library_path, read_offline_continuity_cookie) if include_reader
     write_offline_marker(web_preview_path, offline_continuity_cookie)
   end
 

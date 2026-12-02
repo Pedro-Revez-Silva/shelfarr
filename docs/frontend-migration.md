@@ -274,16 +274,17 @@ needs a connection so the worker can update its saved shell.
 
 | Before | After |
 | --- | --- |
-| `GET /read/offline/account` returns account, CSRF token and offline age at day granularity. | The original response stays available. `?continuity=1` also returns a browser marker and `offline_expires_in` in seconds, capped by the session and cookie expiry. |
+| `GET /read/offline/account` returns account, CSRF token and offline age at day granularity. | The original response stays available. `?continuity=1` also returns a browser marker and `offline_expires_in` in seconds, capped by the session and cookie expiry. A 401 from this check leaves the browser cookies alone. |
 | `PUT /read/:id/reading_status` uses the session account. | The TypeScript reader supplies `X-Shelfarr-Account`. A supplied account that differs from the session returns 401 `account_changed` before any write. Older requests without the header still use their session account. |
 | `/read/offline`, `/read/downloads` and `/read/:id` render the Rails reader. | They deliver an account-free TypeScript startup document. The reader loads publications and confirms the account over the existing `/read` endpoints. |
 | Cached EPUBs from the experimental Rails preview use `/preview/read/`. | Existing copies remain accessible from Downloads. New downloads from `/read` use the established reader storage. |
 
-The `/read` marker has its own cookie path under the deployment mount. A session change
-rotates it together with the preview marker. For a browser first upgrading an existing
+The `/read` marker has its own cookie path under the deployment mount. Signing in or
+signing out rotates it together with the preview marker. For a browser first upgrading an existing
 session, the account endpoint can issue an initial marker under a separate cookie name.
 A rotated marker always takes precedence over that initial value. Downloads only display
-after the stored account and its confirmation match the current marker.
+after the stored account and its confirmation match the current marker. Opening a downloaded
+book online updates the saved copy with the latest confirmed account place.
 
 TypeScript Library removal keeps the book's library files on disk. The classic disk deletion
 action remains available with the classic interface. Safari and physical-device upgrade checks
