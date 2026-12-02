@@ -259,8 +259,9 @@ Turning the preview off leaves a dormant worker that answers when the server is 
 The first page or API answer under the preview after that hides the saved books.
 
 Read-along narration plays online when the EPUB's summary is `available` within the 32 MiB
-text limit. Choose another listed file in the reader to open its narration. Offline copies read
-without narration. See [Read-along](read-along.md) for its controls and saved-place rules.
+text limit. Choose another listed file in the reader to open its narration. EPUB copies saved
+in the experimental preview store have text only. Downloads saved in the installed reader
+can include narration. See [Read-along](read-along.md) for its controls and saved-place rules.
 
 ## Installed reader upgrade
 
@@ -285,6 +286,10 @@ session, the account endpoint can issue an initial marker under a separate cooki
 A rotated marker always takes precedence over that initial value. Downloads only display
 after the stored account and its confirmation match the current marker. Opening a downloaded
 book online updates the saved copy with the latest confirmed account place.
+When an account check confirms sign-out, the browser records that marker as refused across
+tabs. A delayed response cannot confirm it again. A new sign-in supplies a fresh marker.
+After reconnecting, the reader takes the saved place from the same publication response that
+confirmed the book is available again.
 
 TypeScript Library removal keeps the book's library files on disk. The classic disk deletion
 action remains available with the classic interface. Safari and physical-device upgrade checks

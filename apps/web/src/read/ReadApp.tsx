@@ -11,9 +11,9 @@ import type { ClassicAccount, ClassicPublication, ReadBoot } from "./contract";
 import { forgetMarker, markerAllows, rememberMarker, watchMarker, type Continuity } from "./continuity";
 import { parseClassicPublication, UnreadablePublication } from "./publication";
 import { ReadDownloads } from "./ReadDownloads";
-import { ReadReader } from "./ReadReader";
-import { fetchPublications, fetchReaderPublication, setCsrfToken } from "./server";
-import { echoIsCurrent, verifiedAccount, type VerifiedAnswer } from "./verify";
+import { ReadReader, type Recovered } from "./ReadReader";
+import { fetchReaderPublication, setCsrfToken } from "./server";
+import { echoIsCurrent, grantable, verifiedAccount, type VerifiedAnswer } from "./verify";
 import "./read.css";
 
 export type ReadRoute = { kind: "reader"; id: string } | { kind: "downloads" } | { kind: "home" };
@@ -46,13 +46,13 @@ function lapsed(active: ActiveAccount, now: number): boolean {
   return now > active.confirmedAt + active.maxAgeDays * DAY_MS || active.confirmedAt > now + DAY_MS;
 }
 
-async function confirmOnline(boot: ReadBoot, account: ClassicAccount): Promise<boolean> {
+async function confirmOnline(boot: ReadBoot, account: ClassicAccount, sentAt: number): Promise<boolean> {
   const continuity = continuityOf(boot);
-  if (!echoIsCurrent(continuity, account)) return false;
+  const current = () => echoIsCurrent(continuity, account) && grantable(continuity, account, sentAt);
+  if (!current()) return false;
   setCsrfToken(document, account.csrf_token);
-  rememberMarker(continuity, account.account, account.continuity, account.offline_expires_in);
+  rememberMarker(continuity, account.account, account.continuity, account.offline_expires_in, sentAt);
   if (!downloads.support().ok || !(await downloads.hasWorker(boot.base))) return true;
-  const current = () => echoIsCurrent(continuity, account);
   if (!current()) return false;
   return downloads.confirmAccount({ base: boot.base, account: account.account, maxAgeDays: account.session_max_age_days, current });
 }
@@ -82,7 +82,7 @@ export function ReadApp({ boot }: { boot: ReadBoot }) {
     const askedAt = Date.now();
     const answer = await verifiedAccount(boot, continuityOf(boot));
     if (answer.kind === "account") {
-      const current = await confirmOnline(boot, answer.account).catch(() => false);
+      const current = await confirmOnline(boot, answer.account, answer.sentAt).catch(() => false);
       if (!current) return window.location.reload();
       setState({ kind: "ready", connection: { kind: "online", account: answer.account } });
     } else if (answer.kind === "signed_out") {
@@ -166,7 +166,7 @@ function Signed({ boot, route, initial }: { boot: ReadBoot; route: ReadRoute; in
   const account = accountOf(initial);
   const previewDownloads = usePreviewSaves(boot);
   const [connection, setConnection] = useState(initial);
-  const [reconnects, setReconnects] = useState(0);
+  const [recovery, setRecovery] = useState<Recovery | null>(null);
   const [degraded, setDegraded] = useState(false);
   const reachable = (connection.kind === "online" || connection.connected === "yes") && !degraded;
   const disconnected = (connection.kind === "offline" && connection.connected !== "yes") || degraded;
@@ -182,7 +182,7 @@ function Signed({ boot, route, initial }: { boot: ReadBoot; route: ReadRoute; in
         const lock = lockFor(answer, account);
         if (lock === "signed_out") await forgetAccount(boot, askedAt).catch(() => undefined);
         if (lock) return guard.lock(lock, askedAt);
-        if (answer.kind === "account" && !(await confirmOnline(boot, answer.account).catch(() => false))) window.location.reload();
+        if (answer.kind === "account" && !(await confirmOnline(boot, answer.account, answer.sentAt).catch(() => false))) window.location.reload();
       })().finally(() => {
         checking.current = null;
       });
@@ -221,17 +221,18 @@ function Signed({ boot, route, initial }: { boot: ReadBoot; route: ReadRoute; in
       if (stopped) return;
       if (answer.kind === "account") {
         if (answer.account.account !== account) return window.location.reload();
-        const current = await confirmOnline(boot, answer.account).catch(() => false);
+        const current = await confirmOnline(boot, answer.account, answer.sentAt).catch(() => false);
         if (stopped) return;
         if (!current) return window.location.reload();
-        if (route.kind === "reader" && (await fetchPublications(boot, [route.id])).kind !== "publications") {
-          if (!stopped) timer = setTimeout(() => void reconnect(), RECONNECT_MS);
+        const latest = route.kind === "reader" ? await fetchReaderPublication(boot, route.id) : null;
+        if (stopped) return;
+        if (latest && (latest.kind !== "publications" || latest.account !== account)) {
+          timer = setTimeout(() => void reconnect(), RECONNECT_MS);
           return;
         }
-        if (stopped) return;
         if (connection.kind === "offline") setConnection({ ...connection, connected: "yes" });
         setDegraded(false);
-        setReconnects((value) => value + 1);
+        if (latest?.kind === "publications" && route.kind === "reader") setRecovery((previous) => ({ seq: (previous?.seq ?? 0) + 1, raw: publicationIn(latest.publications, route.id) }));
         return;
       }
       if (answer.kind === "signed_out") {
@@ -291,7 +292,7 @@ function Signed({ boot, route, initial }: { boot: ReadBoot; route: ReadRoute; in
         </a>
         {banner}
         {route.kind === "reader" ? (
-          <ReaderRoute boot={boot} id={route.id} connection={connection} reconnects={reconnects} current={current} onUnreachable={() => setDegraded(true)} />
+          <ReaderRoute boot={boot} id={route.id} connection={connection} recovery={recovery} current={current} onUnreachable={() => setDegraded(true)} />
         ) : (
           <ReadDownloads
             base={boot.base}
@@ -336,9 +337,11 @@ async function savedEdition(boot: ReadBoot, account: string, id: string): Promis
   }
 }
 
-type RouteProps = { boot: ReadBoot; id: string; connection: Connection; reconnects: number; current: () => boolean; onUnreachable: () => void };
+type Recovery = { seq: number; raw: unknown };
 
-function ReaderRoute({ boot, id, connection, reconnects, current, onUnreachable }: RouteProps) {
+type RouteProps = { boot: ReadBoot; id: string; connection: Connection; recovery: Recovery | null; current: () => boolean; onUnreachable: () => void };
+
+function ReaderRoute({ boot, id, connection, recovery, current, onUnreachable }: RouteProps) {
   const [unreachable] = useState(() => onUnreachable);
   const account = accountOf(connection);
   const [loaded, setLoaded] = useState<Loaded>({ kind: "loading" });
@@ -356,19 +359,15 @@ function ReaderRoute({ boot, id, connection, reconnects, current, onUnreachable 
       }
       if (answer.kind === "signed_out") return window.location.reload();
       if (answer.kind !== "publications" || answer.account !== account) return setLoaded({ kind: "failed", message: "This book could not be opened. Reload the page to try again." });
-      const raw = answer.publications.find((item) => typeof item === "object" && item !== null && String((item as { id?: unknown }).id) === id);
-      if (!raw) return setLoaded({ kind: "missing", offline: false });
-      try {
-        setLoaded({ kind: "open", publication: parseClassicPublication(raw), raw, online: true });
-      } catch (error) {
-        setLoaded({ kind: "failed", message: error instanceof UnreadablePublication ? error.message : "This book could not be opened." });
-      }
+      setLoaded(openedFrom(publicationIn(answer.publications, id)));
     })();
   }, [boot, account, id, connection.kind, unreachable]);
 
+  const opened = loaded.kind === "open";
   useEffect(() => {
-    if (reconnects > 0 && (loaded.kind === "missing" || loaded.kind === "failed")) window.location.reload();
-  }, [reconnects, loaded.kind]);
+    if (recovery && !opened) setLoaded(openedFrom(recovery.raw));
+  }, [recovery, opened]);
+  const recovered = useMemo<Recovered | null>(() => (recovery ? { seq: recovery.seq, progress: progressIn(recovery.raw) } : null), [recovery]);
 
   useDocumentTitle(loaded.kind === "loading" ? "Opening book" : loaded.kind === "open" ? loaded.publication.title : "Book unavailable");
 
@@ -396,16 +395,25 @@ function ReaderRoute({ boot, id, connection, reconnects, current, onUnreachable 
       engine={boot.reader_engine}
       pageEngine={boot.page_engine}
       back={loaded.online ? undefined : offlineBack(boot)}
-      latestPlace={reconnects > 0 ? reconnects : null}
-      refreshPlace={() => latestProgress(boot, account, id)}
+      recovered={recovered}
     />
   );
 }
 
-async function latestProgress(boot: ReadBoot, account: string, id: string): Promise<StoredProgress | null> {
-  const answer = await fetchPublications(boot, [id]);
-  if (answer.kind !== "publications" || answer.account !== account) return null;
-  const raw = answer.publications.find((item) => typeof item === "object" && item !== null && String((item as { id?: unknown }).id) === id);
+function publicationIn(publications: unknown[], id: string): unknown {
+  return publications.find((item) => typeof item === "object" && item !== null && String((item as { id?: unknown }).id) === id) ?? null;
+}
+
+function openedFrom(raw: unknown): Loaded {
+  if (!raw) return { kind: "missing", offline: false };
+  try {
+    return { kind: "open", publication: parseClassicPublication(raw), raw, online: true };
+  } catch (error) {
+    return { kind: "failed", message: error instanceof UnreadablePublication ? error.message : "This book could not be opened." };
+  }
+}
+
+function progressIn(raw: unknown): StoredProgress | null {
   if (!raw) return null;
   try {
     return parseClassicPublication(raw).progress ?? null;

@@ -3,6 +3,10 @@ import { cookieValue } from "../offline/store";
 const PREFIX = "shelfarr.read.continuity";
 const RECHECK_MS = 30_000;
 const SEED_SUFFIX = "_initial";
+const DENIED = "shelfarr.read.denied";
+const KEPT_DENIALS = 16;
+
+type Denial = { marker: string; at: number };
 
 type Marker = { account: string; continuity: string; confirmedAt: number; expiresAt?: number };
 
@@ -46,6 +50,40 @@ function readMarker(continuity: Continuity): Marker | null {
   }
 }
 
+function readDenials(continuity: Continuity): Denial[] {
+  try {
+    const raw = storageOf(continuity)?.getItem(`${DENIED}|${continuity.deployment}`);
+    const value: unknown = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(value)) return [];
+    return value.filter((entry): entry is Denial => typeof entry === "object" && entry !== null && typeof entry.marker === "string" && typeof entry.at === "number");
+  } catch {
+    return [];
+  }
+}
+
+export function recordDenial(continuity: Continuity, marker: string | null, at: number = Date.now()): void {
+  const storage = storageOf(continuity);
+  if (!storage) return;
+  const entry: Denial = { marker: marker ?? "", at };
+  const kept = readDenials(continuity).filter((denial) => denial.marker !== entry.marker || entry.marker === "");
+  try {
+    storage.setItem(`${DENIED}|${continuity.deployment}`, JSON.stringify([...kept, entry].slice(-KEPT_DENIALS)));
+  } catch {
+    return;
+  }
+}
+
+export function isDenied(continuity: Continuity, marker: string | undefined, sentAt: number): boolean {
+  return readDenials(continuity).some((denial) => (marker !== undefined && denial.marker !== "" ? denial.marker === marker : sentAt <= denial.at));
+}
+
+export function initialDenied(continuity: Continuity): boolean {
+  if (!continuity.cookie) return false;
+  const cookies = continuity.cookies?.() ?? document.cookie;
+  const seedOnly = cookieValue(cookies, continuity.cookie) === null && cookieValue(cookies, `${continuity.cookie}${SEED_SUFFIX}`) !== null;
+  return seedOnly && readDenials(continuity).some((denial) => denial.marker === "");
+}
+
 export function forgetMarker(continuity: Continuity, confirmedBefore: number): void {
   const storage = storageOf(continuity);
   const stored = readMarker(continuity);
@@ -57,11 +95,11 @@ export function forgetMarker(continuity: Continuity, confirmedBefore: number): v
   }
 }
 
-export function rememberMarker(continuity: Continuity, account: string, marker: string | undefined, expiresInSeconds: number | undefined, now: number = Date.now()): void {
+export function rememberMarker(continuity: Continuity, account: string, marker: string | undefined, expiresInSeconds: number | undefined, sentAt: number, now: number = Date.now()): void {
   const storage = storageOf(continuity);
   if (!storage || !continuity.cookie) return;
   try {
-    if (!marker) return;
+    if (!marker || isDenied(continuity, marker, sentAt)) return;
     const visible = currentMarker(continuity);
     if (visible !== null && visible !== marker) return;
     const value: Marker = { account, continuity: marker, confirmedAt: now };
@@ -77,6 +115,7 @@ export function markerAllows(continuity: Continuity, account: string, now: numbe
   const stored = readMarker(continuity);
   const cookie = currentMarker(continuity);
   if (stored === null || cookie === null || stored.account !== account || stored.continuity !== cookie) return false;
+  if (isDenied(continuity, stored.continuity, stored.confirmedAt)) return false;
   return stored.expiresAt === undefined || (now <= stored.expiresAt && stored.confirmedAt <= now + 86_400_000);
 }
 

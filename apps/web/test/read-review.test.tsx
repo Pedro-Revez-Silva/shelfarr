@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import type { ReaderPublication, StoredProgress } from "../src/contract";
 import { ConsumerProgressSync, downloads } from "../src/read/classic";
 import { ReadApp } from "../src/read/ReadApp";
+import { keepClassicPresence } from "../src/read/presence";
 import { remoteDecision } from "../src/read/ReadReader";
 import { ACCOUNT, BASE, COOKIE, DEPLOYMENT, TRACK, accountAnswer, audiobook, installClassicEnvironment, json, readBoot, routedFetch, setCookie, type Environment, type Route } from "./read-helpers";
 
@@ -219,19 +220,48 @@ describe("re-check regressions", () => {
     expect(screen.queryByText(/Shelfarr can.t be reached right now/)).toBeNull();
   });
 
-  test("a title with no download reloads to fetch it again once the server is back", async () => {
-    const reload = spyOn(window.location, "reload").mockImplementation(() => undefined);
+  test("a title with no download opens online from the same response that ended the outage", async () => {
+    await navigator.serviceWorker.register(`${BASE}/read-offline-worker.js`);
     let recovered = false;
+    let requests = 0;
     globalThis.fetch = routedFetch([
       account,
-      (request) => (new URL(request.url).pathname !== readBoot.publications ? null : recovered ? json({ account: ACCOUNT, missing: [], publications: [audiobook()] }) : new Response(null, { status: 503 })),
+      (request) => {
+        if (new URL(request.url).pathname !== readBoot.publications) return null;
+        requests += 1;
+        return recovered && requests === 2 ? json({ account: ACCOUNT, missing: [], publications: [audiobook()] }) : new Response(null, { status: 503 });
+      },
     ]);
     open(`${BASE}/read/8`);
     await screen.findByText(/This book isn't available on this device/);
     recovered = true;
     await act(async () => window.dispatchEvent(new Event("online")));
-    await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
-    reload.mockRestore();
+    expect(await screen.findByRole("heading", { name: "A Listening Life" })).toBeTruthy();
+    expect(await screen.findByText("Listen without a connection · 6 bytes")).toBeTruthy();
+    expect(requests).toBe(2);
+  });
+
+  test("the reconnect response that ended the outage is the one whose place is saved, with no second request", async () => {
+    await downloadAudiobook();
+    await downloads.rememberProgress(KEY, place(12, 1), "in_progress");
+    window.localStorage.setItem(MARKER, JSON.stringify({ account: ACCOUNT, continuity: "marker-1", confirmedAt: Date.now() }));
+    let requests = 0;
+    globalThis.fetch = routedFetch([]);
+    open(`${BASE}/read/8`);
+    await screen.findByText("Opened from this device");
+    globalThis.fetch = routedFetch([
+      account,
+      (request) => {
+        if (new URL(request.url).pathname !== readBoot.publications) return null;
+        requests += 1;
+        return requests === 1 ? json({ account: ACCOUNT, missing: [], publications: [audiobook({ progress: place(95, 2) })] }) : new Response(null, { status: 503 });
+      },
+    ]);
+    await act(async () => window.dispatchEvent(new Event("online")));
+    await screen.findByText(/You're back online/);
+    await waitFor(async () => expect((await downloads.getRecord(KEY))?.publication?.progress).toMatchObject({ version: 2, position_seconds: 95 }));
+    await Bun.sleep(20);
+    expect(requests).toBe(1);
   });
 
   test("a place the server confirms while Download is preparing is kept in the new download", async () => {
@@ -344,5 +374,109 @@ describe("re-check regressions", () => {
     expect((await downloads.activeAccount(BASE))?.account).toBe("9");
     expect(await downloads.clearAccount(BASE, 1_800_000_000_001)).toBe(true);
     now.mockRestore();
+  });
+});
+
+describe("shared denial of a signed-out session marker", () => {
+  const tabs = (first: Route, second: Route) => {
+    let calls = 0;
+    return (request: Request) => {
+      if (new URL(request.url).pathname !== readBoot.account) return null;
+      calls += 1;
+      return calls === 1 ? first(request) : second(request);
+    };
+  };
+
+  test("a delayed success sent before another tab's sign-out cannot restore offline access", async () => {
+    await navigator.serviceWorker.register(`${BASE}/read-offline-worker.js`);
+    await downloads.confirmAccount({ base: BASE, account: ACCOUNT, maxAgeDays: 30 });
+    window.localStorage.setItem(MARKER, JSON.stringify({ account: ACCOUNT, continuity: "marker-1", confirmedAt: Date.now() - 1000 }));
+    await Bun.sleep(2);
+    const reload = spyOn(window.location, "reload").mockImplementation(() => undefined);
+    const held = Promise.withResolvers<Response>();
+    globalThis.fetch = routedFetch([tabs(() => held.promise, () => json({ error: "signed_out" }, 401))]);
+    open(`${BASE}/read/downloads`);
+    const second = render(<ReadApp boot={readBoot} />);
+    await waitFor(() => expect(second.container.textContent).toContain("Sign in to Shelfarr"));
+    expect(await downloads.activeAccount(BASE)).toBeNull();
+    await act(async () => held.resolve(json(accountAnswer())));
+    await waitFor(() => expect(reload).toHaveBeenCalled());
+    expect(await downloads.activeAccount(BASE)).toBeNull();
+    expect(window.localStorage.getItem(MARKER)).toBeNull();
+    reload.mockRestore();
+  });
+
+  test("a sign-out sent before another tab's success but seen after it hides the downloads offline", async () => {
+    await navigator.serviceWorker.register(`${BASE}/read-offline-worker.js`);
+    const held = Promise.withResolvers<Response>();
+    globalThis.fetch = routedFetch([tabs(() => held.promise, () => json(accountAnswer())), publications]);
+    const refused = open(`${BASE}/read/downloads`);
+    await Bun.sleep(2);
+    const granted = render(<ReadApp boot={readBoot} />);
+    await waitFor(() => expect(granted.container.textContent).toContain("Downloads"));
+    expect((await downloads.activeAccount(BASE))?.account).toBe(ACCOUNT);
+    await act(async () => held.resolve(json({ error: "signed_out" }, 401)));
+    await waitFor(() => expect(refused.container.textContent).toContain("Sign in to Shelfarr"));
+    expect((await downloads.activeAccount(BASE))?.account).toBe(ACCOUNT);
+    globalThis.fetch = routedFetch([]);
+    const offline = render(<ReadApp boot={readBoot} />);
+    await waitFor(() => expect(offline.container.textContent).toContain("Sign in again"));
+  });
+
+  test("a real sign-in with a new marker after the denial confirms and opens offline again", async () => {
+    await navigator.serviceWorker.register(`${BASE}/read-offline-worker.js`);
+    globalThis.fetch = routedFetch([(request) => (new URL(request.url).pathname === readBoot.account ? json({ error: "signed_out" }, 401) : null)]);
+    const first = open(`${BASE}/read/downloads`);
+    await waitFor(() => expect(first.container.textContent).toContain("Sign in to Shelfarr"));
+    first.unmount();
+    setCookie(COOKIE, "marker-2");
+    globalThis.fetch = routedFetch([(request) => (new URL(request.url).pathname === readBoot.account ? json(accountAnswer({ continuity: "marker-2" })) : null)]);
+    const signedIn = render(<ReadApp boot={readBoot} />);
+    await waitFor(() => expect(signedIn.container.textContent).toContain("Downloads"));
+    expect((await downloads.activeAccount(BASE))?.account).toBe(ACCOUNT);
+    signedIn.unmount();
+    globalThis.fetch = routedFetch([]);
+    const offline = render(<ReadApp boot={readBoot} />);
+    await waitFor(() => expect(offline.container.textContent).toContain("You're offline"));
+  });
+
+  test("on a device that never had a marker, a held success that sets the first marker after a sign-out stays denied until a real sign-in", async () => {
+    await navigator.serviceWorker.register(`${BASE}/read-offline-worker.js`);
+    setCookie(COOKIE, null);
+    const reload = spyOn(window.location, "reload").mockImplementation(() => undefined);
+    const held = Promise.withResolvers<Response>();
+    globalThis.fetch = routedFetch([tabs(() => held.promise, () => json({ error: "signed_out" }, 401))]);
+    open(`${BASE}/read/downloads`);
+    const second = render(<ReadApp boot={readBoot} />);
+    await waitFor(() => expect(second.container.textContent).toContain("Sign in to Shelfarr"));
+    setCookie(`${COOKIE}_initial`, "seed-1");
+    await act(async () => held.resolve(json(accountAnswer({ continuity: "seed-1" }))));
+    await waitFor(() => expect(reload).toHaveBeenCalled());
+    expect(await downloads.activeAccount(BASE)).toBeNull();
+    expect(window.localStorage.getItem(MARKER)).toBeNull();
+    reload.mockClear();
+    globalThis.fetch = routedFetch([(request) => (new URL(request.url).pathname === readBoot.account ? json(accountAnswer({ continuity: "seed-1" })) : null)]);
+    const fresh = render(<ReadApp boot={readBoot} />);
+    await waitFor(() => expect(reload).toHaveBeenCalled());
+    fresh.unmount();
+    expect(await downloads.activeAccount(BASE)).toBeNull();
+    setCookie(COOKIE, "marker-3");
+    globalThis.fetch = routedFetch([(request) => (new URL(request.url).pathname === readBoot.account ? json(accountAnswer({ continuity: "marker-3" })) : null)]);
+    const signedIn = render(<ReadApp boot={readBoot} />);
+    await waitFor(() => expect(signedIn.container.textContent).toContain("Downloads"));
+    expect((await downloads.activeAccount(BASE))?.account).toBe(ACCOUNT);
+    setCookie(`${COOKIE}_initial`, null);
+    reload.mockRestore();
+  });
+
+  test("Library presence refuses a success echoing a marker a /read page saw signed out", async () => {
+    await navigator.serviceWorker.register(`${BASE}/read-offline-worker.js`);
+    globalThis.fetch = routedFetch([(request) => (new URL(request.url).pathname === readBoot.account ? json({ error: "signed_out" }, 401) : null)]);
+    const page = open(`${BASE}/read/downloads`);
+    await waitFor(() => expect(page.container.textContent).toContain("Sign in to Shelfarr"));
+    globalThis.fetch = routedFetch([account]);
+    const links = { base: BASE, account: readBoot.account, publications: readBoot.publications, downloads: readBoot.downloads, continuity_cookie: COOKIE };
+    expect(await keepClassicPresence({ links, account: ACCOUNT })).toEqual({ confirmed: false, flushed: [] });
+    expect(await downloads.activeAccount(BASE)).toBeNull();
   });
 });

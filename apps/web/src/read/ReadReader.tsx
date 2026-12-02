@@ -17,6 +17,8 @@ import { readerPublication } from "./publication";
 import { PlaceStatusView } from "./PlaceStatusView";
 import { ReadingStatus } from "./ReadingStatus";
 
+export type Recovered = { seq: number; progress: StoredProgress | null };
+
 export type ReaderPlace = { account: string; base: string; downloads: string; maxAgeDays: number; current: () => boolean };
 
 type Props = {
@@ -27,8 +29,7 @@ type Props = {
   engine: string;
   pageEngine: PageEngine | undefined;
   back: BackTarget | undefined;
-  latestPlace: number | null;
-  refreshPlace: () => Promise<StoredProgress | null>;
+  recovered: Recovered | null;
 };
 
 type Opening = { asset: ReaderAsset | null; start: Locator | null; savedElsewhere: boolean };
@@ -88,7 +89,7 @@ function fileAddress(assetId: string): string {
   return `${url.pathname}${url.search}`;
 }
 
-export function ReadReader({ publication: classic, raw, place, online, engine, pageEngine, back, latestPlace, refreshPlace }: Props) {
+export function ReadReader({ publication: classic, raw, place, online, engine, pageEngine, back, recovered }: Props) {
   const publication = useMemo(() => readerPublication(classic), [classic]);
   useDocumentTitle(publication.title);
   const key = downloads.recordKey(downloads.scopeOf(downloads.deploymentOf(place.base), place.account), publication.id);
@@ -135,29 +136,20 @@ export function ReadReader({ publication: classic, raw, place, online, engine, p
   reopen.current = setOpening;
   const snapshot = useMemo(() => ({ ...(raw as Record<string, unknown>), progress: accountPlace }), [raw, accountPlace]);
   const status = useSyncExternalStore(progress.subscribe, progress.getStatus, progress.getStatus);
-  const [refresh] = useState(() => refreshPlace);
 
   useEffect(() => {
     if (online && classic.progress) void downloads.rememberProgress(key, classic.progress, classic.reading_status ?? null).catch(() => undefined);
   }, [online, classic, key]);
 
   useEffect(() => {
-    if (latestPlace === null) return;
-    let current = true;
-    void refresh()
-      .catch(() => null)
-      .then((latest) => {
-        if (!current) return;
-        if (latest) {
-          setAccountPlace((known) => newer(known, latest));
-          void downloads.rememberProgress(key, latest, classic.reading_status ?? null).catch(() => undefined);
-        }
-        progress.refreshed(latest);
-      });
-    return () => {
-      current = false;
-    };
-  }, [latestPlace, refresh, progress, key, classic.reading_status]);
+    if (!recovered) return;
+    const latest = recovered.progress;
+    if (latest) {
+      setAccountPlace((known) => newer(known, latest));
+      void downloads.rememberProgress(key, latest, classic.reading_status ?? null).catch(() => undefined);
+    }
+    progress.refreshed(latest);
+  }, [recovered, progress, key, classic.reading_status]);
   const [remoteNote, setRemoteNote] = useState<string | null>(null);
 
   useEffect(() => {

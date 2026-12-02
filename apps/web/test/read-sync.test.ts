@@ -202,7 +202,7 @@ describe("offline account marker", () => {
 
   test("downloads open offline only for the account whose marker the browser still carries", () => {
     setCookie(COOKIE, "marker-1");
-    rememberMarker(continuity, ACCOUNT, "marker-1", 3600, 1_000);
+    rememberMarker(continuity, ACCOUNT, "marker-1", 3600, 1_000, 1_000);
     expect(markerAllows(continuity, ACCOUNT, 2_000)).toBe(true);
     expect(markerAllows(continuity, "9", 2_000)).toBe(false);
     expect(markerAllows(continuity, ACCOUNT, 1_000 + 3601 * 1000)).toBe(false);
@@ -212,7 +212,7 @@ describe("offline account marker", () => {
 
   test("a first-visit seed marker counts only while no primary marker exists", () => {
     setCookie(`${COOKIE}_initial`, "seed-1");
-    rememberMarker(continuity, ACCOUNT, "seed-1", undefined);
+    rememberMarker(continuity, ACCOUNT, "seed-1", undefined, Date.now());
     expect(markerAllows(continuity, ACCOUNT)).toBe(true);
     setCookie(COOKIE, "rotated");
     expect(markerAllows(continuity, ACCOUNT)).toBe(false);
@@ -220,8 +220,8 @@ describe("offline account marker", () => {
 
   test("a late answer naming an older marker does not replace the visible one", () => {
     setCookie(COOKIE, "marker-2");
-    rememberMarker(continuity, ACCOUNT, "marker-2", undefined);
-    rememberMarker(continuity, "9", "marker-1", undefined);
+    rememberMarker(continuity, ACCOUNT, "marker-2", undefined, Date.now());
+    rememberMarker(continuity, "9", "marker-1", undefined, Date.now());
     expect(markerAllows(continuity, ACCOUNT)).toBe(true);
     expect(markerAllows(continuity, "9")).toBe(false);
   });

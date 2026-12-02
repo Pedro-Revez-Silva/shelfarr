@@ -3,7 +3,7 @@ import type { AccountGuard } from "../api/account-guard";
 import type { ReadLinks, StoredProgress } from "../contract";
 import { cookieValue } from "../offline/store";
 import { ConsumerProgressSync, downloads } from "./classic";
-import { rememberMarker } from "./continuity";
+import { isDenied, rememberMarker } from "./continuity";
 import { parseClassicPublication } from "./publication";
 import { fetchAccount, fetchPublications, MAX_PUBLICATIONS } from "./server";
 
@@ -38,12 +38,16 @@ const NOTHING: PresenceResult = { confirmed: false, flushed: [] };
 
 export async function keepClassicPresence({ links, account, active = () => true, storage = localStorageOrNull(), fetcher = fetch }: PresenceOptions): Promise<PresenceResult> {
   const answer = await fetchAccount(links, fetcher);
-  if (answer.kind !== "account" || answer.account.account !== account || !active()) return NOTHING;
+  if (answer.kind !== "account" || answer.account.account !== account) return NOTHING;
   const deployment = downloads.deploymentOf(links.base);
-  rememberMarker({ cookie: links.continuity_cookie, deployment, storage }, account, answer.account.continuity, answer.account.offline_expires_in);
+  const continuity = { cookie: links.continuity_cookie, deployment, storage };
+  const { continuity: marker, offline_expires_in: expiresIn, session_max_age_days: maxAgeDays } = answer.account;
+  const granted = () => active() && !isDenied(continuity, marker, answer.sentAt);
+  if (!granted()) return NOTHING;
+  rememberMarker(continuity, account, marker, expiresIn, answer.sentAt);
   if (downloads.support().ok && (await downloads.hasWorker(links.base))) {
-    if (!active()) return NOTHING;
-    const confirmed = await downloads.confirmAccount({ base: links.base, account, maxAgeDays: answer.account.session_max_age_days, current: active }).catch(() => false);
+    if (!granted()) return NOTHING;
+    const confirmed = await downloads.confirmAccount({ base: links.base, account, maxAgeDays, current: granted }).catch(() => false);
     if (!confirmed) return NOTHING;
   }
   if (!active()) return { confirmed: true, flushed: [] };

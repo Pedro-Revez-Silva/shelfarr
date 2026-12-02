@@ -1,6 +1,6 @@
 import { classicAccountSchema, classicPublicationsSchema, type ClassicAccount, type ReadBoot } from "./contract";
 
-export type AccountAnswer = { kind: "account"; account: ClassicAccount } | { kind: "signed_out" } | { kind: "unreachable" } | { kind: "unexpected" };
+export type AccountAnswer = { kind: "account"; account: ClassicAccount; sentAt: number } | { kind: "signed_out" } | { kind: "unreachable" } | { kind: "unexpected" };
 
 export type PublicationsAnswer = { kind: "publications"; account: string; missing: string[]; publications: unknown[] } | { kind: "signed_out" } | { kind: "unreachable" } | { kind: "unexpected" };
 
@@ -36,12 +36,13 @@ async function body(response: Response): Promise<unknown> {
 }
 
 export async function fetchAccount(boot: Pick<ReadBoot, "account">, fetcher: Fetcher = fetch, signal?: AbortSignal): Promise<AccountAnswer> {
+  const sentAt = Date.now();
   const response = await ask(`${boot.account}?continuity=1`, fetcher, signal);
   if (response === "unreachable") return { kind: "unreachable" };
   if (refused(response)) return { kind: "signed_out" };
   if (!response.ok) return { kind: "unexpected" };
   const parsed = classicAccountSchema.safeParse(await body(response));
-  return parsed.success ? { kind: "account", account: parsed.data } : { kind: "unexpected" };
+  return parsed.success ? { kind: "account", account: parsed.data, sentAt } : { kind: "unexpected" };
 }
 
 export async function fetchPublications(boot: Pick<ReadBoot, "publications">, ids: readonly string[], fetcher: Fetcher = fetch, signal?: AbortSignal): Promise<PublicationsAnswer> {
