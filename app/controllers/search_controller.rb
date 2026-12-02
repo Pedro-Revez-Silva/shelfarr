@@ -248,7 +248,7 @@ class SearchController < ApplicationController
     @collection_id = cached_metadata[:collection_id].presence || params[:collection_id]
     @collection_title = cached_metadata[:collection_title].presence || params[:collection_title]
     @modal = params[:modal] == "1"
-    return if !@modal && open_web_app do
+    return if open_web_app do
       web_app_book(@work_id, links: @source_work_ids, title: @title, author: @author, year: @first_publish_year,
         description: @description, cover_url: @cover_url, content_kind: @content_kind, collection_source: @collection_source,
         collection_id: @collection_id, collection_title: @collection_title)

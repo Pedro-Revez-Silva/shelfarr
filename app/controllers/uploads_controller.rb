@@ -13,6 +13,7 @@ class UploadsController < ApplicationController
   end
 
   def show
+    open_web_app { web_preview_uploads_path(upload: @upload.id) }
   end
 
   def new

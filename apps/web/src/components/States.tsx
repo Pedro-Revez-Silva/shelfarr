@@ -28,7 +28,7 @@ export function BookGridSkeleton() {
 const MESSAGES = {
   network: { title: "Can't reach your server", body: "Check your connection, then try again. Nothing was lost." },
   server: { title: "Your server had a problem", body: "It answered with an error. Try again in a moment." },
-  contract: { title: "This page and the server disagree", body: "The server sent something this preview does not understand. Reload the page; if it persists, use the classic library." },
+  contract: { title: "This page and the server disagree", body: "The server sent something this page does not understand. Reload the page and try again." },
   invalid: { title: "That request was not accepted", body: "Change the search or filters and try again." },
   csrf: { title: "This page is out of date", body: "Reload the page to continue. Nothing was changed." },
   not_found: { title: "Not found", body: "This item is not in your library any more." },

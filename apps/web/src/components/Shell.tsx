@@ -1,4 +1,5 @@
-import { Link, Outlet } from "@tanstack/react-router";
+import { Link, Outlet, useLocation } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
 import { useGuardState, useServices } from "../services";
 import { useSession } from "../queries";
 import { AccountBar } from "./AccountBar";
@@ -13,15 +14,27 @@ export function Shell() {
   const { boot } = useServices();
 
   if (guard.status !== "active") {
-    return <LockedScreen reason={guard.status} classicLibrary={boot.classic_library} />;
+    return <LockedScreen reason={guard.status} classicLibrary={boot.read ? null : boot.classic_library} />;
   }
 
   return <ActiveShell />;
 }
 
+function SignInWarning({ text }: { text: string }) {
+  const pathname = useLocation({ select: (location) => location.pathname });
+  const [shownOn, setShownOn] = useState<string | null>(pathname);
+  const [regionReady, setRegionReady] = useState(false);
+  useEffect(() => setRegionReady(true), []);
+  useEffect(() => {
+    if (shownOn !== null && pathname !== shownOn) setShownOn(null);
+  }, [pathname, shownOn]);
+  if (pathname !== shownOn) return null;
+  return <div role="status">{regionReady ? <p className="notice">{text}</p> : null}</div>;
+}
+
 function ActiveShell() {
   const session = useSession();
-  const { mode } = useServices();
+  const { mode, boot } = useServices();
   useAccountRevalidation();
   const go = mode === "go";
   const offline = useOffline();
@@ -54,6 +67,7 @@ function ActiveShell() {
               : "This experimental server lets you browse your library, read EPUBs and listen to audiobooks while online, and set reading status. PDFs, comics, downloads and offline reading are not available here yet."}
           </p>
         ) : null}
+        {boot.sign_in_warning ? <SignInWarning text={boot.sign_in_warning} /> : null}
         <Outlet />
       </main>
     </div>

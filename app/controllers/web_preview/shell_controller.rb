@@ -8,6 +8,7 @@ class WebPreview::ShellController < ApplicationController
     "default-src 'none'", "script-src 'self'", "style-src 'self'", "font-src 'self'", "img-src 'self' https: data:",
     "connect-src 'self'", "manifest-src 'self'", "form-action 'self'", "base-uri 'self'", "frame-ancestors 'self'", "object-src 'none'"
   ].join("; ").freeze
+  SIGN_IN_WARNING = /\AYou used a backup code\. You have \d+ codes remaining\.\z/
 
   def index
     redirect_to web_preview_library_path, status: :see_other
@@ -23,8 +24,12 @@ class WebPreview::ShellController < ApplicationController
       api: web_preview_api_session_path.delete_suffix("/session"),
       classic_library: consumer_library_path,
       reader_formats: Consumer::ReaderFormats::SUPPORTED,
-      offline: web_preview_offline_boot
+      offline: web_preview_offline_boot,
+      read: { base: request.script_name.to_s, account: consumer_offline_account_path, publications: consumer_offline_publications_path,
+        downloads: consumer_downloads_path, continuity_cookie: read_offline_continuity_cookie }
     }
+    warning = flash[:warning]
+    @boot[:sign_in_warning] = warning if warning.is_a?(String) && SIGN_IN_WARNING.match?(warning)
     render layout: false
   end
 

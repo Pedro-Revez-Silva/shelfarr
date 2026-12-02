@@ -95,7 +95,7 @@ export const publicationDetailSchema = publicationSummarySchema.extend({
   files: z.array(publicationFileSchema),
   book_page: bookAddressSchema.nullable().optional(),
   management: libraryManagementSchema.optional().catch(undefined),
-  download_url: z.string().startsWith("/").optional().catch(undefined),
+  download_url: sitePath.optional().catch(undefined),
 });
 export type PublicationDetail = z.infer<typeof publicationDetailSchema>;
 

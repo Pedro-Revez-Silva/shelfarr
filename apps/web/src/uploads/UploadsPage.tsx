@@ -17,6 +17,7 @@ const routeApi = getRouteApi("/library/uploads");
 
 export function UploadsPage() {
   const { mode } = useServices();
+  const selection = routeApi.useSearch({ select: (search) => search.upload });
   usePageTitle("Uploads");
   if (mode !== "rails") {
     return (
@@ -25,7 +26,7 @@ export function UploadsPage() {
       </EmptyState>
     );
   }
-  return <RailsUploads />;
+  return <RailsUploads key={selection === undefined ? "all" : "selected"} />;
 }
 
 function RailsUploads() {
@@ -33,8 +34,10 @@ function RailsUploads() {
   const navigate = useNavigate();
   const session = useSession();
   const admin = session.data?.admin !== undefined;
-  const page = Number(search.page ?? "1");
-  const list = useUploads(page);
+  const selected = search.upload;
+  const page = selected === undefined ? Number(search.page ?? "1") : 1;
+  const list = useUploads(page, selected);
+  const context = { ...(search.request ? { request: search.request } : {}), ...(search.page ? { page: search.page } : {}) };
 
   return (
     <section aria-labelledby="uploads-heading" className="library uploads-page">
@@ -46,15 +49,28 @@ function RailsUploads() {
         <p className="lede">Add book files you already have. Shelfarr reads each file name, matches it to a book and puts it in the library.</p>
       </header>
 
-      {list.data ? (
-        list.data.can_upload ? (
-          <AddBooks key={search.request ?? "library"} requestId={search.request} formats={list.data.formats} maxBytes={list.data.max_bytes} />
-        ) : (
-          <p className="request-note upload-disabled">Uploads are not currently enabled. An administrator can turn them on in Server ▸ People and access.</p>
-        )
-      ) : null}
+      {selected !== undefined ? (
+        <>
+          <p className="request-meta">
+            <Link to="/library/uploads" search={context}>
+              Show all uploads
+            </Link>
+          </p>
+          <UploadList key={selected} admin={admin} page={1} level={2} title="Selected upload" selected={selected} onPage={() => undefined} />
+        </>
+      ) : (
+        <>
+          {list.data ? (
+            list.data.can_upload ? (
+              <AddBooks key={search.request ?? "library"} requestId={search.request} formats={list.data.formats} maxBytes={list.data.max_bytes} />
+            ) : (
+              <p className="request-note upload-disabled">Uploads are not currently enabled. An administrator can turn them on in Server ▸ People and access.</p>
+            )
+          ) : null}
 
-      <UploadList admin={admin} page={page} level={2} title={admin ? "All uploads" : "Uploads on this server"} onPage={(next) => void navigate({ to: "/library/uploads", search: { ...(search.request ? { request: search.request } : {}), ...(next > 1 ? { page: String(next) } : {}) } })} />
+          <UploadList admin={admin} page={page} level={2} title={admin ? "All uploads" : "Uploads on this server"} onPage={(next) => void navigate({ to: "/library/uploads", search: { ...(search.request ? { request: search.request } : {}), ...(next > 1 ? { page: String(next) } : {}) } })} />
+        </>
+      )}
     </section>
   );
 }

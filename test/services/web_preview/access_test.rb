@@ -20,6 +20,27 @@ class WebPreview::AccessTest < ActiveSupport::TestCase
     assert_not access.allows?(nil)
   end
 
+  test "all enables the web frontend for each signed-in account" do
+    with_env(WebPreview::Access::VARIABLE => "all") do
+      access = WebPreview::Access.current
+      assert access.configured?
+      assert access.allows?(users(:one))
+      assert access.allows?(users(:two))
+      assert_not access.allows?(nil)
+    end
+  end
+
+  test "production Rails enables the frontend by default and respects explicit overrides" do
+    Rails.stub(:env, ActiveSupport::EnvironmentInquirer.new("production")) do
+      with_env(WebPreview::Access::VARIABLE => nil) { assert WebPreview::Access.current.everyone? }
+      with_env(WebPreview::Access::VARIABLE => "") { assert_not WebPreview::Access.current.configured? }
+      with_env(WebPreview::Access::VARIABLE => users(:one).id.to_s) do
+        assert WebPreview::Access.current.allows?(users(:one))
+        assert_not WebPreview::Access.current.allows?(users(:two))
+      end
+    end
+  end
+
   test "any malformed entry disables the preview for everyone and says why" do
     output = StringIO.new
     previous = Rails.logger

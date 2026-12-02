@@ -25,11 +25,26 @@ function Heading({ level, id, children, className, focusable = false }: { level:
   );
 }
 
-export function UploadList({ admin, page, onPage, level, title }: { admin: boolean; page: number; onPage: (page: number) => void; level: Level; title: string }) {
-  const list = useUploads(page);
+type ListProps = { admin: boolean; page: number; onPage: (page: number) => void; level: Level; title: string; selected?: string };
+
+function onlyUpload(items: Upload[], id: string): boolean {
+  return items.length === 1 && items[0]?.id === id;
+}
+
+function UploadNotFound() {
+  return (
+    <p className="request-note" role="alert">
+      That upload can't be found. It may have been deleted, or the address is wrong.
+    </p>
+  );
+}
+
+export function UploadList({ admin, page, onPage, level, title, selected }: ListProps) {
+  const list = useUploads(page, selected);
   const { said, say } = useSay();
   const headingId = useId();
-  const data = list.data;
+  const gone = selected !== undefined && ((list.isError && failureKind(list.error) === "not_found") || (list.data !== undefined && !onlyUpload(list.data.items, selected)));
+  const data = gone ? undefined : list.data;
   const focusList = () => document.getElementById(headingId)?.focus();
 
   return (
@@ -44,7 +59,8 @@ export function UploadList({ admin, page, onPage, level, title }: { admin: boole
       </div>
       <Said said={said} />
       {list.isPending ? <Loading label="Loading uploads…" /> : null}
-      {list.isError && !data ? <ErrorPanel error={list.error} onRetry={() => void list.refetch()} /> : null}
+      {gone ? <UploadNotFound /> : null}
+      {list.isError && !data && !gone ? <ErrorPanel error={list.error} onRetry={() => void list.refetch()} /> : null}
       {list.isError && data ? (
         <p className="refresh-problem" role="alert">
           The latest uploads could not be loaded. The list shows what was last read.{" "}
@@ -63,7 +79,7 @@ export function UploadList({ admin, page, onPage, level, title }: { admin: boole
           ))}
         </ol>
       ) : null}
-      {data && data.total_pages > 1 ? (
+      {data && selected === undefined && data.total_pages > 1 ? (
         <nav className="pagination" aria-label={`${title} pages`}>
           <p>
             Page {data.page} of {data.total_pages}

@@ -17,6 +17,12 @@ describe("the browser contract", () => {
     expect(librarySchema.parse(page([summary({ id: "9223372036854775807" })])).items[0]?.id).toBe("9223372036854775807");
   });
 
+  test("a book download accepts a path on this server", () => {
+    const path = "/shelf/preview/library_files/7/download";
+    expect(publicationDetailSchema.parse(detail({ download_url: path })).download_url).toBe(path);
+    expect(publicationDetailSchema.parse(detail({ download_url: "//example.test/download" })).download_url).toBeUndefined();
+  });
+
   const bad: [string, unknown][] = [
     ["a numeric id", { ...summary(), id: 7 }],
     ["a zero id", { ...summary(), id: "0" }],
@@ -54,6 +60,9 @@ describe("the browser contract", () => {
     expect(bootSchema.safeParse({ ...boot, version: 2 }).success).toBe(false);
     expect(bootSchema.safeParse({ ...boot, account: "abc" }).success).toBe(false);
     expect(bootSchema.safeParse({ ...boot, api: "https://evil.test" }).success).toBe(false);
+    const warning = "You used a backup code. You have 7 codes remaining.";
+    expect(bootSchema.parse({ ...boot, sign_in_warning: warning })).toEqual({ ...boot, sign_in_warning: warning });
+    for (const damaged of [7, "", null, "x".repeat(201)]) expect(bootSchema.parse({ ...boot, sign_in_warning: damaged })).toEqual(boot);
   });
 
   test("reads the boot block and CSRF token from the document", () => {

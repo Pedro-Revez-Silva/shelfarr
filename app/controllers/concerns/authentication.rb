@@ -61,7 +61,11 @@ module Authentication
     end
 
     def after_authentication_url
-      session.delete(:return_to_after_authenticating) || root_url
+      return_to = session.delete(:return_to_after_authenticating)
+      return return_to if return_to && return_to != root_url
+      return web_preview_library_url if WebPreview::Access.current.everyone? && WarmEntry.preview_built?
+
+      root_url
     end
 
     def start_new_session_for(user)

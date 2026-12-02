@@ -410,7 +410,10 @@ class LibraryController < ApplicationController
   rescue_from ActiveRecord::RecordNotFound, with: :record_not_found
 
   def index
-    return if params[:source].blank? && params[:page].blank? && open_web_app { web_preview_library_path(web_app_query(:q, :type)) }
+    main_library = params[:source].blank? && params[:page].blank?
+    if main_library || WebPreview::Access.current.everyone?
+      return if open_web_app { web_preview_library_path(web_app_query(:q, :type, :source)) }
+    end
 
     @query = params[:q].to_s.strip.first(200)
     @type_filter = params[:type].presence_in(Book.book_types.keys)
@@ -422,7 +425,7 @@ class LibraryController < ApplicationController
 
   def show
     @book = Book.acquired.find(params[:id])
-    if !Current.user.admin? && Consumer::LibraryScope.types(nil, graphic: true).include?(@book.book_type)
+    if Consumer::LibraryScope.types(nil, graphic: true).include?(@book.book_type)
       return if open_web_app { web_preview_publication_path(@book) }
     end
 

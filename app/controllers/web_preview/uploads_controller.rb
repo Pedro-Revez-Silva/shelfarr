@@ -9,7 +9,15 @@ class WebPreview::UploadsController < WebPreview::APIController
 
   def index
     uploads = policy_scope(Upload)
+    if params.key?(:upload)
+      selected = params[:upload]
+      raise ActiveRecord::RecordNotFound unless selected.is_a?(String) && selected.match?(IDENTIFIER)
+
+      uploads = uploads.where(id: selected)
+    end
     total = uploads.count
+    raise ActiveRecord::RecordNotFound if params.key?(:upload) && total.zero?
+
     total_pages = [ (total.to_f / PER_PAGE).ceil, 1 ].max
     page = Integer(params[:page].to_s, exception: false).to_i.clamp(1, total_pages)
     items = uploads.includes(:request).offset((page - 1) * PER_PAGE).limit(PER_PAGE)

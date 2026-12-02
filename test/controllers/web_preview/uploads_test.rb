@@ -134,6 +134,26 @@ class WebPreview::UploadsTest < ActionDispatch::IntegrationTest
     assert_equal 2, response.parsed_body.fetch("page")
   end
 
+  test "a bookmark can select one upload without projecting other uploaders' details" do
+    older = member_upload(user: @other, status: :failed, error_message: "Private processing error")
+    member_upload
+    sign_in_as(@member)
+
+    preview_get web_preview_api_uploads_path(upload: older.id, page: 5), user: @member
+    assert_response :success
+    body = response.parsed_body
+    assert_equal [ 1, 1, 1 ], body.values_at("page", "total", "total_pages")
+    assert_equal [ older.id.to_s ], body.fetch("items").pluck("id")
+    assert_equal WebPreview::UploadJson::MEMBER_FAILURE, body.fetch("items").sole.fetch("failure")
+    assert_not_includes response.body, "Private processing error"
+
+    preview_get web_preview_api_uploads_path(upload: "invalid"), user: @member
+    assert_response :not_found
+
+    preview_get web_preview_api_uploads_path(upload: older.id + 100), user: @member
+    assert_response :not_found
+  end
+
   test "a member's own open request is offered as upload context and another member's is not found" do
     SettingsService.set(:allow_user_uploads, true)
     request = requests(:pending_request)

@@ -34,6 +34,8 @@ module Admin
     end
 
     def show
+      return if open_web_app { web_preview_uploads_path(upload: @upload.id) }
+
       prepare_manual_match
     end
 

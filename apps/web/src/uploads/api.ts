@@ -11,8 +11,12 @@ export type UploadSubmission = { files: File[]; folder: boolean; requestId: stri
 
 export type UploadCommand = { kind: "retry"; id: string } | { kind: "remove"; id: string } | { kind: "match_book"; id: string; bookId: string } | { kind: "match_new"; id: string; title: string; author: string };
 
-export function uploads(api: ApiClient, page: number, signal?: AbortSignal): Promise<Uploads> {
-  return api.request({ path: page > 1 ? `/uploads?page=${page}` : "/uploads", schema: uploadsSchema, signal, account });
+export function uploads(api: ApiClient, page: number, signal?: AbortSignal, selected?: string): Promise<Uploads> {
+  const search = new URLSearchParams();
+  if (selected !== undefined) search.set("upload", selected);
+  else if (page > 1) search.set("page", String(page));
+  const suffix = search.toString();
+  return api.request({ path: suffix ? `/uploads?${suffix}` : "/uploads", schema: uploadsSchema, signal, account });
 }
 
 export async function uploadRequest(api: ApiClient, requestId: string, signal?: AbortSignal): Promise<UploadRequest> {
@@ -68,7 +72,7 @@ export function useUploadKeys() {
   const root = [...keys.root, "uploads"] as const;
   return {
     lists: [...root, "list"] as const,
-    list: (page: number) => [...root, "list", page] as const,
+    list: (page: number, selected?: string) => [...root, "list", page, selected ?? null] as const,
     request: (id: string) => [...root, "request", id] as const,
     allMatches: [...root, "matches"] as const,
     matches: (id: string, query: string | null, page: number) => [...root, "matches", id, query, page] as const,
@@ -79,12 +83,12 @@ function busy(data: Uploads | undefined): boolean {
   return data?.items.some((upload) => upload.status === "pending" || upload.status === "processing") ?? false;
 }
 
-export function useUploads(page: number) {
+export function useUploads(page: number, selected?: string) {
   const { api } = useServices();
   const keys = useUploadKeys();
   return useQuery({
-    queryKey: keys.list(page),
-    queryFn: ({ signal }) => uploads(api, page, signal),
+    queryKey: keys.list(page, selected),
+    queryFn: ({ signal }) => uploads(api, page, signal, selected),
     placeholderData: keepPreviousData,
     refetchInterval: (query) => (busy(query.state.data) ? ACTIVE_REFRESH_MS : false),
     staleTime: 0,

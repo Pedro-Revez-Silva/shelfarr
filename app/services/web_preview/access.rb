@@ -11,6 +11,7 @@ module WebPreview
     class << self
       def current
         raw = ENV[VARIABLE]
+        raw = "all" if raw.nil? && Rails.env.production?
         return @memo.last if @memo.first == raw
 
         access = new(raw)
@@ -22,15 +23,20 @@ module WebPreview
     attr_reader :user_ids
 
     def initialize(raw)
-      @user_ids = parse(raw)
+      @all_users = raw == "all"
+      @user_ids = @all_users ? [].freeze : parse(raw)
     end
 
     def configured?
-      user_ids.any?
+      @all_users || user_ids.any?
+    end
+
+    def everyone?
+      @all_users
     end
 
     def allows?(user)
-      user.present? && user_ids.include?(user.id)
+      user.present? && (@all_users || user_ids.include?(user.id))
     end
 
     private
@@ -41,7 +47,7 @@ module WebPreview
       entries = raw.split(",", -1).map(&:strip)
       valid = entries.size <= MAX_USERS && entries.all? { |entry| entry.match?(USER_ID) }
       unless valid
-        Rails.logger.error("#{VARIABLE} is malformed (expected up to #{MAX_USERS} comma-separated user ids); the web preview stays off for everyone")
+        Rails.logger.error("#{VARIABLE} is malformed (expected all or up to #{MAX_USERS} comma-separated user ids); the web preview stays off for everyone")
         return []
       end
 

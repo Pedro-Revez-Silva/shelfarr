@@ -54,6 +54,8 @@ module Admin
     end
 
     def open_warm_page
+      return open_web_app { warm_page } if WebPreview::Access.current.everyone?
+
       return unless flash.empty? && WebPreview::Access.current.allows?(Current.user) && WarmEntry.stylesheet_built?
 
       target = warm_page
@@ -64,7 +66,12 @@ module Admin
       case action_name
       when "index" then web_preview_server_category_path(category: "people", anchor: "users")
       when "new" then web_preview_server_new_person_path
-      else web_preview_server_person_path(@user) unless @user.deleted? || own_classic_edit?
+      else
+        if @user.deleted?
+          web_preview_server_category_path(category: "people", anchor: "users") if WebPreview::Access.current.everyone?
+        elsif !own_classic_edit? || WebPreview::Access.current.everyone?
+          web_preview_server_person_path(@user)
+        end
       end
     end
 

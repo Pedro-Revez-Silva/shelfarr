@@ -503,6 +503,107 @@ describe("upload administration", () => {
   });
 });
 
+describe("a selected upload", () => {
+  function selectingServer(items: () => Upload[], all: Upload[] = []): FakeServer {
+    return adminServer(() => listing(all)).on("GET", /\/api\/v1\/uploads\?upload=/, (request) => {
+      const id = new URLSearchParams(request.path.split("?")[1]).get("upload");
+      const found = items().filter((entry) => entry.id === id);
+      return found.length === 0 ? { status: 404, body: { error: "not_found" } } : { body: listing(found) };
+    });
+  }
+
+  test("a deep link shows only that upload with its actions and a way back to every upload", async () => {
+    const server = selectingServer(() => [failedUpload()], [upload(), failedUpload()]);
+    renderApp({ server, url: "/sub/preview/library/uploads?upload=9" });
+
+    const row = (await screen.findByRole("article", { name: "unrecognized.m4b" })) as HTMLElement;
+    expect(screen.getByRole("heading", { name: "Selected upload", level: 2 })).toBeTruthy();
+    expect(screen.queryByRole("article", { name: "Ursula K. Le Guin - The Dispossessed.epub" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Add a book" })).toBeNull();
+    expect(within(row).getByRole("button", { name: "Retry unrecognized.m4b" })).toBeTruthy();
+    expect(server.called("GET", /\/api\/v1\/uploads/).map((request) => request.path)).toEqual(["/sub/preview/api/v1/uploads?upload=9"]);
+
+    await userEvent.setup().click(screen.getByRole("link", { name: "Show all uploads" }));
+    expect(await screen.findByRole("article", { name: "Ursula K. Le Guin - The Dispossessed.epub" })).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Uploads", level: 1 }));
+    expect(screen.getByRole("heading", { name: "Add a book" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Selected upload" })).toBeNull();
+  });
+
+  test("a selected upload never offers pages", async () => {
+    renderApp({ server: adminServer(() => listing([failedUpload()], { total_pages: 2 })), url: "/sub/preview/library/uploads?upload=9" });
+    await screen.findByRole("article", { name: "unrecognized.m4b" });
+    expect(screen.queryByRole("navigation", { name: /pages/ })).toBeNull();
+  });
+
+  test("the way back keeps the request and page the address carried", async () => {
+    renderApp({ server: selectingServer(() => [failedUpload()]), url: "/sub/preview/library/uploads?request=7&page=2&upload=9" });
+    await screen.findByRole("article", { name: "unrecognized.m4b" });
+    expect(screen.getByRole("link", { name: "Show all uploads" }).getAttribute("href")).toBe("/sub/preview/library/uploads?request=7&page=2");
+  });
+
+  test("an upload that is gone or a malformed address reads as not found", async () => {
+    for (const address of ["12", "abc"]) {
+      const server = selectingServer(() => [failedUpload()]);
+      renderApp({ server, url: `/sub/preview/library/uploads?upload=${address}` });
+      expect(await screen.findByText("That upload can't be found. It may have been deleted, or the address is wrong.")).toBeTruthy();
+      expect(screen.queryByRole("article")).toBeNull();
+      expect(screen.getByRole("link", { name: "Show all uploads" }).getAttribute("href")).toBe("/sub/preview/library/uploads");
+      expect(server.called("GET", /\/api\/v1\/uploads/).map((request) => request.path)).toEqual([`/sub/preview/api/v1/uploads?upload=${address}`]);
+      cleanup();
+    }
+  });
+
+  test("an answer that is not exactly the chosen upload offers no rows and no actions", async () => {
+    for (const items of [[upload({ id: "4" }), failedUpload()], [failedUpload({ id: "4" })]]) {
+      const server = adminServer(() => listing(items, { total: 120, total_pages: 3 }));
+      renderApp({ server, url: "/sub/preview/library/uploads?upload=9" });
+      expect(await screen.findByText("That upload can't be found. It may have been deleted, or the address is wrong.")).toBeTruthy();
+      expect(screen.queryByRole("article")).toBeNull();
+      expect(screen.queryByRole("button", { name: /Delete|Retry|Next/ })).toBeNull();
+      cleanup();
+    }
+  });
+
+  test("retrying the selected upload refreshes it in place", async () => {
+    let items = [failedUpload()];
+    const server = selectingServer(() => items).on("POST", /\/admin\/uploads\/9\/retry$/, () => {
+      items = [failedUpload({ status: "pending", failure: null, actions: { retry: false, match: false, remove: true } })];
+      return { body: { account: ACCOUNT, outcome: { tone: "success", message: "Upload queued for retry." } } };
+    });
+    renderApp({ server, url: "/sub/preview/library/uploads?upload=9" });
+    const row = (await screen.findByRole("article", { name: "unrecognized.m4b" })) as HTMLElement;
+    await userEvent.setup().click(within(row).getByRole("button", { name: "Retry unrecognized.m4b" }));
+    expect(await screen.findByText("Upload queued for retry.")).toBeTruthy();
+    await waitFor(() => expect(screen.getByText("Waiting to process")).toBeTruthy());
+    expect(server.called("GET", /\/api\/v1\/uploads\?upload=9$/).length).toBeGreaterThan(1);
+  });
+
+  test("deleting the selected upload says so and leaves no stale row", async () => {
+    let items = [failedUpload()];
+    const server = selectingServer(() => items).on("DELETE", /\/admin\/uploads\/9$/, () => {
+      items = [];
+      return { body: { account: ACCOUNT, outcome: { tone: "success", message: "Upload deleted." } } };
+    });
+    renderApp({ server, url: "/sub/preview/library/uploads?upload=9" });
+    const user = userEvent.setup();
+    const row = (await screen.findByRole("article", { name: "unrecognized.m4b" })) as HTMLElement;
+    await user.click(within(row).getByRole("button", { name: "Delete" }));
+    await user.click(within(row).getByRole("button", { name: "Delete upload" }));
+    expect(await screen.findByText("Upload deleted.")).toBeTruthy();
+    expect(await screen.findByText("That upload can't be found. It may have been deleted, or the address is wrong.")).toBeTruthy();
+    expect(screen.queryByRole("article", { name: "unrecognized.m4b" })).toBeNull();
+    expect(screen.queryByText("The latest uploads could not be loaded. The list shows what was last read.")).toBeNull();
+  });
+
+  test("addresses without a selection still page through every upload", async () => {
+    const server = adminServer(() => listing([failedUpload()], { page: 2, total: 51, total_pages: 2 }));
+    renderApp({ server, url: "/sub/preview/library/uploads?page=2" });
+    await screen.findByRole("article", { name: "unrecognized.m4b" });
+    expect(server.called("GET", /\/api\/v1\/uploads/).map((request) => request.path)).toEqual(["/sub/preview/api/v1/uploads?page=2"]);
+  });
+});
+
 describe("Server ▸ Library and files", () => {
   function settingsFixture(): ServerSettings {
     const empty = (id: ServerSettings["categories"][number]["id"], title: string) => ({ id, title, summary: `${title}.`, groups: [] });

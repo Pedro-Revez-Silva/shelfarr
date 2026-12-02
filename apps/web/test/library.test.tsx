@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createServices } from "../src/services";
 import { ACCOUNT, boot, deferred, FakeServer, page, renderApp, session, standardServer, summary } from "./helpers";
@@ -546,6 +546,44 @@ describe("account revalidation", () => {
       await new Promise((resolve) => setTimeout(resolve, 10));
       expect(services.guard.isActive()).toBe(false);
       expect(services.queryClient.getQueryCache().getAll()).toHaveLength(0);
+    }
+  });
+});
+
+describe("the shell around every page", () => {
+  const read = { base: "/sub", account: "/sub/read/offline/account", publications: "/sub/read/offline/publications", downloads: "/sub/read/downloads" };
+  const warning = "You used a backup code. You have 7 codes remaining.";
+
+  test("the sign-in warning is shown once as a status and leaves on the next page", async () => {
+    const rendered = renderApp({ server: libraryServer({ "": page([summary()]) }), boot: { ...boot, sign_in_warning: warning } });
+    expect((await screen.findByText(warning)).parentElement?.getAttribute("role")).toBe("status");
+    expect(screen.getAllByText(warning)).toHaveLength(1);
+    const { router } = rendered;
+    await userEvent.setup().click(await screen.findByRole("link", { name: "The Quiet Library" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/library/7"));
+    expect(screen.queryByText(warning)).toBeNull();
+    await router.navigate({ to: "/library" });
+    await screen.findByRole("link", { name: "The Quiet Library" });
+    expect(screen.queryByText(warning)).toBeNull();
+  });
+
+  test("a page started without the warning shows none", async () => {
+    renderApp({ server: libraryServer({ "": page([summary()]) }) });
+    await screen.findByRole("link", { name: "The Quiet Library" });
+    expect(screen.queryByText(/backup code/)).toBeNull();
+  });
+
+  test("an ended session offers the classic library only when it would not lead straight back here", async () => {
+    for (const [startup, offered] of [[boot, true], [{ ...boot, read }, false]] as const) {
+      const server = libraryServer({ "": page([summary()]) });
+      const { services } = renderApp({ server, boot: startup });
+      await screen.findByRole("link", { name: "The Quiet Library" });
+      server.on("GET", /\/api\/v1\/session$/, () => ({ status: 401, body: { error: "signed_out" } }));
+      await services.queryClient.refetchQueries({ queryKey: services.keys.session }).catch(() => undefined);
+      await screen.findByRole("heading", { name: "Your session ended" });
+      expect(screen.getByRole("link", { name: "Sign in again" })).toBeTruthy();
+      expect(screen.queryByRole("link", { name: "Open the classic library" })?.getAttribute("href") ?? null).toBe(offered ? "/sub/read" : null);
+      cleanup();
     }
   });
 });

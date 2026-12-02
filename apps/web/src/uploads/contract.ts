@@ -73,5 +73,6 @@ export type UploadMatches = z.infer<typeof uploadMatchesSchema>;
 
 export const uploadsSearchSchema = z.object({
   request: z.string().optional().catch(undefined),
+  upload: z.string().optional().catch(undefined),
   page: z.string().regex(/^[1-9]\d{0,5}$/).optional().catch(undefined),
 });

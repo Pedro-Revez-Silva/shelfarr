@@ -44,10 +44,13 @@ class WebPreview::SubpathTest < ActionDispatch::IntegrationTest
       get "#{BASE}/preview/library/#{@ebook.id}"
       assert_response :success
       assert_equal({ "version" => 1, "account" => users(:one).id.to_s, "mount" => "#{BASE}/preview", "api" => "#{BASE}/preview/api/v1", "classic_library" => "#{BASE}/read",
-        "reader_formats" => %w[cbz epub pdf], "offline" => offline_boot }, JSON.parse(css_select("script#shelfarr-boot").sole.text))
+        "reader_formats" => %w[cbz epub pdf], "offline" => offline_boot, "read" => { "base" => BASE, "account" => "#{BASE}/read/offline/account",
+        "publications" => "#{BASE}/read/offline/publications", "downloads" => "#{BASE}/read/downloads", "continuity_cookie" => OfflineContinuity.cookie_name("#{BASE}/read") } },
+        JSON.parse(css_select("script#shelfarr-boot").sole.text))
       assert_select "script[type=module][src^='#{BASE}/assets/web/preview-']"
       assert_select "link[rel=stylesheet][href^='#{BASE}/assets/web/preview-']"
-      assert_select "a[href='#{BASE}/read']"
+      assert_select "a[href='#{BASE}/read']", count: 0
+      assert_select "link[rel=manifest][href='#{BASE}/manifest.webmanifest']"
     end
     get "#{BASE}/preview/api/v1/library", headers: account_headers(users(:one))
     assert_response :success
@@ -96,9 +99,14 @@ class WebPreview::SubpathTest < ActionDispatch::IntegrationTest
     users(:one).update!(failed_login_count: 0, locked_until: nil)
     post "#{BASE}/session", params: { username: users(:one).username, password: "Password123!" }
     assert_redirected_to "http://www.example.com#{BASE}/"
-    line = Array(response.headers["Set-Cookie"]).flat_map { |header| header.split("\n") }.select { |cookie| cookie.start_with?("shelfarr_offline_") }.sole
-    assert line.start_with?("#{name}=")
+    markers = Array(response.headers["Set-Cookie"]).flat_map { |header| header.split("\n") }.select { |cookie| cookie.start_with?("shelfarr_offline_") }
+    assert_equal 2, markers.size
+    line = markers.select { |cookie| cookie.start_with?("#{name}=") }.sole
     assert_includes line.split(";").map(&:strip), "path=#{BASE}/preview"
+    read_marker = markers.excluding(line).sole
+    read_name = OfflineContinuity.cookie_name("#{BASE}/read")
+    assert read_marker.start_with?("#{read_name}=")
+    assert_includes read_marker.split(";").map(&:strip), "path=#{BASE}/read"
     get "#{BASE}/preview/api/v1/auth/bootstrap"
     assert_equal line.split(";").first.delete_prefix("#{name}="), response.parsed_body.fetch("offline_continuity")
   end

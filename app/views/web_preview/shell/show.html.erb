@@ -6,6 +6,7 @@
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
     <meta name="color-scheme" content="light dark">
     <meta name="robots" content="noindex">
+    <%= render "shared/web_app_head" %>
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FBF7F0">
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#16130F">
     <%= csrf_meta_tags %>
@@ -14,10 +15,9 @@
   </head>
   <body class="web-preview">
     <div id="root">
-      <p class="boot-message">Loading your library preview…</p>
-      <p class="boot-message"><a href="<%= consumer_library_path %>">Open the classic library</a></p>
+      <p class="boot-message" role="status">Opening Shelfarr…</p>
     </div>
-    <noscript><p class="boot-message">The library preview needs JavaScript. <a href="<%= consumer_library_path %>">Open the classic library</a>.</p></noscript>
+    <noscript><p class="boot-message">Shelfarr's library needs JavaScript. Turn it on for this site and reload; nothing has been changed.</p></noscript>
     <script type="application/json" id="shelfarr-boot"><%= raw json_escape(@boot.to_json) %></script>
   </body>
 </html>
