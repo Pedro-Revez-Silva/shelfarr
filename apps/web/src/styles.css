@@ -3313,6 +3313,26 @@ thead th {
 .file-management p {
   margin: 0 0 12px;
 }
+.file-download {
+  margin: 16px 0 0;
+}
+.removal-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.removal-question {
+  flex: 1 1 100%;
+  font-weight: 600;
+}
+.removal-question:focus {
+  outline: none;
+}
+.removal-question:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
 .file-path {
   display: block;
   padding: 10px 12px;

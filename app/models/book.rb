@@ -353,8 +353,9 @@ class Book < ApplicationRecord
   # Stops client jobs and recoverable direct downloads before the row is removed.
   # Library files are deleted only after that cleanup succeeds, and only inside
   # a managed library root.
-  def remove_from_library_as_admin!(delete_files:, user:)
-    return remove_record_from_library_as_admin!(user: user) unless delete_files
+  def remove_from_library_as_admin!(delete_files:, user:, confirmed_revision: nil, &admit)
+    raise ArgumentError, "A confirmed revision or admission binds only record removal" if delete_files && (confirmed_revision || admit)
+    return remove_record_from_library_as_admin!(user: user, confirmed_revision: confirmed_revision, admit: admit) unless delete_files
 
     message = library_admin_removal_blocked_message
     raise Request::CancellationBlockedError, message if message
@@ -379,8 +380,15 @@ class Book < ApplicationRecord
     end
   end
 
-  RecordRemovalAdmission = Data.define(:file_path, :request_ids)
+  RecordRemovalAdmission = Data.define(:file_path, :request_ids, :updated_at)
   RECORD_REMOVAL_CHANGED_MESSAGE = "This book changed while it was being removed. Refresh the page and try again."
+
+  class RecordRemovalChanged < Request::CancellationBlockedError; end
+
+  def record_removal_revision
+    admission = record_removal_admission
+    Digest::SHA256.hexdigest([ id, admission.file_path, admission.request_ids, admission.updated_at ].to_json)
+  end
 
   def library_admin_removal_blocked_message(after_neutralize: false)
     if owned_media_recovery_pending?
@@ -413,9 +421,11 @@ class Book < ApplicationRecord
 
   private
 
-  def remove_record_from_library_as_admin!(user:)
+  def remove_record_from_library_as_admin!(user:, confirmed_revision:, admit:)
     admission, jobs = transaction(requires_new: true) do
       lock_for_record_removal!
+      admit&.call
+      raise RecordRemovalChanged, RECORD_REMOVAL_CHANGED_MESSAGE if confirmed_revision && record_removal_revision != confirmed_revision
       message = record_removal_blocked_message
       raise Request::CancellationBlockedError, message if message
 
@@ -426,7 +436,8 @@ class Book < ApplicationRecord
 
     transaction(requires_new: true) do
       lock_for_record_removal!
-      raise Request::CancellationBlockedError, RECORD_REMOVAL_CHANGED_MESSAGE unless record_removal_admission == admission
+      admit&.call
+      raise RecordRemovalChanged, RECORD_REMOVAL_CHANGED_MESSAGE unless record_removal_admission == admission
 
       message = record_removal_blocked_message || library_admin_removal_blocked_message(after_neutralize: true)
       raise Request::CancellationBlockedError, message if message
@@ -460,7 +471,7 @@ class Book < ApplicationRecord
   end
 
   def record_removal_admission
-    RecordRemovalAdmission.new(file_path: file_path, request_ids: requests.ids.sort)
+    RecordRemovalAdmission.new(file_path: file_path, request_ids: requests.ids.sort, updated_at: updated_at&.utc&.iso8601(6))
   end
 
   def post_processing_owner_ids

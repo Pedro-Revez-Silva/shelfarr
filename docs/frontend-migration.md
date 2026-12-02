@@ -17,23 +17,25 @@ consent endpoints.
 These routes previously rendered the forms in ERB. Their action and field names, redirects and
 validation stay the same. The older form remains available when the rollout or bundle is absent.
 
-The rollout preserves the native APIs, established reader and offline worker URLs, and the
-installed web app's start address. The TypeScript reader has its own saved EPUBs. Existing
-browser downloads and offline formats it cannot save still use the established reader. Accounts
-outside the rollout continue through their existing web interface.
+The public Android installation page at `/apps/android` mounts the same bundle. Its startup
+document carries the channel, the build's version, size, minimum Android level, notes, the
+same-origin APK path and the `shelfarr://connect` address. Build diagnostics are included only
+for administrators. The APK, feed and in-app update routes are unchanged.
+
+The TypeScript reader and Downloads use Shelfarr's existing browser download storage, including
+EPUBs, PDFs, comics, audiobooks and read-along. The installed web app keeps its launch address.
+The native APIs and experimental Go server keep their existing contracts.
 
 ## Enabling it
 
-```
-SHELFARR_WEB_PREVIEW_USER_IDS=3,12
-```
+Production Rails enables the TypeScript app for every account by default. To enable it in a
+development installation, set `SHELFARR_WEB_PREVIEW_USER_IDS=all`. A comma-separated list of
+up to 100 positive user IDs supports a limited rollout. The experimental Go server continues
+to use its numeric allowlist.
 
-A comma-separated list of positive user ids (at most 100). Whitespace around entries is
-ignored. Unset or empty means the preview is off for everyone. **Any malformed entry turns it
-off for everyone** and logs `SHELFARR_WEB_PREVIEW_USER_IDS is malformed ...`, so a typo can
-never enable a different set of people. There is no database change, and removing the variable
-restores the previous behaviour for everybody immediately; saved places, reading statuses and
-downloads are untouched because the preview never owns them.
+Set `SHELFARR_WEB_PREVIEW_USER_IDS` to an empty string to restore the classic pages.
+An unset value outside production Rails or a malformed entry also disables the TypeScript app.
+Changing this setting keeps saved places, reading statuses and downloads.
 
 An enabled user can open `<your server>/preview` directly or enter through the normal home
 address. Redirects require the TypeScript bundle and an enabled session. Existing partial page
@@ -57,9 +59,9 @@ action:
 | JSON | `/preview/api/v1/...` |
 | static assets | `/assets/web/preview-<digest>.js` and `.css` |
 
-The TypeScript app runs **outside `/read`**. Its EPUB downloads use a separate worker and
-storage described below. The installed app's id and start URL still use `/read`. Library
-scroll positions live in the browser's history entry.
+The Library, Find, Requests, Account and Server shell runs under `/preview`. The reader and
+Downloads use `/read`, which stays the installed app's start URL. Library scroll positions live
+in the browser's history entry.
 `RAILS_RELATIVE_URL_ROOT` is supported: the server builds the mount, API base and every
 handoff link, and the browser tests run the full flow under `/shelf`.
 
@@ -118,6 +120,15 @@ fallback address, including the deployment subpath. The TypeScript app uses the 
 `reader_formats` to open supported files in its own reader.
 
 The reader and progress endpoints below share the existing conflict and `observed_at` rules.
+
+Library administration adds to this contract without changing existing fields:
+
+| Request | Success body | Notes |
+| --- | --- | --- |
+| `GET library?source=audible` | as `GET library` | Books explicitly linked to an active, purchased Audible audiobook. Other `source` values return 400 `invalid_request`. The Server Audible catalogue also shows identifier matches and titles awaiting backup. In the all-accounts rollout, old Library bookmarks preserve their filters and open the first page. |
+| `GET library/:id` | adds `download_url` | `/preview/library_files/:id/download`, the classic download behaviour under the preview's access rules. A failure redirects to `/preview/library/:id?download=failed`, which explains it on the details page. The page offers Download even when the reader cannot open the format. |
+| `GET library/:id` (administrators) | `management` adds `removal:{revision}` | `revision` is a SHA-256 of the book id, its path, its exact request ids and its last update time. |
+| `POST library/:id/removal` `{revision}` | `{account, removal:{files:"kept", message}}` | Administrators only (404 otherwise). Record-only removal through `Book#remove_from_library_as_admin!`: the book, its requests and their uploads (including any upload input not yet imported) are removed, and library files are never touched. The administrator role and the session are checked again inside both locked removal transactions (404 `not_found` or 401 `signed_out`). 409 `book_changed` when the revision no longer matches under either removal lock, 409 `removal_blocked` with the domain's reason, 400 `invalid_request` without a revision. |
 
 The shapes are defined once, in `apps/web/src/contract.ts` (zod schemas, types inferred). The
 client validates every response and boot payload against them instead of casting.
@@ -186,7 +197,7 @@ With the Go runtime's `-web-offline` option an EPUB can also be saved in the bro
 server is unreachable, through a worker scoped to `/preview/library/` and kept apart from the Rails `/read` worker and
 its storage; see [`go-http-migration.md`](go-http-migration.md#offline-epub-reading-opt-in).
 
-## Rails-served reader and Downloads (dev preview)
+## Earlier Rails preview reader and Downloads
 
 Under Rails the preview now opens its own reader and player instead of handing off to `/read/:id`, using the same
 TypeScript reader, page reader and offline code as the Go runtime. Rails answers the Go browser contract through a small
@@ -204,9 +215,9 @@ session adapter, so the client code is shared rather than forked:
 | `GET /preview/api/v1/accounts/:account/library/:id/assets/:asset_id` | The existing range-capable media response, refused `401 account_changed` when the path account is not the session's and `403 cross_site_refused` before the session is read. `Cross-Origin-Resource-Policy: same-origin`, `Referrer-Policy: no-referrer`, document sandbox policy. |
 | `GET /preview/read/offline-worker.js` | The shared worker source (`apps/server/internal/gohttp/offline_worker.js`) with a configuration naming the two shells above, their `reads` path (`{prefix:"/preview/read", suffix:""}`), its own `cache` prefix and the SHA-256 of the bundle, stylesheet, fonts and reader engine it precaches. Registered with the scope `/preview/read/`. Account-free; 404 when the preview is off. Rails does not answer the Go worker's `/preview/offline-worker.js`. |
 
-The Library shell's boot gains `reader_formats` and `offline`; clients that do not know them ignore them, and without
-`reader_formats` every link keeps its `/read/:id` address. The engines are Rails' own digested copies of the vendored
-EPUB.js and PDF.js files.
+The Library shell's boot carries `reader_formats` and `offline` for compatibility with earlier
+preview clients. Its optional `read` block points current clients to `/read`, with the same
+vendored EPUB.js and PDF.js engines.
 
 Offline copies saved through Rails live in their own `shelfarr-rails-preview-offline` database under the worker scope
 `/preview/read/`, with worker caches named `shelfarr-rails-preview-offline.v1|<version>`; a deployment under a subpath uses
@@ -243,22 +254,36 @@ most the session's remaining life, at most 30 days); so does a media request ref
 runtime does not use the marker: its boot names no cookie and its own sign-in and sign-out do not set it. A Go offline worker
 still installed when the same origin moves to Rails therefore keeps answering `/preview/library/:id/read` and
 `/preview/library/downloads` while the server is unreachable, with the Go app and the Go database, under the offline window
-the Go runtime granted when it last confirmed that account. It never sees what was saved through Rails. The
-`/read` worker, its `shelfarr-offline` database, caches and outbox are never read, moved or deleted; Downloads links to
-`/read/downloads` for what was saved there. Turning the preview off leaves a dormant worker that only answers when the
-server is unreachable, exactly as after a Go rollback; the first page or API answer under the preview after that hides the saved books.
+the Go runtime granted when it last confirmed that account. It never sees what was saved through Rails.
+Turning the preview off leaves a dormant worker that answers when the server is unreachable.
+The first page or API answer under the preview after that hides the saved books.
 
 Read-along narration plays online when the EPUB's summary is `available` within the 32 MiB
 text limit. Choose another listed file in the reader to open its narration. Offline copies read
 without narration. See [Read-along](read-along.md) for its controls and saved-place rules.
 
-## Remaining release work
+## Installed reader upgrade
 
-The existing reader still handles offline audiobooks, PDFs, comics, and files saved through the
-old Downloads screen. Keep `/read` and the installed app's start address until those downloads,
-the offline worker and the progress outbox can move together. The library's destructive file
-management and unsupported legacy filters also still have their existing routes. End-to-end
-acceptance on Safari and physical devices remains separate from the Chromium checks.
+With `all` enabled, opening `/read` online enters the Library and `/read/:id` and
+`/read/downloads` use the TypeScript reader and Downloads. Offline the existing
+`/read-offline-worker.js` serves the new shell. The manifest identity, worker scope, media
+cache keys, `shelfarr-offline` database and version, and progress outbox keys carry forward.
+Saved copies open from the same storage. Visiting Library online confirms the account and
+sends any waiting places with their original timestamps. The first launch after upgrading
+needs a connection so the worker can update its saved shell.
 
-The public Android installation page still uses a Rails view. Move it and the remaining browser
-fallbacks before making TypeScript the default for every account.
+| Before | After |
+| --- | --- |
+| `GET /read/offline/account` returns account, CSRF token and offline age at day granularity. | The original response stays available. `?continuity=1` also returns a browser marker and `offline_expires_in` in seconds, capped by the session and cookie expiry. |
+| `/read/offline`, `/read/downloads` and `/read/:id` render the Rails reader. | They deliver an account-free TypeScript startup document. The reader loads publications and confirms the account over the existing `/read` endpoints. |
+| Cached EPUBs from the experimental Rails preview use `/preview/read/`. | Existing copies remain accessible from Downloads. New downloads from `/read` use the established reader storage. |
+
+The `/read` marker has its own cookie path under the deployment mount. A session change
+rotates it together with the preview marker. For a browser first upgrading an existing
+session, the account endpoint can issue an initial marker under a separate cookie name.
+A rotated marker always takes precedence over that initial value. Downloads only display
+after the stored account and its confirmation match the current marker.
+
+TypeScript Library removal keeps the book's library files on disk. The classic disk deletion
+action remains available with the classic interface. Safari and physical-device upgrade checks
+are still pending.

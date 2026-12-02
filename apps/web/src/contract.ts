@@ -86,6 +86,7 @@ export type BookAddress = z.infer<typeof bookAddressSchema>;
 export const libraryManagementSchema = z.object({
   file_location: z.string().min(1),
   attention: z.object({ issue: z.string().min(1), retryable: z.boolean() }).nullable(),
+  removal: z.object({ revision: z.string().regex(/^[0-9a-f]{64}$/) }).optional().catch(undefined),
 });
 export type LibraryManagement = z.infer<typeof libraryManagementSchema>;
 
@@ -94,6 +95,7 @@ export const publicationDetailSchema = publicationSummarySchema.extend({
   files: z.array(publicationFileSchema),
   book_page: bookAddressSchema.nullable().optional(),
   management: libraryManagementSchema.optional().catch(undefined),
+  download_url: z.string().startsWith("/").optional().catch(undefined),
 });
 export type PublicationDetail = z.infer<typeof publicationDetailSchema>;
 
@@ -103,6 +105,12 @@ export const libraryRetrySchema = z.object({
   can_manage: z.boolean(),
 });
 export type LibraryRetryAnswer = z.infer<typeof libraryRetrySchema>;
+
+export const libraryRemovalSchema = z.object({
+  account: identifier,
+  removal: z.object({ files: z.literal("kept"), message: z.string().min(1) }),
+});
+export type LibraryRemovalAnswer = z.infer<typeof libraryRemovalSchema>;
 
 export const librarySchema = z.object({
   account: identifier,
@@ -200,6 +208,15 @@ export const errorEnvelopeSchema = z.object({ error: z.string(), message: z.stri
 export const offlineBootSchema = z.object({ worker: sitePath, scope: sitePath, downloads: sitePath, continuity_cookie: z.string().regex(/^[A-Za-z0-9_]{1,64}$/).optional() });
 export type OfflineBoot = z.infer<typeof offlineBootSchema>;
 
+export const readLinksSchema = z.object({
+  base: z.string().regex(/^(?:\/[^/]+)*$/),
+  account: sitePath,
+  publications: sitePath,
+  downloads: sitePath,
+  continuity_cookie: z.string().regex(/^[A-Za-z0-9_]{1,64}$/).optional(),
+});
+export type ReadLinks = z.infer<typeof readLinksSchema>;
+
 export const bootSchema = z.object({
   version: z.literal(CONTRACT_VERSION),
   account: identifier,
@@ -208,6 +225,8 @@ export const bootSchema = z.object({
   classic_library: sitePath,
   reader_formats: z.array(z.string()).optional(),
   offline: offlineBootSchema.optional(),
+  read: readLinksSchema.optional(),
+  sign_in_warning: z.string().min(1).max(200).optional().catch(undefined),
 });
 
 export const goViews = ["library", "details", "connect", "reader", "account", "discover", "requests", "request", "admin", "server_settings", "downloads"] as const;
@@ -244,6 +263,8 @@ export type Boot = {
   reader_formats?: readonly string[];
   offline?: OfflineBoot;
   classic_downloads?: string;
+  read?: ReadLinks;
+  sign_in_warning?: string;
 };
 
 export const bootstrapSchema = z.discriminatedUnion("authenticated", [
@@ -337,8 +358,13 @@ export const libraryFiltersSchema = z.object({
   type: z.enum(publicationTypes).optional().catch(undefined),
   status: readingStatusSchema.optional().catch(undefined),
   sort: z.enum(librarySorts).optional().catch(undefined),
+  source: z.enum(["audible"]).optional().catch(undefined),
 });
 export type LibraryFilters = z.infer<typeof libraryFiltersSchema>;
+
+export const publicationSearchSchema = z.object({
+  download: z.enum(["failed"]).optional().catch(undefined),
+});
 
 export const requestStatuses = ["pending", "searching", "not_found", "downloading", "processing", "completed", "failed", "awaiting_purchase", "unknown"] as const;
 export type RequestStatus = (typeof requestStatuses)[number];

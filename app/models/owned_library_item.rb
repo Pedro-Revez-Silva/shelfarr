@@ -44,6 +44,16 @@ class OwnedLibraryItem < ApplicationRecord
       .where("books.id IS NULL OR books.file_path IS NULL OR TRIM(books.file_path) = ''")
   }
 
+  def self.audible_purchase_book_ids
+    active
+      .purchased
+      .where(media_type: "audiobook")
+      .where.not(book_id: nil)
+      .joins(:owned_library_connection)
+      .where(owned_library_connections: { provider: "libation" })
+      .select(:book_id)
+  end
+
   def self.preload_latest_imports(items)
     records = Array(items)
     latest_imports = OwnedMediaImport.latest_by_owned_library_item_id(records.map(&:id))

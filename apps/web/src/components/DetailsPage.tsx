@@ -2,7 +2,7 @@ import { getRouteApi, Link, useRouter } from "@tanstack/react-router";
 import type { PublicationDetail } from "../contract";
 import { publicationReaderHref } from "../reader/links";
 import { failureKind } from "../api/errors";
-import { usePublication, useRetryPostProcessing } from "../queries";
+import { usePublication, useRemoveFromLibrary, useRetryPostProcessing } from "../queries";
 import { useServices } from "../services";
 import { usePageTitle } from "../title";
 import { Cover } from "./Cover";
@@ -11,16 +11,22 @@ import { ReadingStatusForm } from "./ReadingStatusForm";
 import { ErrorPanel, Loading } from "./States";
 import { OfflineNotSavable, SaveForOffline } from "../offline/SaveForOffline";
 import { SendToKobo, sendsToKobo } from "../devices/kobo/SendToKobo";
-import { LibraryFileManagement, RetryOutcome, type Retry } from "./LibraryManagement";
+import { LibraryFileManagement, RemovedFromLibrary, RetryOutcome, type Removal, type Retry } from "./LibraryManagement";
 import { AudioChapterEditor } from "./AudioChapterEditor";
 
 const routeApi = getRouteApi("/library/$publicationId");
 
 export function DetailsPage() {
   const { publicationId } = routeApi.useParams();
-  const publication = usePublication(publicationId);
+  const search = routeApi.useSearch();
+  const { mode } = useServices();
+  const removal = useRemoveFromLibrary();
+  const removed = removal.isSuccess && removal.variables.id === publicationId ? { title: removal.variables.title, message: removal.data.removal.message } : null;
+  const publication = usePublication(publicationId, removed === null);
   const retry = useRetryPostProcessing();
-  usePageTitle(publication.data?.title ?? (publication.isError ? "Book not found" : "Loading book"));
+  usePageTitle(removed ? "Removed from the library" : (publication.data?.title ?? (publication.isError ? "Book not found" : "Loading book")));
+
+  if (removed) return <RemovedFromLibrary title={removed.title} message={removed.message} />;
 
   if (publication.isPending) {
     return (
@@ -54,7 +60,7 @@ export function DetailsPage() {
     );
   }
 
-  return <Details publication={publication.data} retry={retry} />;
+  return <Details publication={publication.data} retry={retry} removal={removal} downloadFailed={mode === "rails" && search.download === "failed"} />;
 }
 
 function BackToLibrary() {
@@ -87,7 +93,7 @@ function savableEpub(publication: PublicationDetail): string | null {
   return (epubs.find((file) => file.id === publication.progress?.asset_id) ?? epubs[0])?.id ?? null;
 }
 
-function Details({ publication, retry }: { publication: PublicationDetail; retry: Retry }) {
+function Details({ publication, retry, removal, downloadFailed }: { publication: PublicationDetail; retry: Retry; removal: Removal; downloadFailed: boolean }) {
   const available = publication.availability === "available";
   const services = useServices();
   const { mode, api } = services;
@@ -96,6 +102,7 @@ function Details({ publication, retry }: { publication: PublicationDetail; retry
   const retryForThisBook = retry.variables === publication.id;
   const managementRefused = retryForThisBook && (retry.data?.can_manage === false || failureKind(retry.error) === "not_found");
   const management = mode === "rails" && !managementRefused ? publication.management : undefined;
+  const download = mode === "rails" ? publication.download_url : undefined;
   return (
     <article className="details" aria-labelledby="publication-heading">
       <BackToLibrary />
@@ -165,7 +172,7 @@ function Details({ publication, retry }: { publication: PublicationDetail; retry
         </section>
       ) : null}
 
-      {publication.files.length > 0 || management || retryForThisBook ? (
+      {publication.files.length > 0 || management || retryForThisBook || download || downloadFailed ? (
         <section aria-labelledby="files-heading" className="files">
           <h2 id="files-heading">Files on the server</h2>
           {publication.files.length > 0 ? (
@@ -191,7 +198,20 @@ function Details({ publication, retry }: { publication: PublicationDetail; retry
               </table>
             </div>
           ) : null}
-          {management ? <LibraryFileManagement publicationId={publication.id} management={management} retry={retry} /> : null}
+          {downloadFailed ? (
+            <p className="field-error" role="alert">
+              The download could not be prepared. Try again shortly. If it keeps failing, the files may be missing on the server or too large to bundle.
+            </p>
+          ) : null}
+          {download ? (
+            <p className="file-download">
+              <a className="button" href={download}>
+                Download
+                <span className="sr-only"> of {publication.title}</span>
+              </a>
+            </p>
+          ) : null}
+          {management ? <LibraryFileManagement publicationId={publication.id} title={publication.title} management={management} retry={retry} removal={removal} /> : null}
           {management && available && publication.action === "listen" ? <AudioChapterEditor key={publication.id} publicationId={publication.id} /> : null}
           <RetryOutcome publicationId={publication.id} retry={retry} />
         </section>

@@ -2,6 +2,7 @@ import { useId, useState, type FormEvent } from "react";
 import type { LibraryFilters } from "../contract";
 
 type Props = { filters: LibraryFilters; onChange: (next: LibraryFilters) => void };
+type ControlsProps = Props & { sources: boolean };
 
 const TYPES = [
   { value: undefined, label: "Everything" },
@@ -21,7 +22,7 @@ const SORTS = [
   { value: "title", label: "Title A–Z" },
 ] as const;
 
-export function LibraryControls({ filters, onChange }: Props) {
+export function LibraryControls({ filters, onChange, sources }: ControlsProps) {
   const typeName = useId();
   return (
     <div className="controls">
@@ -60,6 +61,23 @@ export function LibraryControls({ filters, onChange }: Props) {
             ))}
           </select>
         </label>
+        {sources ? (
+          <label>
+            Source
+            <select
+              value={filters.source ?? ""}
+              onChange={(event) => {
+                const next: LibraryFilters = { ...filters };
+                if (event.target.value === "audible") next.source = "audible";
+                else delete next.source;
+                onChange(next);
+              }}
+            >
+              <option value="">All sources</option>
+              <option value="audible">Audible purchases</option>
+            </select>
+          </label>
+        ) : null}
         <label>
           Sort by
           <select

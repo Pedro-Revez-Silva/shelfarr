@@ -10,7 +10,7 @@ module WebPreview
     end
 
     def representation
-      { file_location: @book.file_path, attention: attention }
+      { file_location: @book.file_path, attention: attention, removal: removal }
     end
 
     def retry_request
@@ -19,6 +19,10 @@ module WebPreview
     end
 
     private
+
+    def removal
+      { revision: @book.record_removal_revision }
+    end
 
     def attention
       request = attention_request

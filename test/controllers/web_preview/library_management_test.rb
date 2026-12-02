@@ -88,8 +88,8 @@ class WebPreview::LibraryManagementTest < ActionDispatch::IntegrationTest
 
   test "administrators read the file location and the attention the classic page showed, and nothing else differs" do
     as(@admin)
-    assert_equal({ "file_location" => @epub_path, "attention" => nil }, management)
-    assert_equal({ "file_location" => @audio_path, "attention" => nil }, management(@audiobook))
+    assert_equal({ "file_location" => @epub_path, "attention" => nil, "removal" => removal_for(@ebook) }, management)
+    assert_equal({ "file_location" => @audio_path, "attention" => nil, "removal" => removal_for(@audiobook) }, management(@audiobook))
 
     request = Request.create!(book: @ebook, user: @member, status: :processing, attention_needed: true, issue_description: "  ")
     assert_equal({ "issue" => "This book needs attention.", "retryable" => false }, management.fetch("attention"))
@@ -307,10 +307,168 @@ class WebPreview::LibraryManagementTest < ActionDispatch::IntegrationTest
     assert_unchanged(request, download)
   end
 
-  test "the unified page offers no way to remove a book or its files" do
-    as(@admin)
-    assert_equal %w[attention file_location], management.keys.sort
+  def removal_for(book)
+    { "revision" => book.reload.record_removal_revision }
+  end
 
+  def remove(book = @ebook, revision: management(book).dig("removal", "revision"), headers: account_headers(@signed_in), **extra)
+    post "#{web_preview_api_library_path}/#{book.id}/removal", params: { revision: revision, **extra }.compact, headers: headers, as: :json
+    response.parsed_body
+  end
+
+  test "an administrator removes the record and its requests, and the files stay byte for byte" do
+    request = Request.create!(book: @ebook, user: @member, status: :completed)
+    epub_bytes = File.binread(@epub_path)
+    as(@admin)
+    revision = management.dig("removal", "revision")
+
+    assert_difference -> { ActivityLog.where(action: "book.deleted").count }, 1 do
+      assert_equal({ "account" => @admin.id.to_s, "removal" => { "files" => "kept", "message" => "The book, its requests and their uploads were removed. The book's library files were kept on disk." } },
+        remove(revision: revision, files: "delete", delete_files: "1"))
+    end
+    assert_response :success
+    assert_equal "private, no-store", response.headers["Cache-Control"]
+    assert_not Book.exists?(@ebook.id)
+    assert_not Request.exists?(request.id)
+    assert_equal epub_bytes, File.binread(@epub_path)
+    assert File.exist?(@audio_path)
+  end
+
+  test "a request added after the removal was shown is refused and nothing changes" do
+    as(@admin)
+    revision = management.dig("removal", "revision")
+    added = Request.create!(book: @ebook, user: @member, status: :completed)
+
+    assert_equal({ "error" => "book_changed", "message" => Book::RECORD_REMOVAL_CHANGED_MESSAGE }, remove(revision: revision))
+    assert_response :conflict
+    assert Book.exists?(@ebook.id)
+    assert_equal "completed", added.reload.status
+    assert_not_equal revision, management.dig("removal", "revision")
+  end
+
+  test "a book whose location changed after it was shown is refused and keeps its files" do
+    as(@admin)
+    revision = management.dig("removal", "revision")
+    moved = File.join(@root, "Moved.epub")
+    FileUtils.cp(@epub_path, moved)
+    @ebook.update!(file_path: moved)
+
+    assert_equal "book_changed", remove(revision: revision).fetch("error")
+    assert_response :conflict
+    assert_equal moved, @ebook.reload.file_path
+    assert File.exist?(moved)
+    assert File.exist?(@epub_path)
+  end
+
+  test "a book edited at the same path after it was shown is refused" do
+    as(@admin)
+    revision = management.dig("removal", "revision")
+    travel 1.second do
+      @ebook.update!(title: "A Different Book")
+    end
+
+    assert_equal "book_changed", remove(revision: revision).fetch("error")
+    assert_response :conflict
+    assert Book.exists?(@ebook.id)
+  end
+
+  test "a book edited while its client jobs stop is refused as changed" do
+    request = Request.create!(book: @ebook, user: @member, status: :completed)
+    as(@admin)
+    revision = management.dig("removal", "revision")
+    rename = ->(*) { travel(1.second) { @ebook.reload.update!(title: "Renamed meanwhile") } }
+    Request.stub(:remove_download_client_jobs!, rename) { remove(revision: revision) }
+
+    assert_equal({ "error" => "book_changed", "message" => Book::RECORD_REMOVAL_CHANGED_MESSAGE }, response.parsed_body)
+    assert_response :conflict
+    assert Book.exists?(@ebook.id)
+    assert Request.exists?(request.id)
+  end
+
+  test "a removal without the revision the page showed is refused before anything is read" do
+    as(@admin)
+    [ nil, "", "abc", "g" * 64, [ "a" * 64 ] ].each do |revision|
+      post "#{web_preview_api_library_path}/#{@ebook.id}/removal", params: { revision: revision }, headers: account_headers(@admin), as: :json
+      assert_response :bad_request, revision.inspect
+      assert_equal({ "error" => "invalid_request", "message" => "Confirm the removal of the book as it is shown now." }, response.parsed_body)
+    end
+    assert Book.exists?(@ebook.id)
+  end
+
+  test "a book the domain will not remove yet is kept and the reason is returned" do
+    request = Request.create!(book: @ebook, user: @member, status: :completed)
+    @ebook.update_columns(acquisition_reservation_token: "recovering")
+    as(@admin)
+
+    assert_equal({ "error" => "removal_blocked", "message" => "An acquisition still owns a recovery reservation for this book" }, remove)
+    assert_response :conflict
+    assert Book.exists?(@ebook.id)
+    assert Request.exists?(request.id)
+  end
+
+  test "members, other accounts, a demoted administrator and a signed-out session cannot remove a book" do
+    as(@admin)
+    revision = management.dig("removal", "revision")
+    as(@member)
+    assert_equal({ "error" => "not_found" }, remove(revision: revision))
+    assert_response :not_found
+
+    as(@admin)
+    assert_equal({ "error" => "account_changed" }, remove(revision: revision, headers: account_headers(@member)))
+    assert_response :unauthorized
+
+    with_forgery_protection do
+      assert_equal({ "error" => "invalid_csrf" }, remove(revision: revision))
+      assert_response :unprocessable_entity
+    end
+
+    @admin.update!(role: :user)
+    assert_equal({ "error" => "not_found" }, remove(revision: revision))
+    @admin.update!(role: :admin)
+
+    sign_out
+    assert_equal({ "error" => "signed_out" }, remove(revision: revision))
+    assert_response :unauthorized
+    assert Book.exists?(@ebook.id)
+    assert File.exist?(@epub_path)
+  end
+
+  test "an administrator demoted once the removal holds the book lock is refused and nothing is removed" do
+    Request.create!(book: @ebook, user: @member, status: :completed)
+    as(@admin)
+    revision = management.dig("removal", "revision")
+    locking = Book.instance_method(:lock_for_record_removal!)
+    admin = @admin
+    Book.define_method(:lock_for_record_removal!) do
+      locking.bind_call(self).tap { admin.update_column(:role, User.roles.fetch("user")) }
+    end
+    remove(revision: revision)
+    assert_response :not_found
+    assert Book.exists?(@ebook.id)
+    assert_equal 1, @ebook.requests.count
+  ensure
+    Book.define_method(:lock_for_record_removal!, locking)
+  end
+
+  test "a role or session lost while client jobs stop is caught by the final locked check" do
+    as(@admin)
+    [
+      [ -> { @admin.update_column(:role, User.roles.fetch("user")) }, :not_found, -> { @admin.update_column(:role, User.roles.fetch("admin")) } ],
+      [ -> { Session.where(user_id: @admin.id).delete_all }, :unauthorized, -> { as(@admin) } ]
+    ].each do |lose, status, restore|
+      request = Request.create!(book: @ebook, user: @member, status: :completed)
+      revision = management.dig("removal", "revision")
+      Request.stub(:remove_download_client_jobs!, ->(*) { lose.call }) { remove(revision: revision) }
+      assert_response status
+      assert Book.exists?(@ebook.id)
+      assert Request.exists?(request.id)
+      restore.call
+      request.destroy!
+    end
+  end
+
+  test "the old removal address and the classic delete-files form stay as they were" do
+    as(@admin)
     post "#{web_preview_api_library_path}/#{@ebook.id}/remove", params: { delete_files: true }, headers: account_headers(@admin), as: :json
     assert_response :not_found
     assert Book.exists?(@ebook.id)

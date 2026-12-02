@@ -210,6 +210,7 @@ Rails.application.routes.draw do
   get "preview/library/:id/read", to: "web_preview/shell#moved_reader", constraints: { id: /[1-9]\d{0,18}/ }
   get "preview/library/downloads", to: "web_preview/shell#moved_downloads"
   get "preview/read/downloads", to: "web_preview/shell#downloads", as: :web_preview_downloads
+  get "preview/library_files/:id/download", to: "web_preview/library_downloads#show", as: :web_preview_library_download, constraints: { id: /[1-9]\d{0,18}/ }
   get "preview/read/offline-worker.js", to: "web_preview/offline_worker#show", as: :web_preview_offline_worker, format: false
   get "preview/read/:id", to: "web_preview/shell#reader", as: :web_preview_reader, constraints: { id: /[1-9]\d{0,18}/ }
   get "preview/discover", to: "web_preview/shell#show", as: :web_preview_discover
@@ -238,6 +239,7 @@ Rails.application.routes.draw do
     get "library/:id", to: "library#show"
     put "library/:id/reading_status", to: "library#reading_status"
     post "library/:id/retry_post_processing", to: "library#retry_post_processing"
+    post "library/:id/removal", to: "library#remove"
     get "library/:id/audio_chapters", to: "admin/audio_chapters#show"
     post "library/:id/audio_chapters/:asset_id/match", to: "admin/audio_chapters#match"
     put "library/:id/audio_chapters/:asset_id", to: "admin/audio_chapters#update"

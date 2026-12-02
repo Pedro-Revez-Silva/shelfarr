@@ -13,8 +13,11 @@ class WebPreview::LibraryController < WebPreview::APIController
     superseded: [ "superseded", "Another post-processing recovery attempt took over this book." ]
   }.freeze
   NOTHING_TO_RETRY = "This book has no post-processing that can be retried now."
+  REMOVAL_REVISION = /\A\h{64}\z/
+  REMOVAL_UNCONFIRMED = "Confirm the removal of the book as it is shown now."
+  REMOVED_KEEPING_FILES = "The book, its requests and their uploads were removed. The book's library files were kept on disk."
 
-  before_action :require_admin, only: :retry_post_processing
+  before_action :require_admin, only: [ :retry_post_processing, :remove ]
   rescue_from RoleChanged, with: -> { render_error("not_found", :not_found) }
   rescue_from SessionEnded, with: -> { render_error("signed_out", :unauthorized) }
 
@@ -22,7 +25,7 @@ class WebPreview::LibraryController < WebPreview::APIController
 
   def index
     result = Consumer::Catalog.new(user: Current.user, reader_formats: web_reader_formats)
-      .call(query: params[:q] || "", type: params[:type], cursor: params[:cursor], limit: params[:limit] || "30", status: params[:status], sort: params[:sort])
+      .call(query: params[:q] || "", type: params[:type], cursor: params[:cursor], limit: params[:limit] || "30", status: params[:status], sort: params[:sort], source: params[:source])
     publications = Consumer::Publication.many(result.books, user: Current.user, routes: self, reader_formats: web_reader_formats)
     render json: { account: web_preview_account_id, items: result.books.map { |book| summary(book, publications.fetch(book)) }, next_cursor: result.next_cursor }
   end
@@ -58,6 +61,21 @@ class WebPreview::LibraryController < WebPreview::APIController
     render json: { account: web_preview_account_id, retry: { outcome: outcome, message: message }, can_manage: administrator_now? }
   end
 
+  def remove
+    book = web_book(params[:id])
+    revision = params[:revision]
+    return render_error("invalid_request", :bad_request, message: REMOVAL_UNCONFIRMED) unless revision.is_a?(String) && revision.match?(REMOVAL_REVISION)
+
+    book.remove_from_library_as_admin!(delete_files: false, user: Current.user, confirmed_revision: revision) { confirm_still_admin! }
+    render json: { account: web_preview_account_id, removal: { files: "kept", message: REMOVED_KEEPING_FILES } }
+  rescue Book::RecordRemovalChanged => error
+    render_error("book_changed", :conflict, message: error.message)
+  rescue ActiveRecord::RecordNotDestroyed, Request::CancellationBlockedError => error
+    Rails.logger.warn("[WebPreview::LibraryController] Refused blocked library removal for Book ##{book&.id}: #{error.class}")
+    message = error.respond_to?(:record) ? error.record&.errors&.full_messages&.to_sentence : nil
+    render_error("removal_blocked", :conflict, message: message.presence || error.message)
+  end
+
   private
 
   def require_admin
@@ -86,7 +104,7 @@ class WebPreview::LibraryController < WebPreview::APIController
 
   def detail(book)
     value = json_for(book, Consumer::Publication.new(book, user: Current.user, routes: self, reader_formats: web_reader_formats).representation).detail
-      .merge(book_page: WebPreview::BookPage.path_for(book))
+      .merge(book_page: WebPreview::BookPage.path_for(book), download_url: web_preview_library_download_path(book))
     administrator_now? ? value.merge(management: WebPreview::LibraryManagement.new(book).representation) : value
   end
 

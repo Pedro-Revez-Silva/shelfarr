@@ -1,5 +1,5 @@
 import { createRootRoute, createRoute, createRouter, redirect, type RouterHistory } from "@tanstack/react-router";
-import { bookSearchSchema, discoverSearchSchema, findSearchSchema, libraryFiltersSchema, requestFiltersSchema, setupSearchSchema } from "./contract";
+import { bookSearchSchema, discoverSearchSchema, findSearchSchema, libraryFiltersSchema, publicationSearchSchema, requestFiltersSchema, setupSearchSchema } from "./contract";
 import { AccountPage, AccountSectionPage } from "./components/AccountPage";
 import { AdminPage, ServerHomePage } from "./components/AdminPage";
 import { BookPage } from "./components/BookPage";
@@ -77,6 +77,7 @@ const uploadsRoute = createRoute({
 const publicationRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/library/$publicationId",
+  validateSearch: (search: Record<string, unknown>) => publicationSearchSchema.parse(search),
   component: DetailsPage,
 });
 

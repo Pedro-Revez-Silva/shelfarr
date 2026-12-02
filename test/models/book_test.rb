@@ -288,4 +288,91 @@ class BookTest < ActiveSupport::TestCase
     assert_equal before, book.reload.updated_at
     assert Request.exists?(request.id)
   end
+
+  test "a record removal bound to a revision the book no longer has changes nothing and contacts no client" do
+    book = Book.create!(title: "Bound removal", book_type: :ebook, file_path: "/ebooks/bound.epub")
+    request = Request.create!(book: book, user: users(:one), status: :downloading)
+    download = request.downloads.create!(name: book.title, status: :failed)
+    revision = book.record_removal_revision
+    book.update!(file_path: "/ebooks/bound (2).epub")
+    contacted = false
+
+    Request.stub(:remove_download_client_jobs!, ->(*) { contacted = true }) do
+      assert_raises(Book::RecordRemovalChanged) do
+        book.remove_from_library_as_admin!(delete_files: false, user: users(:two), confirmed_revision: revision)
+      end
+    end
+
+    assert_not contacted
+    assert request.reload.downloading?
+    assert download.reload.failed?
+    assert Book.exists?(book.id)
+  end
+
+  test "the removal revision follows the book's path and its exact set of requests" do
+    book = Book.create!(title: "Revision", book_type: :ebook, file_path: "/ebooks/revision.epub")
+    first = book.record_removal_revision
+    assert_match(/\A\h{64}\z/, first)
+    assert_equal first, book.reload.record_removal_revision
+
+    request = Request.create!(book: book, user: users(:one), status: :completed)
+    with_request = book.record_removal_revision
+    assert_not_equal first, with_request
+    request.destroy!
+    assert_equal first, book.record_removal_revision
+    book.update!(file_path: "/ebooks/other.epub")
+    assert_not_equal first, book.record_removal_revision
+    moved = book.record_removal_revision
+    travel 1.second do
+      book.update!(title: "Renamed")
+    end
+    assert_not_equal moved, book.record_removal_revision
+  end
+
+  test "a matching revision removes the record exactly as an unbound record removal does" do
+    book = Book.create!(title: "Matching revision", book_type: :ebook, file_path: "/ebooks/matching.epub")
+    request = Request.create!(book: book, user: users(:one), status: :completed)
+
+    book.remove_from_library_as_admin!(delete_files: false, user: users(:two), confirmed_revision: book.record_removal_revision)
+
+    assert_not Book.exists?(book.id)
+    assert_not Request.exists?(request.id)
+  end
+
+  test "a revision or an admission check cannot be combined with file deletion" do
+    book = Book.create!(title: "No bound deletion", book_type: :ebook, file_path: "/ebooks/no-bound.epub")
+    assert_raises(ArgumentError) do
+      book.remove_from_library_as_admin!(delete_files: true, user: users(:two), confirmed_revision: book.record_removal_revision)
+    end
+    assert_raises(ArgumentError) do
+      book.remove_from_library_as_admin!(delete_files: true, user: users(:two)) { true }
+    end
+    assert Book.exists?(book.id)
+  end
+
+  test "the admission check runs right after each removal lock and its refusal keeps the record" do
+    book = Book.create!(title: "Admitted twice", book_type: :ebook, file_path: "/ebooks/admitted.epub")
+    request = Request.create!(book: book, user: users(:one), status: :completed)
+    locks = 0
+    checks = []
+    locking = Book.instance_method(:lock_for_record_removal!)
+    Book.define_method(:lock_for_record_removal!) do
+      locking.bind_call(self).tap { locks += 1 }
+    end
+    admit = lambda do
+      checks << locks
+      raise Request::CancellationBlockedError, "refused at the final check" if checks.size == 2
+    end
+
+    error = assert_raises(Request::CancellationBlockedError) do
+      book.remove_from_library_as_admin!(delete_files: false, user: users(:two), &admit)
+    end
+
+    assert_equal "refused at the final check", error.message
+    assert_equal [ 1, 2 ], checks
+    assert Book.exists?(book.id)
+    assert Request.exists?(request.id)
+  ensure
+    Book.define_method(:lock_for_record_removal!, locking) if locking
+  end
 end

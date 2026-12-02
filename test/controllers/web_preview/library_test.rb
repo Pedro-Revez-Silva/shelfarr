@@ -170,7 +170,67 @@ class WebPreview::LibraryControllerTest < ActionDispatch::IntegrationTest
     assert_equal [ { "id" => asset.id, "filename" => "A Book.epub", "format" => "epub", "media_type" => "application/epub+zip",
       "size_bytes" => File.size(@epub_path), "position" => 0, "page_count" => nil } ], publication.fetch("files")
     assert_nil publication.fetch("book_page")
-    assert_equal library_item(@ebook), publication.except("description", "files", "book_page")
+    assert_equal web_preview_library_download_path(@ebook), publication.fetch("download_url")
+    assert_equal library_item(@ebook), publication.except("description", "files", "book_page", "download_url")
+  end
+
+  test "the Audible source lists only books linked to an active purchased Audible audiobook" do
+    connection = OwnedLibraryConnection.create!(url: "https://libation.test", allow_private_network: false, bridge_token: "token", enabled: true)
+    connection.owned_library_items.create!(external_id: "B0LINKED", title: "A Listening Life", media_type: "audiobook", ownership_type: "purchased", active: true, book: @audiobook)
+    connection.owned_library_items.create!(external_id: "B0EBOOK", title: "The Quiet Library", media_type: "ebook", ownership_type: "purchased", active: true, book: @ebook)
+    preview_get web_preview_api_library_path(source: "audible")
+    assert_response :success
+    assert_equal [ @audiobook.id.to_s ], response.parsed_body.fetch("items").map { |item| item.fetch("id") }
+
+    connection.owned_library_items.find_by!(external_id: "B0LINKED").update!(active: false)
+    preview_get web_preview_api_library_path(source: "audible")
+    assert_equal [], response.parsed_body.fetch("items")
+
+    preview_get web_preview_api_library_path(source: "kindle")
+    assert_response :bad_request
+    assert_equal({ "error" => "invalid_request", "message" => "Unknown library source" }, response.parsed_body)
+  end
+
+  test "the unified download serves the book's file and returns a failure to the unified details page" do
+    get web_preview_library_download_path(@ebook)
+    assert_response :success
+    assert_equal File.binread(@epub_path), response.body.b
+    assert_equal "private, no-store", response.headers["Cache-Control"]
+
+    File.delete(@epub_path)
+    get web_preview_library_download_path(@ebook)
+    assert_redirected_to web_preview_publication_path(@ebook, download: "failed")
+    follow_redirect!
+    assert_response :success
+    assert_select "script#shelfarr-boot"
+    assert_select "input[name='delete_files']", count: 0
+  end
+
+  test "the unified download refuses unknown books, accounts outside the preview and signed-out visitors" do
+    unacquired = Book.create!(title: "Wanted only", author: "Nobody", book_type: :ebook)
+    get web_preview_library_download_path(unacquired)
+    assert_response :not_found
+    get web_preview_library_download_path(id: 999_999_999)
+    assert_response :not_found
+
+    ENV[WebPreview::Access::VARIABLE] = users(:two).id.to_s
+    get web_preview_library_download_path(@ebook)
+    assert_response :not_found
+
+    ENV[WebPreview::Access::VARIABLE] = users(:one).id.to_s
+    sign_out
+    get web_preview_library_download_path(@ebook)
+    assert_redirected_to new_session_path
+  end
+
+  test "a cursor from the unfiltered library is refused once the Audible source is chosen" do
+    preview_get web_preview_api_library_path(limit: "1")
+    cursor = response.parsed_body.fetch("next_cursor")
+    assert cursor
+    preview_get web_preview_api_library_path(limit: "1", cursor: cursor)
+    assert_response :success
+    preview_get web_preview_api_library_path(limit: "1", cursor: cursor, source: "audible")
+    assert_response :bad_request
   end
 
   test "a book that is gone, unacquired or not a number is not found" do

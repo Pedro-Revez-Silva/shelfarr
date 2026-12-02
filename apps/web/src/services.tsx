@@ -29,7 +29,7 @@ export function createQueryKeys(account: string) {
     session: [...root, "session"] as const,
     profile: [...root, "profile"] as const,
     continueReading: (filters: Pick<LibraryFilters, "type">) => [...root, "continue", filters.type ?? null] as const,
-    library: (filters: LibraryFilters) => [...root, "library", filters.q ?? "", filters.type ?? null, filters.status ?? null, filters.sort ?? "recent"] as const,
+    library: (filters: LibraryFilters) => [...root, "library", filters.q ?? "", filters.type ?? null, filters.status ?? null, filters.sort ?? "recent", filters.source ?? null] as const,
     libraryAll: [...root, "library"] as const,
     continueAll: [...root, "continue"] as const,
     publication: (id: string) => [...root, "publication", id] as const,

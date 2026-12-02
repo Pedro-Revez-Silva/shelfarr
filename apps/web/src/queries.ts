@@ -45,12 +45,13 @@ export function useLibrary(filters: LibraryFilters) {
   });
 }
 
-export function usePublication(id: string) {
+export function usePublication(id: string, enabled = true) {
   const { api, keys } = useServices();
   return useQuery(
     queryOptions({
       queryKey: keys.publication(id),
       queryFn: ({ signal }) => api.publication(id, signal),
+      enabled,
     }),
   );
 }
@@ -79,6 +80,31 @@ export function useRetryPostProcessing() {
       for (const queryKey of [keys.requestsAll, keys.requestAll, keys.acquisitionAll, keys.serverOverview, [...keys.root, "book"]]) {
         void client.invalidateQueries({ queryKey });
       }
+    },
+  });
+}
+
+export type LibraryRemoval = { id: string; title: string; revision: string };
+
+export function useRemoveFromLibrary() {
+  const { api, keys, guard } = useServices();
+  const client = useQueryClient();
+  const refresh = () => {
+    for (const queryKey of [keys.libraryAll, keys.continueAll, keys.requestsAll, keys.requestAll, keys.acquisitionAll, keys.serverOverview, [...keys.root, "book"]]) {
+      void client.invalidateQueries({ queryKey });
+    }
+  };
+  return useMutation({
+    mutationFn: ({ id, revision }: LibraryRemoval) => api.removeFromLibrary(id, revision),
+    onSuccess: (_answer, { id }) => {
+      if (!guard.isActive()) return;
+      client.removeQueries({ queryKey: keys.publication(id), exact: true });
+      refresh();
+    },
+    onError: (_error, { id }) => {
+      if (!guard.isActive()) return;
+      void client.invalidateQueries({ queryKey: keys.publication(id), exact: true });
+      refresh();
     },
   });
 }

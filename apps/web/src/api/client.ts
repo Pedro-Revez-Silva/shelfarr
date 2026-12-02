@@ -3,6 +3,7 @@ import {
   continueSchema,
   errorEnvelopeSchema,
   librarySchema,
+  libraryRemovalSchema,
   libraryRetrySchema,
   publicationEnvelopeSchema,
   sessionSchema,
@@ -10,6 +11,7 @@ import {
   type ContinueShelf,
   type LibraryFilters,
   type LibraryPage,
+  type LibraryRemovalAnswer,
   type LibraryRetryAnswer,
   type PublicationDetail,
   type ReadingStatus,
@@ -111,6 +113,8 @@ const FAILURE_BY_CODE: Record<string, FailureKind> = {
   collection_unavailable: "busy",
   cannot_retry: "conflict",
   cannot_remove: "conflict",
+  removal_blocked: "conflict",
+  book_changed: "conflict",
   request_changed: "conflict",
   manual_rejected: "invalid",
   invalid_code: "invalid",
@@ -168,6 +172,7 @@ export class ApiClient {
     if (filters.type) query.set("type", filters.type);
     if (filters.status) query.set("status", filters.status);
     if (filters.sort) query.set("sort", filters.sort);
+    if (filters.source) query.set("source", filters.source);
     if (cursor) query.set("cursor", cursor);
     return this.request({ path: `/library${suffix(query)}`, schema: librarySchema, signal, account: (value) => value.account });
   }
@@ -202,6 +207,10 @@ export class ApiClient {
 
   retryPostProcessing(id: string, signal?: AbortSignal): Promise<LibraryRetryAnswer> {
     return this.request({ path: `/library/${encodeURIComponent(id)}/retry_post_processing`, schema: libraryRetrySchema, method: "POST", body: {}, signal, account: (value) => value.account });
+  }
+
+  removeFromLibrary(id: string, revision: string, signal?: AbortSignal): Promise<LibraryRemovalAnswer> {
+    return this.request({ path: `/library/${encodeURIComponent(id)}/removal`, schema: libraryRemovalSchema, method: "POST", body: { revision }, signal, account: (value) => value.account });
   }
 
   async reader(id: string, signal?: AbortSignal): Promise<ReaderPublication> {

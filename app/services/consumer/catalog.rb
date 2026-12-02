@@ -10,8 +10,11 @@ class Consumer::Catalog
     @reader_formats = reader_formats
   end
 
-  def call(query:, type:, cursor:, limit:, status: nil, sort: nil)
+  SOURCES = %w[audible].freeze
+
+  def call(query:, type:, cursor:, limit:, status: nil, sort: nil, source: nil)
     raise Invalid, "Unknown publication type" unless type.blank? || %w[ebook audiobook].include?(type)
+    raise Invalid, "Unknown library source" unless source.blank? || SOURCES.include?(source)
     raise Invalid, "Search is too long" unless query.is_a?(String) && query.bytesize <= 200
     raise Invalid, "Unknown reading status" unless status.blank? || ConsumerReadingState.statuses.key?(status)
     sort = sort.presence || "recent"
@@ -22,11 +25,13 @@ class Consumer::Catalog
     # identity it had before formats were negotiable, so stored cursors work.
     parts = [ @user.id, query, type, status, sort ]
     parts << @reader_formats.formats.join(",") unless @reader_formats.default?
+    parts << "source:#{source}" if source.present?
     key = Digest::SHA256.hexdigest(parts.join("\0"))
     before = decode_cursor(cursor, key, sort)
     relation = Consumer::LibraryScope.for(@user, graphic: @reader_formats.graphic?)
     relation = relation.where(book_type: Consumer::LibraryScope.types(type, graphic: @reader_formats.graphic?)) if type.present?
     relation = relation.where("#{Consumer::LibraryScope::STATUS_SQL} = ?", status) if status.present?
+    relation = relation.where(id: OwnedLibraryItem.audible_purchase_book_ids) if source == "audible"
     if query.present?
       escaped = "%#{Book.sanitize_sql_like(query)}%"
       relation = relation.where("books.title LIKE :query ESCAPE '\\' OR books.author LIKE :query ESCAPE '\\'", query: escaped)

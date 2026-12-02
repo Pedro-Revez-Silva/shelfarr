@@ -19,18 +19,20 @@ function compact(filters: LibraryFilters): LibraryFilters {
   if (filters.type) next.type = filters.type;
   if (filters.status) next.status = filters.status;
   if (filters.sort && filters.sort !== "recent") next.sort = filters.sort;
+  if (filters.source) next.source = filters.source;
   return next;
 }
 
 export function LibraryPage() {
-  const filters = routeApi.useSearch();
+  const search = routeApi.useSearch();
   const navigate = useNavigate();
   const { boot, mode } = useServices();
+  const filters = mode === "rails" ? search : compact({ ...search, source: undefined });
   usePageTitle(filters.q ? `Search: ${filters.q}` : "Library");
   const session = useSession();
   const library = useLibrary(filters);
-  const filtered = Boolean(filters.q || filters.type || filters.status);
-  const showContinue = !filters.q && !filters.status;
+  const filtered = Boolean(filters.q || filters.type || filters.status || filters.source);
+  const showContinue = !filters.q && !filters.status && !filters.source;
   const reading = useContinueReading(filters, showContinue);
   const items = useMemo(() => flattenLibrary(library.data), [library.data]);
   const libraryPath = `${boot.mount}/library`;
@@ -61,8 +63,8 @@ export function LibraryPage() {
             <Link className="button button--subtle" to="/library/uploads">
               Uploads
             </Link>
-            {boot.offline ? (
-              <a className="button button--subtle" href={boot.offline.downloads}>
+            {boot.read || boot.offline ? (
+              <a className="button button--subtle" href={boot.read?.downloads ?? boot.offline?.downloads}>
                 Downloads
               </a>
             ) : null}
@@ -74,7 +76,16 @@ export function LibraryPage() {
 
       <section aria-labelledby="shelf-heading" className="shelf">
         <h2 id="shelf-heading">{filters.q ? "Search results" : "On your shelf"}</h2>
-        <LibraryControls filters={filters} onChange={change} />
+        <LibraryControls filters={filters} onChange={change} sources={mode === "rails"} />
+        {mode === "rails" && filters.source === "audible" && session.data?.admin ? (
+          <p className="library-source-note">
+            Audible titles that are not on this server yet are listed in{" "}
+            <Link to="/server/$category" params={{ category: "library" }} search={filters.q ? { audible_q: filters.q } : {}} hash="audible-catalogue">
+              Audible backup
+            </Link>
+            , where you can back them up.
+          </p>
+        ) : null}
 
         {library.isPending ? <BookGridSkeleton /> : null}
         {library.isError && !library.data ? <ErrorPanel error={library.error} onRetry={() => void library.refetch()} /> : null}
