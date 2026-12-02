@@ -423,7 +423,7 @@ class WarmEntryTest < ActionDispatch::IntegrationTest
     grant, code = pending_grant(requesting: true)
     sign_in_as(@member)
 
-    with_warm_entry do
+    with_preview_users(@member) do
       with_forgery_protection do
         get consumer_connect_path
         assert_warm_page
@@ -445,7 +445,7 @@ class WarmEntryTest < ActionDispatch::IntegrationTest
         assert_warm_page
         assert_equal "connected", entry_data.fetch("page")
         assert_equal "App connected", entry_data.fetch("heading")
-        assert_equal profile_path, entry_data.fetch("account")
+        assert_equal web_preview_account_section_path(section: "security"), entry_data.fetch("account")
         assert grant.reload.approved_at
         assert_equal @member, grant.user
       end

@@ -98,7 +98,7 @@ class WebPreview::SubpathTest < ActionDispatch::IntegrationTest
     assert_not_equal OfflineContinuity.cookie_name("#{BASE}/preview/preview"), name
     users(:one).update!(failed_login_count: 0, locked_until: nil)
     post "#{BASE}/session", params: { username: users(:one).username, password: "Password123!" }
-    assert_redirected_to "http://www.example.com#{BASE}/"
+    assert_redirected_to "http://www.example.com#{BASE}/preview/library"
     markers = Array(response.headers["Set-Cookie"]).flat_map { |header| header.split("\n") }.select { |cookie| cookie.start_with?("shelfarr_offline_") }
     assert_equal 2, markers.size
     line = markers.select { |cookie| cookie.start_with?("#{name}=") }.sole

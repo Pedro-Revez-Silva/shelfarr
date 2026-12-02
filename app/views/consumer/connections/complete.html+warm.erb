@@ -7,6 +7,10 @@
 <% else %>
   <% heading, message = "Connection denied", "The app was not granted access to your account." %>
 <% end %>
+<% account_path = profile_path %>
+<% if WebPreview::Access.current.allows?(Current.user) && WarmEntry.preview_built? %>
+  <% account_path = web_preview_account_section_path(section: "security") %>
+<% end %>
 <%= render "web_preview/entry/page", title: heading, entry: {
-  page: "connected", heading: heading, detail: message, account: profile_path
+  page: "connected", heading: heading, detail: message, account: account_path
 } %>

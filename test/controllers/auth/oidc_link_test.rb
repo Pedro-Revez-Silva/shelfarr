@@ -207,7 +207,7 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
     sign_in_as(@member)
     start_warm_link(@member)
     assert_difference("Session.count", 1) { provider_answers(leave_for_provider(SIGN_IN), "other-uid") }
-    assert_redirected_to root_path
+    assert_redirected_to web_preview_library_path
     assert_equal @other.id, Session.order(:id).last.user_id
     assert_nil @member.reload.oidc_uid
 
@@ -218,7 +218,7 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
     assert_returned_to_warm_account
     assert_equal "member-uid", @member.reload.oidc_uid
     assert_difference("Session.count", 1) { provider_answers(sign_in, "other-uid") }
-    assert_redirected_to root_path
+    assert_redirected_to web_preview_library_path
     assert_equal @other.id, Session.order(:id).last.user_id
   end
 
@@ -385,7 +385,7 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
     fresh = leave_for_provider(fresh_form)
     change_cookie_session { |data| assert_equal OidcLinkFlow::LEGACY_REFUSAL, data["pending_oidc_link_user_id"], "a rolled-back release must not find the pre-release account here" }
     assert_difference("Session.count", 1) { provider_answers(fresh, "member-uid") }
-    assert_redirected_to root_path
+    assert_redirected_to web_preview_library_path
     assert_equal "Signed in via Pocket ID", flash[:notice]
     assert_equal @member.id, Session.order(:id).last.user_id
 
@@ -444,7 +444,7 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
     assert_not session_cookie_written?, "a link return must not publish its older session"
     assert_equal "member-uid", @member.reload.oidc_uid
     assert_difference("Session.count", 1) { provider_answers(sign_in, "other-uid") }
-    assert_redirected_to root_path
+    assert_redirected_to web_preview_library_path
     assert_equal @other.id, Session.order(:id).last.user_id
   end
 
@@ -466,7 +466,7 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
     assert_not session_cookie_written?, "reading the result must not publish an older session"
 
     assert_difference("Session.count", 1) { provider_answers(sign_in, "other-uid") }
-    assert_redirected_to root_path
+    assert_redirected_to web_preview_library_path
     assert_equal @other.id, Session.order(:id).last.user_id
   end
 
@@ -534,7 +534,7 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
     assert_response :success
 
     assert_difference("Session.count", 1) { provider_answers(sign_in, "other-uid") }
-    assert_redirected_to root_path
+    assert_redirected_to web_preview_library_path
     assert_equal @other.id, Session.order(:id).last.user_id
   end
 
@@ -548,7 +548,7 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
     cookies["_shelfarr_session"] = older_session
 
     assert_difference("Session.count", 1) { provider_answers(newer, "other-uid") }
-    assert_redirected_to root_path
+    assert_redirected_to web_preview_library_path
     assert_equal @other.id, Session.order(:id).last.user_id
   end
 
@@ -558,7 +558,7 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
     pending_before_login = leave_for_provider(SIGN_IN)
     current = leave_for_provider(SIGN_IN)
     assert_difference("Session.count", 1) { provider_answers(current, "other-uid") }
-    assert_redirected_to root_path
+    assert_redirected_to web_preview_library_path
     assert_no_difference("Session.count") { provider_answers(pending_before_login, "member-uid") }
     assert_match %r{\A/auth/failure\?}, response.location
     get profile_path
@@ -596,7 +596,7 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
     change_cookie_session { |data| data["omniauth.state"] = pre_upgrade.fetch("state") }
 
     assert_difference("Session.count", 1) { provider_answers(pre_upgrade, "other-uid") }
-    assert_redirected_to root_path
+    assert_redirected_to web_preview_library_path
     assert_equal @other.id, Session.order(:id).last.user_id
   end
 

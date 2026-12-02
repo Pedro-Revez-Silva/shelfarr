@@ -7,7 +7,7 @@
 <% if entry[:page] == "sign_in" %>
   <div hidden data-controller="consumer-offline-signed-out" data-consumer-offline-signed-out-base-value="<%= request.script_name %>"></div>
 <% end %>
-<div id="shelfarr-entry"></div>
+<div id="shelfarr-entry"><p class="boot-message" role="status">Opening Shelfarr…</p></div>
 <% data = entry.merge(version: 1, messages: entry_messages, home: root_path,
     account_name: (Current.user.name if authenticated?), beta_label: (release_channel.label if release_channel.beta?)) %>
 <script type="application/json" id="shelfarr-entry-data"><%= raw json_escape(data.to_json) %></script>
