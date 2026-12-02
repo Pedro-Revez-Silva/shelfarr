@@ -1,7 +1,8 @@
 import { useEffect, useRef, type ComponentProps, type FormEvent, type ReactNode } from "react";
 import { z } from "zod";
+import { connectLink, parseConnectLink, parseSameOriginRoute, sameOriginRoute } from "./links";
 
-const path = z.string().regex(/^\/(?!\/)[^\\\u0000-\u0020\u007f]*$/u);
+const path = z.string().regex(/^\/(?!\/)[^\\\u0000-\u0020\u007f]*$/u).refine((route) => parseSameOriginRoute(route) !== null);
 const post = z.object({ action: path, token: z.string().nullable() });
 const messages = z.array(z.object({ kind: z.string(), message: z.string() }));
 const common = z.object({
@@ -35,7 +36,7 @@ const connect = formPage.extend({
   ]),
 });
 const connected = common.extend({ page: z.literal("connected"), heading: z.string(), detail: z.string(), account: path });
-const connectLink = z.string().regex(/^shelfarr:\/\/connect\?server=https%3A%2F%2F[A-Za-z0-9%._~-]+$/u);
+const connectUrl = z.string().regex(/^shelfarr:\/\/connect\?server=https%3A%2F%2F[A-Za-z0-9%._~-]+$/u).refine((link) => parseConnectLink(link) !== null);
 const android = common.extend({
   page: z.literal("android"),
   channel: z.enum(["release", "development"]),
@@ -56,7 +57,7 @@ const android = common.extend({
       min_sdk: z.number().int().nullable(),
       notes: z.string().nullable(),
       download: path,
-      connect: z.object({ server: z.string(), url: connectLink }).nullable(),
+      connect: z.object({ server: z.string(), url: connectUrl }).nullable(),
     }),
   ]),
 });
@@ -73,7 +74,7 @@ export function EntryPage({ data }: { data: z.infer<typeof entrySchema> }) {
       <a className="skip-link" href="#main">Skip to content</a>
       <div className="auth-shell">
         <header className="auth-header">
-          <a className="wordmark" href={data.home} aria-label="Shelfarr">
+          <a className="wordmark" href={sameOriginRoute(data.home)} aria-label="Shelfarr">
             <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true" focusable="false"><path d="M4 4h5v16H4zM10 7h4v13h-4zM16 4l4-1 3 16-4 1z" /></svg>
             shelfarr
           </a>
@@ -104,7 +105,7 @@ function Connect({ data }: { data: z.infer<typeof connect> }) {
     return (
       <Card heading="Different account" notices={messages}>
         <p className="lede">This code belongs to an app connected to a different Shelfarr account. Sign in with the account the app uses, then open the code again.</p>
-        <form action={connection.sign_out.action} method="post" className="state-actions">
+        <form action={sameOriginRoute(connection.sign_out.action)} method="post" className="state-actions">
           <Token token={connection.sign_out.token} />
           <input type="hidden" name="_method" value="delete" />
           <button type="submit" className="button">Sign out</button>
@@ -117,7 +118,7 @@ function Connect({ data }: { data: z.infer<typeof connect> }) {
       <Card heading="Connect your Shelfarr app" notices={messages}>
         {connection.unknown ? <p className="form-error" role="alert">That code wasn't found, has expired or has already been used. Check it, or start again in the app.</p> : null}
         <p className="lede">Enter the code displayed in your Shelfarr app. Codes expire after ten minutes.</p>
-        <form action={form.action} method="get" className="auth-form">
+        <form action={sameOriginRoute(form.action)} method="get" className="auth-form">
           <Field id="user_code" name="user_code" label="Connection code" defaultValue={connection.code} maxLength={32} autoComplete="off" autoCapitalize="characters" autoCorrect="off" spellCheck={false} autoFocus={!connection.code} enterKeyHint="go" className="code-input" />
           <button type="submit" className="button button--primary button--large">Check code</button>
         </form>
@@ -146,7 +147,7 @@ function Connect({ data }: { data: z.infer<typeof connect> }) {
         </div>
       ) : <p className="muted">The app can browse and download your library and save your reading and listening progress. It cannot request books or manage your server. You can revoke it from Account.</p>}
       <p className="warning">Only approve a connection you started yourself. Do not approve a code someone sent you.</p>
-      <form action={form.action} method="post" className="state-actions consent-actions">
+      <form action={sameOriginRoute(form.action)} method="post" className="state-actions consent-actions">
         <Token token={form.token} />
         <input type="hidden" name="user_code" value={code} />
         <button type="submit" name="decision" value="allow" className="button button--primary button--large">{upgrade ? "Allow requesting" : requesting ? "Connect and allow requesting" : "Connect app"}</button>
@@ -160,7 +161,7 @@ function ConnectionResult({ data }: { data: z.infer<typeof connected> }) {
   return (
     <Card heading={data.heading} notices={data.messages}>
       <p className="lede">{data.detail}</p>
-      <p className="muted">You can close this page, or <a href={data.account} className="entry-link">manage connected apps in Account</a>.</p>
+      <p className="muted">You can close this page, or <a href={sameOriginRoute(data.account)} className="entry-link">manage connected apps in Account</a>.</p>
     </Card>
   );
 }
@@ -196,14 +197,14 @@ function SignIn({ data }: { data: z.infer<typeof signIn> }) {
       {!data.password_required ? <p className="warning">Passwords are switched off on this server. Enter your username to continue.</p> : null}
       {data.sso ? (
         <>
-          <form action={data.sso.action} method="post" className="entry-sso-form" aria-label="Single sign-on">
+          <form action={sameOriginRoute(data.sso.action)} method="post" className="entry-sso-form" aria-label="Single sign-on">
             <Token token={data.sso.token} />
             <button type="submit" className="button button--primary button--large">Sign in with {data.provider}</button>
           </form>
           <p className="entry-divider"><span>or use your password</span></p>
         </>
       ) : null}
-      <form action={data.form.action} method="post" className="auth-form" aria-label={data.password_required ? "Password sign-in" : "Username sign-in"}>
+      <form action={sameOriginRoute(data.form.action)} method="post" className="auth-form" aria-label={data.password_required ? "Password sign-in" : "Username sign-in"}>
         <Token token={data.form.token} />
         <Field id="username" name="username" label="Username" autoComplete="username" autoFocus={data.local_fallback || !data.sso} defaultValue={data.username} enterKeyHint={data.password_required ? "next" : "go"} {...credentials} />
         {data.password_required ? <Field id="password" name="password" label="Password" type="password" autoComplete="current-password" maxLength={72} enterKeyHint="go" /> : null}
@@ -219,14 +220,14 @@ function Verify({ data }: { data: z.infer<typeof verify> }) {
   return (
     <Card heading="Two-step verification" notices={data.messages}>
       <p className="lede">Enter the code from your authenticator app.</p>
-      <form action={data.form.action} method="post" className="auth-form">
+      <form action={sameOriginRoute(data.form.action)} method="post" className="auth-form">
         <Token token={data.form.token} />
         <Field id="otp_code" name="otp_code" label="Verification code" autoFocus maxLength={8} autoComplete="one-time-code" autoCapitalize="characters" autoCorrect="off" spellCheck={false} enterKeyHint="go" className="code-input" aria-describedby="otp-backup-hint">
           <p id="otp-backup-hint" className="muted">Lost your authenticator? Enter one of your backup codes instead.</p>
         </Field>
         <button type="submit" className="button button--primary button--large">Verify</button>
       </form>
-      <p className="muted"><a href={data.back} className="entry-link">Cancel and sign in again</a></p>
+      <p className="muted"><a href={sameOriginRoute(data.back)} className="entry-link">Cancel and sign in again</a></p>
     </Card>
   );
 }
@@ -238,7 +239,7 @@ function SignUp({ data }: { data: z.infer<typeof signUp> }) {
   return (
     <Card heading="Create your account" notices={data.messages}>
       <p className="lede">You are the first person on this server, so this account will be its administrator.</p>
-      <form action={data.form.action} method="post" className="auth-form">
+      <form action={sameOriginRoute(data.form.action)} method="post" className="auth-form">
         <Token token={data.form.token} />
         {data.errors.length > 0 ? (
           <div className="form-error" role="alert" tabIndex={-1} ref={summary}>
@@ -283,14 +284,14 @@ function SsoHandoff({ data }: { data: z.infer<typeof handoff> }) {
         ? `Sign in to ${data.provider} to link it to your Shelfarr account. You come back to your account when ${data.provider} is done.`
         : `This server signs you in with ${data.provider}.`}</p>
       <div className="state-actions">
-        <form ref={form} action={data.form.action} method="post" onSubmit={submit}>
+        <form ref={form} action={sameOriginRoute(data.form.action)} method="post" onSubmit={submit}>
           <Token token={data.form.token} />
           <button type="submit" className="button button--primary button--large">Continue to {data.provider}</button>
         </form>
       </div>
       <p className="muted">{linking
-        ? <a href={data.back} className="entry-link">Cancel and go back to your account</a>
-        : <>If {data.provider} is unavailable or you need local access, <a href={data.back} className="entry-link">use local sign-in instead</a>.</>}</p>
+        ? <a href={sameOriginRoute(data.back)} className="entry-link">Cancel and go back to your account</a>
+        : <>If {data.provider} is unavailable or you need local access, <a href={sameOriginRoute(data.back)} className="entry-link">use local sign-in instead</a>.</>}</p>
     </Card>
   );
 }
@@ -324,7 +325,7 @@ function AndroidAvailability({ channel, availability }: Pick<z.infer<typeof andr
     return (
       <>
         <p className="notice" role="status">This server doesn't offer the {channel} Android build.</p>
-        {regular ? <p><a href={regular} className="entry-link">Get the regular Android app</a></p> : null}
+        {regular ? <p><a href={sameOriginRoute(regular)} className="entry-link">Get the regular Android app</a></p> : null}
         {diagnostics ? (
           <p className="muted" data-android-admin-note>
             {diagnostics.kind === "misconfigured"
@@ -368,14 +369,14 @@ function AndroidAvailability({ channel, availability }: Pick<z.infer<typeof andr
         <li>
           <h2>1. Download and install</h2>
           <p className="muted">Android may ask you to keep the file and to allow installing apps from your browser (“Install unknown apps”). Allow it for this browser, open the downloaded file and tap <strong>Install</strong>.</p>
-          <a href={download} id="android-download" className="button button--primary button--large">{`Download Shelfarr ${version}`}</a>
+          <a href={sameOriginRoute(download)} id="android-download" className="button button--primary button--large">{`Download Shelfarr ${version}`}</a>
         </li>
         <li>
           <h2>2. Come back here and open Shelfarr</h2>
           {connect ? (
             <>
               <p className="muted">When Android says the app is installed, tap <strong>Done</strong>, return to this page and tap <strong>Open Shelfarr</strong>. The app opens with this server's address, <code>{connect.server}</code>, already filled in. Then sign in here in the browser as usual.</p>
-              <a href={connect.url} id="android-open" className="button button--large">Open Shelfarr</a>
+              <a href={connectLink(connect.url)} id="android-open" className="button button--large">Open Shelfarr</a>
             </>
           ) : <p className="warning">This page isn't open over HTTPS, so it can't hand its address to the app. Open this page from your server's HTTPS address to finish setup, or type that address in the app.</p>}
           <p className="muted">A freshly installed app can't tell which server it was downloaded from, which is why this second step is needed once.</p>

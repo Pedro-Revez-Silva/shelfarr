@@ -1,8 +1,10 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { EntryPage, entrySchema } from "../src/entry/EntryPage";
+import { parseConnectLink, parseSameOriginRoute } from "../src/entry/links";
 
 const form = { action: "/shelf/session", token: "test-form-token" };
+const browser = (window as unknown as { happyDOM: { setURL(url: string): void } }).happyDOM;
 const frame = { home: "/shelf", account_name: null, beta_label: null };
 const signIn = { version: 1, page: "sign_in", messages: [], form, password_required: true, username: "", provider: "Pocket ID", sso: null, local_fallback: false };
 
@@ -70,6 +72,69 @@ describe("TypeScript web entry", () => {
   test("an entry payload cannot send a form or its hidden token to another origin", () => {
     for (const action of ["//other.example/post", "/\\other.example/post", "https://other.example/post", "/\n/other.example/post"]) {
       expect(entrySchema.safeParse({ ...frame, ...signIn, form: { ...form, action } }).success).toBe(false);
+    }
+  });
+
+  test("a route that the browser resolves away from this origin or into another host is refused", () => {
+    for (const action of ["/.//other.example/post", "/%2e%2e//other.example/post", "/shelf/%zz"]) {
+      expect(entrySchema.safeParse({ ...frame, ...signIn, form: { ...form, action } }).success).toBe(false);
+      expect(parseSameOriginRoute(action)).toBeNull();
+    }
+    for (const route of ["https://other.example/post", "//other.example/post", "javascript:alert(1)", "http://shelf.test:8080/post"]) {
+      expect(parseSameOriginRoute(route)).toBeNull();
+    }
+  });
+
+  test("a page without its own origin accepts no route, not even one in the same opaque origin", () => {
+    const page = window.location.href;
+    try {
+      browser.setURL("about:blank");
+      expect(window.location.origin).toBe("null");
+      for (const route of ["/shelf/session", "javascript:alert(1)", "data:text/html,x", "about:blank"]) {
+        expect(parseSameOriginRoute(route)).toBeNull();
+      }
+    } finally {
+      browser.setURL(page);
+    }
+    expect(parseSameOriginRoute("/shelf/session")).toBe("/shelf/session");
+  });
+
+  test("routes keep their subpath, encoded query values and fragment when rebuilt on this origin", () => {
+    const routes = ["", "/shelf"].flatMap((base) => [
+      `${base}/`, `${base}/session/new?local=1`, `${base}/auth/oidc?oidc_sign_in=1`,
+      `${base}/auth/oidc/link?oidc_link=Zm9vYmFyLWJhel9xdXV4LTAxMjM0NTY3ODlhYmNkZWZnaGlq`,
+      `${base}/auth/oidc/link?oidc_link=a%2Fb%3D%3D&next=%2Fshelf%3Fx%3D1%26y%3D2`,
+      `${base}/auth/oidc?oidc_sign_in=1&oidc_sign_in=2&scope=a&scope=b&flag&empty=&&tail=x=y`,
+      `${base}/preview/account/security#single-sign-on`, `${base}/apps/android/release/33-abc.apk`, `${base}/caf%C3%A9%20books`,
+      `${base}/connect?user_code=ABCD-EFGH`,
+    ]);
+    expect(routes.map(parseSameOriginRoute)).toEqual(routes);
+    expect(parseSameOriginRoute("/shelf/search?q=two+words%2Bplus&tag=a:b")).toBe("/shelf/search?q=two%20words%2Bplus&tag=a%3Ab");
+    expect(parseSameOriginRoute("/shelf/./apps/../session")).toBe("/shelf/session");
+    expect(parseSameOriginRoute("/shelf?")).toBe("/shelf");
+  });
+
+  test("every link and form target on each entry page is the payload's route", () => {
+    const targets = () => [...document.querySelectorAll("a[href], form[action]")].map((element) => element.getAttribute(element.tagName === "A" ? "href" : "action"));
+    const link = { ...form, action: "/shelf/auth/oidc/link?oidc_link=a%2Fb%3D%3D" };
+    const pages = [
+      [{ ...signIn, sso: { action: "/shelf/auth/oidc?oidc_sign_in=1", token: null } }, ["#main", "/shelf", "/shelf/auth/oidc?oidc_sign_in=1", "/shelf/session"]],
+      [{ version: 1, page: "verify", messages: [], form, back: "/shelf/session/new" }, ["#main", "/shelf", "/shelf/session", "/shelf/session/new"]],
+      [{ version: 1, page: "sign_up", messages: [], form, name: "", username: "", errors: [], invalid: [] }, ["#main", "/shelf", "/shelf/session"]],
+      [{ version: 1, page: "sso_sign_in", messages: [], form: link, provider: "Pocket ID", back: "/shelf/session/new?local=1" }, ["#main", "/shelf", link.action, "/shelf/session/new?local=1"]],
+      [{ version: 1, page: "connect", messages: [], form: { ...form, action: "/shelf/connect" }, connection: { state: "enter", code: "", unknown: false } }, ["#main", "/shelf", "/shelf/connect"]],
+      [{ version: 1, page: "connect", messages: [], form, connection: { state: "other_account", sign_out: { ...form, action: "/shelf/session" } } }, ["#main", "/shelf", "/shelf/session"]],
+      [{ version: 1, page: "connected", messages: [], heading: "Connected", detail: "Done", account: "/shelf/profile#connected-apps" }, ["#main", "/shelf", "/shelf/profile#connected-apps"]],
+    ] as const;
+    const requestSubmit = spyOn(HTMLFormElement.prototype, "requestSubmit").mockImplementation(() => {});
+    try {
+      for (const [page, expected] of pages) {
+        show(page);
+        expect(targets()).toEqual([...expected]);
+        cleanup();
+      }
+    } finally {
+      requestSubmit.mockRestore();
     }
   });
 
@@ -178,6 +243,16 @@ describe("TypeScript web entry", () => {
         expect(accepts({ ...ready, connect: { ...ready.connect, url } })).toBe(false);
       }
       expect(accepts({ state: "unavailable", regular: "https://other.example/", diagnostics: null })).toBe(false);
+      expect(accepts({ ...ready, download: "/.//other.example/app.apk" })).toBe(false);
+      for (const url of ["shelfarr://connect?server=https%3A%2F%2F%25zz", "shelfarr://connect?server=https%3A%2F%2Freader%3Asecret%40books.example.org", "shelfarr://connect?server=https%3A%2F%2Freader%40books.example.org", "shelfarr://connect?server=https%3A%2F%2Fbooks.example.org%2F%3Fnext%3Dx", "shelfarr://connect?server=https%3A%2F%2Fbooks.example.org%23x"]) {
+        expect([accepts({ ...ready, connect: { ...ready.connect, url } }), parseConnectLink(url)]).toEqual([false, null]);
+      }
+      for (const url of ["shelfarr://other?server=https%3A%2F%2Fa", "shelfarr://connect/x?server=https%3A%2F%2Fa", "shelfarr://connect?server=https%3A%2F%2Fa#x", "shelfarr://connect?server=https%3A%2F%2Fa&server=https%3A%2F%2Fb", "shelfarr://connect?other=https%3A%2F%2Fa"]) {
+        expect(parseConnectLink(url)).toBeNull();
+      }
+      for (const url of [ready.connect.url, "shelfarr://connect?server=https%3A%2F%2F%5B2001%3Adb8%3A%3A1%5D%3A8443", "shelfarr://connect?server=https%3A%2F%2Fbooks.example.org"]) {
+        expect(parseConnectLink(url)).toBe(url);
+      }
       expect(entrySchema.safeParse({ ...frame, ...android(ready, "nightly") }).success).toBe(false);
     });
   });
