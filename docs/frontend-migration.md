@@ -73,8 +73,8 @@ The browser keeps using the Rails cookie session. No bearer token is minted into
 - Mutations (`PUT`) need Rails' `X-CSRF-Token` (from the shell's `csrf-meta-tags`).
 - **Every** request, reads included, must send `X-Shelfarr-Account: <id of the account the page
   was built for>`. A missing or different value is `401 {"error":"account_changed"}` before any
-  data is read or written. (The older `PUT /read/:id/reading_status` has no such guard; the new
-  endpoint does.) A custom request header also makes a cross-site page need a CORS preflight.
+  data is read or written. A custom request header also makes a cross-site page need a CORS
+  preflight.
 - Every success body repeats `account`. The client refuses a body for another account and
   locks the tab.
 - A locked tab (signed out, or account changed in another tab) cancels in-flight queries,
@@ -275,6 +275,7 @@ needs a connection so the worker can update its saved shell.
 | Before | After |
 | --- | --- |
 | `GET /read/offline/account` returns account, CSRF token and offline age at day granularity. | The original response stays available. `?continuity=1` also returns a browser marker and `offline_expires_in` in seconds, capped by the session and cookie expiry. |
+| `PUT /read/:id/reading_status` uses the session account. | The TypeScript reader supplies `X-Shelfarr-Account`. A supplied account that differs from the session returns 401 `account_changed` before any write. Older requests without the header still use their session account. |
 | `/read/offline`, `/read/downloads` and `/read/:id` render the Rails reader. | They deliver an account-free TypeScript startup document. The reader loads publications and confirms the account over the existing `/read` endpoints. |
 | Cached EPUBs from the experimental Rails preview use `/preview/read/`. | Existing copies remain accessible from Downloads. New downloads from `/read` use the established reader storage. |
 

@@ -80,15 +80,17 @@ describe("the classic outbox behind the reader", () => {
     expect(progress.getStatus()).toEqual({ kind: "offline" });
     expect(progress.waiting).toBe(true);
     progress.stop();
+    await Bun.sleep(1);
   });
 
-  test("a waiting local place beats an older server place when reopening", () => {
+  test("a waiting local place beats an older server place when reopening", async () => {
     const local = new ConsumerProgressSync({ url: `${BASE}/read/8/progress`, account: ACCOUNT, base: BASE, publication: "8", assets: [TRACK], syncDelay: 60_000 });
     local.record({ asset_id: TRACK, position_seconds: 90 }, "2026-11-02T09:00:00.000Z");
     void local.close();
     const progress = new ClassicProgress({ url: `${BASE}/read/8/progress`, account: ACCOUNT, base: BASE, publication: "8", saved: stored(2, 10, "2026-11-01T09:00:00Z"), assets: [TRACK] });
     expect(progress.restore(stored(2, 10, "2026-11-01T09:00:00Z"))).toEqual({ place: { asset_id: TRACK, position_seconds: 90 }, observedAt: "2026-11-02T09:00:00.000Z", local: true });
     progress.stop();
+    await Bun.sleep(1);
   });
 
   test("an accepted place is sent with the account header and form token, and reported to the download", async () => {
@@ -105,6 +107,7 @@ describe("the classic outbox behind the reader", () => {
     expect(confirmed).toEqual([stored(4, 42, "2026-11-02T09:00:00.000Z")]);
     expect(outboxKeys().every((key) => key.includes("|f."))).toBe(true);
     progress.stop();
+    await Bun.sleep(1);
   });
 });
 

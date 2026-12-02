@@ -8,7 +8,7 @@ import { createServices, ServicesProvider, useGuardState, type Services } from "
 import { useDocumentTitle } from "../title";
 import { downloads, type ActiveAccount } from "./classic";
 import type { ClassicAccount, ClassicPublication, ReadBoot } from "./contract";
-import { markerAllows, rememberMarker, watchMarker, type Continuity } from "./continuity";
+import { forgetMarker, markerAllows, rememberMarker, watchMarker, type Continuity } from "./continuity";
 import { parseClassicPublication, UnreadablePublication } from "./publication";
 import { ReadDownloads } from "./ReadDownloads";
 import { ReadReader } from "./ReadReader";
@@ -57,9 +57,9 @@ async function confirmOnline(boot: ReadBoot, account: ClassicAccount): Promise<b
   return downloads.confirmAccount({ base: boot.base, account: account.account, maxAgeDays: account.session_max_age_days, current });
 }
 
-async function forgetAccount(boot: ReadBoot): Promise<void> {
-  rememberMarker(continuityOf(boot), "", undefined, undefined);
-  if (downloads.support().ok && (await downloads.hasWorker(boot.base))) await downloads.clearAccount(boot.base);
+async function forgetAccount(boot: ReadBoot, askedAt: number): Promise<void> {
+  forgetMarker(continuityOf(boot), askedAt);
+  if (downloads.support().ok && (await downloads.hasWorker(boot.base))) await downloads.clearAccount(boot.base, askedAt);
 }
 
 async function offlineState(boot: ReadBoot): Promise<State> {
@@ -79,13 +79,14 @@ export function ReadApp({ boot }: { boot: ReadBoot }) {
 
   const load = useCallback(async () => {
     setState({ kind: "loading" });
+    const askedAt = Date.now();
     const answer = await verifiedAccount(boot, continuityOf(boot));
     if (answer.kind === "account") {
       const current = await confirmOnline(boot, answer.account).catch(() => false);
       if (!current) return window.location.reload();
       setState({ kind: "ready", connection: { kind: "online", account: answer.account } });
     } else if (answer.kind === "signed_out") {
-      await forgetAccount(boot).catch(() => undefined);
+      await forgetAccount(boot, askedAt).catch(() => undefined);
       setState({ kind: "signed_out", heading: "Sign in to Shelfarr", message: "Your session ended. Sign in to open your books; places saved on this device are kept.", online: true });
     } else if (answer.kind === "unreachable") {
       setState(await offlineState(boot));
@@ -166,7 +167,9 @@ function Signed({ boot, route, initial }: { boot: ReadBoot; route: ReadRoute; in
   const previewDownloads = usePreviewSaves(boot);
   const [connection, setConnection] = useState(initial);
   const [reconnects, setReconnects] = useState(0);
-  const reachable = connection.kind === "online" || connection.connected === "yes";
+  const [degraded, setDegraded] = useState(false);
+  const reachable = (connection.kind === "online" || connection.connected === "yes") && !degraded;
+  const disconnected = (connection.kind === "offline" && connection.connected !== "yes") || degraded;
   const checking = useRef<Promise<void> | null>(null);
   const [services] = useState<Services>(() => {
     const guard = new AccountGuard(account);
@@ -177,7 +180,7 @@ function Signed({ boot, route, initial }: { boot: ReadBoot; route: ReadRoute; in
         const askedAt = Date.now();
         const answer = await verifiedAccount(boot, continuityOf(boot));
         const lock = lockFor(answer, account);
-        if (lock === "signed_out") await forgetAccount(boot).catch(() => undefined);
+        if (lock === "signed_out") await forgetAccount(boot, askedAt).catch(() => undefined);
         if (lock) return guard.lock(lock, askedAt);
         if (answer.kind === "account" && !(await confirmOnline(boot, answer.account).catch(() => false))) window.location.reload();
       })().finally(() => {
@@ -208,11 +211,12 @@ function Signed({ boot, route, initial }: { boot: ReadBoot; route: ReadRoute; in
   }, [reachable, services]);
 
   useEffect(() => {
-    if (connection.kind !== "offline" || connection.connected === "yes") return;
+    if (!disconnected) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
     const reconnect = async () => {
       if (timer) clearTimeout(timer);
+      const askedAt = Date.now();
       const answer = await verifiedAccount(boot, continuityOf(boot));
       if (stopped) return;
       if (answer.kind === "account") {
@@ -220,20 +224,23 @@ function Signed({ boot, route, initial }: { boot: ReadBoot; route: ReadRoute; in
         const current = await confirmOnline(boot, answer.account).catch(() => false);
         if (stopped) return;
         if (!current) return window.location.reload();
-        setConnection({ ...connection, connected: "yes" });
+        if (connection.kind === "offline") setConnection({ ...connection, connected: "yes" });
+        setDegraded(false);
         setReconnects((value) => value + 1);
         return;
       }
       if (answer.kind === "signed_out") {
-        await forgetAccount(boot).catch(() => undefined);
-        if (!stopped) setConnection({ ...connection, connected: "signed_out" });
+        await forgetAccount(boot, askedAt).catch(() => undefined);
+        if (stopped) return;
+        if (connection.kind === "offline") setConnection({ ...connection, connected: "signed_out" });
+        else services.guard.lock("signed_out", askedAt);
         return;
       }
       timer = setTimeout(() => void reconnect(), RECONNECT_MS);
     };
     const backOnline = () => void reconnect();
     const expire = () => {
-      if (lapsed(connection.active, Date.now()) || !markerAllows(continuityOf(boot), account)) window.location.reload();
+      if (connection.kind === "offline" && (lapsed(connection.active, Date.now()) || !markerAllows(continuityOf(boot), account))) window.location.reload();
     };
     timer = setTimeout(() => void reconnect(), RECONNECT_FIRST_MS);
     window.addEventListener("online", backOnline);
@@ -246,10 +253,16 @@ function Signed({ boot, route, initial }: { boot: ReadBoot; route: ReadRoute; in
       window.removeEventListener("pageshow", expire);
       window.removeEventListener("focus", expire);
     };
-  }, [boot, connection, account]);
+  }, [boot, connection, account, disconnected, services]);
+
+  const current = useCallback(() => services.guard.isActive() && markerAllows(continuityOf(boot), account), [services, boot, account]);
 
   const banner =
-    connection.kind === "offline" ? (
+    degraded ? (
+      <p className="notice offline-reconnected read-offline" role="status">
+        Shelfarr can't be reached right now, so this book opened from this device. Your places sync when it's back.
+      </p>
+    ) : connection.kind === "offline" ? (
       connection.connected === "yes" ? (
         <p className="notice offline-reconnected" role="status">
           You're back online. <a href={boot.library}>Open your full library</a>
@@ -268,9 +281,12 @@ function Signed({ boot, route, initial }: { boot: ReadBoot; route: ReadRoute; in
   return (
     <ServicesProvider services={services}>
       <Guarded boot={boot}>
+        <a className="skip-link" href="#main">
+          Skip to content
+        </a>
         {banner}
         {route.kind === "reader" ? (
-          <ReaderRoute boot={boot} id={route.id} connection={connection} reconnects={reconnects} />
+          <ReaderRoute boot={boot} id={route.id} connection={connection} reconnects={reconnects} current={current} onUnreachable={() => setDegraded(true)} />
         ) : (
           <ReadDownloads
             base={boot.base}
@@ -315,7 +331,10 @@ async function savedEdition(boot: ReadBoot, account: string, id: string): Promis
   }
 }
 
-function ReaderRoute({ boot, id, connection, reconnects }: { boot: ReadBoot; id: string; connection: Connection; reconnects: number }) {
+type RouteProps = { boot: ReadBoot; id: string; connection: Connection; reconnects: number; current: () => boolean; onUnreachable: () => void };
+
+function ReaderRoute({ boot, id, connection, reconnects, current, onUnreachable }: RouteProps) {
+  const [unreachable] = useState(() => onUnreachable);
   const account = accountOf(connection);
   const [loaded, setLoaded] = useState<Loaded>({ kind: "loading" });
   const started = useRef(false);
@@ -326,7 +345,10 @@ function ReaderRoute({ boot, id, connection, reconnects }: { boot: ReadBoot; id:
     void (async () => {
       if (connection.kind === "offline") return setLoaded(await savedEdition(boot, account, id));
       const answer = await fetchReaderPublication(boot, id);
-      if (answer.kind === "unreachable") return setLoaded(await savedEdition(boot, account, id));
+      if (answer.kind === "unreachable") {
+        unreachable();
+        return setLoaded(await savedEdition(boot, account, id));
+      }
       if (answer.kind === "signed_out") return window.location.reload();
       if (answer.kind !== "publications" || answer.account !== account) return setLoaded({ kind: "failed", message: "This book could not be opened. Reload the page to try again." });
       const raw = answer.publications.find((item) => typeof item === "object" && item !== null && String((item as { id?: unknown }).id) === id);
@@ -337,7 +359,7 @@ function ReaderRoute({ boot, id, connection, reconnects }: { boot: ReadBoot; id:
         setLoaded({ kind: "failed", message: error instanceof UnreadablePublication ? error.message : "This book could not be opened." });
       }
     })();
-  }, [boot, account, id, connection.kind]);
+  }, [boot, account, id, connection.kind, unreachable]);
 
   useDocumentTitle(loaded.kind === "loading" ? "Opening book" : loaded.kind === "open" ? loaded.publication.title : "Book unavailable");
 
@@ -360,7 +382,7 @@ function ReaderRoute({ boot, id, connection, reconnects }: { boot: ReadBoot; id:
     <ReadReader
       publication={loaded.publication}
       raw={loaded.raw}
-      place={{ account, base: boot.base, downloads: boot.downloads, maxAgeDays }}
+      place={{ account, base: boot.base, downloads: boot.downloads, maxAgeDays, current }}
       online={loaded.online}
       engine={boot.reader_engine}
       pageEngine={boot.page_engine}

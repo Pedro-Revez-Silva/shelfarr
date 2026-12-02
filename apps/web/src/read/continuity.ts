@@ -46,11 +46,22 @@ function readMarker(continuity: Continuity): Marker | null {
   }
 }
 
+export function forgetMarker(continuity: Continuity, confirmedBefore: number): void {
+  const storage = storageOf(continuity);
+  const stored = readMarker(continuity);
+  if (!storage || (stored && stored.confirmedAt > confirmedBefore)) return;
+  try {
+    storage.removeItem(keyOf(continuity));
+  } catch {
+    return;
+  }
+}
+
 export function rememberMarker(continuity: Continuity, account: string, marker: string | undefined, expiresInSeconds: number | undefined, now: number = Date.now()): void {
   const storage = storageOf(continuity);
   if (!storage || !continuity.cookie) return;
   try {
-    if (!marker) return storage.removeItem(keyOf(continuity));
+    if (!marker) return;
     const visible = currentMarker(continuity);
     if (visible !== null && visible !== marker) return;
     const value: Marker = { account, continuity: marker, confirmedAt: now };

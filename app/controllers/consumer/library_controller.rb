@@ -7,7 +7,8 @@ class Consumer::LibraryController < ApplicationController
   include ConsumerReadShell
   layout "consumer"
   before_action :private_response
-  before_action :verify_progress_account, only: :progress
+  before_action :verify_reader_account, only: %i[progress reading_status],
+    if: -> { action_name == "progress" || request.headers.key?("X-Shelfarr-Account") }
 
   def index
     return if params[:cursor].blank? && open_web_app { web_preview_library_path(web_app_library_query) }
@@ -93,7 +94,7 @@ class Consumer::LibraryController < ApplicationController
 
   # A reader tab may outlive its cookie session after another tab switches users.
   # Its durable outbox belongs to the account that rendered that reader.
-  def verify_progress_account
+  def verify_reader_account
     return if request.headers["X-Shelfarr-Account"] == Current.user.id.to_s
 
     render json: { error: "account_changed" }, status: :unauthorized

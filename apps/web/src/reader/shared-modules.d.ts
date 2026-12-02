@@ -213,7 +213,7 @@ declare module "*/app/javascript/consumer_offline.js" {
   export function getRecord(key: string): Promise<DownloadRecord | undefined>;
   export function listRecords(scope: string): Promise<DownloadRecord[]>;
   export function confirmAccount(options: { base: string; account: string; maxAgeDays: number; current?: () => boolean }): Promise<boolean>;
-  export function clearAccount(base: string): Promise<void>;
+  export function clearAccount(base: string, confirmedBefore?: number): Promise<boolean>;
   export function activeAccount(base: string, now?: number): Promise<ActiveAccount | null>;
   export function hasWorker(base: string): Promise<boolean>;
   export function storageState(): Promise<{ quota: number | null; usage: number | null; persisted: boolean | null }>;
@@ -222,7 +222,6 @@ declare module "*/app/javascript/consumer_offline.js" {
   export function verify(record: DownloadRecord): Promise<boolean>;
   export function markEvicted(record: DownloadRecord): Promise<DownloadRecord | null>;
   export function subscribe(deployment: string, handler: (type: "change" | "progress", detail: { key?: string; received?: number } | undefined) => void): () => void;
-  export function liveProgress(key: string): { key: string; received: number; running: boolean } | null;
   export function isRunning(key: string): Promise<boolean>;
   export function download(publication: unknown): Promise<string>;
   export function resume(key: string): Promise<void>;

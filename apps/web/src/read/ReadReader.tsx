@@ -15,8 +15,9 @@ import { DownloadControl } from "./DownloadControl";
 import { ClassicProgress } from "./progress";
 import { readerPublication } from "./publication";
 import { PlaceStatusView } from "./PlaceStatusView";
+import { ReadingStatus } from "./ReadingStatus";
 
-export type ReaderPlace = { account: string; base: string; downloads: string; maxAgeDays: number };
+export type ReaderPlace = { account: string; base: string; downloads: string; maxAgeDays: number; current: () => boolean };
 
 type Props = {
   publication: ClassicPublication;
@@ -61,6 +62,26 @@ function firstOpening(publication: ReaderPublication, restored: StoredProgress |
   return { asset, start: here ? (restored?.locator ?? null) : null, savedElsewhere: restored !== null && !here };
 }
 
+export type RemoteDecision = { kind: "show" } | { kind: "open"; asset: ReaderAsset } | { kind: "ask" };
+
+export function remoteDecision(publication: ReaderPublication, remote: StoredProgress, session: { moved: boolean; playing: boolean; shown: string | null }): RemoteDecision {
+  if (session.moved || session.playing) return { kind: "ask" };
+  const target = publication.assets.find((candidate) => candidate.id === remote.asset_id);
+  if (!target) return { kind: "ask" };
+  if (publication.book_type === "audiobook" || target.id === session.shown) return { kind: "show" };
+  return { kind: "open", asset: target };
+}
+
+function audioPlaying(): boolean {
+  return Array.from(document.querySelectorAll("audio")).some((audio) => !audio.paused);
+}
+
+function newer(left: StoredProgress | null, right: StoredProgress | null): StoredProgress | null {
+  if (!left) return right;
+  if (!right) return left;
+  return right.version > left.version ? right : left;
+}
+
 function fileAddress(assetId: string): string {
   const url = new URL(window.location.href);
   url.searchParams.set("asset", assetId);
@@ -75,6 +96,9 @@ export function ReadReader({ publication: classic, raw, place, online, engine, p
   const moved = useRef(false);
   const leaving = useRef<(() => void | Promise<void>) | null>(null);
   const settling = useRef<(() => void) | null>(null);
+  const shownAsset = useRef<string | null>(null);
+  const reopen = useRef<((opening: Opening) => void) | null>(null);
+  const [accountPlace, setAccountPlace] = useState<StoredProgress | null>(classic.progress ?? null);
   const [progress] = useState(
     () =>
       new ClassicProgress({
@@ -84,11 +108,21 @@ export function ReadReader({ publication: classic, raw, place, online, engine, p
         publication: publication.id,
         saved: publication.progress,
         assets: publication.assets.map((asset) => asset.id),
-        confirmed: (confirmed) => void downloads.rememberProgress(key, confirmed, classic.reading_status ?? null).catch(() => undefined),
+        confirmed: (confirmed) => {
+          setAccountPlace((known) => newer(known, confirmed));
+          void downloads.rememberProgress(key, confirmed, classic.reading_status ?? null).catch(() => undefined);
+        },
         onRemote: (remote) => {
-          if (moved.current || !showPlace.current) return false;
-          showPlace.current(remote);
-          return true;
+          const decision = remoteDecision(publication, remote, { moved: moved.current, playing: audioPlaying(), shown: shownAsset.current });
+          if (decision.kind === "show" && showPlace.current) {
+            showPlace.current(remote);
+            return true;
+          }
+          if (decision.kind === "open" && reopen.current) {
+            reopen.current({ asset: decision.asset, start: remote.locator, savedElsewhere: false });
+            return true;
+          }
+          return false;
         },
       }),
   );
@@ -98,6 +132,8 @@ export function ReadReader({ publication: classic, raw, place, online, engine, p
   });
   const effective = useMemo<ReaderPublication>(() => ({ ...publication, progress: restored }), [publication, restored]);
   const [opening, setOpening] = useState(() => firstOpening(publication, restored, new URLSearchParams(window.location.search).get("asset")));
+  reopen.current = setOpening;
+  const snapshot = useMemo(() => ({ ...(raw as Record<string, unknown>), progress: accountPlace }), [raw, accountPlace]);
   const status = useSyncExternalStore(progress.subscribe, progress.getStatus, progress.getStatus);
   const [refresh] = useState(() => refreshPlace);
 
@@ -108,7 +144,10 @@ export function ReadReader({ publication: classic, raw, place, online, engine, p
       .catch(() => null)
       .then((latest) => {
         if (!current) return;
-        if (latest) void downloads.rememberProgress(key, latest, classic.reading_status ?? null).catch(() => undefined);
+        if (latest) {
+          setAccountPlace((known) => newer(known, latest));
+          void downloads.rememberProgress(key, latest, classic.reading_status ?? null).catch(() => undefined);
+        }
         progress.refreshed(latest);
       });
     return () => {
@@ -118,6 +157,7 @@ export function ReadReader({ publication: classic, raw, place, online, engine, p
   const [remoteNote, setRemoteNote] = useState<string | null>(null);
 
   useEffect(() => {
+    progress.resume();
     if (progress.waiting) progress.flush();
     const leave = () => {
       settling.current?.();
@@ -181,6 +221,7 @@ export function ReadReader({ publication: classic, raw, place, online, engine, p
 
   const listening = publication.book_type === "audiobook";
   const asset = listening ? null : opening.asset;
+  shownAsset.current = asset?.id ?? null;
 
   const goToRemote = () => {
     const remote = progress.useRemote();
@@ -229,7 +270,10 @@ export function ReadReader({ publication: classic, raw, place, online, engine, p
     );
 
   const tools = online ? (
-    <DownloadControl base={place.base} account={place.account} id={publication.id} publication={raw} supported={classic.offline?.supported ?? false} listening={listening} downloadsHref={place.downloads} maxAgeDays={place.maxAgeDays} />
+    <>
+      <DownloadControl base={place.base} account={place.account} id={publication.id} publication={snapshot} supported={classic.offline?.supported ?? false} listening={listening} downloadsHref={place.downloads} maxAgeDays={place.maxAgeDays} current={place.current} />
+      <ReadingStatus address={`${place.base}/read/${encodeURIComponent(publication.id)}/reading_status`} account={place.account} initial={publication.reading_status} />
+    </>
   ) : (
     <p className="offline-copy offline-copy--compact read-download" data-offline-state="opened">
       Opened from this device

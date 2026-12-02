@@ -50,6 +50,7 @@ export class ClassicProgress implements ProgressPort {
   private saveState: SaveState = { kind: "idle" };
   private latest: number | null = null;
   private stopped = false;
+  private stopping: ReturnType<typeof setTimeout> | null = null;
   private readonly savedVersion: number;
 
   constructor(options: ClassicProgressOptions) {
@@ -166,9 +167,18 @@ export class ClassicProgress implements ProgressPort {
   }
 
   stop(): void {
-    if (this.stopped) return;
-    this.stopped = true;
-    void this.sync.close();
+    if (this.stopped || this.stopping) return;
+    this.stopping = setTimeout(() => {
+      this.stopping = null;
+      this.stopped = true;
+      void this.sync.close();
+    }, 0);
+  }
+
+  resume(): void {
+    if (!this.stopping) return;
+    clearTimeout(this.stopping);
+    this.stopping = null;
   }
 
   private stamp(at: number): string {

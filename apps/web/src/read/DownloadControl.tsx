@@ -11,6 +11,7 @@ type Props = {
   listening: boolean;
   downloadsHref: string;
   maxAgeDays: number;
+  current: () => boolean;
 };
 
 type View = { record: DownloadRecord | null; state: DownloadState; received: number };
@@ -50,7 +51,7 @@ function noteOf(view: View, older: boolean): string | null {
   return null;
 }
 
-export function DownloadControl({ base, account, id, publication, supported, listening, downloadsHref, maxAgeDays }: Props) {
+export function DownloadControl({ base, account, id, publication, supported, listening, downloadsHref, maxAgeDays, current }: Props) {
   const heading = useId();
   const [view, setView] = useState<View | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -126,7 +127,10 @@ export function DownloadControl({ base, account, id, publication, supported, lis
     setNote(null);
     const persistence = downloads.requestPersistence();
     try {
-      await downloads.confirmAccount({ base, account, maxAgeDays });
+      if (!(await downloads.confirmAccount({ base, account, maxAgeDays, current }))) {
+        setNote(downloads.MESSAGES["account"] ?? null);
+        return;
+      }
       setWatching(true);
       await downloads.download(publication);
       setNote(downloads.persistenceNote(await persistence));

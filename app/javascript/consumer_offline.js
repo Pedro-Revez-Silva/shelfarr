@@ -226,10 +226,16 @@ export async function confirmAccount({ base, account, maxAgeDays, current = () =
   return written
 }
 
-export async function clearAccount(base) {
+export async function clearAccount(base, confirmedBefore = Infinity) {
   const deployment = deploymentOf(base)
-  await transaction("accounts", "readwrite", store => request(store.delete(deployment)))
-  broadcast(deployment, { type: "account" })
+  const cleared = await transaction("accounts", "readwrite", async store => {
+    const record = await request(store.get(deployment))
+    if (record && record.confirmedAt > confirmedBefore) return false
+    await request(store.delete(deployment))
+    return true
+  })
+  if (cleared) broadcast(deployment, { type: "account" })
+  return cleared
 }
 
 export async function activeAccount(base, now = Date.now()) {

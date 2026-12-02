@@ -130,6 +130,26 @@ class Consumer::ReadWebAppTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "reading status checks the account supplied by the reader and accepts legacy requests" do
+    member, other = users(:one), users(:two)
+    sign_in_as other
+    address = consumer_reading_status_path(@ebook)
+
+    assert_no_difference "ConsumerReadingState.count" do
+      put address, as: :json, params: { status: "finished" }, headers: { "X-Shelfarr-Account" => member.id.to_s }
+      assert_response :unauthorized
+      assert_equal({ "error" => "account_changed" }, response.parsed_body)
+    end
+
+    put address, as: :json, params: { status: "finished" }, headers: { "X-Shelfarr-Account" => other.id.to_s }
+    assert_response :success
+    assert_equal "finished", ConsumerReadingState.find_by!(user: other, book: @ebook).status
+
+    put address, params: { status: "unread" }
+    assert_redirected_to consumer_publication_path(@ebook)
+    assert_equal "unread", ConsumerReadingState.find_by!(user: other, book: @ebook).status
+  end
+
   private
 
   def read_boot
