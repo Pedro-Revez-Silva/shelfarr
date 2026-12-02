@@ -1,17 +1,15 @@
-const component = (encoded: string) => encodeURIComponent(decodeURIComponent(encoded));
-const formComponent = (encoded: string) => component(encoded.replaceAll("+", " "));
-const formPair = (pair: string) => pair.split("=").map(formComponent).join("=");
+const malformedEscape = /%(?![0-9A-F]{2})/iu;
+const reencodedEscape = /%25([0-9A-F]{2})/giu;
+const uriReference = (serialized: string) => encodeURI(serialized).replace(reencodedEscape, "%$1");
 
 export function parseSameOriginRoute(route: string): string | null {
   try {
     const origin = window.location.origin;
     const url = new URL(route, document.baseURI);
     if (origin === "null" || url.origin !== origin) return null;
-    const path = url.pathname.split("/").map(component).join("/");
-    if (path.startsWith("//")) return null;
-    const query = url.search.slice(1).split("&").map(formPair).join("&");
-    const fragment = component(url.hash.slice(1));
-    return `${path}${query ? `?${query}` : ""}${fragment ? `#${fragment}` : ""}`;
+    const target = `${url.pathname}${url.search}${url.hash}`;
+    if (target.startsWith("//") || malformedEscape.test(target)) return null;
+    return uriReference(target);
   } catch {
     return null;
   }

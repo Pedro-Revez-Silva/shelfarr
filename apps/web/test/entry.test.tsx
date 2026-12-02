@@ -76,7 +76,7 @@ describe("TypeScript web entry", () => {
   });
 
   test("a route that the browser resolves away from this origin or into another host is refused", () => {
-    for (const action of ["/.//other.example/post", "/%2e%2e//other.example/post", "/shelf/%zz"]) {
+    for (const action of ["/.//other.example/post", "/%2e%2e//other.example/post", "/shelf/%zz", "/shelf/a?q=%", "/shelf/a#%4"]) {
       expect(entrySchema.safeParse({ ...frame, ...signIn, form: { ...form, action } }).success).toBe(false);
       expect(parseSameOriginRoute(action)).toBeNull();
     }
@@ -99,17 +99,17 @@ describe("TypeScript web entry", () => {
     expect(parseSameOriginRoute("/shelf/session")).toBe("/shelf/session");
   });
 
-  test("routes keep their subpath, encoded query values and fragment when rebuilt on this origin", () => {
-    const routes = ["", "/shelf"].flatMap((base) => [
+  test("routes keep their mount path, punctuation, existing escapes, query and fragment byte for byte", () => {
+    const routes = ["", "/shelf", "/shelf+audio", "/b@ok:s;v=1,2$!'()*~"].flatMap((base) => [
       `${base}/`, `${base}/session/new?local=1`, `${base}/auth/oidc?oidc_sign_in=1`,
       `${base}/auth/oidc/link?oidc_link=Zm9vYmFyLWJhel9xdXV4LTAxMjM0NTY3ODlhYmNkZWZnaGlq`,
       `${base}/auth/oidc/link?oidc_link=a%2Fb%3D%3D&next=%2Fshelf%3Fx%3D1%26y%3D2`,
       `${base}/auth/oidc?oidc_sign_in=1&oidc_sign_in=2&scope=a&scope=b&flag&empty=&&tail=x=y`,
       `${base}/preview/account/security#single-sign-on`, `${base}/apps/android/release/33-abc.apk`, `${base}/caf%C3%A9%20books`,
-      `${base}/connect?user_code=ABCD-EFGH`,
+      `${base}/connect?user_code=ABCD-EFGH`, `${base}/search?q=two+words%2Bplus&tag=a:b/c?d`, `${base}/%2fraw%2F%25%2541#a:b?c`,
     ]);
     expect(routes.map(parseSameOriginRoute)).toEqual(routes);
-    expect(parseSameOriginRoute("/shelf/search?q=two+words%2Bplus&tag=a:b")).toBe("/shelf/search?q=two%20words%2Bplus&tag=a%3Ab");
+    expect(parseSameOriginRoute("/shelf/a|b^c[d]?q=`{x}|y")).toBe("/shelf/a%7Cb%5Ec%5Bd%5D?q=%60%7Bx%7D%7Cy");
     expect(parseSameOriginRoute("/shelf/./apps/../session")).toBe("/shelf/session");
     expect(parseSameOriginRoute("/shelf?")).toBe("/shelf");
   });
@@ -120,6 +120,7 @@ describe("TypeScript web entry", () => {
     const pages = [
       [{ ...signIn, sso: { action: "/shelf/auth/oidc?oidc_sign_in=1", token: null } }, ["#main", "/shelf", "/shelf/auth/oidc?oidc_sign_in=1", "/shelf/session"]],
       [{ version: 1, page: "verify", messages: [], form, back: "/shelf/session/new" }, ["#main", "/shelf", "/shelf/session", "/shelf/session/new"]],
+      [{ ...signIn, home: "/shelf+audio/", form: { ...form, action: "/shelf+audio/session" }, sso: { action: "/shelf+audio/auth/oidc?oidc_sign_in=1", token: null } }, ["#main", "/shelf+audio/", "/shelf+audio/auth/oidc?oidc_sign_in=1", "/shelf+audio/session"]],
       [{ version: 1, page: "sign_up", messages: [], form, name: "", username: "", errors: [], invalid: [] }, ["#main", "/shelf", "/shelf/session"]],
       [{ version: 1, page: "sso_sign_in", messages: [], form: link, provider: "Pocket ID", back: "/shelf/session/new?local=1" }, ["#main", "/shelf", link.action, "/shelf/session/new?local=1"]],
       [{ version: 1, page: "connect", messages: [], form: { ...form, action: "/shelf/connect" }, connection: { state: "enter", code: "", unknown: false } }, ["#main", "/shelf", "/shelf/connect"]],
