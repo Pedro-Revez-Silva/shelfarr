@@ -10,6 +10,7 @@ class OfflineContinuityTest < ActionDispatch::IntegrationTest
 
   PASSWORD = "Password123!"
   NAME = OfflineContinuity.cookie_name("/preview")
+  READ_NAME = OfflineContinuity.cookie_name("/read")
 
   setup do
     [ users(:one), users(:two) ].each { |user| user.update!(failed_login_count: 0, locked_until: nil) }
@@ -25,8 +26,8 @@ class OfflineContinuityTest < ActionDispatch::IntegrationTest
     OmniAuth.config.mock_auth[:oidc] = nil
   end
 
-  def continuity_cookies
-    Array(response.headers["Set-Cookie"]).flat_map { |header| header.split("\n") }.select { |line| line.start_with?("#{NAME}=") }
+  def continuity_cookies(name = NAME)
+    Array(response.headers["Set-Cookie"]).flat_map { |header| header.split("\n") }.select { |line| line.start_with?("#{name}=") }
   end
 
   def issued_marker
@@ -96,6 +97,64 @@ class OfflineContinuityTest < ActionDispatch::IntegrationTest
       assert_equal "carriedFromTheRequest", bootstrap_marker
       assert_empty continuity_cookies
     end
+  end
+
+  test "an upgraded installed reader seeds a separate cookie that cannot override a later sign-in" do
+    sign_in_as(users(:one))
+    initial_name = "#{READ_NAME}_initial"
+
+    get consumer_offline_account_path
+    assert_response :success
+    assert_not response.parsed_body.key?("continuity")
+    assert_empty continuity_cookies(initial_name)
+
+    get consumer_offline_account_path(continuity: "1")
+    assert_response :success
+    assert_equal "private, no-store", response.headers["Cache-Control"]
+    body = response.parsed_body
+    assert_equal users(:one).id.to_s, body.fetch("account")
+    initial = body.fetch("continuity")
+    assert_match(/\A[A-Za-z0-9]{24}\z/, initial)
+    assert_includes continuity_cookies(initial_name).sole, "path=/read"
+    assert_empty continuity_cookies(READ_NAME)
+    assert_operator body.fetch("offline_expires_in"), :>, 0
+    assert_operator body.fetch("offline_expires_in"), :<=, 30.days.to_i
+
+    get consumer_offline_account_path(continuity: "1")
+    assert_equal initial, response.parsed_body.fetch("continuity")
+    assert_empty continuity_cookies(initial_name)
+
+    sign_in_locally(users(:two))
+    primary = continuity_cookies(READ_NAME).sole.split(";").first.delete_prefix("#{READ_NAME}=")
+    assert_not_equal initial, primary
+    cookies[initial_name] = initial
+    get consumer_offline_account_path(continuity: "1")
+    assert_response :success
+    assert_equal [ users(:two).id.to_s, primary ], response.parsed_body.values_at("account", "continuity")
+    assert_empty continuity_cookies(READ_NAME)
+    assert_empty continuity_cookies(initial_name)
+
+    delete session_path
+    assert_not_includes continuity_cookies(READ_NAME).sole, "#{READ_NAME}=#{primary};"
+    get consumer_offline_account_path(continuity: "1")
+    assert_response :unauthorized
+    assert_equal({ "error" => "signed_out" }, response.parsed_body)
+    assert_includes continuity_cookies(READ_NAME).sole, "path=/read"
+  end
+
+  test "installed reader continuity is scoped to the deployments HTTPS reader path" do
+    sign_in_as(users(:one))
+    https!
+    mount = "/shelf/read"
+    initial_name = "#{OfflineContinuity.cookie_name(mount)}_initial"
+
+    get consumer_offline_account_path(continuity: "1"), env: { "SCRIPT_NAME" => "/shelf" }
+    assert_response :success
+    attributes = continuity_cookies(initial_name).sole.split(";").map(&:strip)
+    assert_includes attributes, "path=#{mount}"
+    assert_includes attributes, "secure"
+    assert_includes attributes, "samesite=lax"
+    assert_not attributes.any? { |attribute| attribute.casecmp?("httponly") }
   end
 
   test "a browser without a session gets a new marker from every preview answer, page or API" do

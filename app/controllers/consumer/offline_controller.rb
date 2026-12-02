@@ -41,8 +41,10 @@ class Consumer::OfflineController < ApplicationController
   # The current account and a fresh form token, so an offline shell that is
   # back online can confirm who is signed in before syncing a saved place.
   def account
-    render json: { account: Current.user.id.to_s, csrf_token: form_authenticity_token,
+    payload = { account: Current.user.id.to_s, csrf_token: form_authenticity_token,
       session_max_age_days: SettingsService.get(:session_max_age_days, default: 30).to_i }
+    payload.merge!(continuity: confirm_read_offline_continuity, offline_expires_in: offline_window) if params[:continuity] == "1"
+    render json: payload
   end
 
   # Current editions and saved places for downloaded publications.
@@ -68,6 +70,7 @@ class Consumer::OfflineController < ApplicationController
   def request_authentication
     return super unless request.format.json?
 
+    rotate_offline_continuity if action_name == "account" && params[:continuity] == "1"
     render json: { error: "signed_out" }, status: :unauthorized
   end
 
