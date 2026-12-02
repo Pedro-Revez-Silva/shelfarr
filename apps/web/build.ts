@@ -6,7 +6,7 @@ const outdir = resolve(import.meta.dir, "../../app/assets/builds/web");
 await rm(outdir, { recursive: true, force: true });
 
 const result = await Bun.build({
-  entrypoints: [resolve(import.meta.dir, "src/preview.tsx")],
+  entrypoints: [resolve(import.meta.dir, "src/preview.tsx"), resolve(import.meta.dir, "src/entry.tsx")],
   outdir,
   target: "browser",
   format: "esm",

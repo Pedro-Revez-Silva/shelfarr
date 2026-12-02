@@ -48,7 +48,13 @@ class WarmEntryTest < ActionDispatch::IntegrationTest
     assert_select "body.web-preview.entry-app[data-turbo=false]"
     assert_select "link[rel=stylesheet][href*='web/preview']"
     assert_select "nav[aria-label=Main]", false
-    assert_select "main#main .auth-card"
+    if css_select("#shelfarr-entry").present?
+      assert_select "body > #shelfarr-entry"
+      assert_select "script[src*='web/entry'][type=module]"
+      assert_equal "private, no-store", response.headers["Cache-Control"]
+    else
+      assert_select "main#main .auth-card"
+    end
     assert_no_match RETIRED_WORDS, visible_text
   end
 
@@ -64,7 +70,13 @@ class WarmEntryTest < ActionDispatch::IntegrationTest
   end
 
   def flash_alert
+    return entry_data.fetch("messages").find { |message| message["kind"] == "alert" }.fetch("message") if css_select("#shelfarr-entry").present?
+
     css_select("[data-entry-flash=alert][role=alert]").sole.text.squish
+  end
+
+  def entry_data
+    JSON.parse(css_select("script#shelfarr-entry-data").sole.content)
   end
 
   def otp_user
@@ -158,6 +170,17 @@ class WarmEntryTest < ActionDispatch::IntegrationTest
     assert_select "input[name=password]"
   end
 
+  test "an older bundle without the entry script keeps the sign-in form usable" do
+    available = WarmEntry.method(:asset_built?)
+    WarmEntry.stub(:asset_built?, ->(path) { path != WarmEntry::ENTRY_SCRIPT && available.call(path) }) do
+      with_warm_entry { get new_session_path }
+    end
+
+    assert_response :success
+    assert_classic_page
+    assert_select "input[name=password]"
+  end
+
   test "a frame request with the preview off keeps the frame layout it had" do
     without_web_preview { get new_session_path, headers: { "Turbo-Frame" => "modal" } }
 
@@ -181,6 +204,7 @@ class WarmEntryTest < ActionDispatch::IntegrationTest
     assert_not Session.exists?(expired.id)
     assert_empty cookies[:session_id].to_s
     assert_select "[data-entry-account]", false
+    assert_nil entry_data.fetch("account_name")
   ensure
     SettingsService.set(:session_max_age_days, 30)
   end
@@ -190,7 +214,7 @@ class WarmEntryTest < ActionDispatch::IntegrationTest
 
     with_warm_entry { get consumer_connect_path }
 
-    assert_select "[data-entry-account]", "Signed in as #{@member.name}"
+    assert_equal @member.name, entry_data.fetch("account_name")
   end
 
   test "password sign-in posts to the same session endpoint with a CSRF token and returns to the page that asked" do
@@ -203,14 +227,15 @@ class WarmEntryTest < ActionDispatch::IntegrationTest
         assert_response :success
         assert_warm_page
         assert_select "title", "Sign in · Shelfarr"
-        assert_select "h1", "Sign in"
         assert_select "[data-controller=consumer-offline-signed-out]"
-        form = css_select("form.auth-form[method=post]").sole
-        assert_equal session_url, form["action"]
-        token = form.at_css("input[name=authenticity_token]")["value"]
-        assert form.at_css("input[name=username][autocomplete=username][required]")
-        assert form.at_css("input[name=password][type=password][autocomplete=current-password][maxlength='72'][required]")
-        assert_select "form[action^='/auth/oidc']", false
+        data = entry_data
+        assert_equal "sign_in", data.fetch("page")
+        assert_equal session_path, data.dig("form", "action")
+        token = data.dig("form", "token")
+        assert token.present?
+        assert data.fetch("password_required")
+        assert_nil data.fetch("sso")
+        assert_select "form", false
 
         post session_path, params: { username: @member.username, password: PASSWORD }
         assert_response :unprocessable_entity
@@ -220,7 +245,7 @@ class WarmEntryTest < ActionDispatch::IntegrationTest
         assert_redirected_to consumer_connect_url(user_code: "ABCD-EFGH")
         follow_redirect!
         assert_warm_page
-        assert_select "input[name=user_code][value='ABCD-EFGH']"
+        assert_equal "ABCD-EFGH", entry_data.dig("connection", "code")
       end
     end
   end
@@ -255,9 +280,9 @@ class WarmEntryTest < ActionDispatch::IntegrationTest
       follow_redirect!
 
       assert_warm_page
-      assert_select "h1", "Two-step verification"
-      assert_select "form[action='#{submit_otp_session_path}'][method=post] input[name=otp_code][autocomplete=one-time-code][maxlength='8']"
-      assert_select "a[href='#{new_session_path}']", "Cancel and sign in again"
+      assert_equal "verify", entry_data.fetch("page")
+      assert_equal submit_otp_session_path, entry_data.dig("form", "action")
+      assert_equal new_session_path, entry_data.fetch("back")
 
       post submit_otp_session_path, params: { otp_code: "000000" }
       assert_redirected_to verify_otp_session_path
@@ -283,9 +308,24 @@ class WarmEntryTest < ActionDispatch::IntegrationTest
     with_warm_entry { get new_session_path }
 
     assert_warm_page
-    assert_select "form.entry-sso-form[action=?][method=post] button", "/auth/oidc?oidc_sign_in=1", /Sign in with Pocket ID/
-    assert_select "form.auth-form input[name=password]"
+    assert_equal "/auth/oidc?oidc_sign_in=1", entry_data.dig("sso", "action")
+    assert_equal "Pocket ID", entry_data.fetch("provider")
+    assert entry_data.fetch("password_required")
     assert_equal "same-origin", response.headers["Referrer-Policy"]
+  end
+
+  test "mounted entry forms post to the mounted server and escape the supplied username" do
+    enable_oidc
+    username = "reader </script>"
+    with_warm_entry do
+      get new_session_path, params: { username: username }, env: { "SCRIPT_NAME" => "/shelf" }
+    end
+
+    assert_response :success
+    assert_equal "/shelf/session", entry_data.dig("form", "action")
+    assert_equal "/shelf/auth/oidc?oidc_sign_in=1", entry_data.dig("sso", "action")
+    assert_equal username, entry_data.fetch("username")
+    assert_not_includes response.body, username
   end
 
   test "single sign-on auto-redirect hands off, and its local fallback and failures land on the warm form" do
@@ -294,19 +334,18 @@ class WarmEntryTest < ActionDispatch::IntegrationTest
     with_warm_entry do
       get new_session_path
       assert_warm_page
-      assert_select "h1", "Redirecting to Pocket ID"
-      assert_select "[data-controller=oidc-redirect] form[action='/auth/oidc?oidc_sign_in=1'][method=post][data-oidc-redirect-target=form]"
-      assert_select "a[href=?]", new_session_path(local: 1), text: "use local sign-in instead"
-      assert_select "input[name=username]", false
+      assert_equal "sso_sign_in", entry_data.fetch("page")
+      assert_equal "/auth/oidc?oidc_sign_in=1", entry_data.dig("form", "action")
+      assert_equal new_session_path(local: 1), entry_data.fetch("back")
 
       get "/auth/failure", params: { message: "invalid_credentials" }
       assert_redirected_to new_session_path(local: 1)
       follow_redirect!
       assert_warm_page
-      assert_select "h1", "Sign in"
+      assert_equal "sign_in", entry_data.fetch("page")
       assert_equal "SSO authentication failed: invalid_credentials", flash_alert
-      assert_select "[data-entry-local-fallback]", /normally signs you in with Pocket ID/
-      assert_select "input[name=password]"
+      assert entry_data.fetch("local_fallback")
+      assert entry_data.fetch("password_required")
     end
   end
 
@@ -317,10 +356,9 @@ class WarmEntryTest < ActionDispatch::IntegrationTest
     with_warm_entry do
       get new_session_path
       assert_warm_page
-      assert_select "[data-entry-auth-off]"
-      assert_select "form.auth-form input[name=username]"
-      assert_select "input[name=password]", false
-      assert_select "form[action^='/auth/oidc']", false
+      assert_equal "sign_in", entry_data.fetch("page")
+      assert_not entry_data.fetch("password_required")
+      assert_nil entry_data.fetch("sso")
 
       @member.update!(locked_until: 10.minutes.from_now)
       post session_path, params: { username: @member.username }
@@ -337,17 +375,18 @@ class WarmEntryTest < ActionDispatch::IntegrationTest
       assert_redirected_to sign_up_path
       follow_redirect!
       assert_warm_page
-      assert_select "h1", "Create your account"
-      assert_select "form[action='#{sign_up_path}'][method=post]" do
-        %w[name username password password_confirmation].each { |field| assert_select "input[name='user[#{field}]']" }
-        assert_select "select", false
-      end
+      assert_equal "sign_up", entry_data.fetch("page")
+      assert_equal sign_up_path, entry_data.dig("form", "action")
 
       post sign_up_path, params: { user: { name: "First", username: "first", password: "short", password_confirmation: "short" } }
       assert_response :unprocessable_entity
       assert_warm_page
-      assert_select "[data-entry-errors][role=alert] li", minimum: 1
-      assert_select "input[name='user[password]'][aria-invalid=true]"
+      entry = entry_data
+      assert_equal "First", entry.fetch("name")
+      assert_equal "first", entry.fetch("username")
+      assert entry.fetch("errors").present?
+      assert_includes entry.fetch("invalid"), "password"
+      assert_not entry.key?("password")
       assert_equal 0, User.count
 
       post sign_up_path, params: { user: { name: "First", username: "first", password: PASSWORD, password_confirmation: PASSWORD } }
@@ -357,11 +396,13 @@ class WarmEntryTest < ActionDispatch::IntegrationTest
     end
   end
 
-  test "an administrator adding people keeps the people form, which the server settings work replaces" do
+  test "an administrator adding people opens the TypeScript people form when enabled" do
     sign_in_as(@admin)
 
     with_warm_entry { get sign_up_path }
+    assert_redirected_to web_preview_server_new_person_path
 
+    without_web_preview { get sign_up_path }
     assert_response :success
     assert_classic_page
     assert_select "select[name='user[role]']"
@@ -386,28 +427,25 @@ class WarmEntryTest < ActionDispatch::IntegrationTest
       with_forgery_protection do
         get consumer_connect_path
         assert_warm_page
-        assert_select "form[action='#{consumer_connect_path}'][method=get] input[name=user_code][maxlength='32']"
-        assert_select "[data-consumer-approval=unknown-code]", false
+        assert_equal consumer_connect_path, entry_data.dig("form", "action")
+        assert_equal({ "state" => "enter", "code" => "", "unknown" => false }, entry_data.fetch("connection"))
         assert_equal "private, no-store", response.headers["Cache-Control"]
 
         get consumer_connect_path(user_code: "ZZZZ-ZZZZ")
-        assert_select "[data-consumer-approval=unknown-code][role=alert]"
+        assert_equal({ "state" => "enter", "code" => "ZZZZ-ZZZZ", "unknown" => true }, entry_data.fetch("connection"))
 
         get consumer_connect_path(user_code: code)
         assert_warm_page
-        assert_select "h1", "Connect your Shelfarr app"
-        assert_select ".user-code", code.upcase
-        assert_select "[data-consumer-approval=requesting]"
-        form = css_select("form[action='#{consumer_connect_path}'][method=post]").sole
-        assert_equal code, form.at_css("input[name=user_code]")["value"]
-        assert_equal %w[allow deny], form.css("button[name=decision]").map { |button| button["value"] }
-        token = form.at_css("input[name=authenticity_token]")["value"]
+        assert_equal({ "state" => "decide", "code" => code, "client" => "Fixture phone", "requesting" => true, "upgrade" => false }, entry_data.fetch("connection"))
+        token = entry_data.dig("form", "token")
+        assert token.present?
 
         post consumer_connect_path, params: { authenticity_token: token, user_code: code, decision: "allow" }
         assert_response :success
         assert_warm_page
-        assert_select "h1", "App connected"
-        assert_select "a[href='#{profile_path}']", "manage connected apps in Account"
+        assert_equal "connected", entry_data.fetch("page")
+        assert_equal "App connected", entry_data.fetch("heading")
+        assert_equal profile_path, entry_data.fetch("account")
         assert grant.reload.approved_at
         assert_equal @member, grant.user
       end
@@ -421,7 +459,7 @@ class WarmEntryTest < ActionDispatch::IntegrationTest
       _, code = pending_grant
       post consumer_connect_path, params: { user_code: code, decision: "deny" }
       assert_response :success
-      assert_select "h1", "Connection denied"
+      assert_equal "Connection denied", entry_data.fetch("heading")
 
       post consumer_connect_path, params: { user_code: code, decision: "allow" }
       assert_response :unprocessable_entity
@@ -432,8 +470,11 @@ class WarmEntryTest < ActionDispatch::IntegrationTest
       grant, _, foreign = ConsumerDeviceGrant.issue!(client_name: "Admin phone",
         scope: (ConsumerDeviceGrant::SCOPES + ConsumerDeviceGrant::REQUEST_SCOPES).join(" "), replaces: token)
       get consumer_connect_path(user_code: foreign)
-      assert_select "[data-consumer-approval=wrong-account]"
-      assert_select "form[action='#{session_path}'] input[name=_method][value=delete]"
+      other = entry_data.fetch("connection")
+      assert_equal %w[sign_out state], other.keys.sort
+      assert_equal "other_account", other.fetch("state")
+      assert_equal session_path, other.dig("sign_out", "action")
+      assert_not_includes response.body, "Admin phone"
 
       post consumer_connect_path, params: { user_code: foreign, decision: "allow" }
       assert_response :forbidden
@@ -516,8 +557,10 @@ class WarmEntrySubpathTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_select "body.entry-app"
     assert_select "link[rel=stylesheet][href^='#{BASE}/assets/web/preview-']"
-    assert_select "form.auth-form[action='http://www.example.com#{BASE}/session']"
+    assert_select "script[src^='#{BASE}/assets/web/entry-'][type=module]"
     assert_select "[data-consumer-offline-signed-out-base-value='#{BASE}']"
-    assert_select "a.wordmark[href='#{BASE}/']"
+    data = JSON.parse(css_select("script#shelfarr-entry-data").sole.content)
+    assert_equal "#{BASE}/session", data.dig("form", "action")
+    assert_equal "#{BASE}/", data.fetch("home")
   end
 end

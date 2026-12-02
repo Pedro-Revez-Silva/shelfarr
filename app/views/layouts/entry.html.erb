@@ -16,6 +16,9 @@
     <%= yield :head %>
   </head>
   <body class="web-preview entry-app" data-turbo="false">
+    <% if content_for?(:typescript_entry) %>
+      <%= yield %>
+    <% else %>
     <a class="skip-link" href="#main">Skip to content</a>
     <div class="auth-shell">
       <header class="auth-header">
@@ -30,5 +33,6 @@
         <%= yield %>
       </main>
     </div>
+    <% end %>
   </body>
 </html>

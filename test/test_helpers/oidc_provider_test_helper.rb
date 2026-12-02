@@ -83,6 +83,9 @@ module OidcProviderTestHelper
   def provider_request_from(handoff)
     get handoff
     assert_response :success
+    entry = css_select("script#shelfarr-entry-data").first
+    return JSON.parse(entry.content).fetch("form").fetch("action") if entry
+
     css_select("form[method=post]").map { |form| form["action"] }.find { |path| path.include?("/auth/oidc") }
   end
 end

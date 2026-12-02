@@ -1,0 +1,14 @@
+<% content_for :title, "#{title} · Shelfarr" %>
+<% content_for :typescript_entry, "true" %>
+<% response.headers["Cache-Control"] = "private, no-store" %>
+<% content_for :head do %>
+  <%= javascript_include_tag WarmEntry::ENTRY_SCRIPT.delete_suffix(".js"), type: "module" %>
+<% end %>
+<% if entry[:page] == "sign_in" %>
+  <div hidden data-controller="consumer-offline-signed-out" data-consumer-offline-signed-out-base-value="<%= request.script_name %>"></div>
+<% end %>
+<div id="shelfarr-entry"></div>
+<% data = entry.merge(version: 1, messages: entry_messages, home: root_path,
+    account_name: (Current.user.name if authenticated?), beta_label: (release_channel.label if release_channel.beta?)) %>
+<script type="application/json" id="shelfarr-entry-data"><%= raw json_escape(data.to_json) %></script>
+<noscript><p class="notice">Enable JavaScript to continue.</p></noscript>

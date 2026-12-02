@@ -1,11 +1,13 @@
 class RegistrationsController < ApplicationController
   include WarmEntry
 
-  allow_unauthenticated_access only: [:new, :create]
+  allow_unauthenticated_access only: [ :new, :create ]
 
-  before_action :require_admin_for_new_users, only: [:new, :create]
+  before_action :require_admin_for_new_users, only: [ :new, :create ]
 
   def new
+    return if Current.user&.admin? && open_web_app { web_preview_server_new_person_path }
+
     @user = User.new
   end
 

@@ -9,6 +9,14 @@ requests, uploads, profile and administrator settings open the corresponding Typ
 The Server sections group settings by task, with one save per settings card. On narrow screens
 all section links remain visible without a sideways swipe.
 
+The sign-in, first-run registration, two-step verification, single sign-on handoff and app consent pages
+mount the TypeScript entry bundle. Rails sends an escaped, private startup document with the
+page variant, status messages, and same-origin action paths and CSRF tokens. The browser
+submits ordinary POST forms to the existing session, registration, single sign-on and app
+consent endpoints.
+These routes previously rendered the forms in ERB. Their action and field names, redirects and
+validation stay the same. The older form remains available when the rollout or bundle is absent.
+
 The rollout preserves the native APIs, established reader and offline worker URLs, and the
 installed web app's start address. The TypeScript reader has its own saved EPUBs. Existing
 browser downloads and offline formats it cannot save still use the established reader. Accounts
@@ -251,3 +259,6 @@ old Downloads screen. Keep `/read` and the installed app's start address until t
 the offline worker and the progress outbox can move together. The library's destructive file
 management and unsupported legacy filters also still have their existing routes. End-to-end
 acceptance on Safari and physical devices remains separate from the Chromium checks.
+
+The public Android installation page still uses a Rails view. Move it and the remaining browser
+fallbacks before making TypeScript the default for every account.

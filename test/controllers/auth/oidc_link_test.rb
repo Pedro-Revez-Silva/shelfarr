@@ -113,8 +113,12 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
     get handoff
     assert_response :success
     assert_select "body.entry-app"
-    assert_select "h1", "Opening Pocket ID"
-    assert_select "form[method=post][action=?][data-oidc-redirect-target=form]", "/auth/oidc/link?oidc_link=#{token_of(handoff)}"
+    assert_select "title", "Link Pocket ID · Shelfarr"
+    assert_select "body > #shelfarr-entry"
+    entry = JSON.parse(css_select("script#shelfarr-entry-data").sole.content)
+    assert_equal "sso_link", entry.fetch("page")
+    assert_equal "Pocket ID", entry.fetch("provider")
+    assert_equal "/auth/oidc/link?oidc_link=#{token_of(handoff)}", entry.dig("form", "action")
     assert_equal "private, no-store", response.headers["Cache-Control"]
     assert_equal "strict-origin", response.headers["Referrer-Policy"]
 
@@ -376,7 +380,7 @@ class Auth::OidcLinkTest < ActionDispatch::IntegrationTest
 
     delete session_path
     get new_session_path
-    fresh_form = css_select("form[method=post]").map { |form| form["action"] }.find { |path| path.start_with?("/auth/oidc") }
+    fresh_form = JSON.parse(css_select("script#shelfarr-entry-data").sole.content).dig("sso", "action")
     assert_equal SIGN_IN, fresh_form
     fresh = leave_for_provider(fresh_form)
     change_cookie_session { |data| assert_equal OidcLinkFlow::LEGACY_REFUSAL, data["pending_oidc_link_user_id"], "a rolled-back release must not find the pre-release account here" }

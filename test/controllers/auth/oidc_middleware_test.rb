@@ -56,7 +56,7 @@ class Auth::OidcMiddlewareTest < ActionDispatch::IntegrationTest
     get handoff
     assert_response :success
     assert_equal "strict-origin", response.headers["Referrer-Policy"]
-    action = css_select("form[method=post]").sole["action"]
+    action = JSON.parse(css_select("script#shelfarr-entry-data").sole.content).dig("form", "action")
     assert_match %r{\A/books/auth/oidc/link\?oidc_link=[A-Za-z0-9_-]{43}\z}, action
     post action
     assert_response :redirect

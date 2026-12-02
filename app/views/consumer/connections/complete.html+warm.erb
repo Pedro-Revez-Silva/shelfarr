@@ -1,5 +1,5 @@
 <% if @allowed && @grant.upgrade? %>
-  <% heading, message = "Requesting allowed", "Return to the Shelfarr app. It can now find and request books for you; your downloads and saved places are unchanged." %>
+  <% heading, message = "Requesting allowed", "Return to the Shelfarr app. It can now find and request books for you." %>
 <% elsif @allowed %>
   <% heading, message = "App connected", (@grant.requesting? ? "Return to the Shelfarr app to open your library and request books." : "Return to the Shelfarr app to open your library.") %>
 <% elsif @grant.upgrade? %>
@@ -7,9 +7,6 @@
 <% else %>
   <% heading, message = "Connection denied", "The app was not granted access to your account." %>
 <% end %>
-<% content_for :title, "#{heading} · Shelfarr" %>
-<section class="auth-card" aria-labelledby="connect-result-heading" data-consumer-approval-result="<%= @allowed ? "allowed" : "denied" %>">
-  <h1 id="connect-result-heading"><%= heading %></h1>
-  <p class="lede"><%= message %></p>
-  <p class="muted">You can close this page, or <%= link_to "manage connected apps in Account", profile_path, class: "entry-link" %>.</p>
-</section>
+<%= render "web_preview/entry/page", title: heading, entry: {
+  page: "connected", heading: heading, detail: message, account: profile_path
+} %>

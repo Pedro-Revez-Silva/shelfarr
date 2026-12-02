@@ -5,6 +5,7 @@ module WarmEntry
 
   STYLESHEET = "web/preview.css"
   SCRIPT = "web/preview.js"
+  ENTRY_SCRIPT = "web/entry.js"
 
   included do
     layout :entry_layout
@@ -33,7 +34,8 @@ module WarmEntry
   def warm_entry?
     return @warm_entry if defined?(@warm_entry)
 
-    @warm_entry = WebPreview::Access.current.configured? && warm_entry_page? && WarmEntry.stylesheet_built?
+    @warm_entry = WebPreview::Access.current.configured? && warm_entry_page? &&
+      WarmEntry.stylesheet_built? && WarmEntry.asset_built?(ENTRY_SCRIPT)
   end
 
   def warm_entry_page?

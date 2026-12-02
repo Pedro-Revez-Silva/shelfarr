@@ -3,13 +3,14 @@
 module WebPreviewTestHelper
   WEB_ROOT = Rails.root.join("apps/web")
   BUILD = Rails.root.join("app/assets/builds/web/preview.js")
+  ENTRY = Rails.root.join("app/assets/builds/web/entry.js")
 
   def self.ensure_built
-    return if BUILD.exist?
+    return if BUILD.exist? && ENTRY.exist?
 
     system("bun", "install", "--frozen-lockfile", chdir: WEB_ROOT.to_s) &&
       system("bun", "run", "build", chdir: WEB_ROOT.to_s) &&
-      BUILD.exist? or abort("Build the web preview first: cd apps/web && bun install --frozen-lockfile && bun run build")
+      BUILD.exist? && ENTRY.exist? or abort("Build the web preview first: cd apps/web && bun install --frozen-lockfile && bun run build")
   end
 
   ensure_built
