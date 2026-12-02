@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import type { ReaderPublication, StoredProgress } from "../src/contract";
 import { ConsumerProgressSync, downloads } from "../src/read/classic";
 import { ReadApp } from "../src/read/ReadApp";
+import { recordDenial } from "../src/read/continuity";
 import { keepClassicPresence } from "../src/read/presence";
 import { remoteDecision } from "../src/read/ReadReader";
 import { ACCOUNT, BASE, COOKIE, DEPLOYMENT, TRACK, accountAnswer, audiobook, installClassicEnvironment, json, readBoot, routedFetch, setCookie, type Environment, type Route } from "./read-helpers";
@@ -478,5 +479,79 @@ describe("shared denial of a signed-out session marker", () => {
     const links = { base: BASE, account: readBoot.account, publications: readBoot.publications, downloads: readBoot.downloads, continuity_cookie: COOKIE };
     expect(await keepClassicPresence({ links, account: ACCOUNT })).toEqual({ confirmed: false, flushed: [] });
     expect(await downloads.activeAccount(BASE)).toBeNull();
+  });
+});
+
+describe("open pages and a sign-out seen by another tab", () => {
+  const deniedKey = `shelfarr.read.denied|${DEPLOYMENT}`;
+  const continuity = { cookie: COOKIE, deployment: DEPLOYMENT };
+
+  test("an open reader reloads exactly once when another tab records a sign-out for its marker", async () => {
+    const reload = spyOn(window.location, "reload").mockImplementation(() => undefined);
+    globalThis.fetch = routedFetch([account, publications]);
+    open(`${BASE}/read/8`);
+    await screen.findByRole("heading", { name: "A Listening Life" });
+    globalThis.fetch = routedFetch([]);
+    recordDenial(continuity, "marker-1");
+    window.dispatchEvent(new StorageEvent("storage", { key: deniedKey }));
+    expect(reload).toHaveBeenCalledTimes(1);
+    window.dispatchEvent(new StorageEvent("storage", { key: deniedKey }));
+    window.dispatchEvent(new Event("focus"));
+    expect(reload).toHaveBeenCalledTimes(1);
+    reload.mockRestore();
+  });
+
+  test("without a storage event the open reader still reloads on its next focus", async () => {
+    const reload = spyOn(window.location, "reload").mockImplementation(() => undefined);
+    globalThis.fetch = routedFetch([account, publications]);
+    open(`${BASE}/read/8`);
+    await screen.findByRole("heading", { name: "A Listening Life" });
+    globalThis.fetch = routedFetch([]);
+    recordDenial(continuity, "marker-1");
+    expect(reload).not.toHaveBeenCalled();
+    window.dispatchEvent(new Event("focus"));
+    expect(reload).toHaveBeenCalledTimes(1);
+    reload.mockRestore();
+  });
+
+  test("a sign-out recorded for another marker leaves the open reader alone", async () => {
+    const reload = spyOn(window.location, "reload").mockImplementation(() => undefined);
+    setCookie(COOKIE, "marker-2");
+    globalThis.fetch = routedFetch([(request) => (new URL(request.url).pathname === readBoot.account ? json(accountAnswer({ continuity: "marker-2" })) : null), publications]);
+    open(`${BASE}/read/8`);
+    await screen.findByRole("heading", { name: "A Listening Life" });
+    globalThis.fetch = routedFetch([]);
+    recordDenial(continuity, "marker-1");
+    window.dispatchEvent(new StorageEvent("storage", { key: deniedKey }));
+    window.dispatchEvent(new Event("focus"));
+    expect(reload).not.toHaveBeenCalled();
+    expect(screen.getByRole("heading", { name: "A Listening Life" })).toBeTruthy();
+    reload.mockRestore();
+  });
+
+  test("two open readers: one tab's refused check is recorded and each tab reloads exactly once, including the one that could not reach the server", async () => {
+    const reload = spyOn(window.location, "reload").mockImplementation(() => undefined);
+    globalThis.fetch = routedFetch([account, publications]);
+    const first = open(`${BASE}/read/8`);
+    await waitFor(() => expect(first.container.textContent).toContain("A Listening Life"));
+    const second = render(<ReadApp boot={readBoot} />);
+    await waitFor(() => expect(second.container.textContent).toContain("A Listening Life"));
+    let checks = 0;
+    globalThis.fetch = routedFetch([
+      (request) => {
+        if (new URL(request.url).pathname !== readBoot.account) return null;
+        checks += 1;
+        return checks === 1 ? json({ error: "signed_out" }, 401) : null;
+      },
+    ]);
+    window.dispatchEvent(new Event("focus"));
+    await waitFor(() => expect(second.container.textContent + first.container.textContent).toContain("Your session ended"));
+    window.dispatchEvent(new StorageEvent("storage", { key: deniedKey }));
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(2));
+    window.dispatchEvent(new StorageEvent("storage", { key: deniedKey }));
+    window.dispatchEvent(new Event("focus"));
+    await Bun.sleep(20);
+    expect(reload).toHaveBeenCalledTimes(2);
+    reload.mockRestore();
   });
 });

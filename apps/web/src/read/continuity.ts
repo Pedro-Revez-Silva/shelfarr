@@ -121,14 +121,22 @@ export function markerAllows(continuity: Continuity, account: string, now: numbe
 
 type CookieChange = Event & { changed?: { name: string }[]; deleted?: { name: string }[] };
 
-export function watchMarker(continuity: Continuity, changed: () => void): () => void {
+function currentDenied(continuity: Continuity, marker: string | null, since: number): boolean {
+  if (marker === null) return readDenials(continuity).some((denial) => denial.marker === "" && denial.at >= since);
+  return readDenials(continuity).some((denial) => denial.marker === marker) || initialDenied(continuity);
+}
+
+export function watchMarker(continuity: Continuity, changed: () => void, now: number = Date.now()): () => void {
   if (!continuity.cookie) return () => undefined;
   const name = continuity.cookie;
-  let last = currentMarker(continuity);
+  const deniedKey = `${DENIED}|${continuity.deployment}`;
+  const last = currentMarker(continuity);
+  let fired = false;
   const check = () => {
-    const now = currentMarker(continuity);
-    if (now === last) return;
-    last = now;
+    if (fired) return;
+    const marker = currentMarker(continuity);
+    if (marker === last && !currentDenied(continuity, marker, now)) return;
+    fired = true;
     changed();
   };
   const store = (globalThis as { cookieStore?: EventTarget }).cookieStore;
@@ -136,16 +144,22 @@ export function watchMarker(continuity: Continuity, changed: () => void): () => 
     const change = event as CookieChange;
     if ([...(change.changed ?? []), ...(change.deleted ?? [])].some((cookie) => cookie.name === name || cookie.name === `${name}${SEED_SUFFIX}`)) check();
   };
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === null || event.key === deniedKey) check();
+  };
   const onVisible = () => {
     if (document.visibilityState === "visible") check();
   };
   store?.addEventListener("change", onCookie);
+  window.addEventListener("storage", onStorage);
   window.addEventListener("focus", check);
   window.addEventListener("pageshow", check);
   document.addEventListener("visibilitychange", onVisible);
   const timer = setInterval(check, RECHECK_MS);
+  check();
   return () => {
     store?.removeEventListener("change", onCookie);
+    window.removeEventListener("storage", onStorage);
     window.removeEventListener("focus", check);
     window.removeEventListener("pageshow", check);
     document.removeEventListener("visibilitychange", onVisible);
