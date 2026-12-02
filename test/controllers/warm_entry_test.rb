@@ -44,14 +44,14 @@ class WarmEntryTest < ActionDispatch::IntegrationTest
     SettingsService.set(:oidc_provider_name, "Pocket ID")
   end
 
-  def assert_warm_page
+  def assert_warm_page(cache_control: "private, no-store")
     assert_select "body.web-preview.entry-app[data-turbo=false]"
     assert_select "link[rel=stylesheet][href*='web/preview']"
     assert_select "nav[aria-label=Main]", false
     if css_select("#shelfarr-entry").present?
       assert_select "body > #shelfarr-entry"
       assert_select "script[src*='web/entry'][type=module]"
-      assert_equal "private, no-store", response.headers["Cache-Control"]
+      assert_equal cache_control, response.headers["Cache-Control"]
     else
       assert_select "main#main .auth-card"
     end
@@ -487,6 +487,11 @@ class WarmEntryTest < ActionDispatch::IntegrationTest
     end
   end
 
+  def android_availability
+    assert_equal "android", entry_data.fetch("page")
+    entry_data.fetch("availability")
+  end
+
   test "the Android page is public and warm, and only administrators see why a build is missing" do
     https!
     android_store.write_status("checked_at" => "2026-11-08T10:00:00Z", "channels" => { "release" => { "error" => "catalog_network" } })
@@ -494,26 +499,49 @@ class WarmEntryTest < ActionDispatch::IntegrationTest
     with_warm_entry do
       get android_app_path
       assert_response :ok
-      assert_warm_page
+      assert_warm_page(cache_control: "no-store")
       assert_select "title", "Shelfarr for Android · Shelfarr"
-      assert_select "[role=status]", /isn't ready on this server yet/
-      assert_select "[data-android-admin-note]", false
-      assert_equal "no-store", response.headers["Cache-Control"]
+      assert_equal({ "state" => "pending", "diagnostics" => nil }, android_availability)
+      assert_equal "release", entry_data.fetch("channel")
+      assert_nil entry_data.fetch("account_name")
+      assert_not_includes response.body, "catalog_network"
+      assert_select "noscript a", false
 
       sign_in_as(@member)
       get android_app_path
-      assert_select "[data-android-admin-note]", false
+      assert_equal({ "state" => "pending", "diagnostics" => nil }, android_availability)
+      assert_equal @member.name, entry_data.fetch("account_name")
       assert_not_includes response.body, "catalog_network"
       sign_out
 
       sign_in_as(@admin)
       get android_app_path
-      assert_select "[data-android-admin-note]", /catalog_network/
+      assert_equal({ "state" => "pending", "diagnostics" => { "last_problem" => "catalog_network" } }, android_availability)
 
       get android_app_path, params: { channel: "development" }
       assert_response :not_found
-      assert_warm_page
-      assert_select "[role=status]", /doesn't offer the development Android build/
+      assert_warm_page(cache_control: "no-store")
+      assert_select "title", "Shelfarr for Android (development) · Shelfarr"
+      assert_equal "development", entry_data.fetch("channel")
+      assert_equal({ "state" => "unavailable", "regular" => android_app_path, "diagnostics" => { "kind" => "channels" } }, android_availability)
+      assert_select "noscript a[href=?]", android_app_path, text: "Get the regular Android app"
+    end
+  end
+
+  test "the Android page names a configuration problem only to administrators" do
+    with_warm_entry do
+      with_env("ANDROID_UPDATE_CHANNELS" => "beta") { get android_app_path }
+      assert_response :not_found
+      assert_warm_page(cache_control: "no-store")
+      assert_equal({ "state" => "unavailable", "regular" => nil, "diagnostics" => nil }, android_availability)
+      assert_not_includes response.body, "ANDROID_UPDATE_CHANNELS"
+      assert_select "noscript a", false
+
+      sign_in_as(@admin)
+      with_env("ANDROID_UPDATE_CHANNELS" => "beta") { get android_app_path }
+      diagnostics = android_availability.fetch("diagnostics")
+      assert_equal "misconfigured", diagnostics.fetch("kind")
+      assert_match(/\AANDROID_UPDATE_CHANNELS may only list/, diagnostics.fetch("error"))
     end
   end
 
@@ -524,10 +552,46 @@ class WarmEntryTest < ActionDispatch::IntegrationTest
 
     with_warm_entry { get android_app_path, env: { "SCRIPT_NAME" => "/shelfarr" } }
 
-    assert_warm_page
-    assert_select "#android-download[href=?]", "/shelfarr/apps/android/release/#{release.file_name}", text: "Download Shelfarr 2026.11.34"
-    assert_select "#android-open[href=?]", "shelfarr://connect?server=https%3A%2F%2Fbooks.example.org%3A8443%2Fshelfarr", text: "Open Shelfarr"
-    assert_select "a.wordmark[href='/shelfarr/']"
+    assert_response :ok
+    assert_warm_page(cache_control: "no-store")
+    assert_equal({
+      "state" => "ready", "version" => "2026.11.34", "size" => ActiveSupport::NumberHelper.number_to_human_size(release.size_bytes),
+      "min_sdk" => 26, "notes" => "Notes for 34",
+      "download" => "/shelfarr/apps/android/release/#{release.file_name}",
+      "connect" => {
+        "server" => "https://books.example.org:8443/shelfarr",
+        "url" => "shelfarr://connect?server=https%3A%2F%2Fbooks.example.org%3A8443%2Fshelfarr"
+      }
+    }, android_availability)
+    assert_equal "/shelfarr/", entry_data.fetch("home")
+    assert_select "noscript a[href=?]", "/shelfarr/apps/android/release/#{release.file_name}", text: "Download Shelfarr 2026.11.34"
+    assert_select "noscript a[href=?]", "shelfarr://connect?server=https%3A%2F%2Fbooks.example.org%3A8443%2Fshelfarr", text: "Open Shelfarr"
+  end
+
+  test "without HTTPS the Android page offers the download and no connect link" do
+    release = promote_fixture(fake_apk("warm-http"), version_code: 35)
+
+    with_warm_entry { get android_app_path }
+
+    assert_warm_page(cache_control: "no-store")
+    assert_equal "/apps/android/release/#{release.file_name}", android_availability.fetch("download")
+    assert_nil android_availability.fetch("connect")
+    assert_select "noscript a[href=?]", "/apps/android/release/#{release.file_name}"
+    assert_select "noscript a", count: 1
+  end
+
+  test "HEAD on the warm Android page writes nothing" do
+    promote_fixture(fake_apk("warm-head"))
+    tree = android_tree
+
+    with_warm_entry do
+      assert_no_database_writes do
+        head android_app_path
+        assert_response :ok
+      end
+    end
+    assert_equal tree, android_tree
+    assert_equal "no-store", response.headers["Cache-Control"]
   end
 end
 

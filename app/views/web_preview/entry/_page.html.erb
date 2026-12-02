@@ -1,6 +1,6 @@
 <% content_for :title, "#{title} · Shelfarr" %>
 <% content_for :typescript_entry, "true" %>
-<% response.headers["Cache-Control"] = "private, no-store" %>
+<% response.headers["Cache-Control"] = local_assigns.fetch(:cache_control, "private, no-store") %>
 <% content_for :head do %>
   <%= javascript_include_tag WarmEntry::ENTRY_SCRIPT.delete_suffix(".js"), type: "module" %>
 <% end %>

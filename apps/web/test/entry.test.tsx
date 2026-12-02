@@ -1,5 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { EntryPage, entrySchema } from "../src/entry/EntryPage";
 
 const form = { action: "/shelf/session", token: "test-form-token" };
@@ -94,5 +94,91 @@ describe("TypeScript web entry", () => {
     expect(screen.queryByRole("button", { name: /allow|connect app/i })).toBeNull();
     const signOut = screen.getByRole("button", { name: "Sign out" }) as HTMLButtonElement;
     expect(signOut.form ? new FormData(signOut.form).get("_method") : null).toBe("delete");
+  });
+
+  describe("Android installation page", () => {
+    const ready = {
+      state: "ready", version: "2026.11.33", size: "1.2 MB", min_sdk: 26, notes: "Faster sync\nNew player",
+      download: "/shelf/apps/android/release/33-abc.apk",
+      connect: { server: "https://books.example.org:8443/shelf", url: "shelfarr://connect?server=https%3A%2F%2Fbooks.example.org%3A8443%2Fshelf" },
+    };
+    const android = (availability: object, channel = "release") => ({ version: 1, page: "android", messages: [], channel, availability });
+
+    test("a ready build offers the server's download, then the connect link for the installed app", () => {
+      show(android(ready));
+
+      expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Shelfarr for Android");
+      expect(screen.getByRole("main").className).toBe("auth-main auth-main--wide");
+      const download = screen.getByRole("link", { name: "Download Shelfarr 2026.11.33" });
+      const open = screen.getByRole("link", { name: "Open Shelfarr" });
+      expect([download.id, download.getAttribute("href")]).toEqual(["android-download", ready.download]);
+      expect([open.id, open.getAttribute("href")]).toEqual(["android-open", ready.connect.url]);
+      expect(download.compareDocumentPosition(open) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(screen.getByText(ready.connect.server).tagName).toBe("CODE");
+      expect([...document.querySelectorAll(".entry-facts dd")].map((fact) => fact.textContent)).toEqual(["2026.11.33", "1.2 MB", "Android API level 26 or newer"]);
+      expect(screen.getByText("What's new").closest("details")?.querySelector(".entry-notes")?.textContent).toBe("Faster sync\nNew player");
+      expect(screen.getByRole("heading", { name: "Already using Shelfarr on this phone?" })).toBeTruthy();
+      expect(screen.getByText(/Don't uninstall the app/)).toBeTruthy();
+      expect(screen.queryByText("Development build")).toBeNull();
+      expect(document.querySelector("[data-android-admin-note]")).toBeNull();
+    });
+
+    test("without an HTTPS address the page offers the download and explains why it cannot connect", () => {
+      show(android({ ...ready, min_sdk: null, notes: null, connect: null }));
+
+      expect(screen.getByRole("link", { name: "Download Shelfarr 2026.11.33" })).toBeTruthy();
+      expect(screen.queryByRole("link", { name: "Open Shelfarr" })).toBeNull();
+      expect(screen.getByText(/isn't open over HTTPS/)).toBeTruthy();
+      expect(screen.queryByText(/Android API level/)).toBeNull();
+      expect(screen.queryByText("What's new")).toBeNull();
+    });
+
+    test("a build that is still being fetched shows its diagnosis only in an administrator's payload", () => {
+      show(android({ state: "pending", diagnostics: null }));
+      expect(screen.getByRole("status").textContent).toMatch(/isn't ready on this server yet/);
+      expect(screen.queryByRole("link", { name: /Download/ })).toBeNull();
+      expect(document.querySelector("[data-android-admin-note]")).toBeNull();
+      cleanup();
+
+      show(android({ state: "pending", diagnostics: { last_problem: "catalog_network" } }));
+      expect(document.querySelector("[data-android-admin-note]")?.textContent).toBe("Last attempt: catalog_network. Run bin/rails android_updates:refresh on the server to try now, or android_updates:status for details.");
+      cleanup();
+
+      show(android({ state: "pending", diagnostics: { last_problem: null } }));
+      expect(document.querySelector("[data-android-admin-note]")?.textContent).toBe("Run bin/rails android_updates:refresh on the server to try now, or android_updates:status for details.");
+    });
+
+    test("a development channel the server does not offer links to the regular build", () => {
+      show(android({ state: "unavailable", regular: "/shelf/apps/android", diagnostics: null }, "development"));
+
+      expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Shelfarr for AndroidDevelopment build");
+      expect(screen.getByText(/separate app next to the regular one/)).toBeTruthy();
+      expect(screen.getByRole("status").textContent).toBe("This server doesn't offer the development Android build.");
+      expect(screen.getByRole("link", { name: "Get the regular Android app" }).getAttribute("href")).toBe("/shelf/apps/android");
+      expect(document.querySelector("[data-android-admin-note]")).toBeNull();
+    });
+
+    test("administrators see which setting decides the offered builds", () => {
+      show(android({ state: "unavailable", regular: null, diagnostics: { kind: "misconfigured", error: "ANDROID_UPDATE_CHANNELS may only list release and development" } }));
+      expect(document.querySelector("[data-android-admin-note]")?.textContent).toBe("ANDROID_UPDATE_CHANNELS may only list release and development.");
+      expect(screen.queryByRole("link", { name: "Get the regular Android app" })).toBeNull();
+      cleanup();
+
+      show(android({ state: "unavailable", regular: null, diagnostics: { kind: "channels" } }));
+      expect(document.querySelector("[data-android-admin-note]")?.textContent).toBe("Administrators choose the offered builds with ANDROID_UPDATE_CHANNELS.");
+    });
+
+    test("the payload can only link to this server's files and the Shelfarr connect address", () => {
+      const accepts = (availability: object) => entrySchema.safeParse({ ...frame, ...android(availability) }).success;
+      expect(accepts(ready)).toBe(true);
+      for (const download of ["https://other.example/app.apk", "//other.example/app.apk", "javascript:alert(1)"]) {
+        expect(accepts({ ...ready, download })).toBe(false);
+      }
+      for (const url of ["javascript:alert(1)", "https://other.example/", "shelfarr://connect?server=http%3A%2F%2Fbooks.example.org", "shelfarr://connect?server=https%3A%2F%2Fa&token=x", "intent://connect#Intent;end"]) {
+        expect(accepts({ ...ready, connect: { ...ready.connect, url } })).toBe(false);
+      }
+      expect(accepts({ state: "unavailable", regular: "https://other.example/", diagnostics: null })).toBe(false);
+      expect(entrySchema.safeParse({ ...frame, ...android(ready, "nightly") }).success).toBe(false);
+    });
   });
 });

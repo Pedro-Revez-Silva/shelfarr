@@ -35,8 +35,33 @@ const connect = formPage.extend({
   ]),
 });
 const connected = common.extend({ page: z.literal("connected"), heading: z.string(), detail: z.string(), account: path });
+const connectLink = z.string().regex(/^shelfarr:\/\/connect\?server=https%3A%2F%2F[A-Za-z0-9%._~-]+$/u);
+const android = common.extend({
+  page: z.literal("android"),
+  channel: z.enum(["release", "development"]),
+  availability: z.discriminatedUnion("state", [
+    z.object({
+      state: z.literal("unavailable"),
+      regular: path.nullable(),
+      diagnostics: z.discriminatedUnion("kind", [
+        z.object({ kind: z.literal("misconfigured"), error: z.string() }),
+        z.object({ kind: z.literal("channels") }),
+      ]).nullable(),
+    }),
+    z.object({ state: z.literal("pending"), diagnostics: z.object({ last_problem: z.string().nullable() }).nullable() }),
+    z.object({
+      state: z.literal("ready"),
+      version: z.string(),
+      size: z.string(),
+      min_sdk: z.number().int().nullable(),
+      notes: z.string().nullable(),
+      download: path,
+      connect: z.object({ server: z.string(), url: connectLink }).nullable(),
+    }),
+  ]),
+});
 
-export const entrySchema = z.discriminatedUnion("page", [signIn, verify, signUp, handoff, connect, connected]);
+export const entrySchema = z.discriminatedUnion("page", [signIn, verify, signUp, handoff, connect, connected, android]);
 
 type Message = z.infer<typeof messages>[number];
 
@@ -55,7 +80,7 @@ export function EntryPage({ data }: { data: z.infer<typeof entrySchema> }) {
           {data.beta_label ? <span className="preview-badge" title={data.beta_label} data-release-badge>Beta</span> : null}
           {data.account_name ? <span className="entry-account" data-entry-account>Signed in as <strong>{data.account_name}</strong></span> : null}
         </header>
-        <main className="auth-main" id="main"><EntryForm data={data} /></main>
+        <main className={data.page === "android" ? "auth-main auth-main--wide" : "auth-main"} id="main"><EntryForm data={data} /></main>
       </div>
     </>
   );
@@ -68,6 +93,7 @@ function EntryForm({ data }: { data: z.infer<typeof entrySchema> }) {
     case "sign_up": return <SignUp data={data} />;
     case "connect": return <Connect data={data} />;
     case "connected": return <ConnectionResult data={data} />;
+    case "android": return <AndroidInstall data={data} />;
     default: return <SsoHandoff data={data} />;
   }
 }
@@ -266,5 +292,95 @@ function SsoHandoff({ data }: { data: z.infer<typeof handoff> }) {
         ? <a href={data.back} className="entry-link">Cancel and go back to your account</a>
         : <>If {data.provider} is unavailable or you need local access, <a href={data.back} className="entry-link">use local sign-in instead</a>.</>}</p>
     </Card>
+  );
+}
+
+function AndroidInstall({ data }: { data: z.infer<typeof android> }) {
+  const development = data.channel === "development";
+  return (
+    <>
+      <section className="auth-card" aria-labelledby="entry-heading">
+        <h1 id="entry-heading" className="entry-title-row">
+          Shelfarr for Android
+          {development ? <span className="entry-tag">Development build</span> : null}
+        </h1>
+        <p className="lede">Read and listen to this server's library on your phone, including offline.</p>
+        {development ? <p className="warning">Development builds change often and may be unstable. They install as a separate app next to the regular one (it is also called Shelfarr), with its own sign-in and downloads.</p> : null}
+        <AndroidAvailability channel={data.channel} availability={data.availability} />
+      </section>
+      <section className="auth-card entry-aside" aria-labelledby="android-existing-heading">
+        <h2 id="android-existing-heading">Already using Shelfarr on this phone?</h2>
+        <p className="muted">You don't need this page: updates are offered inside the app, under Settings. Installing a newer build over the app keeps your account, downloads, progress and settings.</p>
+        <p className="muted">Opening Shelfarr from here never replaces an existing connection; if the app is connected to another server it tells you how to switch.</p>
+        <p className="muted">Don't uninstall the app to get past an installation error: uninstalling deletes its downloads and progress on the phone.</p>
+      </section>
+    </>
+  );
+}
+
+function AndroidAvailability({ channel, availability }: Pick<z.infer<typeof android>, "channel" | "availability">) {
+  if (availability.state === "unavailable") {
+    const { regular, diagnostics } = availability;
+    return (
+      <>
+        <p className="notice" role="status">This server doesn't offer the {channel} Android build.</p>
+        {regular ? <p><a href={regular} className="entry-link">Get the regular Android app</a></p> : null}
+        {diagnostics ? (
+          <p className="muted" data-android-admin-note>
+            {diagnostics.kind === "misconfigured"
+              ? `${diagnostics.error}.`
+              : <>Administrators choose the offered builds with <code>ANDROID_UPDATE_CHANNELS</code>.</>}
+          </p>
+        ) : null}
+      </>
+    );
+  }
+  if (availability.state === "pending") {
+    const { diagnostics } = availability;
+    return (
+      <>
+        <p className="notice" role="status">The app isn't ready on this server yet. The server downloads and checks it in the background; try again in a few minutes.</p>
+        {diagnostics ? (
+          <p className="muted" data-android-admin-note>
+            {diagnostics.last_problem ? <>Last attempt: <code>{diagnostics.last_problem}</code>. </> : null}
+            Run <code>bin/rails android_updates:refresh</code> on the server to try now, or <code>android_updates:status</code> for details.
+          </p>
+        ) : null}
+      </>
+    );
+  }
+
+  const { version, size, min_sdk, notes, download, connect } = availability;
+  return (
+    <>
+      <dl className="entry-facts">
+        <div><dt>Version</dt><dd>{version}</dd></div>
+        <div><dt>Size</dt><dd>{size}</dd></div>
+        {min_sdk !== null ? <div className="entry-facts__wide"><dt>Requires</dt><dd>Android API level {min_sdk} or newer</dd></div> : null}
+      </dl>
+      {notes ? (
+        <details className="entry-details">
+          <summary>What's new</summary>
+          <div className="entry-notes">{notes}</div>
+        </details>
+      ) : null}
+      <ol className="entry-steps">
+        <li>
+          <h2>1. Download and install</h2>
+          <p className="muted">Android may ask you to keep the file and to allow installing apps from your browser (“Install unknown apps”). Allow it for this browser, open the downloaded file and tap <strong>Install</strong>.</p>
+          <a href={download} id="android-download" className="button button--primary button--large">{`Download Shelfarr ${version}`}</a>
+        </li>
+        <li>
+          <h2>2. Come back here and open Shelfarr</h2>
+          {connect ? (
+            <>
+              <p className="muted">When Android says the app is installed, tap <strong>Done</strong>, return to this page and tap <strong>Open Shelfarr</strong>. The app opens with this server's address, <code>{connect.server}</code>, already filled in. Then sign in here in the browser as usual.</p>
+              <a href={connect.url} id="android-open" className="button button--large">Open Shelfarr</a>
+            </>
+          ) : <p className="warning">This page isn't open over HTTPS, so it can't hand its address to the app. Open this page from your server's HTTPS address to finish setup, or type that address in the app.</p>}
+          <p className="muted">A freshly installed app can't tell which server it was downloaded from, which is why this second step is needed once.</p>
+        </li>
+      </ol>
+    </>
   );
 }
