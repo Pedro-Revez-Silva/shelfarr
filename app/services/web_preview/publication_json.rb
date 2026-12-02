@@ -68,10 +68,37 @@ module WebPreview
     end
 
     def plain_text(value)
-      visible = value.to_s.gsub(%r{<script\b.*?</script\s*>|<style\b.*?</style\s*>}mi, "")
+      visible = without_raw_text(value.to_s)
       breaks = visible.gsub(%r{</?(?:p|div|li|br|h[1-6]|tr)\b[^>]*>}i, "\n")
       text = CGI.unescapeHTML(Rails::HTML5::FullSanitizer.new.sanitize(breaks).to_s)
       text.gsub(/[ \t]+/, " ").gsub(/ ?\n ?/, "\n").gsub(/\n{3,}/, "\n\n").strip
+    end
+
+    def without_raw_text(markup)
+      closing_tags = { script: [], style: [] }
+      markup.scan(%r{</(?:(?<script>script)|style)\s*>}i) do
+        tag = Regexp.last_match
+        closing_tags[raw_text_kind(tag)] << tag.byteoffset(0)
+      end
+
+      visible = String.new(encoding: markup.encoding)
+      cursor = 0
+      markup.scan(/<(?:(?<script>script)|style)\b/i) do
+        tag = Regexp.last_match
+        start, opening_end = tag.byteoffset(0)
+        next if start < cursor
+
+        closing = closing_tags[raw_text_kind(tag)].bsearch { |position, _| position >= opening_end }
+        next unless closing
+
+        visible << markup.byteslice(cursor...start)
+        cursor = closing.last
+      end
+      visible << markup.byteslice(cursor..)
+    end
+
+    def raw_text_kind(tag)
+      tag[:script] ? :script : :style
     end
   end
 end
