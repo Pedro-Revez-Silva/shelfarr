@@ -4,6 +4,8 @@ gem "rails", "~> 8.1.4", ">= 8.1.4.1"
 # Rack 3.2.8 and older keep a folded Content-ID break in a multipart name,
 # take the boundary from a substring match, and scan the load path for unknown charsets.
 gem "rack", ">= 3.2.9"
+# websocket-driver 0.8.2 buffers data after close and accepts draft handshakes by default.
+gem "websocket-driver", ">= 0.9.1", require: false
 # Loofah CSS tokenizer. 1.0.7 leaves a bad URL open after an escaped backslash.
 gem "crass", ">= 1.0.8"
 # HTML scrubber. 2.25.2 turns an escaped CSS url() and some SVG hrefs into live references.
