@@ -31,9 +31,17 @@ run.seal_source
 def mid_state(run)
   run.release_database
   current = Migration::DatabaseSnapshot.read(run.database_path)
-  findings = run.before.tables.values.flat_map { |table| Migration::UpgradeVerification.preserved(table, current.tables[table.name], run.expectations) }
+  findings = run.before.tables.values.flat_map { |table| Migration::UpgradeVerification.preserved(table, current.tables[table.name], expectations_so_far(run, current)) }
   versions = current.tables.fetch("schema_migrations").rows.values.map { |row| row.fetch("version").last }.max
   { "released_findings" => findings, "highest_version" => versions, "tables" => current.tables.keys.sort, "digest" => current.digest }
+end
+
+def expectations_so_far(run, current)
+  added = run.expectations.added_columns.to_h do |table, names|
+    present = current.tables[table]&.columns.to_a.map { |column| column["name"] }
+    [ table, names & present ]
+  end
+  run.expectations.with(added_columns: added)
 end
 
 def finish(run, applied)

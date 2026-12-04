@@ -193,8 +193,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_30_103000) do
   end
 
   create_table "downloads", force: :cascade do |t|
-    t.string "blocklisted_info_hash"
-    t.string "blocklisted_release_guid"
     t.boolean "configuration_failure", default: false, null: false
     t.datetime "created_at", null: false
     t.string "direct_book_path"
@@ -227,6 +225,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_30_103000) do
     t.bigint "size_bytes"
     t.integer "status", default: 0, null: false
     t.datetime "updated_at", null: false
+    t.string "blocklisted_info_hash"
+    t.string "blocklisted_release_guid"
     t.index ["direct_reservation_token"], name: "index_downloads_on_direct_reservation_token", unique: true, where: "direct_reservation_token IS NOT NULL"
     t.index ["direct_staging_path"], name: "index_downloads_on_direct_staging_path", where: "direct_staging_path IS NOT NULL"
     t.index ["download_client_id"], name: "index_downloads_on_download_client_id"
@@ -573,20 +573,20 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_30_103000) do
   end
 
   create_table "oidc_link_attempts", force: :cascade do |t|
-    t.datetime "created_at", null: false
-    t.datetime "expires_at", null: false
-    t.string "nonce"
+    t.integer "user_id", null: false
+    t.integer "session_id", null: false
     t.string "origin", null: false
+    t.string "token_digest", null: false
+    t.string "state_digest"
+    t.string "nonce"
+    t.string "receipt_digest"
     t.integer "outcome_session_id"
     t.string "provider_fingerprint", null: false
-    t.string "reason"
-    t.string "receipt_digest"
-    t.integer "session_id", null: false
-    t.string "state_digest"
     t.string "status", default: "waiting", null: false
-    t.string "token_digest", null: false
+    t.string "reason"
+    t.datetime "expires_at", null: false
+    t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
-    t.integer "user_id", null: false
     t.index ["expires_at"], name: "index_oidc_link_attempts_on_expires_at"
     t.index ["outcome_session_id"], name: "index_oidc_link_attempts_on_outcome_session_id"
     t.index ["receipt_digest"], name: "index_oidc_link_attempts_on_receipt_digest", unique: true
@@ -780,7 +780,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_30_103000) do
     t.string "guid", null: false
     t.string "indexer"
     t.integer "indexer_id"
-    t.string "info_hash"
     t.string "info_url"
     t.integer "leechers"
     t.string "magnet_url"
@@ -795,6 +794,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_30_103000) do
     t.integer "status", default: 0, null: false
     t.string "title", null: false
     t.datetime "updated_at", null: false
+    t.string "info_hash"
     t.index ["acquisition_provider_id", "provider_result_id"], name: "index_search_results_on_provider_result"
     t.index ["acquisition_provider_id"], name: "index_search_results_on_acquisition_provider_id"
     t.index ["request_id", "blocklisted_at"], name: "index_search_results_on_request_id_and_blocklisted_at"
@@ -935,7 +935,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_30_103000) do
     t.datetime "created_at", null: false
     t.datetime "deleted_at"
     t.integer "failed_login_count", default: 0, null: false
-    t.integer "hardcover_sign_in_generation", default: 0, null: false
     t.datetime "last_failed_login_at"
     t.string "last_failed_login_ip"
     t.datetime "locked_until"
@@ -952,6 +951,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_30_103000) do
     t.string "telegram_username"
     t.datetime "updated_at", null: false
     t.string "username", null: false
+    t.integer "hardcover_sign_in_generation", default: 0, null: false
     t.index ["deleted_at"], name: "index_users_on_deleted_at"
     t.index ["oidc_provider", "oidc_uid"], name: "index_users_on_oidc_provider_and_uid_unique", unique: true, where: "deleted_at IS NULL AND oidc_provider IS NOT NULL AND oidc_uid IS NOT NULL"
     t.index ["role"], name: "index_users_on_role"

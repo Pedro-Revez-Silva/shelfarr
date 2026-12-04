@@ -147,7 +147,7 @@ module Migration
       def expectations
         UpgradeVerification::Expectations.new(
           new_tables: schema_tables(File.read(File.join(@repo_root, "db", "schema.rb"))) - schema_tables(@release.schema_ruby),
-          added_columns: UpgradeVerification::ADDED_COLUMNS, added_indexes: UpgradeVerification::ADDED_INDEXES,
+          added_columns: UpgradeVerification::ADDED_COLUMNS, added_indexes: UpgradeVerification::ADDED_INDEXES, defaulted_columns: UpgradeVerification::DEFAULTED_COLUMNS,
           versions_before: @release.versions, versions_after: @release.versions + @new_versions
         )
       end

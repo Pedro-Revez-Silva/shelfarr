@@ -48,6 +48,13 @@ class UpgradeVerificationTest < Minitest::Test
     Verification::Expectations.new(new_tables: [ "extras" ], added_columns: { "people" => [ "nickname" ] }, added_indexes: {}, versions_before: %w[1 2], versions_after: %w[1 2 3])
   end
 
+  GENERATION = 'ALTER TABLE people ADD COLUMN "generation" integer DEFAULT 0 NOT NULL'
+
+  def defaulted_expectations
+    expectations.with(added_columns: { "people" => %w[nickname generation] },
+                      defaulted_columns: { "people" => { "generation" => Verification::DefaultedColumn.new(type: "INTEGER", default: "0", value: [ "integer", 0 ]) } })
+  end
+
   def findings_for(*extra)
     Verification.verify!(before: @before, after: snapshot("after-#{extra.hash}", RELEASED + UPGRADE + extra), expectations: expectations)
     []
@@ -97,6 +104,29 @@ class UpgradeVerificationTest < Minitest::Test
 
   def test_rejects_a_reused_autoincrement_identifier
     assert_includes findings_for("UPDATE sqlite_sequence SET seq = 9 WHERE name = 'people'"), "sequence-changed:people"
+  end
+
+  def test_accepts_a_declared_not_null_column_whose_default_fills_every_preserved_row
+    counts = Verification.verify!(before: @before, after: snapshot("defaulted", RELEASED + UPGRADE + [ GENERATION ]), expectations: defaulted_expectations)
+    assert_equal({ "rows" => 2, "preserved" => 2 }, counts.fetch("people"))
+  end
+
+  def test_rejects_an_undeclared_not_null_default_on_an_added_column
+    error = assert_raises(Verification::Failed) do
+      Verification.verify!(before: @before, after: snapshot("undeclared", RELEASED + UPGRADE + [ GENERATION ]), expectations: expectations.with(added_columns: { "people" => %w[nickname generation] }))
+    end
+    assert_includes error.findings, "column-default:people.generation"
+  end
+
+  def test_rejects_a_declared_column_with_a_different_default_or_a_preserved_row_that_differs
+    changed_default = assert_raises(Verification::Failed) do
+      Verification.verify!(before: @before, after: snapshot("other-default", RELEASED + UPGRADE + [ GENERATION.sub("DEFAULT 0", "DEFAULT 1") ]), expectations: defaulted_expectations)
+    end
+    assert_includes changed_default.findings, "column-default:people.generation"
+    changed_row = assert_raises(Verification::Failed) do
+      Verification.verify!(before: @before, after: snapshot("other-row", RELEASED + UPGRADE + [ GENERATION, "UPDATE people SET generation = 2 WHERE id = 9" ]), expectations: defaulted_expectations)
+    end
+    assert_equal [ "added-column-not-null:people:[9]:generation" ], changed_row.findings
   end
 
   def test_rejects_unexpected_new_data_in_a_new_table

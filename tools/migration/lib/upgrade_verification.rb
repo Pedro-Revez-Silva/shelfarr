@@ -11,9 +11,21 @@ module Migration
       end
     end
 
-    Expectations = Data.define(:new_tables, :added_columns, :added_indexes, :versions_before, :versions_after)
+    Expectations = Data.define(:new_tables, :added_columns, :added_indexes, :versions_before, :versions_after, :defaulted_columns) do
+      def initialize(defaulted_columns: {}, **members)
+        super
+      end
+    end
 
-    ADDED_COLUMNS = { "api_tokens" => %w[issued_via replaces_api_token_id connection_key] }.freeze
+    DefaultedColumn = Data.define(:type, :default, :value)
+
+    ADDED_COLUMNS = {
+      "api_tokens" => %w[issued_via replaces_api_token_id connection_key],
+      "downloads" => %w[blocklisted_info_hash blocklisted_release_guid],
+      "search_results" => %w[info_hash],
+      "users" => %w[hardcover_sign_in_generation]
+    }.freeze
+    DEFAULTED_COLUMNS = { "users" => { "hardcover_sign_in_generation" => DefaultedColumn.new(type: "INTEGER", default: "0", value: [ "integer", 0 ]) } }.freeze
     ADDED_INDEXES = { "api_tokens" => %w[index_api_tokens_on_user_id_and_connection_key], "books" => %w[index_books_on_consumer_title] }.freeze
     GROWING_TABLES = %w[schema_migrations].freeze
 
@@ -64,15 +76,16 @@ module Migration
 
       findings = []
       added = expectations.added_columns.fetch(old.name, [])
-      findings.concat(columns(old, current, added))
+      defaulted = expectations.defaulted_columns.fetch(old.name, {})
+      findings.concat(columns(old, current, added, defaulted))
       findings << "definition-changed:#{old.name}" if added.empty? && old.definition != current.definition
-      findings.concat(rows(old, current, added))
+      findings.concat(rows(old, current, added, defaulted))
       findings.concat(indexes(old, current, expectations.added_indexes.fetch(old.name, [])))
       findings << "foreign-keys-changed:#{old.name}" unless old.foreign_keys == current.foreign_keys
       findings
     end
 
-    def columns(old, current, added)
+    def columns(old, current, added, defaulted = {})
       old_columns = old.columns.to_h { |column| [ column["name"], column ] }
       new_columns = current.columns.to_h { |column| [ column["name"], column ] }
       findings = old_columns.filter_map { |name, column| "column-changed:#{old.name}.#{name}" unless new_columns[name] == column }
@@ -81,12 +94,18 @@ module Migration
       findings += (added - extra).map { |name| "column-missing:#{old.name}.#{name}" }
       findings += added.filter_map do |name|
         column = new_columns[name]
-        "column-default:#{old.name}.#{name}" if column && !(column["default"].nil? && column["notnull"].zero?)
+        "column-default:#{old.name}.#{name}" if column && !added_column_shape?(column, defaulted[name])
       end
       findings
     end
 
-    def rows(old, current, added)
+    def added_column_shape?(column, defaulted)
+      return column["default"].nil? && column["notnull"].zero? if defaulted.nil?
+
+      column["type"] == defaulted.type && column["default"] == defaulted.default && column["notnull"] == 1
+    end
+
+    def rows(old, current, added, defaulted = {})
       findings = []
       kept = old.columns.map { |column| column["name"] }
       old.rows.each do |key, row|
@@ -96,7 +115,10 @@ module Migration
           next
         end
         kept.each { |name| findings << "value-changed:#{old.name}:#{key}:#{name}" unless found[name] == row[name] }
-        added.each { |name| findings << "added-column-not-null:#{old.name}:#{key}:#{name}" unless found[name] == [ "null", nil ] }
+        added.each do |name|
+          expected = defaulted[name]&.value || [ "null", nil ]
+          findings << "added-column-not-null:#{old.name}:#{key}:#{name}" unless found[name] == expected
+        end
       end
       extra = current.rows.keys - old.rows.keys
       findings << "rows-added:#{old.name}:#{extra.size}" unless extra.empty? || GROWING_TABLES.include?(old.name)

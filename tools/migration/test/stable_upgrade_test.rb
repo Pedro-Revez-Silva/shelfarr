@@ -13,9 +13,9 @@ class StableUpgradeTest < Minitest::Test
   PRODUCER = File.join(REPO, "tools", "migration", "produce_fixture.rb")
   PINNED_COMMIT = "96333c6674a21701f7229c1a51038dc3b117c1a0"
   RELEASED_VERSION = "20261102120000"
-  CURRENT_VERSION = "20261112150000"
-  NEW_TABLES = %w[consumer_device_grants consumer_progresses consumer_reading_states kobo_account_book_files kobo_account_books kobo_account_shares kobo_accounts kobo_deliveries kobo_devices kobo_kepub_copies
-                  kobo_local_entitlements kobo_tags read_along_alignments].freeze
+  CURRENT_VERSION = "20261130103000"
+  NEW_TABLES = %w[audio_chapter_overrides consumer_device_grants consumer_progresses consumer_reading_states kobo_account_book_files kobo_account_books kobo_account_shares kobo_accounts kobo_deliveries
+                  kobo_devices kobo_kepub_copies kobo_local_entitlements kobo_tags oidc_link_attempts read_along_alignments].freeze
   FIRST_BLOCKED_VERSION = "20261109020000"
   LAST_VERSION_BEFORE_BLOCK = "20261109010000"
 
@@ -41,7 +41,7 @@ class StableUpgradeTest < Minitest::Test
 
   def test_the_shipped_migrations_upgrade_a_released_database_and_a_second_run_changes_nothing
     facts = drive("complete")
-    assert_equal 17, facts.fetch("applied")
+    assert_equal 22, facts.fetch("applied")
     assert facts.fetch("verified")
     refute_equal facts.fetch("before_digest"), facts.fetch("after_digest")
   end
@@ -59,7 +59,7 @@ class StableUpgradeTest < Minitest::Test
     refute middle.fetch("rights_column_present")
     refute_includes middle.fetch("tables"), "kobo_account_book_files"
     assert facts.dig("resumed", "verified")
-    assert_equal 5, facts.dig("resumed", "applied")
+    assert_equal 10, facts.dig("resumed", "applied")
   end
 
   def test_a_killed_process_leaves_a_consistent_database_that_resumes
@@ -72,7 +72,7 @@ class StableUpgradeTest < Minitest::Test
     refute_includes middle.fetch("tables"), "kobo_tags"
     assert_includes middle.fetch("tables"), "kobo_kepub_copies"
     assert facts.dig("resumed", "verified")
-    assert_equal 1, facts.dig("resumed", "applied")
+    assert_equal 6, facts.dig("resumed", "applied")
   end
 
   def test_a_migration_that_never_returns_is_stopped_at_the_deadline_and_the_upgrade_resumes
@@ -85,7 +85,7 @@ class StableUpgradeTest < Minitest::Test
     assert_empty middle.fetch("released_findings")
     refute_includes middle.fetch("tables"), "kobo_tags"
     assert facts.dig("resumed", "verified")
-    assert_equal 1, facts.dig("resumed", "applied")
+    assert_equal 6, facts.dig("resumed", "applied")
   end
 
   def test_a_final_migration_that_returns_after_the_deadline_is_a_failure
@@ -127,7 +127,7 @@ class StableUpgradeTest < Minitest::Test
   def test_a_database_with_no_optional_state_upgrades
     facts = drive("sparse")
     assert facts.fetch("verified")
-    assert_equal 17, facts.fetch("applied")
+    assert_equal 22, facts.fetch("applied")
   end
 
   def test_loading_the_current_schema_over_the_released_data_is_rejected
@@ -201,13 +201,13 @@ class StableUpgradeTest < Minitest::Test
 
     assert_equal PINNED_COMMIT, evidence.dig("release", "commit")
     assert_equal RELEASED_VERSION, evidence.dig("schema", "before_revision")
-    assert_equal 17, evidence.fetch("migrations_applied").size
+    assert_equal 22, evidence.fetch("migrations_applied").size
 
     released_tables = rows(source, "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").flatten
     assert_equal 30, released_tables.size
     assert_empty released_tables & NEW_TABLES
     assert_equal [ [ 100, RELEASED_VERSION ] ], rows(source, "SELECT COUNT(*), MAX(version) FROM schema_migrations")
-    assert_equal [ [ 117, CURRENT_VERSION ] ], rows(upgraded, "SELECT COUNT(*), MAX(version) FROM schema_migrations")
+    assert_equal [ [ 122, CURRENT_VERSION ] ], rows(upgraded, "SELECT COUNT(*), MAX(version) FROM schema_migrations")
     assert_equal NEW_TABLES, rows(upgraded, "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN (#{NEW_TABLES.map { |name| "'#{name}'" }.join(', ')}) ORDER BY name").flatten
 
     released_tables.reject { |name| name == "schema_migrations" }.each do |name|
