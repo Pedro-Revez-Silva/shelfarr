@@ -1,8 +1,11 @@
 source "https://rubygems.org"
 
 gem "rails", "~> 8.1.4", ">= 8.1.4.1"
-# Rack 3.2.7 and older return an invalid Host verbatim and retain multipart scan data.
-gem "rack", ">= 3.2.8"
+# Rack 3.2.8 and older keep a folded Content-ID break in a multipart name,
+# take the boundary from a substring match, and scan the load path for unknown charsets.
+gem "rack", ">= 3.2.9"
+# websocket-driver 0.8.2 buffers data after close and accepts draft handshakes by default.
+gem "websocket-driver", ">= 0.9.1", require: false
 # Loofah CSS tokenizer. 1.0.7 leaves a bad URL open after an escaped backslash.
 gem "crass", ">= 1.0.8"
 # HTML scrubber. 2.25.2 turns an escaped CSS url() and some SVG hrefs into live references.
@@ -13,8 +16,6 @@ gem "nokogiri", ">= 1.19.5"
 gem "msgpack", ">= 1.8.7"
 # Safe-list sanitizer. 1.7.1 shares one scrubber across concurrent sanitize calls.
 gem "rails-html-sanitizer", ">= 1.7.2"
-# websocket-driver before 0.9.0 mis-parses a draft-protocol frame and can crash.
-gem "websocket-driver", ">= 0.9.0"
 gem "propshaft"
 # sqlite3 2.9.6 can truncate a SQL string of 4 GiB or larger.
 gem "sqlite3", ">= 2.10.2"
@@ -42,7 +43,10 @@ gem "net-ssh", "~> 7.3", ">= 7.3.8", require: false
 # Add HTTP asset caching/compression and X-Sendfile acceleration to Puma [https://github.com/basecamp/thruster/]
 gem "thruster", require: false
 
-gem "image_processing", "~> 1.2"
+# 2.0.3 rejects caller-supplied operation and MiniMagick option names.
+# ruby-vips is a soft dependency; variants and cover probes load libvips.
+gem "image_processing", "~> 2.0.3"
+gem "ruby-vips", "~> 2.3.0"
 
 gem "faraday"
 gem "faraday-multipart"

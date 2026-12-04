@@ -60,6 +60,32 @@ class AudiobookImageProbeServiceTest < ActiveSupport::TestCase
     end
   end
 
+  test "thumbnails a sanitized cover through the active storage vips variant" do
+    require "vips"
+
+    assert_equal :vips, ActiveStorage.variant_processor
+    assert_equal ActiveStorage::Transformers::Vips, ActiveStorage.variant_transformer
+
+    Dir.mktmpdir do |directory|
+      source = Vips::Image.black(1_024, 768, bands: 3).new_from_image([ 32, 96, 160 ])
+      { "jpeg" => "jpg", "png" => "png", "webp" => "webp" }.each do |format, extension|
+        path = File.join(directory, "cover.#{extension}")
+        source.write_to_file(path)
+        assert AudiobookImageProbeService.sanitize!(path, expected_format: format), format
+
+        File.open(path, "rb") do |file|
+          ActiveStorage::Variation.new(resize_to_limit: [ 200, 200 ], format: extension.to_sym).transform(file) do |output|
+            thumbnail = Vips::Image.new_from_file(output.path)
+            assert_equal 200, thumbnail.width, format
+            assert_equal 150, thumbnail.height, format
+            assert thumbnail.get("vips-loader").start_with?("#{format}load"), format
+            assert_operator thumbnail.avg, :>, 0, format
+          end
+        end
+      end
+    end
+  end
+
   private
 
   def valid_png_image
