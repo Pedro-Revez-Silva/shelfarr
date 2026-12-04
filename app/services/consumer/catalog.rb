@@ -4,6 +4,11 @@ class Consumer::Catalog
   class Invalid < StandardError; end
   Result = Data.define(:books, :next_cursor)
   TITLE_SORT = "LOWER(COALESCE(books.title, ''))".freeze
+  FOLD_FUNCTION = "shelfarr_consumer_catalog_fold"
+
+  def self.fold(value)
+    value.to_s.scrub.unicode_normalize(:nfc).downcase
+  end
 
   def initialize(user:, reader_formats: Consumer::ReaderFormats::LEGACY)
     @user = user
@@ -32,10 +37,7 @@ class Consumer::Catalog
     relation = relation.where(book_type: Consumer::LibraryScope.types(type, graphic: @reader_formats.graphic?)) if type.present?
     relation = relation.where("#{Consumer::LibraryScope::STATUS_SQL} = ?", status) if status.present?
     relation = relation.where(id: OwnedLibraryItem.audible_purchase_book_ids) if source == "audible"
-    if query.present?
-      escaped = "%#{Book.sanitize_sql_like(query)}%"
-      relation = relation.where("books.title LIKE :query ESCAPE '\\' OR books.author LIKE :query ESCAPE '\\'", query: escaped)
-    end
+    relation = matching(relation, query) if query.present?
     if sort == "title"
       relation = relation.select("#{TITLE_SORT} AS consumer_title_sort")
       if before
@@ -59,6 +61,16 @@ class Consumer::Catalog
   end
 
   private
+
+  def matching(relation, query)
+    register_fold_function!
+    escaped = "%#{Book.sanitize_sql_like(self.class.fold(query))}%"
+    relation.where("#{FOLD_FUNCTION}(books.title) LIKE :query ESCAPE '\\' OR #{FOLD_FUNCTION}(books.author) LIKE :query ESCAPE '\\'", query: escaped)
+  end
+
+  def register_fold_function!
+    Book.connection.raw_connection.create_function(FOLD_FUNCTION, 1) { |function, value| function.result = self.class.fold(value) }
+  end
 
   def decode_cursor(cursor, key, sort)
     return if cursor.blank?

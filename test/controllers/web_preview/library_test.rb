@@ -191,6 +191,19 @@ class WebPreview::LibraryControllerTest < ActionDispatch::IntegrationTest
     assert_equal({ "error" => "invalid_request", "message" => "Unknown library source" }, response.parsed_body)
   end
 
+  test "an old Library search bookmark finds non-ASCII titles and authors in any letter case" do
+    emile = Book.create!(title: "Émile, ou De l'éducation", author: "Jean-Jacques Rousseau", book_type: :ebook, file_path: @epub_path)
+    decomposed = Book.create!(title: "Notes", author: "A\u0301lvaro Øberg".unicode_normalize(:nfd), book_type: :ebook, file_path: @epub_path)
+
+    get library_index_path(q: "émile")
+    assert_redirected_to web_preview_library_path(q: "émile")
+    { "émile" => [ emile ], "ÉMILE" => [ emile ], "ÁLVARO" => [ decomposed ], "øberg" => [ decomposed ], "100%" => [] }.each do |query, books|
+      preview_get web_preview_api_library_path(q: query)
+      assert_response :success
+      assert_equal books.map { |book| book.id.to_s }, response.parsed_body.fetch("items").map { |item| item.fetch("id") }, query
+    end
+  end
+
   test "the unified download serves the book's file and returns a failure to the unified details page" do
     get web_preview_library_download_path(@ebook)
     assert_response :success
