@@ -257,19 +257,19 @@ class Request < ApplicationRecord
       next :not_pending unless post_processing_recovery_pending?
       next :active unless attention_needed?
 
-      download = downloads.completed
-        .where.not(post_processing_job_id: [ nil, "" ])
-        .order(updated_at: :desc, id: :desc)
-        .first
+      download = recoverable_import_downloads.order(updated_at: :desc, id: :desc).first
       next :not_pending unless download
 
       expected_owner = download.post_processing_job_id
       retry_job = PostProcessingJob.new(download.id, 0, expected_owner)
+      # An archive-only torrent is stored as failed. The importer still
+      # accepts only a completed row, so Retry restores that first.
       claimed = Download.where(
         id: download.id,
-        status: Download.statuses[:completed],
+        status: [ Download.statuses[:completed], Download.statuses[:failed] ],
         post_processing_job_id: expected_owner
       ).update_all(
+        status: Download.statuses[:completed],
         post_processing_job_id: retry_job.job_id,
         updated_at: Time.current
       )
@@ -536,7 +536,7 @@ class Request < ApplicationRecord
 
     return false if completed?
 
-    downloads.completed.where.not(post_processing_job_id: [ nil, "" ]).exists?
+    recoverable_import_downloads.exists?
   end
 
   def live_post_processing_owner?
@@ -826,6 +826,12 @@ class Request < ApplicationRecord
   end
 
   private
+
+  # Failed rows are normally history. An archive-only torrent keeps its import
+  # owner so Retry can import the folder after the user unpacks it.
+  def recoverable_import_downloads
+    downloads.where(status: [ :completed, :failed ]).where.not(post_processing_job_id: [ nil, "" ])
+  end
 
   def queue_fresh_search_under_lock!(**attributes)
     update!(

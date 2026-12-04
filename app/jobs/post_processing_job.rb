@@ -10,10 +10,18 @@ class PostProcessingJob < ApplicationJob
   EBOOK_FILE_EXTENSIONS = %w[epub pdf mobi azw azw3 cbz cbr djvu fb2].freeze
   EBOOK_COVER_EXTENSIONS = %w[jpg jpeg png webp].freeze
   AUDIOBOOK_COVER_EXTENSIONS = %w[bmp gif jpeg jpg png webp].freeze
+  # Recognized only so an archive-only torrent can fail closed. Nothing here
+  # is opened or extracted; torrent payloads are untrusted.
+  ARCHIVE_FILE_EXTENSIONS = %w[zip rar 7z tar gz tgz].freeze
+  # Scene metadata that rides with an archive and is not the book.
+  ARCHIVE_SIDECAR_EXTENSIONS = %w[diz md5 nfo par2 srr sfv txt url].freeze
+  ARCHIVE_ONLY_RELEASE_DETAIL =
+    "This release only contains archives, which Shelfarr does not extract. " \
+    "Unpack it by hand and press Retry."
   # SABnzbd (and some torrent clients) report a completed file path instead of
   # the job folder. Remap through the parent while preserving the reported file.
   COMPLETED_DOWNLOAD_FILE_EXTENSIONS = (
-    EBOOK_FILE_EXTENSIONS + AudiobookBundleImportPlanner::KNOWN_AUDIO_EXTENSIONS + %w[zip rar 7z tar gz tgz]
+    EBOOK_FILE_EXTENSIONS + AudiobookBundleImportPlanner::KNOWN_AUDIO_EXTENSIONS + ARCHIVE_FILE_EXTENSIONS
   ).freeze
   ERROR_DETAIL_CHARACTER_LIMIT = 500
   ERROR_DETAIL_INPUT_BYTE_LIMIT = ERROR_DETAIL_CHARACTER_LIMIT * 4
@@ -21,6 +29,11 @@ class PostProcessingJob < ApplicationJob
   POST_PROCESSING_LOCK_SLOTS = 256
   class BookAcquisitionConflictError < StandardError; end
   class DestructiveImportOverlapError < StandardError; end
+  class ArchiveOnlyReleaseError < StandardError
+    def initialize
+      super(ARCHIVE_ONLY_RELEASE_DETAIL)
+    end
+  end
 
   queue_as :default
 
@@ -335,7 +348,16 @@ class PostProcessingJob < ApplicationJob
       next false unless download.completed?
       next false unless download.post_processing_job_id == job_id
 
-      request.mark_for_attention!(safe_attention_message(error))
+      if error.is_a?(ArchiveOnlyReleaseError) && SettingsService.get(:auto_select_enabled, default: false)
+        # A live import owner blocks the shared bad-release fallback.
+        download.update!(status: :failed, post_processing_job_id: nil)
+        request.handle_download_failure!(download, reason: ARCHIVE_ONLY_RELEASE_DETAIL)
+      else
+        # Keep the owner on an archive-only row so Retry can import the folder
+        # after the user unpacks it.
+        download.update!(status: :failed) if error.is_a?(ArchiveOnlyReleaseError)
+        request.mark_for_attention!(safe_attention_message(error))
+      end
       true
     end
     marked == true
@@ -409,6 +431,8 @@ class PostProcessingJob < ApplicationJob
       "The library filesystem ran out of space"
     when Errno::EACCES, Errno::EPERM
       "Shelfarr does not have permission to read the download or write the library"
+    when ArchiveOnlyReleaseError
+      ARCHIVE_ONLY_RELEASE_DETAIL
     else
       safe_attention_detail(error)
     end
@@ -841,6 +865,8 @@ class PostProcessingJob < ApplicationJob
       "reference" => "Referencing"
     }.fetch(completed_download_import_mode, "Copying")
     Rails.logger.info "[PostProcessingJob] #{action} library content"
+    # Torrent clients leave scene archives packed. Do not open them.
+    raise ArchiveOnlyReleaseError if archive_only_torrent_payload?(source)
     validate_ebook_source!(source) if readable_file_import?(book)
     validate_audiobook_source!(source) if book&.audiobook?
     source_cleanup = nil
@@ -1879,6 +1905,32 @@ class PostProcessingJob < ApplicationJob
 
   def ebook_file?(path)
     EBOOK_FILE_EXTENSIONS.include?(path_extension(path))
+  end
+
+  def archive_only_torrent_payload?(source)
+    return false unless @publication_download&.download_type == "torrent"
+
+    files = regular_payload_files(source)
+    return false if files.empty?
+    return false unless files.any? { |path| archive_file_extension?(path) }
+
+    files.all? { |path| archive_file_extension?(path) || archive_sidecar_extension?(path) }
+  end
+
+  def regular_payload_files(source)
+    stat = File.lstat(source)
+    return [] unless stat.directory? || stat.file?
+
+    paths = stat.directory? ? ebook_directory_files(source) : [ source ]
+    paths.select { |path| File.lstat(path).file? }
+  end
+
+  def archive_file_extension?(path)
+    ARCHIVE_FILE_EXTENSIONS.include?(path_extension(path))
+  end
+
+  def archive_sidecar_extension?(path)
+    ARCHIVE_SIDECAR_EXTENSIONS.include?(path_extension(path))
   end
 
   def validate_audiobook_source!(source)
