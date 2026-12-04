@@ -73,6 +73,17 @@ jobs:
       - name: Install native dependencies
         run: sudo apt-get update && sudo apt-get install --no-install-recommends -y libvips
 
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Build the static web preview
+        working-directory: apps/web
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+
       - name: Set up Ruby
         uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199 # v1.338.0
         with:

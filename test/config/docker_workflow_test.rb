@@ -99,6 +99,20 @@ class DockerWorkflowTest < ActiveSupport::TestCase
     }
   end
 
+  test "release validation builds the web preview with CI's Bun before the Rails quality gate" do
+    ci_quality = YAML.safe_load_file(Rails.root.join(".github/workflows/ci.yml"), aliases: true).dig("jobs", "quality", "steps")
+    steps = @jobs.fetch("validate").fetch("steps")
+    bun = steps.index { |step| step["uses"]&.start_with?("oven-sh/setup-bun@") }
+    build = steps.index { |step| step["working-directory"] == "apps/web" && step["run"]&.include?("bun run build") }
+    quality = steps.index { |step| step["run"]&.include?("bin/quality push") }
+    ci_bun = ci_quality.find { |step| step["uses"]&.start_with?("oven-sh/setup-bun@") }
+
+    assert_equal ci_bun.slice("uses", "with"), steps.fetch(bun).slice("uses", "with")
+    assert_includes steps.fetch(build).fetch("run"), "bun install --frozen-lockfile"
+    assert_operator bun, :<, build
+    assert_operator build, :<, quality
+  end
+
   test "every release job uses the commit selected by the planner" do
     %w[validate filesystem-contracts docker publish-release].each do |job_name|
       checkout = @jobs.fetch(job_name).fetch("steps").find do |step|
