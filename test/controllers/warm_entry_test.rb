@@ -79,6 +79,21 @@ class WarmEntryTest < ActionDispatch::IntegrationTest
     JSON.parse(css_select("script#shelfarr-entry-data").sole.content)
   end
 
+  def fallback_forms
+    css_select("#shelfarr-entry form")
+  end
+
+  def submit_fallback(form, **values)
+    fields = form.css("input[type=hidden]").to_h { |input| [ input["name"], input["value"] ] }
+    send(form["method"], form["action"], params: fields.merge(values.stringify_keys))
+  end
+
+  def assert_fallback_field(name, **attributes)
+    input = css_select("#shelfarr-entry input[name='#{name}']").sole
+    assert input.key?("required"), "#{name} is required"
+    attributes.each { |attribute, value| assert_equal value, input[attribute.to_s.dasherize], "#{name} #{attribute}" }
+  end
+
   def otp_user
     @member.update!(otp_secret: ROTP::Base32.random, otp_required: true)
     @member
@@ -235,7 +250,7 @@ class WarmEntryTest < ActionDispatch::IntegrationTest
         assert token.present?
         assert data.fetch("password_required")
         assert_nil data.fetch("sso")
-        assert_select "form", false
+        assert_equal [ [ session_path, "post", token ] ], fallback_forms.map { |form| [ form["action"], form["method"], form.at_css("input[name=authenticity_token]")["value"] ] }
 
         post session_path, params: { username: @member.username, password: PASSWORD }
         assert_response :unprocessable_entity
@@ -292,6 +307,100 @@ class WarmEntryTest < ActionDispatch::IntegrationTest
 
       post submit_otp_session_path, params: { otp_code: backup.downcase }
       assert_redirected_to root_path
+      assert cookies[:session_id].present?
+    end
+  end
+
+  test "without scripts, sign-in, two-step verification and app approval work through the server-rendered forms" do
+    user = otp_user
+    backup = user.generate_backup_codes!.first
+    grant, code = pending_grant(requesting: true)
+
+    with_preview_users(@admin, @member) do
+      with_forgery_protection do
+        get consumer_connect_path(user_code: code)
+        follow_redirect!
+        assert_select "#shelfarr-entry .boot-message", false
+        assert_select "#shelfarr-entry h1", "Sign in"
+        assert_fallback_field "username", autocomplete: "username", spellcheck: "false"
+        assert_fallback_field "password", type: "password", autocomplete: "current-password", maxlength: "72"
+        submit_fallback(fallback_forms.sole, username: user.username, password: PASSWORD)
+        assert_redirected_to verify_otp_session_path
+        follow_redirect!
+
+        assert_select "#shelfarr-entry h1", "Two-step verification"
+        assert_fallback_field "otp_code", autocomplete: "one-time-code", maxlength: "8"
+        assert_select "#shelfarr-entry a[href='#{new_session_path}']", "Cancel and sign in again"
+        submit_fallback(fallback_forms.sole, otp_code: backup)
+        assert_redirected_to consumer_connect_url(user_code: code)
+        follow_redirect!
+
+        assert_select "#shelfarr-entry h1", "Connect your Shelfarr app"
+        assert_select "#shelfarr-entry .user-code", code.upcase
+        assert_select "#shelfarr-entry button[name=decision]", count: 2
+        consent = fallback_forms.sole
+        assert_equal entry_data.dig("form", "token"), consent.at_css("input[name=authenticity_token]")["value"]
+        submit_fallback(consent, decision: "allow")
+        assert_response :success
+        assert_select "#shelfarr-entry h1", "App connected"
+        assert_select "#shelfarr-entry a[href='#{web_preview_account_section_path(section: "security")}']"
+        assert grant.reload.approved_at
+        assert_equal user, grant.user
+      end
+    end
+  end
+
+  test "without scripts, the code entry, another account's app and the first account use server-rendered forms" do
+    sign_in_as(@member)
+    with_warm_entry do
+      get consumer_connect_path(user_code: "ZZZZ-ZZZZ")
+      assert_select "#shelfarr-entry .form-error[role=alert]", /wasn't found/
+      entry = fallback_forms.sole
+      assert_equal [ consumer_connect_path, "get" ], [ entry["action"], entry["method"] ]
+      assert_fallback_field "user_code", value: "ZZZZ-ZZZZ", autocomplete: "off"
+
+      token, = APIToken.issue!(name: "Admin phone", user: @admin, scopes: ConsumerDeviceGrant::SCOPES, issued_via: APIToken::CONSUMER_DEVICE)
+      _, _, foreign = ConsumerDeviceGrant.issue!(client_name: "Admin phone", scope: ConsumerDeviceGrant::SCOPES.join(" "), replaces: token)
+      get consumer_connect_path(user_code: foreign)
+      assert_select "#shelfarr-entry h1", "Different account"
+      assert_not_includes response.body, "Admin phone"
+      submit_fallback(fallback_forms.sole)
+      assert_nil cookies[:session_id].presence
+    end
+
+    User.find_each(&:destroy!)
+    with_warm_entry do
+      get sign_up_path
+      submit_fallback(fallback_forms.sole, user: { name: "First", username: "first", password: "short", password_confirmation: "short" })
+      assert_response :unprocessable_entity
+      assert_select "#shelfarr-entry .form-error[role=alert] li"
+      assert_fallback_field "user[name]", value: "First", autocomplete: "name"
+      assert_fallback_field "user[password]", type: "password", autocomplete: "new-password", aria_invalid: "true"
+      submit_fallback(fallback_forms.sole, user: { name: "First", username: "first", password: PASSWORD, password_confirmation: PASSWORD })
+      assert_redirected_to admin_setup_wizard_path
+      assert User.find_by!(username: "first").admin?
+    end
+  end
+
+  test "without scripts, single sign-on hand-offs and the username-only sign-in keep a button that posts" do
+    enable_oidc(auto_redirect: true)
+    with_warm_entry do
+      get new_session_path
+      assert_select "#shelfarr-entry h1", "Redirecting to Pocket ID"
+      assert_equal [ [ "/auth/oidc?oidc_sign_in=1", "post" ] ], fallback_forms.map { |form| [ form["action"], form["method"] ] }
+      assert_select "#shelfarr-entry a[href=?]", new_session_path(local: 1), text: "use local sign-in instead"
+
+      get new_session_path(local: 1)
+      assert_equal [ "/auth/oidc?oidc_sign_in=1", session_path ], fallback_forms.map { |form| form["action"] }
+      assert_select "#shelfarr-entry .notice[role=status]", /local sign-in fallback/
+    end
+
+    SettingsService.set(:auth_disabled, true)
+    with_warm_entry do
+      get new_session_path
+      assert_select "#shelfarr-entry input[name=password]", false
+      assert_select "#shelfarr-entry button[type=submit]", "Continue"
+      submit_fallback(fallback_forms.sole, username: @member.username)
       assert cookies[:session_id].present?
     end
   end

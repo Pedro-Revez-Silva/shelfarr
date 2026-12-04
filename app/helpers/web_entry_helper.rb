@@ -1,4 +1,6 @@
 module WebEntryHelper
+  FALLBACK_PAGES = %w[sign_in verify sign_up connect connected sso_sign_in sso_link].freeze
+
   def entry_post(action, method: "post")
     token = form_authenticity_token(form_options: { action: action, method: method }) if protect_against_forgery?
     { action: action, token: token }

@@ -7,8 +7,9 @@
 <% if entry[:page] == "sign_in" %>
   <div hidden data-controller="consumer-offline-signed-out" data-consumer-offline-signed-out-base-value="<%= request.script_name %>"></div>
 <% end %>
-<div id="shelfarr-entry"><p class="boot-message" role="status">Opening Shelfarr…</p></div>
 <% data = entry.merge(version: 1, messages: entry_messages, home: root_path,
     account_name: (Current.user.name if authenticated?), beta_label: (release_channel.label if release_channel.beta?)) %>
+<% fallback = WebEntryHelper::FALLBACK_PAGES.include?(data[:page]) %>
+<div id="shelfarr-entry"><% if fallback %><%= render "web_preview/entry/fallback", data: data %><% else %><p class="boot-message" role="status">Opening Shelfarr…</p><% end %></div>
 <script type="application/json" id="shelfarr-entry-data"><%= raw json_escape(data.to_json) %></script>
-<noscript><p class="notice">Enable JavaScript to continue.</p></noscript>
+<% unless fallback %><noscript><p class="notice">Enable JavaScript to continue.</p></noscript><% end %>
