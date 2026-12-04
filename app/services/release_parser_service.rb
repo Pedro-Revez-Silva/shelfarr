@@ -55,6 +55,7 @@ class ReleaseParserService
     { code: "de", pattern: /\bger\.dub\b/i },
     { code: "de", pattern: /\bvideomann\b/i },
     { code: "de", pattern: /(?<![A-Za-z])GER(?![A-Za-z])/ },
+    { code: "de", pattern: /[\[(]ger[\])]/i },
     { code: "de", pattern: /(?<![A-Za-z])DE(?![A-Za-z])/ },
     { code: "de", pattern: /\.DE\./i },
 
@@ -76,6 +77,7 @@ class ReleaseParserService
 
     { code: "it", pattern: /\bitalian\b/i },
     { code: "it", pattern: /(?<![A-Za-z])ITA(?![A-Za-z])/ },
+    { code: "it", pattern: /[\[(]ita[\])]/i },
     { code: "it", pattern: /(?<![A-Za-z])IT(?![A-Za-z])/ },
     { code: "it", pattern: /\.IT\./i },
 
@@ -91,6 +93,7 @@ class ReleaseParserService
 
     { code: "ru", pattern: /\brussian\b/i },
     { code: "ru", pattern: /(?<![A-Za-z])RUS(?![A-Za-z])/ },
+    { code: "ru", pattern: /[\[(]rus[\])]/i },
     { code: "ru", pattern: /(?<![A-Za-z])RU(?![A-Za-z])/ },
 
     { code: "ja", pattern: /\bjapanese\b/i },
@@ -119,12 +122,15 @@ class ReleaseParserService
 
     { code: "da", pattern: /\bdanish\b/i },
     { code: "da", pattern: /(?<![A-Za-z])DAN(?![A-Za-z])/ },
+    { code: "da", pattern: /[\[(]dan[\])]/i },
 
     { code: "no", pattern: /\bnorwegian\b/i },
     { code: "no", pattern: /(?<![A-Za-z])NOR(?![A-Za-z])/ },
+    { code: "no", pattern: /[\[(]nor[\])]/i },
 
     { code: "fi", pattern: /\bfinnish\b/i },
     { code: "fi", pattern: /(?<![A-Za-z])FIN(?![A-Za-z])/ },
+    { code: "fi", pattern: /[\[(]fin[\])]/i },
 
     { code: "tr", pattern: /\bturkish\b/i },
     { code: "tr", pattern: /(?<![a-z])tur(?![a-z])/i },
@@ -140,6 +146,7 @@ class ReleaseParserService
 
     { code: "vi", pattern: /\bvietnamese\b/i },
     { code: "vi", pattern: /(?<![A-Za-z])VIE(?![A-Za-z])/ },
+    { code: "vi", pattern: /[\[(]vie[\])]/i },
 
     { code: "cs", pattern: /\bczech\b/i },
     { code: "cs", pattern: /(?<![A-Za-z])CZ(?![A-Za-z])/ },
@@ -147,6 +154,7 @@ class ReleaseParserService
     { code: "hu", pattern: /\bhungarian\b/i },
     { code: "hu", pattern: /\bhundub\b/i },
     { code: "hu", pattern: /(?<![A-Za-z])HUN(?![A-Za-z])/ },
+    { code: "hu", pattern: /[\[(]hun[\])]/i },
 
     { code: "ro", pattern: /\bromanian\b/i },
     { code: "ro", pattern: /\brodubbed\b/i },

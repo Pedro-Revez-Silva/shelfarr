@@ -119,6 +119,21 @@ class ReleaseParserServiceTest < ActiveSupport::TestCase
     end
   end
 
+  test "detects bracketed three-letter language codes in any case" do
+    {
+      "Dan Simmons - Hyperion [Dan] (epub)" => "da",
+      "Book Title (nor) EPUB" => "no",
+      "Book Title [Fin] EPUB" => "fi",
+      "Book Title (Hun) EPUB" => "hu",
+      "Book Title [vie] EPUB" => "vi",
+      "Author - Title [Rus] M4B" => "ru",
+      "Book Title (Ger) EPUB" => "de",
+      "Book Title [ita] EPUB" => "it"
+    }.each do |title, code|
+      assert_equal [ code ], ReleaseParserService.detect_languages(title), title
+    end
+  end
+
   test "detects short delimited two-letter language codes" do
     {
       "Book.Title.FR.M4B" => "fr",
