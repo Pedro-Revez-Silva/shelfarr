@@ -20,9 +20,18 @@ module Migration
       CROSS = "cross-build-inspection"
       HOST_ARCHITECTURES = { "x86_64" => "amd64", "aarch64" => "arm64" }.freeze
       TOOLS = [ %w[ffmpeg -version], %w[ffprobe -version], %w[ruby --version], %w[sqlite3 --version], %w[gosu --version], %w[curl --version] ].freeze
+      WEB_ASSET_MANIFESTS = %w[manifest.json page-engine.json].freeze
       SYNTHETIC_ENCODE = "ffmpeg -v error -f lavfi -i sine=frequency=440:duration=1 -c:a aac -y /tmp/m2.m4a && ffprobe -v error -show_entries format=duration -of csv=p=0 /tmp/m2.m4a"
 
       attr_reader :findings
+
+      def self.web_assets_match_manifests?(manifests, found)
+        listed = manifests.map { |body| JSON.parse(body).fetch("files").transform_values { |entry| entry.fetch("sha256") } }
+        combined = listed.reduce({}) { |all, files| all.merge(files) }
+        listed.none?(&:empty?) && combined.size == listed.sum(&:size) && combined == found
+      rescue JSON::ParserError, KeyError, NoMethodError, TypeError
+        false
+      end
 
       def initialize(root:, scratch:, candidate_image:, commit:)
         @root = root
@@ -115,9 +124,10 @@ module Migration
 
       def check_web_assets(image, architecture, mode)
         directory = Volume::Pins::WEB_ASSETS_DIRECTORY
-        listed = JSON.parse(container(image, architecture, "cat #{directory}/manifest.json").output).fetch("files").transform_values { |entry| entry.fetch("sha256") }
-        found = container(image, architecture, "cd #{directory} && sha256sum $(ls | grep -v '^manifest.json$')").output.lines.to_h { |line| line.split.then { |digest, name| [ name, digest ] } }
-        record("web-assets-match-their-manifest", architecture, mode, !listed.empty? && listed == found, "#{found.size} files")
+        manifests = WEB_ASSET_MANIFESTS.map { |name| container(image, architecture, "cat #{directory}/#{name}").output }
+        payload = "ls | grep -vx #{WEB_ASSET_MANIFESTS.map { |name| "-e #{name}" }.join(' ')}"
+        found = container(image, architecture, "cd #{directory} && sha256sum $(#{payload})").output.lines.to_h { |line| line.split.then { |digest, name| [ name, digest ] } }
+        record("web-assets-match-their-manifests", architecture, mode, self.class.web_assets_match_manifests?(manifests, found), "#{found.size} files")
         refused = Volume::Command.capture("docker", "run", "--rm", "--network", "none", "--platform", "linux/#{architecture}", "--env", "SECRET_KEY_BASE=#{'s' * 64}", "--entrypoint", "/usr/local/bin/shelfarr-http", image,
                                           "-experimental", "-database", "/nonexistent/db.sqlite3", "-lock-file", "/nonexistent/lock", "-library-root", "/usr/local", "-web-assets-dir", "/nonexistent", timeout: 600)
         record("shelfarr-http-refuses-a-missing-assets-folder", architecture, mode, refused.error == "refused: web-assets\n" && refused.status.exitstatus == 2, refused.error.lines.last.to_s.strip[0, 80])
