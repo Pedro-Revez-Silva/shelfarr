@@ -204,6 +204,37 @@ class WebPreview::LibraryControllerTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "the Audible source keeps an acquired audiobook matched to an admin's purchase by ASIN and ISBN" do
+    connection = OwnedLibraryConnection.create!(url: "https://libation.test", allow_private_network: false, bridge_token: "token", enabled: true)
+    @audiobook.update!(isbn: "9781234567897")
+    LibraryItem.create!(library_platform: SettingsService.active_library_platform, library_id: "library-1", audiobookshelf_id: "item-1", asin: "B-0123 45678!", isbn: "978-1-2345-6789-7")
+    connection.owned_library_items.create!(external_id: "B012345678", title: "Audible metadata title", media_type: "audiobook", ownership_type: "purchased", active: true)
+
+    sign_in_as(users(:two))
+    preview_get web_preview_api_library_path(source: "audible"), user: users(:two)
+    assert_response :success
+    assert_equal [ @audiobook.id.to_s ], response.parsed_body.fetch("items").map { |item| item.fetch("id") }
+
+    Book.create!(title: "Same ISBN", author: "Another", isbn: "978-1234567897", book_type: :audiobook, file_path: @audio_path)
+    preview_get web_preview_api_library_path(source: "audible"), user: users(:two)
+    assert_equal [], response.parsed_body.fetch("items"), "an identifier shared by two books matches neither"
+  end
+
+  test "the Audible identifier match follows the classic rules for other accounts and disabled connections" do
+    connection = OwnedLibraryConnection.create!(url: "https://libation.test", allow_private_network: false, bridge_token: "token", enabled: true)
+    @audiobook.update!(isbn: "9781234567897")
+    LibraryItem.create!(library_platform: SettingsService.active_library_platform, library_id: "library-1", audiobookshelf_id: "item-1", asin: "B012345678", isbn: "9781234567897")
+    connection.owned_library_items.create!(external_id: "B012345678", title: "Audible metadata title", media_type: "audiobook", ownership_type: "purchased", active: true)
+
+    preview_get web_preview_api_library_path(source: "audible")
+    assert_equal [], response.parsed_body.fetch("items"), "only an admin's Library applies the identifier match"
+
+    connection.update!(enabled: false)
+    sign_in_as(users(:two))
+    preview_get web_preview_api_library_path(source: "audible"), user: users(:two)
+    assert_equal [], response.parsed_body.fetch("items")
+  end
+
   test "the unified download serves the book's file and returns a failure to the unified details page" do
     get web_preview_library_download_path(@ebook)
     assert_response :success

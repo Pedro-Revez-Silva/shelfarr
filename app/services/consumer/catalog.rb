@@ -36,7 +36,7 @@ class Consumer::Catalog
     relation = Consumer::LibraryScope.for(@user, graphic: @reader_formats.graphic?)
     relation = relation.where(book_type: Consumer::LibraryScope.types(type, graphic: @reader_formats.graphic?)) if type.present?
     relation = relation.where("#{Consumer::LibraryScope::STATUS_SQL} = ?", status) if status.present?
-    relation = relation.where(id: OwnedLibraryItem.audible_purchase_book_ids) if source == "audible"
+    relation = audible(relation) if source == "audible"
     relation = matching(relation, query) if query.present?
     if sort == "title"
       relation = relation.select("#{TITLE_SORT} AS consumer_title_sort")
@@ -61,6 +61,12 @@ class Consumer::Catalog
   end
 
   private
+
+  def audible(relation)
+    connection = OwnedLibraryConnection.enabled.for_provider("libation").first if @user.admin?
+    matched = connection ? OwnedLibraryItem.audible_identifier_book_ids(connection) : []
+    relation.where(id: OwnedLibraryItem.audible_purchase_book_ids).or(relation.where(id: matched))
+  end
 
   def matching(relation, query)
     register_fold_function!
