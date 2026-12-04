@@ -86,7 +86,11 @@ class ReleaseParserServiceTest < ActiveSupport::TestCase
       "Kievan Rus EPUB" => "ru",
       "The Rus Before the Varangians EPUB" => "ru",
       "Ger Ryan - A Life EPUB" => "de",
-      "Ita Buttrose - A Life EPUB" => "it"
+      "Ita Buttrose - A Life EPUB" => "it",
+      "Hyperion (Dan Simmons) EPUB" => "da",
+      "Hyperion [Simmons, Dan] EPUB" => "da",
+      "Hyperion [Dan Simmons / EPUB]" => "da",
+      "Jordan Peterson - 12 Rules [EPUB / Jordan]" => "da"
     }.each do |title, unexpected|
       refute_includes ReleaseParserService.detect_languages(title), unexpected, title
     end
@@ -128,7 +132,11 @@ class ReleaseParserServiceTest < ActiveSupport::TestCase
       "Book Title [vie] EPUB" => "vi",
       "Author - Title [Rus] M4B" => "ru",
       "Book Title (Ger) EPUB" => "de",
-      "Book Title [ita] EPUB" => "it"
+      "Book Title [ita] EPUB" => "it",
+      "Dan Simmons - Hyperion [Rus / EPUB]" => "ru",
+      "Dan Simmons - Hyperion (epub / dan)" => "da",
+      "Book Title [ Fin ] EPUB" => "fi",
+      "Book Title (nor | m4b)" => "no"
     }.each do |title, code|
       assert_equal [ code ], ReleaseParserService.detect_languages(title), title
     end
