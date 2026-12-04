@@ -11,6 +11,7 @@ class ZLibraryClient
   class Error < StandardError; end
   class ConnectionError < Error; end
   class SearchBotWallError < ConnectionError; end
+  class SearchRejectedError < ConnectionError; end
   class AuthenticationError < Error; end
   class NotConfiguredError < Error; end
   class RateLimitError < Error; end
@@ -38,6 +39,7 @@ class ZLibraryClient
   DOMAIN_HEALTH_TTL_SECONDS = 5.minutes
   # DiamWall answers some VPN and datacenter addresses with 517, not a 3xx.
   BOT_WALL_HTTP_STATUS = 517
+  MAX_BOT_WALL_EXCERPT = 160
   # Mirrors that are not in the preferred default list, but are still Z-Library
   # hosts a login redirect may land on.
   ADDITIONAL_KNOWN_ZLIBRARY_HOSTS = %w[
@@ -78,7 +80,7 @@ class ZLibraryClient
 
       with_authenticated_retry(context: "search", after_attempt: after_attempt) do |auth|
         Rails.logger.info "[ZLibraryClient] Searching for '#{query}'"
-        fetch_search_results(
+        results = fetch_search_results(
           auth,
           query: query,
           file_types: file_types,
@@ -86,21 +88,47 @@ class ZLibraryClient
           language: language,
           after_attempt: after_attempt
         )
+        auth_cache_for(auth)&.delete(:search_rejected)
+        results
       end
     end
 
-    def get_download_url(id:, hash:)
+    def get_download_url(id:, hash:, after_attempt: nil)
       ensure_configured!
 
-      with_authenticated_retry(context: "download lookup") do |auth|
-        response = get_file_response(auth, id: id, hash: hash)
+      with_authenticated_retry(context: "download lookup", after_attempt: after_attempt) do |auth|
+        exchange = get_file_exchange(auth, id: id, hash: hash, after_attempt: after_attempt)
+        response = usable_search_response(exchange)
+        # Collect walled and eAPI-rejected alternates even when this exchange is not a wall.
+        html_fallback_auths = []
 
-        if download_html_fallback_response?(response)
-          alternate_download_url = get_download_url_from_alternate_domains(auth, id: id, hash: hash)
+        if response.nil? || download_html_fallback_response?(response)
+          alternate_download_url = get_download_url_from_alternate_domains(
+            auth,
+            id: id,
+            hash: hash,
+            html_fallback_auths: html_fallback_auths,
+            after_attempt: after_attempt
+          )
           return alternate_download_url if alternate_download_url
 
+          if response.nil? && !search_exchange_walled?(exchange)
+            raise ConnectionError, "Z-Library download lookup failed: #{exchange[:error].presence || "no response"}"
+          end
+
+          recovered = download_html_fallbacks(
+            html_fallback_auths,
+            id: id,
+            hash: hash,
+            after_attempt: after_attempt
+          )
+          return recovered unless recovered.nil?
+
           Rails.logger.warn "[ZLibraryClient] eAPI download lookup unavailable; falling back to HTML book page"
-          return get_html_download_url(auth, id: id, hash: hash)
+          recovered = get_html_download_url(auth, id: id, hash: hash, after_attempt: after_attempt)
+          return recovered unless recovered == :bot_wall
+
+          raise_download_bot_wall!(download_wall_domains(auth, html_fallback_auths))
         end
 
         data = parse_response(response, context: "download lookup")
@@ -330,9 +358,14 @@ class ZLibraryClient
       header = combined_cookie_header(cookies, url, seed_cookies)
       connection.public_send(method, url) do |req|
         req.headers["Accept"] = accept if accept.present?
+        req.headers["source"] = "android" if eapi_book_search_url?(url)
         req.headers["Cookie"] = header if header.present?
         req.body = body if body.present? && method != :get
       end
+    end
+
+    def eapi_book_search_url?(url)
+      URI.parse(url).path == "/eapi/book/search"
     end
 
     def combined_cookie_header(cookies, url, seed_cookies)
@@ -369,17 +402,21 @@ class ZLibraryClient
     # A same-URL redirect that changes the cookie jar can be a clearance page.
     # Challenge-path targets and untrusted hosts are not replayed.
     def replayable_same_url_challenge?(response, url, cookies)
-      return false unless login_redirect?(response)
+      return false unless same_url_redirect?(response, url)
+
+      updated = cookies.dup
+      store_login_cookies!(updated, response, url)
+      login_cookie_header(updated, url).to_s != login_cookie_header(cookies, url).to_s
+    end
+
+    def same_url_redirect?(response, url)
+      return false unless response && login_redirect?(response)
 
       location = redirect_location(response)
       return false if location.blank? || location.match?(/diamwall/i)
 
       target = safe_login_redirect_target(url, location)
-      return false unless target.is_a?(String) && normalize_login_url(target) == normalize_login_url(url)
-
-      updated = cookies.dup
-      store_login_cookies!(updated, response, url)
-      login_cookie_header(updated, url).to_s != login_cookie_header(cookies, url).to_s
+      target.is_a?(String) && normalize_login_url(target) == normalize_login_url(url)
     end
 
     def login_redirect?(response)
@@ -728,11 +765,13 @@ class ZLibraryClient
 
     def bot_wall_response?(response)
       return true if redirect_location(response).match?(/diamwall/i)
-      # A book title can contain a challenge phrase. JSON and an HTML results page are not the wall.
+      # A book title can contain a challenge phrase. JSON, a results page, and a
+      # book page that already has a download link are not the wall.
       return false if response.headers["content-type"].to_s.match?(/\bjson\b/i)
 
       body = response_body_string(response)
       return false if html_search_results_page?(body)
+      return false if response.status == 200 && html_book_download_page?(body)
 
       body.match?(BOT_WALL_BODY_PATTERN)
     end
@@ -741,6 +780,17 @@ class ZLibraryClient
       return false if body.blank? || !body.lstrip.start_with?("<")
 
       Nokogiri::HTML(body).at_css("z-bookcard, #searchResultBox, .notFound")
+    end
+
+    def html_book_download_page?(body)
+      return false if body.blank? || !body.lstrip.start_with?("<")
+
+      html_download_link(Nokogiri::HTML(body)).present?
+    end
+
+    def html_download_link(doc)
+      doc.at_css("a.addDownloadedBook[href]")&.[]("href").presence ||
+        doc.at_css('a[href^="/dl/"], a[href*="/dl/"]')&.[]("href").presence
     end
 
     def response_body_string(response)
@@ -810,6 +860,11 @@ class ZLibraryClient
       }
     end
 
+    def auth_cache_for(auth)
+      cached = @auth_cache
+      cached if cached && cached[:auth].equal?(auth)
+    end
+
     def ensure_configured!
       raise NotConfiguredError, "Z-Library is not configured" unless configured?
       configured_uris
@@ -871,6 +926,14 @@ class ZLibraryClient
         # Refreshing the session repeats a rotation that already found every mirror walled.
         raise if e.is_a?(SearchBotWallError)
 
+        if e.is_a?(SearchRejectedError)
+          raise if saved_remix_auth
+
+          cached = auth_cache_for(auth)
+          cached[:search_rejected] = true if cached && !using_cached_auth
+          raise if cached&.fetch(:search_rejected, false)
+        end
+
         raise ConnectionError, "Failed to connect to Z-Library: #{e.message}" if transport_error?(e) && attempted_retry
 
         unless using_cached_auth && !attempted_retry
@@ -915,11 +978,14 @@ class ZLibraryClient
 
       exchange = post_search_exchange(auth, payload, after_attempt: after_attempt)
       response = usable_search_response(exchange)
+      primary_rejected = eapi_access_denied?(response) == true
+      rejected_domains = primary_rejected ? [ URI.parse(exchange.fetch(:url)).host ] : []
       walled = search_exchange_walled?(exchange)
       walled_domains = []
       walled_domains << auth[:domain] if walled
-      # Alternates that reject eAPI can still serve HTML. Try those before the walled mirror.
-      html_fallback_auths = walled ? [] : nil
+      # Rejected and walled mirrors can still serve HTML. A wall is final only
+      # after every configured domain has been tried.
+      html_fallback_auths = []
 
       if response.nil? || search_html_fallback_response?(response)
         alternate_results = search_eapi_alternate_domains(
@@ -928,27 +994,29 @@ class ZLibraryClient
           limit,
           after_attempt: after_attempt,
           walled_domains: walled_domains,
-          html_fallback_auths: html_fallback_auths
+          html_fallback_auths: html_fallback_auths,
+          rejected_domains: rejected_domains
         )
         return alternate_results if alternate_results
       end
 
-      if response.nil?
-        if search_exchange_walled?(exchange)
-          recovered = search_html_fallbacks(
-            html_fallback_auths,
-            walled_domains,
-            query: query,
-            file_types: file_types,
-            limit: limit,
-            language: language,
-            after_attempt: after_attempt
-          )
-          return recovered unless recovered.nil?
+      if primary_rejected || walled || (response.nil? && rejected_domains.any?)
+        recovered = search_html_fallbacks(
+          html_fallback_auths,
+          walled_domains,
+          query: query,
+          file_types: file_types,
+          limit: limit,
+          language: language,
+          after_attempt: after_attempt
+        )
+        return recovered unless recovered.nil?
 
+        if walled
           return html_search_or_bot_wall(
             auth,
             walled_domains,
+            rejected_domains: rejected_domains,
             query: query,
             file_types: file_types,
             limit: limit,
@@ -957,19 +1025,38 @@ class ZLibraryClient
           )
         end
 
+        raise_search_rejected!(rejected_domains)
+      end
+
+      if response.nil?
         raise ConnectionError, "Z-Library search failed: #{exchange[:error].presence || "no response"}"
       end
 
       if search_html_fallback_response?(response)
         Rails.logger.warn "[ZLibraryClient] eAPI search unavailable; falling back to HTML search"
-        return search_html(
+        result = read_html_search(
           auth,
-          query,
+          query: query,
           file_types: file_types,
           limit: limit,
           language: language,
           after_attempt: after_attempt
         )
+        return result unless result == :bot_wall
+
+        walled_domains << auth[:domain]
+        recovered = search_html_fallbacks(
+          html_fallback_auths,
+          walled_domains,
+          query: query,
+          file_types: file_types,
+          limit: limit,
+          language: language,
+          after_attempt: after_attempt
+        )
+        return recovered unless recovered.nil?
+
+        raise_search_fallback_error!(walled_domains, rejected_domains)
       end
 
       remember_search_origin!(auth, exchange)
@@ -987,10 +1074,14 @@ class ZLibraryClient
       )
     end
 
-    def get_file_response(auth, id:, hash:)
-      connection.get("#{auth[:base_url]}/eapi/book/#{id}/#{hash}/file") do |req|
-        req.headers["Cookie"] = cookie_header(auth)
-      end
+    # The file endpoint can 307 to the same bot wall search already follows.
+    def get_file_exchange(auth, id:, hash:, after_attempt: nil)
+      follow_exchange(
+        "#{auth[:base_url]}/eapi/book/#{id}/#{hash}/file",
+        method: :get,
+        after_attempt: after_attempt,
+        seed_cookies: cookie_header(auth)
+      )
     end
 
     def parse_response(response, context:)
@@ -1025,36 +1116,58 @@ class ZLibraryClient
       payload,
       limit,
       after_attempt: nil,
-      walled_domains: nil,
-      html_fallback_auths: nil
+      walled_domains:,
+      html_fallback_auths:,
+      rejected_domains:
     )
-      each_alternate_auth(current_auth, after_attempt: after_attempt) do |auth|
+      each_alternate_auth(
+        current_auth,
+        after_attempt: after_attempt,
+        reuse_session_when_probe_answers: true
+      ) do |auth|
         exchange = post_search_exchange(auth, payload, after_attempt: after_attempt)
         if search_exchange_walled?(exchange)
-          walled_domains << auth[:domain] if walled_domains
-          html_fallback_auths << auth if html_fallback_auths
+          walled_domains << auth[:domain]
+          html_fallback_auths << auth
           next
         end
 
         response = usable_search_response(exchange)
+        if eapi_access_denied?(response) == true
+          rejected_domains << URI.parse(exchange.fetch(:url)).host
+          next
+        end
         if response && search_html_fallback_response?(response)
-          html_fallback_auths << auth if html_fallback_auths
+          html_fallback_auths << auth
           next
         end
         next if response.nil?
 
-        remember_search_origin!(auth, exchange)
         data = parse_response(response, context: "search")
-        return parse_search_results(data.fetch("books", []), limit)
+        results = parse_search_results(data.fetch("books", []), limit)
+        cache_auth(auth[:signature], auth)
+        remember_search_origin!(auth, exchange)
+        return results
       end
 
       nil
     end
 
-    def get_download_url_from_alternate_domains(current_auth, id:, hash:)
-      each_alternate_auth(current_auth) do |auth|
-        response = get_file_response(auth, id: id, hash: hash)
-        next if download_html_fallback_response?(response)
+    def get_download_url_from_alternate_domains(current_auth, id:, hash:, html_fallback_auths: nil, after_attempt: nil)
+      each_alternate_auth(current_auth, after_attempt: after_attempt) do |auth|
+        cache_auth(auth[:signature], auth)
+        exchange = get_file_exchange(auth, id: id, hash: hash, after_attempt: after_attempt)
+        if search_exchange_walled?(exchange)
+          html_fallback_auths << auth if html_fallback_auths
+          next
+        end
+
+        response = usable_search_response(exchange)
+        if response && download_html_fallback_response?(response)
+          html_fallback_auths << auth if html_fallback_auths
+          next
+        end
+        next if response.nil?
 
         data = parse_response(response, context: "download lookup")
         download_link = data.dig("file", "downloadLink")
@@ -1067,26 +1180,60 @@ class ZLibraryClient
       nil
     end
 
-    def each_alternate_auth(current_auth, after_attempt: nil)
+    def download_html_fallbacks(auths, id:, hash:, after_attempt: nil)
+      Array(auths).each do |auth|
+        result = get_html_download_url(auth, id: id, hash: hash, after_attempt: after_attempt)
+        return result unless result == :bot_wall
+      rescue JSON::ParserError, Faraday::Error, Error => error
+        Rails.logger.debug "[ZLibraryClient] HTML download retry failed on #{auth[:domain]}: #{error.class}"
+      end
+
+      nil
+    end
+
+    def each_alternate_auth(current_auth, after_attempt: nil, reuse_session_when_probe_answers: false)
       signature = credential_signature
 
       configured_uris.each do |uri|
         base_url = uri.to_s.delete_suffix("/")
         next if base_url == current_auth[:base_url]
-        healthy_uri = probe_domain(uri, after_attempt: after_attempt)
-        next unless healthy_uri.is_a?(URI::HTTP)
-        next if healthy_uri.to_s.delete_suffix("/") == current_auth[:base_url]
 
-        auth = auth_for_domain(healthy_uri, after_attempt: after_attempt)
+        healthy_uri = probe_domain(uri, after_attempt: after_attempt)
+        auth = auth_for_alternate(
+          current_auth,
+          uri,
+          healthy_uri,
+          after_attempt: after_attempt,
+          reuse_session_when_probe_answers: reuse_session_when_probe_answers
+        )
         next if auth.nil? || (auth.is_a?(Hash) && auth[:error].present?)
 
         Rails.logger.info "[ZLibraryClient] Retrying eAPI via #{auth[:domain]}"
         auth = auth.merge(signature: signature)
-        cache_auth(signature, auth)
         yield auth
       rescue JSON::ParserError, Faraday::Error, Error => e
         Rails.logger.debug "[ZLibraryClient] eAPI retry failed on #{uri.host}: #{e.message}"
       end
+    end
+
+    def auth_for_alternate(current_auth, uri, healthy_uri, after_attempt:, reuse_session_when_probe_answers:)
+      if healthy_uri.is_a?(URI::HTTP)
+        return if healthy_uri.to_s.delete_suffix("/") == current_auth[:base_url]
+
+        return auth_for_domain(healthy_uri, after_attempt: after_attempt)
+      end
+
+      # /eapi/info/domains can reject a mirror whose search still accepts this session.
+      # Reuse it; posting login again is what Z-Library counts as too many logins.
+      return unless reuse_session_when_probe_answers && probe_answered?(healthy_uri)
+      return if current_auth[:remix_userid].blank? || current_auth[:remix_userkey].blank?
+
+      current_auth.merge(domain: uri.host, base_url: uri.to_s.delete_suffix("/"))
+    end
+
+    def probe_answered?(probed)
+      probed == :bot_wall || probed.to_s.match?(/\AHTTP \d{3}\z/) ||
+        [ "invalid response", "invalid session" ].include?(probed)
     end
 
     def search_html_fallbacks(auths, walled_domains, query:, file_types:, limit:, language:, after_attempt:)
@@ -1109,21 +1256,7 @@ class ZLibraryClient
       nil
     end
 
-    def search_html(auth, query, file_types:, limit:, language:, after_attempt: nil)
-      result = read_html_search(
-        auth,
-        query: query,
-        file_types: file_types,
-        limit: limit,
-        language: language,
-        after_attempt: after_attempt
-      )
-      return result unless result == :bot_wall
-
-      raise_search_bot_wall!([ auth[:domain] ])
-    end
-
-    def html_search_or_bot_wall(auth, walled_domains, query:, file_types:, limit:, language:, after_attempt:)
+    def html_search_or_bot_wall(auth, walled_domains, rejected_domains:, query:, file_types:, limit:, language:, after_attempt:)
       result = read_html_search(
         auth,
         query: query,
@@ -1135,7 +1268,7 @@ class ZLibraryClient
       return result unless result == :bot_wall
 
       walled_domains << auth[:domain]
-      raise_search_bot_wall!(walled_domains)
+      raise_search_fallback_error!(walled_domains, rejected_domains)
     end
 
     def read_html_search(auth, query:, file_types:, limit:, language:, after_attempt:)
@@ -1157,14 +1290,66 @@ class ZLibraryClient
     end
 
     # A same-URL 307 whose cookie jar never changes comes back as a redirect loop.
+    # A rotating clearance cookie never repeats a visit key, so that wall hits
+    # the redirect cap instead. Exhausting those same-URL hops is still a wall.
     def search_exchange_walled?(exchange)
-      return true if exchange[:bot_wall]
-      return true if exchange[:error] == "redirect loop"
-
+      walled = exchange[:bot_wall] || exchange[:error] == "redirect loop" || same_url_redirects_exhausted?(exchange)
       response = exchange[:response]
-      return false unless response
+      walled ||= response && (response.status == BOT_WALL_HTTP_STATUS || bot_wall_response?(response))
+      return false unless walled
 
-      response.status == BOT_WALL_HTTP_STATUS || bot_wall_response?(response)
+      note_bot_wall(exchange)
+      true
+    end
+
+    def note_bot_wall(exchange)
+      return if exchange[:bot_wall_logged]
+
+      exchange[:bot_wall_logged] = true
+      response = exchange[:response]
+      status = response&.status || exchange[:error] || "none"
+      content_type = response_content_type(response)
+      Rails.logger.warn(
+        "[ZLibraryClient] Bot wall response from #{bot_wall_target(exchange[:url])}: " \
+        "status=#{status} content_type=#{content_type.inspect} excerpt=#{bot_wall_excerpt(response).inspect}"
+      )
+    end
+
+    def bot_wall_target(url)
+      uri = URI.parse(url.to_s)
+      "#{uri.host.presence || "unknown"}#{uri.path.presence || "/"}"
+    rescue URI::InvalidURIError
+      "unknown"
+    end
+
+    def response_content_type(response)
+      return "" unless response
+
+      value = response.headers["content-type"]
+      value = value.first if value.is_a?(Array)
+      value.to_s.gsub(/[[:cntrl:]]+/, " ").squish.truncate(80)
+    end
+
+    def bot_wall_excerpt(response)
+      return "" unless response
+
+      text = response_body_string(response).scrub("?").gsub(/[[:cntrl:]]+/, " ").squish
+      redact_bot_wall_secrets(text).truncate(MAX_BOT_WALL_EXCERPT, omission: "...")
+    end
+
+    def redact_bot_wall_secrets(text)
+      redacted = text.gsub(/(remix_user(?:id|key)|password|cookie)\s*[=:]\s*[^;\s"'&,]+/i, "\\1=[redacted]")
+      [ SettingsService.get(:zlibrary_password), SettingsService.get(:zlibrary_remix_userkey) ].each do |secret|
+        value = secret.to_s
+        next if value.length < 4
+
+        redacted = redacted.gsub(value, "[redacted]")
+      end
+      redacted
+    end
+
+    def same_url_redirects_exhausted?(exchange)
+      exchange[:error] == "too many redirects" && same_url_redirect?(exchange[:response], exchange[:url])
     end
 
     def usable_search_response(exchange)
@@ -1189,10 +1374,23 @@ class ZLibraryClient
     end
 
     def raise_search_bot_wall!(domains)
+      raise_terminal_bot_wall!("search", domains)
+    end
+
+    def raise_download_bot_wall!(domains)
+      raise_terminal_bot_wall!("download lookup", domains)
+    end
+
+    # SearchBotWallError is terminal: with_authenticated_retry will not log in again.
+    def raise_terminal_bot_wall!(context, domains)
       names = Array(domains).map { |domain| domain.to_s }.uniq
-      message = "Z-Library search is bot-walled (#{names.join(', ')}). Configure another domain that serves the eAPI."
+      message = "Z-Library #{context} is bot-walled (#{names.join(', ')}). Configure another domain that serves the eAPI."
       Rails.logger.error "[ZLibraryClient] #{message}"
       raise SearchBotWallError, message
+    end
+
+    def download_wall_domains(auth, html_fallback_auths)
+      [ auth[:domain], *Array(html_fallback_auths).map { |candidate| candidate[:domain] } ]
     end
 
     def observe_search_attempt(after_attempt)
@@ -1249,21 +1447,27 @@ class ZLibraryClient
       card.at_css('[slot="author"]')&.text.to_s.split(";").map(&:strip).reject(&:blank?).join(", ").presence
     end
 
-    def get_html_download_url(auth, id:, hash:)
-      response = connection.get("#{auth[:base_url]}/book/#{id}/#{hash}") do |req|
-        req.headers["Cookie"] = cookie_header(auth)
+    def get_html_download_url(auth, id:, hash:, after_attempt: nil)
+      exchange = follow_exchange(
+        "#{auth[:base_url]}/book/#{id}/#{hash}",
+        method: :get,
+        after_attempt: after_attempt,
+        seed_cookies: cookie_header(auth)
+      )
+      return :bot_wall if search_exchange_walled?(exchange)
+
+      response = usable_search_response(exchange)
+
+      unless response&.status == 200
+        status = response&.status || exchange[:error]
+        raise ConnectionError, "Z-Library HTML download lookup failed with status #{status}"
       end
 
-      unless response.status == 200
-        raise ConnectionError, "Z-Library HTML download lookup failed with status #{response.status}"
-      end
-
-      doc = Nokogiri::HTML(response.body.to_s)
-      download_link = doc.at_css("a.addDownloadedBook[href]")&.[]("href").presence ||
-        doc.at_css('a[href^="/dl/"], a[href*="/dl/"]')&.[]("href").presence
+      download_link = html_download_link(Nokogiri::HTML(response.body.to_s))
       raise Error, "Z-Library did not return a download link" if download_link.blank?
 
-      absolute_url(auth[:base_url], download_link).tap { |url| validate_download_url!(url) }
+      base_url = login_base_url(URI.parse(exchange[:url]), URI.parse(auth[:base_url]))
+      absolute_url(base_url, download_link).tap { |url| validate_download_url!(url) }
     end
 
     def absolute_url(base_url, url)
@@ -1274,6 +1478,25 @@ class ZLibraryClient
 
     def search_html_fallback_response?(response)
       response.status == 400 || eapi_html_response?(response) || generic_zlibrary_error?(response)
+    end
+
+    def eapi_access_denied?(response)
+      return false unless response&.status == 400
+
+      data = parse_json_body(response)
+      data.is_a?(Hash) && data["success"] == 0 && data["error"].to_s.strip.casecmp?("Access denied")
+    rescue JSON::ParserError => error
+      RemoteResult::Failed.new(error)
+    end
+
+    def raise_search_fallback_error!(walled_domains, rejected_domains)
+      raise_search_rejected!(rejected_domains) if rejected_domains.any?
+
+      raise_search_bot_wall!(walled_domains)
+    end
+
+    def raise_search_rejected!(domains)
+      raise SearchRejectedError, "Z-Library eAPI rejected the search (#{domains.uniq.join(', ')})"
     end
 
     def download_html_fallback_response?(response)

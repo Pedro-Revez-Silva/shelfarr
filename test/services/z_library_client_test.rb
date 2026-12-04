@@ -952,6 +952,154 @@ class ZLibraryClientTest < ActiveSupport::TestCase
     end
   end
 
+  test "search returns eAPI books after login when the mirror denies a request without the android source" do
+    VCR.turned_off do
+      stub_zlibrary_login_success
+      stub_request(:post, "https://z-library.sk/eapi/book/search").to_return do |request|
+        cookie = request.headers["Cookie"].to_s
+        accepted = request.headers["Source"] == "android" &&
+          cookie == "remix_userid=12345; remix_userkey=abc123"
+        if accepted
+          {
+            status: 200,
+            body: {
+              success: 1,
+              books: [ { id: 999, hash: "deadbeef", name: "Test Book", extension: "epub" } ]
+            }.to_json,
+            headers: json_headers
+          }
+        else
+          {
+            status: 400,
+            body: { success: 0, error: "Access denied" }.to_json,
+            headers: json_headers
+          }
+        end
+      end
+      html_search = stub_request(:get, %r{\Ahttps://z-library\.sk/s/})
+        .to_return(status: 517, body: access_denied_html, headers: { "Content-Type" => "text/html" })
+
+      results = ZLibraryClient.search("test")
+
+      assert_equal "999", results.first.id
+      assert_equal "Test Book", results.first.title
+      assert_not_requested html_search
+    end
+  end
+
+  test "search reports an eAPI rejection when book search returns Access denied" do
+    VCR.turned_off do
+      stub_zlibrary_login_success
+      search = stub_request(:post, "https://z-library.sk/eapi/book/search")
+        .with(headers: { "Cookie" => "remix_userid=12345; remix_userkey=abc123" })
+        .to_return(
+          status: 400,
+          body: { success: 0, error: "Access denied" }.to_json,
+          headers: json_headers
+        )
+      html_search = stub_request(:get, %r{\Ahttps://z-library\.sk/s/})
+        .to_return(status: 517, body: access_denied_html, headers: { "Content-Type" => "text/html" })
+
+      error = assert_raises(ZLibraryClient::Error) { ZLibraryClient.search("test") }
+
+      refute_kind_of ZLibraryClient::SearchBotWallError, error
+      assert_match(/eAPI rejected the search \(z-library\.sk\)/, error.message)
+      assert_requested search
+      assert_not_requested html_search
+    end
+  end
+
+  test "search tries a healthy mirror after the primary and first alternate reject it" do
+    configure_saved_zlibrary_session("https://z-library.ec\nhttps://z-lib.gd\nhttps://z-library.bz")
+
+    VCR.turned_off do
+      denied = { success: 0, error: "Access denied" }.to_json
+      %w[z-library.ec z-lib.gd].each do |host|
+        stub_request(:post, "https://#{host}/eapi/book/search")
+          .to_return(status: 400, body: denied, headers: json_headers)
+      end
+      recovered = stub_request(:post, "https://z-library.bz/eapi/book/search")
+        .with(headers: { "Cookie" => saved_zlibrary_cookie })
+        .to_return(status: 200, body: { success: 1, books: [ { id: 5, hash: "abc", name: "Middlemarch" } ] }.to_json,
+          headers: json_headers)
+      html = stub_request(:get, %r{\Ahttps://(?:z-library\.ec|z-lib\.gd)/s/})
+
+      assert_equal [ "5" ], ZLibraryClient.search("Middlemarch").map(&:id)
+      assert_requested recovered
+      assert_not_requested html
+    end
+  end
+
+  test "search names the mirror that rejected a redirected request" do
+    VCR.turned_off do
+      stub_zlibrary_login_success
+      target = "https://z-library.bz/eapi/book/search"
+      stub_request(:post, "https://z-library.sk/eapi/book/search")
+        .to_return(status: 307, headers: { "Location" => target })
+      stub_request(:post, target)
+        .to_return(status: 400, body: { success: 0, error: "Access denied" }.to_json, headers: json_headers)
+      html = stub_request(:get, %r{\Ahttps://z-library\.sk/s/})
+        .to_return(status: 517, body: access_denied_html, headers: { "Content-Type" => "text/html" })
+
+      error = assert_raises(ZLibraryClient::ConnectionError) { ZLibraryClient.search("Middlemarch") }
+      assert_equal "Z-Library eAPI rejected the search (z-library.bz)", error.message
+      assert_not_requested html
+    end
+  end
+
+  test "search refreshes a cached password session after eAPI rejects its old key" do
+    VCR.turned_off do
+      login = stub_zlibrary_login_success
+      search_url = "https://z-library.sk/eapi/book/search"
+      old_search = stub_request(:post, search_url)
+        .with(headers: { "Cookie" => "remix_userid=12345; remix_userkey=abc123" })
+        .to_return(status: 200, body: { success: 1, books: [] }.to_json, headers: json_headers).then
+        .to_return(status: 400, body: { success: 0, error: "Access denied" }.to_json, headers: json_headers)
+      assert_empty ZLibraryClient.search("Middlemarch")
+      assert_requested login
+
+      refresh = stub_request(:post, "https://z-library.sk/eapi/user/login")
+        .to_return(status: 200, body: { success: 1, user: { id: "12345", remix_userkey: "new-key" } }.to_json,
+          headers: json_headers)
+      recovered = stub_request(:post, search_url)
+        .with(headers: { "Cookie" => "remix_userid=12345; remix_userkey=new-key" })
+        .to_return(status: 200, body: { success: 1, books: [ { id: 5, hash: "abc", name: "Middlemarch" } ] }.to_json,
+          headers: json_headers)
+
+      assert_equal [ "5" ], ZLibraryClient.search("Middlemarch").map(&:id)
+      assert_requested old_search, times: 2
+      assert_requested refresh, times: 2
+      assert_requested recovered
+    end
+  end
+
+  test "search does not log in again after a refreshed session is also rejected" do
+    VCR.turned_off do
+      login = stub_zlibrary_login_success
+      search_url = "https://z-library.sk/eapi/book/search"
+      denial = { status: 400, body: { success: 0, error: "Access denied" }.to_json, headers: json_headers }
+      stub_request(:post, search_url)
+        .with(headers: { "Cookie" => "remix_userid=12345; remix_userkey=abc123" })
+        .to_return(status: 200, body: { success: 1, books: [] }.to_json, headers: json_headers).then
+        .to_return(denial)
+      assert_empty ZLibraryClient.search("Middlemarch")
+
+      stub_request(:post, "https://z-library.sk/eapi/user/login")
+        .to_return(status: 200, body: { success: 1, user: { id: "12345", remix_userkey: "new-key" } }.to_json,
+          headers: json_headers)
+      rejected = stub_request(:post, search_url)
+        .with(headers: { "Cookie" => "remix_userid=12345; remix_userkey=new-key" })
+        .to_return(denial)
+
+      2.times do
+        assert_raises(ZLibraryClient::SearchRejectedError) { ZLibraryClient.search("Middlemarch") }
+      end
+
+      assert_requested login, times: 2
+      assert_requested rejected, times: 2
+    end
+  end
+
   test "search falls back to HTML results when eAPI returns HTML" do
     VCR.turned_off do
       stub_zlibrary_login_success
@@ -1060,6 +1208,38 @@ class ZLibraryClientTest < ActiveSupport::TestCase
     end
   end
 
+  test "get_download_url accepts an HTML book page whose title contains a challenge phrase" do
+    VCR.turned_off do
+      stub_zlibrary_login_success
+      stub_request(:get, "https://z-library.sk/eapi/book/999/deadbeef/file")
+        .to_return(
+          status: 400,
+          body: { success: 0, error: "Some errors occured." }.to_json,
+          headers: json_headers
+        )
+
+      html = <<~HTML
+        <html>
+          <head><title>Just a Moment</title></head>
+          <body>
+            <h1>Just a Moment</h1>
+            <p>attention required</p>
+            <a class="btn btn-default addDownloadedBook" href="/dl/999/deadbeef/book.epub">Download</a>
+          </body>
+        </html>
+      HTML
+      html_stub = stub_request(:get, "https://z-library.sk/book/999/deadbeef")
+        .with(headers: { "Cookie" => "remix_userid=12345; remix_userkey=abc123" })
+        .to_return(status: 200, body: html, headers: { "Content-Type" => "text/html" })
+
+      assert_equal(
+        "https://z-library.sk/dl/999/deadbeef/book.epub",
+        ZLibraryClient.get_download_url(id: "999", hash: "deadbeef")
+      )
+      assert_requested html_stub
+    end
+  end
+
   test "get_download_url retries alternate eAPI domain before HTML fallback" do
     SettingsService.set(:zlibrary_url, "https://z-library.sk\nhttps://z-library.bz")
 
@@ -1104,6 +1284,369 @@ class ZLibraryClientTest < ActiveSupport::TestCase
         )
 
       assert_equal "https://evil.example/book.epub", ZLibraryClient.get_download_url(id: "999", hash: "deadbeef")
+    end
+  end
+
+  test "get_download_url replays a saved session after a same-url 307 sets a cookie" do
+    SettingsService.set(:zlibrary_email, "")
+    SettingsService.set(:zlibrary_password, "")
+    SettingsService.set(:zlibrary_remix_userid, "12345")
+    SettingsService.set(:zlibrary_remix_userkey, "saved-key")
+
+    VCR.turned_off do
+      file_url = "https://z-library.sk/eapi/book/999/deadbeef/file"
+      stub_request(:get, file_url)
+        .to_return(
+          status: 307,
+          body: diamwall_html,
+          headers: {
+            "Content-Type" => "text/html",
+            "Location" => file_url,
+            "Set-Cookie" => "__diamwall=token; Path=/"
+          }
+        ).then
+        .to_return(
+          status: 200,
+          body: {
+            success: 1,
+            file: { downloadLink: "https://z-library.sk/dl/999/deadbeef/book.epub" }
+          }.to_json,
+          headers: json_headers
+        )
+
+      assert_equal(
+        "https://z-library.sk/dl/999/deadbeef/book.epub",
+        ZLibraryClient.get_download_url(id: "999", hash: "deadbeef")
+      )
+      assert_requested(:get, file_url, times: 1) do |request|
+        request.headers["Cookie"] == "remix_userid=12345; remix_userkey=saved-key"
+      end
+      assert_requested(:get, file_url, times: 1) do |request|
+        request.headers["Cookie"] == "__diamwall=token; remix_userid=12345; remix_userkey=saved-key"
+      end
+      assert_not_requested :get, "https://z-library.sk/book/999/deadbeef"
+    end
+  end
+
+  test "get_download_url tries an alternate domain when the file endpoint stays bot-walled" do
+    SettingsService.set(:zlibrary_url, "https://z-library.sk\nhttps://z-library.bz")
+    SettingsService.set(:zlibrary_email, "")
+    SettingsService.set(:zlibrary_password, "")
+    SettingsService.set(:zlibrary_remix_userid, "12345")
+    SettingsService.set(:zlibrary_remix_userkey, "saved-key")
+
+    VCR.turned_off do
+      stub_request(:get, "https://z-library.sk/eapi/book/999/deadbeef/file")
+        .to_return { |request| { status: 307, headers: { "Location" => request.uri.to_s } } }
+      recovered = stub_request(:get, "https://z-library.bz/eapi/book/999/deadbeef/file")
+        .with(headers: { "Cookie" => "remix_userid=12345; remix_userkey=saved-key" })
+        .to_return(
+          status: 200,
+          body: {
+            success: 1,
+            file: { downloadLink: "https://download.z-library.bz/books/test-book.epub" }
+          }.to_json,
+          headers: json_headers
+        )
+
+      assert_equal(
+        "https://download.z-library.bz/books/test-book.epub",
+        ZLibraryClient.get_download_url(id: "999", hash: "deadbeef")
+      )
+      assert_requested recovered
+      assert_not_requested :get, "https://z-library.sk/book/999/deadbeef"
+    end
+  end
+
+  test "get_download_url falls back to the HTML book page when the file endpoint stays bot-walled" do
+    SettingsService.set(:zlibrary_email, "")
+    SettingsService.set(:zlibrary_password, "")
+    SettingsService.set(:zlibrary_remix_userid, "12345")
+    SettingsService.set(:zlibrary_remix_userkey, "saved-key")
+
+    VCR.turned_off do
+      stub_request(:get, "https://z-library.sk/eapi/book/999/deadbeef/file")
+        .to_return { |request| { status: 307, headers: { "Location" => request.uri.to_s } } }
+      book_url = "https://z-library.sk/book/999/deadbeef"
+      stub_request(:get, book_url)
+        .to_return(
+          status: 307,
+          headers: { "Location" => book_url, "Set-Cookie" => "dw=1; Path=/" }
+        ).then
+        .to_return(
+          status: 200,
+          body: '<html><a class="btn btn-default addDownloadedBook" href="/dl/999/deadbeef/book.epub">Download</a></html>',
+          headers: { "Content-Type" => "text/html" }
+        )
+
+      assert_equal(
+        "https://z-library.sk/dl/999/deadbeef/book.epub",
+        ZLibraryClient.get_download_url(id: "999", hash: "deadbeef")
+      )
+      assert_requested(:get, book_url, times: 1) do |request|
+        request.headers["Cookie"] == "dw=1; remix_userid=12345; remix_userkey=saved-key"
+      end
+    end
+  end
+
+  test "get_download_url uses the book page when a same-url file redirect rotates cookies" do
+    SettingsService.set(:zlibrary_email, "")
+    SettingsService.set(:zlibrary_password, "")
+    SettingsService.set(:zlibrary_remix_userid, "12345")
+    SettingsService.set(:zlibrary_remix_userkey, "saved-key")
+
+    VCR.turned_off do
+      file_url = "https://z-library.sk/eapi/book/999/deadbeef/file"
+      nonce = 0
+      stub_request(:get, file_url).to_return do
+        nonce += 1
+        {
+          status: 307,
+          body: "",
+          headers: {
+            "Location" => file_url,
+            "Set-Cookie" => "__diamwall=nonce-#{nonce}; Path=/"
+          }
+        }
+      end
+      book = stub_request(:get, "https://z-library.sk/book/999/deadbeef")
+        .with(headers: { "Cookie" => "remix_userid=12345; remix_userkey=saved-key" })
+        .to_return(
+          status: 200,
+          body: '<html><a class="btn btn-default addDownloadedBook" href="/dl/999/deadbeef/book.epub">Download</a></html>',
+          headers: { "Content-Type" => "text/html" }
+        )
+
+      assert_equal(
+        "https://z-library.sk/dl/999/deadbeef/book.epub",
+        ZLibraryClient.get_download_url(id: "999", hash: "deadbeef")
+      )
+      assert_requested :get, file_url, times: ZLibraryClient::MAX_LOGIN_REDIRECTS + 1
+      assert_requested book
+    end
+  end
+
+  test "get_download_url does not follow an untrusted file redirect or treat it as a book-page wall" do
+    SettingsService.set(:zlibrary_email, "")
+    SettingsService.set(:zlibrary_password, "")
+    SettingsService.set(:zlibrary_remix_userid, "12345")
+    SettingsService.set(:zlibrary_remix_userkey, "saved-key")
+
+    VCR.turned_off do
+      stub_request(:get, "https://z-library.sk/eapi/book/999/deadbeef/file")
+        .to_return(status: 307, headers: { "Location" => "https://evil.example/eapi/book/999/deadbeef/file" })
+      evil = stub_request(:any, %r{\Ahttps://evil\.example/})
+      book = stub_request(:get, "https://z-library.sk/book/999/deadbeef")
+
+      error = assert_raises(ZLibraryClient::ConnectionError) do
+        ZLibraryClient.get_download_url(id: "999", hash: "deadbeef")
+      end
+
+      assert_match(/untrusted redirect/, error.message)
+      refute_kind_of ZLibraryClient::SearchBotWallError, error
+      assert_not_requested evil
+      assert_not_requested book
+    end
+  end
+
+  test "get_download_url does not treat a long distinct file redirect chain as a bot wall" do
+    SettingsService.set(:zlibrary_email, "")
+    SettingsService.set(:zlibrary_password, "")
+    SettingsService.set(:zlibrary_remix_userid, "12345")
+    SettingsService.set(:zlibrary_remix_userkey, "saved-key")
+
+    VCR.turned_off do
+      (0..ZLibraryClient::MAX_LOGIN_REDIRECTS).each do |index|
+        path = index.zero? ? "/eapi/book/999/deadbeef/file" : "/eapi/book/999/deadbeef/file/#{index}"
+        stub_request(:get, "https://z-library.sk#{path}")
+          .to_return(
+            status: 307,
+            headers: { "Location" => "https://z-library.sk/eapi/book/999/deadbeef/file/#{index + 1}" }
+          )
+      end
+      beyond_cap = stub_request(:get, "https://z-library.sk/eapi/book/999/deadbeef/file/#{ZLibraryClient::MAX_LOGIN_REDIRECTS + 1}")
+      book = stub_request(:get, "https://z-library.sk/book/999/deadbeef")
+
+      error = assert_raises(ZLibraryClient::ConnectionError) do
+        ZLibraryClient.get_download_url(id: "999", hash: "deadbeef")
+      end
+
+      assert_match(/too many redirects/, error.message)
+      refute_kind_of ZLibraryClient::SearchBotWallError, error
+      assert_not_requested beyond_cap
+      assert_not_requested book
+    end
+  end
+
+  test "get_download_url tries an alternate book page when both file endpoints stay bot-walled" do
+    SettingsService.set(:zlibrary_url, "https://z-library.sk\nhttps://z-library.bz")
+
+    VCR.turned_off do
+      stub_zlibrary_login_success
+      stub_zlibrary_login_success("z-library.bz")
+      ZLibraryClient.send(:login)
+
+      stub_request(:get, %r{\Ahttps://z-library\.(?:sk|bz)/eapi/book/999/deadbeef/file\z})
+        .to_return { |request| { status: 307, headers: { "Location" => request.uri.to_s } } }
+      walled_book = stub_request(:get, "https://z-library.sk/book/999/deadbeef")
+        .to_return { |request| { status: 307, headers: { "Location" => request.uri.to_s } } }
+      recovered = stub_request(:get, "https://z-library.bz/book/999/deadbeef")
+        .with(headers: { "Cookie" => "remix_userid=12345; remix_userkey=abc123" })
+        .to_return(
+          status: 200,
+          body: '<html><a class="btn btn-default addDownloadedBook" href="/dl/999/deadbeef/book.epub">Download</a></html>',
+          headers: { "Content-Type" => "text/html" }
+        )
+
+      assert_equal(
+        "https://z-library.bz/dl/999/deadbeef/book.epub",
+        ZLibraryClient.get_download_url(id: "999", hash: "deadbeef")
+      )
+      assert_requested recovered
+      assert_not_requested walled_book
+      assert_requested :get, "https://z-library.sk/eapi/book/999/deadbeef/file"
+      assert_requested :get, "https://z-library.bz/eapi/book/999/deadbeef/file"
+      assert_requested :post, "https://z-library.sk/eapi/user/login", times: 1
+    end
+  end
+
+  test "get_download_url reads an alternate book page when the first file exchange is rejected" do
+    SettingsService.set(:zlibrary_url, "https://z-library.sk\nhttps://z-library.bz")
+
+    VCR.turned_off do
+      stub_zlibrary_login_success
+      stub_zlibrary_login_success("z-library.bz")
+      ZLibraryClient.send(:login)
+
+      file_url = "https://z-library.sk/eapi/book/999/deadbeef/file"
+      stub_request(:get, file_url)
+        .to_return(
+          status: 307,
+          headers: {
+            "Location" => file_url,
+            "Set-Cookie" => "dw=1; Path=/"
+          }
+        ).then
+        .to_return(
+          status: 400,
+          body: { success: 0, error: "Some errors occured." }.to_json,
+          headers: json_headers
+        )
+      stub_request(:get, "https://z-library.bz/eapi/book/999/deadbeef/file")
+        .to_return { |request| { status: 307, headers: { "Location" => request.uri.to_s } } }
+      stub_request(:get, "https://z-library.sk/book/999/deadbeef")
+        .to_return { |request| { status: 307, headers: { "Location" => request.uri.to_s } } }
+      recovered = stub_request(:get, "https://z-library.bz/book/999/deadbeef")
+        .with(headers: { "Cookie" => "remix_userid=12345; remix_userkey=abc123" })
+        .to_return(
+          status: 200,
+          body: '<html><a class="btn btn-default addDownloadedBook" href="/dl/999/deadbeef/book.epub">Download</a></html>',
+          headers: { "Content-Type" => "text/html" }
+        )
+
+      assert_equal(
+        "https://z-library.bz/dl/999/deadbeef/book.epub",
+        ZLibraryClient.get_download_url(id: "999", hash: "deadbeef")
+      )
+      assert_requested recovered
+    end
+  end
+
+  test "get_download_url checkpoints file lookup, alternate mirrors, and HTML fallback" do
+    SettingsService.set(:zlibrary_url, "https://z-library.sk\nhttps://z-library.bz")
+    SettingsService.set(:zlibrary_email, "")
+    SettingsService.set(:zlibrary_password, "")
+    SettingsService.set(:zlibrary_remix_userid, "12345")
+    SettingsService.set(:zlibrary_remix_userkey, "saved-key")
+    continuation_checks = 0
+    after_attempt = lambda do
+      continuation_checks += 1
+      true
+    end
+
+    VCR.turned_off do
+      stub_request(:get, %r{\Ahttps://z-library\.(?:sk|bz)/eapi/book/999/deadbeef/file\z})
+        .to_return { |request| { status: 307, headers: { "Location" => request.uri.to_s } } }
+      stub_request(:get, "https://z-library.bz/book/999/deadbeef")
+        .to_return { |request| { status: 307, headers: { "Location" => request.uri.to_s } } }
+      stub_request(:get, "https://z-library.sk/book/999/deadbeef")
+        .with(headers: { "Cookie" => "remix_userid=12345; remix_userkey=saved-key" })
+        .to_return(
+          status: 200,
+          body: '<html><a class="btn btn-default addDownloadedBook" href="/dl/999/deadbeef/book.epub">Download</a></html>',
+          headers: { "Content-Type" => "text/html" }
+        )
+
+      assert_equal(
+        "https://z-library.sk/dl/999/deadbeef/book.epub",
+        ZLibraryClient.get_download_url(id: "999", hash: "deadbeef", after_attempt: after_attempt)
+      )
+    end
+
+    # Domain probe, file wall, alternate probe, alternate file wall, alternate book wall, primary book page.
+    assert_equal 6, continuation_checks
+  end
+
+  test "get_download_url does not refresh auth when every download mirror is bot-walled" do
+    SettingsService.set(:zlibrary_url, "https://z-library.sk\nhttps://z-library.bz")
+
+    VCR.turned_off do
+      stub_zlibrary_login_success
+      stub_zlibrary_login_success("z-library.bz")
+      ZLibraryClient.send(:login)
+
+      stub_request(:get, %r{\Ahttps://z-library\.(?:sk|bz)/eapi/book/999/deadbeef/file\z})
+        .to_return { |request| { status: 307, headers: { "Location" => request.uri.to_s } } }
+      stub_request(:get, %r{\Ahttps://z-library\.(?:sk|bz)/book/999/deadbeef\z})
+        .to_return { |request| { status: 307, headers: { "Location" => request.uri.to_s } } }
+
+      error = assert_raises(ZLibraryClient::ConnectionError) do
+        ZLibraryClient.get_download_url(id: "999", hash: "deadbeef")
+      end
+
+      assert_kind_of ZLibraryClient::SearchBotWallError, error
+      assert_match(/download lookup is bot-walled/i, error.message)
+      assert_match(/z-library\.sk/, error.message)
+      assert_requested :post, "https://z-library.sk/eapi/user/login", times: 1
+      assert_requested :post, "https://z-library.bz/eapi/user/login", times: 1
+      assert_requested :get, "https://z-library.sk/eapi/book/999/deadbeef/file", times: 1
+      assert_requested :get, "https://z-library.bz/eapi/book/999/deadbeef/file", times: 1
+      assert_requested :get, "https://z-library.sk/book/999/deadbeef", times: 1
+      assert_requested :get, "https://z-library.bz/book/999/deadbeef", times: 1
+    end
+  end
+
+  test "get_download_url does not follow a diamwall file redirect" do
+    SettingsService.set(:zlibrary_email, "")
+    SettingsService.set(:zlibrary_password, "")
+    SettingsService.set(:zlibrary_remix_userid, "12345")
+    SettingsService.set(:zlibrary_remix_userkey, "saved-key")
+
+    VCR.turned_off do
+      stub_request(:get, "https://z-library.sk/eapi/book/999/deadbeef/file")
+        .to_return(
+          status: 307,
+          body: diamwall_html,
+          headers: {
+            "Content-Type" => "text/html",
+            "Location" => "https://z-library.sk/diamwall/challenge"
+          }
+        )
+      challenge = stub_request(:any, "https://z-library.sk/diamwall/challenge")
+      html_stub = stub_request(:get, "https://z-library.sk/book/999/deadbeef")
+        .with(headers: { "Cookie" => "remix_userid=12345; remix_userkey=saved-key" })
+        .to_return(
+          status: 200,
+          body: '<html><a class="btn btn-default addDownloadedBook" href="/dl/999/deadbeef/book.epub">Download</a></html>',
+          headers: { "Content-Type" => "text/html" }
+        )
+
+      assert_equal(
+        "https://z-library.sk/dl/999/deadbeef/book.epub",
+        ZLibraryClient.get_download_url(id: "999", hash: "deadbeef")
+      )
+      assert_requested html_stub
+      assert_not_requested challenge
     end
   end
 
@@ -1418,6 +1961,187 @@ class ZLibraryClientTest < ActiveSupport::TestCase
     end
   end
 
+  test "search uses another domain's HTML when the selected domain's HTML search is bot-walled" do
+    configure_saved_zlibrary_session("https://z-library.ec\nhttps://z-lib.gd")
+
+    VCR.turned_off do
+      stub_request(:post, "https://z-library.ec/eapi/book/search")
+        .to_return(status: 400, body: { success: 0, error: "Some errors occured." }.to_json, headers: json_headers)
+      stub_request(:post, "https://z-lib.gd/eapi/book/search")
+        .with(headers: { "Cookie" => saved_zlibrary_cookie })
+        .to_return(status: 400, body: { success: 0, error: "Some errors occured." }.to_json, headers: json_headers)
+      walled_html = stub_request(:get, %r{\Ahttps://z-library\.ec/s/})
+        .to_return(status: 517, body: access_denied_html, headers: { "Content-Type" => "text/html" })
+      recovered = stub_request(:get, "https://z-lib.gd/s/Middlemarch?extensions%5B%5D=EPUB&extensions%5B%5D=PDF")
+        .with(headers: { "Cookie" => saved_zlibrary_cookie })
+        .to_return(status: 200, body: zlibrary_search_html, headers: { "Content-Type" => "text/html" })
+      login_post = stub_request(:post, %r{/eapi/user/login\z})
+
+      results = ZLibraryClient.search("Middlemarch")
+
+      assert_equal "999", results.first.id
+      assert_equal "Test Book", results.first.title
+      assert_requested recovered
+      assert_requested walled_html
+      assert_not_requested login_post
+    end
+  end
+
+  test "search reports a bot wall only after every configured domain is exhausted" do
+    configure_saved_zlibrary_session("https://z-library.ec\nhttps://z-lib.gd")
+
+    VCR.turned_off do
+      stub_request(:post, %r{\Ahttps://(?:z-library\.ec|z-lib\.gd)/eapi/book/search\z})
+        .to_return(status: 400, body: { success: 0, error: "Some errors occured." }.to_json, headers: json_headers)
+      stub_request(:get, %r{\Ahttps://(?:z-library\.ec|z-lib\.gd)/s/})
+        .to_return(status: 517, body: access_denied_html, headers: { "Content-Type" => "text/html" })
+      login_post = stub_request(:post, %r{/eapi/user/login\z})
+
+      error = assert_raises(ZLibraryClient::SearchBotWallError) { ZLibraryClient.search("Middlemarch") }
+
+      assert_match(/search is bot-walled/i, error.message)
+      assert_match(/z-library\.ec/, error.message)
+      assert_match(/z-lib\.gd/, error.message)
+      assert_requested :get, %r{\Ahttps://z-library\.ec/s/}
+      assert_requested :get, %r{\Ahttps://z-lib\.gd/s/}
+      assert_not_requested login_post
+    end
+  end
+
+  test "search tries a saved session on a domain whose eAPI probe returns HTTP 400" do
+    configure_saved_zlibrary_session("https://z-library.ec\nhttps://z-lib.gd")
+
+    VCR.turned_off do
+      stub_request(:get, "https://z-lib.gd/eapi/info/domains")
+        .to_return(status: 400, body: { success: 0, error: "Some errors occured." }.to_json, headers: json_headers)
+      stub_request(:post, "https://z-library.ec/eapi/book/search")
+        .to_return(status: 517, body: access_denied_html, headers: { "Content-Type" => "text/html" })
+      walled_html = stub_request(:get, %r{\Ahttps://z-library\.ec/s/})
+        .to_return(status: 517, body: access_denied_html, headers: { "Content-Type" => "text/html" })
+      recovered = stub_request(:post, "https://z-lib.gd/eapi/book/search")
+        .with(headers: { "Cookie" => saved_zlibrary_cookie })
+        .to_return(
+          status: 200,
+          body: {
+            success: 1,
+            books: [ { id: 5, hash: "abc", name: "Middlemarch", extension: "epub" } ]
+          }.to_json,
+          headers: json_headers
+        )
+      login_post = stub_request(:post, %r{/eapi/user/login\z})
+
+      results = ZLibraryClient.search("Middlemarch")
+
+      assert_equal "5", results.first.id
+      assert_requested :get, "https://z-lib.gd/eapi/info/domains"
+      assert_requested recovered
+      assert_not_requested walled_html
+      assert_not_requested login_post
+    end
+  end
+
+  test "search reuses a password session when an alternate domain probe is bot-walled" do
+    SettingsService.set(:zlibrary_url, "https://z-library.ec\nhttps://z-lib.gd")
+
+    VCR.turned_off do
+      stub_zlibrary_login_success("z-library.ec")
+      alternate_login = stub_zlibrary_login_success("z-lib.gd")
+      stub_request(:get, "https://z-lib.gd/eapi/info/domains")
+        .to_return(status: 200, body: diamwall_html, headers: { "Content-Type" => "text/html" })
+      stub_request(:post, "https://z-library.ec/eapi/book/search")
+        .to_return(status: 517, body: access_denied_html, headers: { "Content-Type" => "text/html" })
+      walled_html = stub_request(:get, %r{\Ahttps://z-library\.ec/s/})
+        .to_return(status: 517, body: access_denied_html, headers: { "Content-Type" => "text/html" })
+      recovered = stub_request(:post, "https://z-lib.gd/eapi/book/search")
+        .with(headers: { "Cookie" => "remix_userid=12345; remix_userkey=abc123" })
+        .to_return(
+          status: 200,
+          body: {
+            success: 1,
+            books: [ { id: 5, hash: "abc", name: "Middlemarch", extension: "epub" } ]
+          }.to_json,
+          headers: json_headers
+        )
+
+      assert_equal "5", ZLibraryClient.search("Middlemarch").first.id
+      assert_equal "5", ZLibraryClient.search("Another").first.id
+
+      assert_requested recovered, times: 2
+      assert_requested :post, "https://z-library.ec/eapi/user/login", times: 1
+      assert_not_requested alternate_login
+      assert_not_requested walled_html
+    end
+  end
+
+  test "search uses HTML on a domain whose eAPI probe returns HTTP 400" do
+    configure_saved_zlibrary_session("https://z-library.ec\nhttps://z-lib.gd")
+
+    VCR.turned_off do
+      stub_request(:get, "https://z-lib.gd/eapi/info/domains")
+        .to_return(status: 400, body: { success: 0, error: "Some errors occured." }.to_json, headers: json_headers)
+      stub_request(:post, %r{\Ahttps://(?:z-library\.ec|z-lib\.gd)/eapi/book/search\z})
+        .to_return(status: 517, body: access_denied_html, headers: { "Content-Type" => "text/html" })
+      stub_request(:get, %r{\Ahttps://z-library\.ec/s/})
+        .to_return(status: 517, body: access_denied_html, headers: { "Content-Type" => "text/html" })
+      recovered = stub_request(:get, "https://z-lib.gd/s/Middlemarch?extensions%5B%5D=EPUB&extensions%5B%5D=PDF")
+        .with(headers: { "Cookie" => saved_zlibrary_cookie })
+        .to_return(status: 200, body: zlibrary_search_html, headers: { "Content-Type" => "text/html" })
+      login_post = stub_request(:post, %r{/eapi/user/login\z})
+
+      assert_equal "999", ZLibraryClient.search("Middlemarch").first.id
+      assert_requested recovered
+      assert_not_requested login_post
+    end
+  end
+
+  test "search does not call a mirror whose domain probe times out" do
+    configure_saved_zlibrary_session("https://z-library.ec\nhttps://z-lib.gd")
+
+    VCR.turned_off do
+      stub_request(:get, "https://z-lib.gd/eapi/info/domains")
+        .to_raise(Faraday::TimeoutError.new("probe timed out"))
+      stub_request(:post, "https://z-library.ec/eapi/book/search")
+        .to_return { |request| { status: 307, headers: { "Location" => request.uri.to_s } } }
+      stub_request(:get, %r{\Ahttps://z-library\.ec/s/})
+        .to_return { |request| { status: 307, headers: { "Location" => request.uri.to_s } } }
+      alternate_search = stub_request(:post, "https://z-lib.gd/eapi/book/search")
+
+      error = assert_raises(ZLibraryClient::SearchBotWallError) { ZLibraryClient.search("Middlemarch") }
+
+      assert_match(/z-library\.ec/, error.message)
+      assert_no_match(/z-lib\.gd/, error.message)
+      assert_not_requested alternate_search
+    end
+  end
+
+  test "search logs a bot wall status, content type, and redacted excerpt" do
+    configure_saved_zlibrary_session("https://z-library.ec")
+    SettingsService.set(:zlibrary_remix_userkey, "saved-key-secret")
+
+    VCR.turned_off do
+      body = "<html><title>DiamWall</title><body>Checking your browser remix_userkey=saved-key-secret</body></html>"
+      headers = { "Content-Type" => "text/html; charset=utf-8" }
+      stub_request(:post, "https://z-library.ec/eapi/book/search")
+        .to_return(status: 517, body: body, headers: headers)
+      stub_request(:get, %r{\Ahttps://z-library\.ec/s/})
+        .to_return(status: 517, body: body, headers: headers)
+
+      error = nil
+      log = capture_zlibrary_logs do
+        error = assert_raises(ZLibraryClient::SearchBotWallError) { ZLibraryClient.search("Middlemarch") }
+      end
+
+      assert_match(/z-library\.ec/, error.message)
+      assert_no_match(/saved-key-secret/, error.message)
+      assert_match(/status=517/, log)
+      assert_match(%r{text/html}, log)
+      assert_match(/Checking your browser/, log)
+      assert_match(%r{/eapi/book/search}, log)
+      assert_match(/remix_userkey=\[redacted\]/, log)
+      assert_no_match(/saved-key-secret/, log)
+    end
+  end
+
   test "search uses HTML on an alternate when its eAPI needs fallback and the first mirror is bot-walled" do
     SettingsService.set(:zlibrary_url, "https://z-library.sk\nhttps://z-lib.gd")
     SettingsService.set(:zlibrary_email, "")
@@ -1686,6 +2410,29 @@ class ZLibraryClientTest < ActiveSupport::TestCase
   end
 
   private
+
+  def configure_saved_zlibrary_session(url)
+    SettingsService.set(:zlibrary_url, url)
+    SettingsService.set(:zlibrary_email, "")
+    SettingsService.set(:zlibrary_password, "")
+    SettingsService.set(:zlibrary_remix_userid, "12345")
+    SettingsService.set(:zlibrary_remix_userkey, "saved-key")
+  end
+
+  def saved_zlibrary_cookie
+    "remix_userid=12345; remix_userkey=saved-key"
+  end
+
+  def capture_zlibrary_logs
+    output = StringIO.new
+    capture_logger = ActiveSupport::Logger.new(output)
+    Rails.logger.broadcast_to(capture_logger)
+    yield
+    output.string
+  ensure
+    Rails.logger.stop_broadcasting_to(capture_logger) if capture_logger
+    capture_logger&.close
+  end
 
   def diamwall_html
     "<!DOCTYPE html><html><title>DiamWall</title><body>Checking your browser before the challenge</body></html>"

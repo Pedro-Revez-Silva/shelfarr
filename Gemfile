@@ -1,14 +1,19 @@
 source "https://rubygems.org"
 
 gem "rails", "~> 8.1.4", ">= 8.1.4.1"
-# Rack 3.2.7 and older return an invalid Host verbatim and retain multipart scan data.
-gem "rack", ">= 3.2.8"
+# Rack 3.2.8 and older keep a folded Content-ID break in a multipart name,
+# take the boundary from a substring match, and scan the load path for unknown charsets.
+gem "rack", ">= 3.2.9"
+# websocket-driver 0.8.2 buffers data after close and accepts draft handshakes by default.
+gem "websocket-driver", ">= 0.9.1", require: false
 # Loofah CSS tokenizer. 1.0.7 leaves a bad URL open after an escaped backslash.
 gem "crass", ">= 1.0.8"
 # HTML scrubber. 2.25.2 turns an escaped CSS url() and some SVG hrefs into live references.
 gem "loofah", ">= 2.25.3"
 # HTML parser. 1.19.4 leaves < and > unescaped in serialized attribute values.
 gem "nokogiri", ">= 1.19.5"
+# msgpack before 1.8.7 sizes a container from an uncapped header count.
+gem "msgpack", ">= 1.8.7"
 # Safe-list sanitizer. 1.7.1 shares one scrubber across concurrent sanitize calls.
 gem "rails-html-sanitizer", ">= 1.7.2"
 gem "propshaft"
@@ -38,7 +43,10 @@ gem "net-ssh", "~> 7.3", ">= 7.3.8", require: false
 # Add HTTP asset caching/compression and X-Sendfile acceleration to Puma [https://github.com/basecamp/thruster/]
 gem "thruster", require: false
 
-gem "image_processing", "~> 1.2"
+# 2.0.3 rejects caller-supplied operation and MiniMagick option names.
+# ruby-vips is a soft dependency; variants and cover probes load libvips.
+gem "image_processing", "~> 2.0.3"
+gem "ruby-vips", "~> 2.3.0"
 
 gem "faraday"
 gem "faraday-multipart"
@@ -46,7 +54,7 @@ gem "faraday-multipart"
 gem "addressable", ">= 2.9.1"
 # Public and private suffix boundaries for credential-bearing redirects
 gem "public_suffix", "~> 7.0"
-gem "resolv", "~> 0.3.2"
+gem "resolv", "~> 0.8.1"
 gem "oj"
 gem "rubyzip", ">= 3.4.0", require: "zip"
 gem "bencode"
@@ -54,7 +62,8 @@ gem "id3tag"
 gem "pdf-reader"
 gem "rotp"
 gem "rqrcode"
-gem "omniauth"
+# OmniAuth 2.1.4 builds OAuth callback URLs from a client-supplied host.
+gem "omniauth", ">= 2.2.0"
 gem "omniauth-rails_csrf_protection"
 gem "omniauth_openid_connect"
 

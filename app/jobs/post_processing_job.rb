@@ -7,13 +7,21 @@ require "logger"
 # Files are copied by default to preserve seeding for torrent downloads.
 # Usenet downloads are removed from the client after successful import.
 class PostProcessingJob < ApplicationJob
-  EBOOK_FILE_EXTENSIONS = %w[epub pdf mobi azw azw3 cbz cbr djvu].freeze
+  EBOOK_FILE_EXTENSIONS = %w[epub pdf mobi azw azw3 cbz cbr djvu fb2].freeze
   EBOOK_COVER_EXTENSIONS = %w[jpg jpeg png webp].freeze
   AUDIOBOOK_COVER_EXTENSIONS = %w[bmp gif jpeg jpg png webp].freeze
+  # Recognized only so an archive-only torrent can fail closed. Nothing here
+  # is opened or extracted; torrent payloads are untrusted.
+  ARCHIVE_FILE_EXTENSIONS = %w[zip rar 7z tar gz tgz].freeze
+  # Scene metadata that rides with an archive and is not the book.
+  ARCHIVE_SIDECAR_EXTENSIONS = %w[diz md5 nfo par2 srr sfv txt url].freeze
+  ARCHIVE_ONLY_RELEASE_DETAIL =
+    "This release only contains archives, which Shelfarr does not extract. " \
+    "Unpack it by hand and press Retry."
   # SABnzbd (and some torrent clients) report a completed file path instead of
   # the job folder. Remap through the parent while preserving the reported file.
   COMPLETED_DOWNLOAD_FILE_EXTENSIONS = (
-    EBOOK_FILE_EXTENSIONS + AudiobookBundleImportPlanner::KNOWN_AUDIO_EXTENSIONS + %w[zip rar 7z tar gz tgz]
+    EBOOK_FILE_EXTENSIONS + AudiobookBundleImportPlanner::KNOWN_AUDIO_EXTENSIONS + ARCHIVE_FILE_EXTENSIONS
   ).freeze
   ERROR_DETAIL_CHARACTER_LIMIT = 500
   ERROR_DETAIL_INPUT_BYTE_LIMIT = ERROR_DETAIL_CHARACTER_LIMIT * 4
@@ -21,6 +29,11 @@ class PostProcessingJob < ApplicationJob
   POST_PROCESSING_LOCK_SLOTS = 256
   class BookAcquisitionConflictError < StandardError; end
   class DestructiveImportOverlapError < StandardError; end
+  class ArchiveOnlyReleaseError < StandardError
+    def initialize
+      super(ARCHIVE_ONLY_RELEASE_DETAIL)
+    end
+  end
 
   queue_as :default
 
@@ -335,7 +348,16 @@ class PostProcessingJob < ApplicationJob
       next false unless download.completed?
       next false unless download.post_processing_job_id == job_id
 
-      request.mark_for_attention!(safe_attention_message(error))
+      if error.is_a?(ArchiveOnlyReleaseError) && SettingsService.get(:auto_select_enabled, default: false)
+        # A live import owner blocks the shared bad-release fallback.
+        download.update!(status: :failed, post_processing_job_id: nil)
+        request.handle_download_failure!(download, reason: ARCHIVE_ONLY_RELEASE_DETAIL)
+      else
+        # Keep the owner on an archive-only row so Retry can import the folder
+        # after the user unpacks it.
+        download.update!(status: :failed) if error.is_a?(ArchiveOnlyReleaseError)
+        request.mark_for_attention!(safe_attention_message(error))
+      end
       true
     end
     marked == true
@@ -409,6 +431,8 @@ class PostProcessingJob < ApplicationJob
       "The library filesystem ran out of space"
     when Errno::EACCES, Errno::EPERM
       "Shelfarr does not have permission to read the download or write the library"
+    when ArchiveOnlyReleaseError
+      ARCHIVE_ONLY_RELEASE_DETAIL
     else
       safe_attention_detail(error)
     end
@@ -841,6 +865,8 @@ class PostProcessingJob < ApplicationJob
       "reference" => "Referencing"
     }.fetch(completed_download_import_mode, "Copying")
     Rails.logger.info "[PostProcessingJob] #{action} library content"
+    # Torrent clients leave scene archives packed. Do not open them.
+    raise ArchiveOnlyReleaseError if archive_only_torrent_payload?(source)
     validate_ebook_source!(source) if readable_file_import?(book)
     validate_audiobook_source!(source) if book&.audiobook?
     source_cleanup = nil
@@ -1080,9 +1106,8 @@ class PostProcessingJob < ApplicationJob
     end
 
     supported_ebook_found = false
-    paths = ebook_directory_files(source)
-
-    paths.each do |path|
+    unrecognized_fb2 = nil
+    ebook_directory_files(source).each do |path|
       extension = path_extension(path)
       next unless ebook_import_candidate?(path, extension)
 
@@ -1090,11 +1115,17 @@ class PostProcessingJob < ApplicationJob
         raise "Unsupported ebook import file type: #{File.basename(path)}"
       end
 
-      unless allowed_ebook_import_file?(path, extension: extension)
+      if allowed_ebook_import_file?(path, extension: extension)
+        supported_ebook_found ||= EBOOK_FILE_EXTENSIONS.include?(extension)
+      elsif extension == "fb2"
+        unrecognized_fb2 ||= path
+      else
         raise "Unsupported ebook import file type: #{File.basename(path)}"
       end
+    end
 
-      supported_ebook_found ||= EBOOK_FILE_EXTENSIONS.include?(extension)
+    if unrecognized_fb2 && !supported_ebook_found
+      raise "Unsupported ebook import file type: #{File.basename(unrecognized_fb2)}"
     end
 
     raise "No supported ebook files found in download" unless supported_ebook_found
@@ -1129,7 +1160,8 @@ class PostProcessingJob < ApplicationJob
       stat = file.stat
       return false unless stat.file? && stat.size.positive?
 
-      head = file.read([ 512, stat.size ].min)
+      signature_size = extension == "fb2" ? FictionBookSignature::MAX_BYTES : 512
+      head = file.read([ signature_size, stat.size ].min)
     end
     return false if executable_file_signature?(head)
 
@@ -1144,6 +1176,8 @@ class PostProcessingJob < ApplicationJob
       head.start_with?("Rar!\x1A\x07\x00") || head.start_with?("Rar!\x1A\x07\x01\x00")
     when "djvu"
       head.start_with?("AT&TFORM") && %w[DJVU DJVM].include?(head.byteslice(12, 4))
+    when "fb2"
+      FictionBookSignature.matches?(head)
     when "jpg", "jpeg"
       head.start_with?("\xFF\xD8\xFF".b)
     when "png"
@@ -1873,6 +1907,32 @@ class PostProcessingJob < ApplicationJob
     EBOOK_FILE_EXTENSIONS.include?(path_extension(path))
   end
 
+  def archive_only_torrent_payload?(source)
+    return false unless @publication_download&.download_type == "torrent"
+
+    files = regular_payload_files(source)
+    return false if files.empty?
+    return false unless files.any? { |path| archive_file_extension?(path) }
+
+    files.all? { |path| archive_file_extension?(path) || archive_sidecar_extension?(path) }
+  end
+
+  def regular_payload_files(source)
+    stat = File.lstat(source)
+    return [] unless stat.directory? || stat.file?
+
+    paths = stat.directory? ? ebook_directory_files(source) : [ source ]
+    paths.select { |path| File.lstat(path).file? }
+  end
+
+  def archive_file_extension?(path)
+    ARCHIVE_FILE_EXTENSIONS.include?(path_extension(path))
+  end
+
+  def archive_sidecar_extension?(path)
+    ARCHIVE_SIDECAR_EXTENSIONS.include?(path_extension(path))
+  end
+
   def validate_audiobook_source!(source)
     return unless File.directory?(source) && !File.symlink?(source)
     return if audiobook_audio_descendant?(source)
@@ -2083,8 +2143,7 @@ class PostProcessingJob < ApplicationJob
   def multiple_incoming_media_files?(source_path)
     count = 0
     ebook_directory_files(source_path).each do |path|
-      next if File.symlink?(path)
-      next unless ebook_file?(path)
+      next unless replacement_ebook_file?(path)
 
       count += 1
       return true if count > 1
@@ -2092,6 +2151,12 @@ class PostProcessingJob < ApplicationJob
     false
   rescue SystemCallError => error
     RemoteResult::Failed.new(error)
+  end
+
+  def replacement_ebook_file?(path)
+    return false if File.symlink?(path) || !ebook_file?(path)
+
+    path_extension(path) != "fb2" || allowed_ebook_import_file?(path, extension: "fb2")
   end
 
   def directory_source?(path)
@@ -2106,11 +2171,7 @@ class PostProcessingJob < ApplicationJob
     return File.extname(source_path).presence unless directory
 
     ebook_directory_files(source_path).each do |path|
-      next if File.symlink?(path)
-
-      extension = File.extname(path)
-      normalized = extension.delete_prefix(".").downcase
-      return extension if EBOOK_FILE_EXTENSIONS.include?(normalized)
+      return File.extname(path) if replacement_ebook_file?(path)
     end
     nil
   rescue SystemCallError => error
@@ -2232,7 +2293,8 @@ class PostProcessingJob < ApplicationJob
   # per-client download_path) without requiring a single "correct" configuration.
   def remap_download_path(path, download)
     if path.blank?
-      path = refresh_download_path_from_client(download).to_s
+      refreshed = refresh_download_path_from_client(download)
+      path = refreshed.to_s if refreshed.is_a?(String)
     end
 
     if path.blank?

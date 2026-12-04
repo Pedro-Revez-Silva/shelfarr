@@ -193,6 +193,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_30_103000) do
   end
 
   create_table "downloads", force: :cascade do |t|
+    t.string "blocklisted_info_hash"
+    t.string "blocklisted_release_guid"
     t.boolean "configuration_failure", default: false, null: false
     t.datetime "created_at", null: false
     t.string "direct_book_path"
@@ -778,6 +780,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_30_103000) do
     t.string "guid", null: false
     t.string "indexer"
     t.integer "indexer_id"
+    t.string "info_hash"
     t.string "info_url"
     t.integer "leechers"
     t.string "magnet_url"

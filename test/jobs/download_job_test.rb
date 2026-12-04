@@ -307,6 +307,38 @@ class DownloadJobTest < ActiveJob::TestCase
     assert_not @selected_result.reload.blocklisted?
   end
 
+  test "z-library lookup heartbeats the dispatch and stops when ownership changes" do
+    @selected_result.update!(source: SearchResult::SOURCE_ZLIBRARY, guid: "999:deadbeef")
+    SettingsService.set(:download_enqueue_timeout_minutes, 5)
+    attempts = 0
+    lookup = lambda do |id:, hash:, after_attempt:|
+      assert_equal "999", id
+      assert_equal "deadbeef", hash
+      2.times do
+        travel 6.minutes
+        assert after_attempt.call
+        attempts += 1
+        DownloadMonitorJob.new.send(:handle_stale_queued_download, Download.find(@download.id))
+        assert @download.reload.downloading?
+        assert_equal "dispatching", @download.download_type
+      end
+
+      @download.update!(status: :failed)
+      assert_not after_attempt.call
+      raise ZLibraryClient::SearchCancelled, "Search ownership changed"
+    end
+
+    assert_nothing_raised do
+      ZLibraryClient.stub(:get_download_url, lookup) do
+        DownloadJob.perform_now(@download.id)
+      end
+    end
+
+    assert_equal 2, attempts
+    assert @download.reload.failed?
+    assert_not_includes @request.reload.issue_description.to_s, "Z-Library error"
+  end
+
   test "does not blocklist on LibriVox transient connection error" do
     @selected_result.update!(
       source: SearchResult::SOURCE_LIBRIVOX,
@@ -1424,6 +1456,36 @@ class DownloadJobTest < ActiveJob::TestCase
       assert @custom_provider_request.completed?
       assert File.exist?(@custom_provider_download.download_path)
       assert_equal "Provider Author - Custom Provider Book.epub", File.basename(@custom_provider_download.download_path)
+    end
+  end
+
+  {
+    "URL extension" => [ "book.fb2", "Custom Provider Book" ],
+    "URL format parameter" => [ "book?format=fb2", "Custom Provider Book" ],
+    "format hint" => [ "book", "Custom Provider Book [FB2]" ]
+  }.each do |source, (filename, title)|
+    test "custom provider downloads a FictionBook ebook using the #{source}" do
+      Dir.mktmpdir do |dir|
+        setup_custom_provider_download(output_path: dir)
+        @custom_provider_download.search_result.update!(title: title)
+        url = "https://files.test/#{filename}"
+        declaration, document = file_fixture("test_ebook.fb2").binread.split("\n", 2)
+        content = [ declaration, "<!-- #{'x' * 700} -->", document ].join("\n")
+
+        VCR.turned_off do
+          stub_request(:post, "http://provider.test/acquire").to_return_json(
+            body: { download_type: "direct", direct_url: url }
+          )
+          stub_request(:get, url).to_return(status: 200, body: content, headers: { "Content-Type" => "application/x-fictionbook+xml" })
+
+          DownloadJob.perform_now(@custom_provider_download.id)
+        end
+
+        assert @custom_provider_request.reload.completed?, @custom_provider_request.issue_description
+        path = @custom_provider_download.reload.download_path
+        assert_equal "Provider Author - Custom Provider Book.fb2", File.basename(path)
+        assert_equal content, File.binread(path)
+      end
     end
   end
 
@@ -3381,6 +3443,279 @@ class DownloadJobTest < ActiveJob::TestCase
     assert_match(/Another acquisition still owns this title/, error.message)
     assert_no_match(/existing library file/, error.message)
     assert book.reload.acquisition_reserved?
+  end
+
+  test "Retry Anyway dispatches a replacement magnet for the same failed torrent" do
+    @client.destroy!
+    deluge = DownloadClient.create!(
+      name: "Test Deluge",
+      client_type: "deluge",
+      url: "http://localhost:8112",
+      password: "adminadmin",
+      enabled: true
+    )
+    Thread.current[:deluge_sessions] = { deluge.id => { cookie: "sessionid=cached" } }
+    failed_hash = "b" * 40
+    expired_url = "https://indexer.example/expired.torrent"
+    magnet = "magnet:?xt=urn:btih:#{failed_hash}"
+    @selected_result.update!(download_url: expired_url, magnet_url: nil)
+    @download.update!(external_id: failed_hash, download_type: "torrent", status: :failed)
+    @request.handle_download_failure!(@download, reason: "Download not found in client")
+    refreshed = IndexerClients::Result.new(
+      guid: @selected_result.guid, title: @selected_result.title, indexer: @selected_result.indexer,
+      size_bytes: 2048, seeders: 30, leechers: 0, download_url: nil, magnet_url: magnet,
+      info_url: nil, published_at: nil
+    )
+    SearchJob.new.send(:save_results, @request, [ { result: refreshed, source: "prowlarr" } ])
+    assert @selected_result.reload.blocklisted?
+
+    retry_download = @request.select_result!(@selected_result)
+    VCR.turned_off do
+      expired = stub_request(:get, expired_url).to_return(status: 403)
+      expired_add = stub_request(:post, "#{deluge.url}/json")
+        .with { |request| JSON.parse(request.body)["method"] == "core.add_torrent_url" }
+        .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: { error: { code: 4, message: "403 Forbidden" } }.to_json)
+      add = stub_request(:post, "#{deluge.url}/json").with { |request|
+        method, params = JSON.parse(request.body).values_at("method", "params")
+        method == "core.add_torrent_magnet" && params.first == magnet
+      }
+        .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: { result: failed_hash }.to_json)
+      {
+        "core.get_session_state" => [],
+        "core.get_config_value" => false,
+        "core.set_torrent_options" => nil,
+        "core.resume_torrent" => nil
+      }.each do |method, result|
+        stub_request(:post, "#{deluge.url}/json")
+          .with { |request| JSON.parse(request.body)["method"] == method }
+          .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: { result: result }.to_json)
+      end
+
+      DownloadJob.perform_now(retry_download.id)
+
+      assert_requested add
+      assert_not_requested expired
+      assert_not_requested expired_add
+      assert_equal failed_hash, retry_download.reload.external_id
+    end
+  end
+
+  test "a Deluge staging failure is a client failure that keeps the release eligible" do
+    @client.destroy!
+    deluge = DownloadClient.create!(
+      name: "Test Deluge",
+      client_type: "deluge",
+      url: "http://localhost:8112",
+      password: "adminadmin",
+      priority: 0,
+      enabled: true
+    )
+    Thread.current[:deluge_sessions] = {}
+    torrent_hash = "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
+    @selected_result.update!(magnet_url: "magnet:?xt=urn:btih:#{torrent_hash}", download_url: nil)
+
+    VCR.turned_off do
+      stub_request(:post, "http://localhost:8112/json")
+        .to_return do |request|
+          method = JSON.parse(request.body)["method"]
+          result, error = {
+            "auth.login" => [ true, nil ],
+            "core.get_session_state" => [ [], nil ],
+            "core.get_config_value" => [ false, nil ],
+            "core.get_torrents_status" => [ {}, nil ],
+            "core.add_torrent_magnet" => [ torrent_hash, nil ],
+            "core.set_torrent_options" => [ nil, { "message" => "Unknown torrent" } ],
+            "core.remove_torrents" => [ [], nil ]
+          }.fetch(method)
+          {
+            status: 200,
+            headers: { "Content-Type" => "application/json", "Set-Cookie" => "sessionid=test; Path=/" },
+            body: { result: result, error: error, id: 1 }.to_json
+          }
+        end
+
+      DownloadJob.perform_now(@download.id)
+    end
+
+    assert @download.reload.failed?
+    assert @download.configuration_failure?
+    assert_nil @download.blocklisted_info_hash
+    assert_not @selected_result.reload.blocklisted?
+    assert_requested :post, "http://localhost:8112/json", body: /"core.remove_torrents","params":\[\["#{torrent_hash}"\],false\]/
+    assert_not_requested :post, "http://localhost:8112/json", body: /"core.resume_torrent"/
+    assert_equal deluge.id, DownloadClientSelector.for_torrent.id
+  end
+
+  test "Retry does not blocklist a release when Deluge still holds its staged torrent" do
+    @client.destroy!
+    DownloadClient.create!(
+      name: "Test Deluge",
+      client_type: "deluge",
+      url: "http://localhost:8112",
+      password: "adminadmin",
+      priority: 0,
+      enabled: true
+    )
+    Thread.current[:deluge_sessions] = {}
+    torrent_hash = "b1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
+    @selected_result.update!(magnet_url: "magnet:?xt=urn:btih:#{torrent_hash}", download_url: nil)
+    added = false
+
+    VCR.turned_off do
+      stub_request(:post, "http://localhost:8112/json")
+        .to_return do |request|
+          method = JSON.parse(request.body)["method"]
+          duplicate = method == "core.add_torrent_magnet" && added
+          added ||= method == "core.add_torrent_magnet"
+          result, error = {
+            "auth.login" => [ true, nil ],
+            "core.get_session_state" => [ [], nil ],
+            "core.get_config_value" => [ false, nil ],
+            "core.add_torrent_magnet" => duplicate ? [ nil, { "message" => "Torrent already in session (#{torrent_hash})." } ] : [ torrent_hash, nil ],
+            "core.set_torrent_options" => [ nil, { "message" => "Unknown torrent" } ],
+            "core.remove_torrents" => [ [ [ torrent_hash, "Permission denied" ] ], nil ]
+          }.fetch(method)
+          {
+            status: 200,
+            headers: { "Content-Type" => "application/json", "Set-Cookie" => "sessionid=test; Path=/" },
+            body: { result: result, error: error, id: 1 }.to_json
+          }
+        end
+
+      DownloadJob.perform_now(@download.id)
+      @request.reload.retry_now!
+      DownloadJob.perform_now(@request.downloads.order(:id).last.id)
+    end
+
+    retried = @request.downloads.order(:id).last
+    assert_not_equal @download.id, retried.id
+    assert retried.failed?
+    assert retried.configuration_failure?
+    assert_not @selected_result.reload.blocklisted?
+    assert_empty @request.reload.blocked_torrent_info_hashes
+    assert_not_requested :post, "http://localhost:8112/json", body: /"core.resume_torrent"/
+  end
+
+  test "an unconfirmed Deluge add needs attention and Retry never adopts, removes or falls back from the paused torrent" do
+    @client.destroy!
+    DownloadClient.create!(
+      name: "Test Deluge",
+      client_type: "deluge",
+      url: "http://localhost:8112",
+      password: "adminadmin",
+      priority: 0,
+      enabled: true
+    )
+    Thread.current[:deluge_sessions] = {}
+    SettingsService.set(:auto_select_enabled, true)
+    torrent_hash = "c1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
+    @selected_result.update!(magnet_url: "magnet:?xt=urn:btih:#{torrent_hash}", download_url: nil)
+    fallback = @request.search_results.create!(
+      guid: "fallback-guid",
+      title: "Fallback release",
+      indexer: "Test",
+      magnet_url: "magnet:?xt=urn:btih:#{"d" * 40}",
+      seeders: 50,
+      confidence_score: 100,
+      status: :pending
+    )
+    adds = 0
+
+    VCR.turned_off do
+      stub_request(:post, "http://localhost:8112/json")
+        .to_return do |request|
+          method = JSON.parse(request.body)["method"]
+          if method == "core.add_torrent_magnet"
+            adds += 1
+            raise Faraday::TimeoutError, "timed out" if adds == 1
+          end
+          result, error = {
+            "auth.login" => [ true, nil ],
+            "core.get_session_state" => [ [], nil ],
+            "core.get_config_value" => [ false, nil ],
+            "core.add_torrent_magnet" => [ nil, { "message" => "Torrent already in session (#{torrent_hash})." } ]
+          }.fetch(method)
+          {
+            status: 200,
+            headers: { "Content-Type" => "application/json", "Set-Cookie" => "sessionid=test; Path=/" },
+            body: { result: result, error: error, id: 1 }.to_json
+          }
+        end
+
+      DownloadJob.perform_now(@download.id)
+
+      assert @download.reload.failed?
+      assert @download.configuration_failure?
+      assert @request.reload.attention_needed?
+      assert_match(/did not confirm whether it added/, @request.issue_description)
+
+      @request.retry_now!
+      DownloadJob.perform_now(@request.downloads.order(:id).last.id)
+    end
+
+    retried = @request.downloads.order(:id).last
+    assert_not_equal @download.id, retried.id
+    assert_equal @selected_result.id, retried.search_result_id
+    assert retried.failed?
+    assert retried.configuration_failure?
+    assert_match(/did not adopt or change it/, @request.reload.issue_description)
+    assert_equal 2, adds
+    assert_not @selected_result.reload.blocklisted?
+    assert_not fallback.reload.selected?
+    assert_empty @request.blocked_torrent_info_hashes
+    assert_nil retried.external_id
+    assert_not_requested :post, "http://localhost:8112/json", body: /"core.(set_torrent_options|resume_torrent|remove_torrents|get_torrents_status)"/
+  end
+
+  test "a Deluge add reply without a torrent id or with a proxy error is not treated as a failed release" do
+    @client.destroy!
+    DownloadClient.create!(
+      name: "Test Deluge",
+      client_type: "deluge",
+      url: "http://localhost:8112",
+      password: "adminadmin",
+      priority: 0,
+      enabled: true
+    )
+    SettingsService.set(:auto_select_enabled, true)
+    @selected_result.update!(magnet_url: "magnet:?xt=urn:btih:#{"e" * 40}", download_url: nil)
+    fallback = @request.search_results.create!(
+      guid: "fallback-guid",
+      title: "Fallback release",
+      indexer: "Test",
+      magnet_url: "magnet:?xt=urn:btih:#{"f" * 40}",
+      seeders: 50,
+      confidence_score: 100,
+      status: :pending
+    )
+
+    [ { status: 200, result: nil }, { status: 502, result: nil }, { status: 503, result: nil }, { status: 204, result: nil } ].each_with_index do |reply, index|
+      Thread.current[:deluge_sessions] = {}
+      download = index.zero? ? @download : @request.downloads.create!(name: @selected_result.title, search_result: @selected_result, status: :queued)
+
+      VCR.turned_off do
+        WebMock.reset!
+        stub_request(:post, "http://localhost:8112/json")
+          .to_return do |request|
+            method = JSON.parse(request.body)["method"]
+            status = method == "core.add_torrent_magnet" ? reply[:status] : 200
+            result = { "auth.login" => true, "core.get_session_state" => [], "core.get_config_value" => false, "core.add_torrent_magnet" => reply[:result] }.fetch(method)
+            {
+              status: status,
+              headers: { "Content-Type" => "application/json", "Set-Cookie" => "sessionid=test; Path=/" },
+              body: { result: result, error: nil, id: 1 }.to_json
+            }
+          end
+
+        DownloadJob.perform_now(download.id)
+      end
+
+      assert download.reload.failed?, "reply #{reply}"
+      assert download.configuration_failure?, "reply #{reply}"
+      assert_match(/did not confirm whether it added/, @request.reload.issue_description)
+      assert_not @selected_result.reload.blocklisted?
+      assert_not fallback.reload.selected?
+    end
   end
 
   private

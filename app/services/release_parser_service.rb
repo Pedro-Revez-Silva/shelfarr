@@ -186,6 +186,7 @@ class ReleaseParserService
   EBOOK_PATTERNS = [
     /\bebook\b/i,
     /\bepub\b/i,
+    /\bfb2\b/i,
     /\bmobi\b/i,
     /\bazw3?\b/i,
     /\bpdf\b/i
@@ -204,6 +205,7 @@ class ReleaseParserService
     "m4a" => /\bm4a\b/i,
     "mp3" => /\bmp3\b/i,
     "epub" => /\bepub\b/i,
+    "fb2" => /\bfb2\b/i,
     "pdf" => /\bpdf\b/i,
     "mobi" => /\bmobi\b/i,
     "azw3" => /\bazw3\b/i,
@@ -212,10 +214,12 @@ class ReleaseParserService
     "cbr" => /\bcbr\b/i
   }.freeze
 
+  ONE_FILE_COUNT_PATTERN = /\b1[\s\-_]?file\b/i
+
   AUDIOBOOK_SINGLE_FILE_PATTERNS = [
     /\bsingle[\s\-_]?file\b/i,
     /\bone[\s\-_]?file\b/i,
-    /\b1[\s\-_]?file\b/i,
+    ONE_FILE_COUNT_PATTERN,
     /\bm4b\b/i,
     /\bm4a\b/i
   ].freeze

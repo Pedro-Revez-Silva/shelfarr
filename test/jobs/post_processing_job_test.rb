@@ -4264,6 +4264,137 @@ class PostProcessingJobTest < ActiveJob::TestCase
     assert File.exist?(File.join(expected_dest, "Test Author - Test Audiobook.djvu"))
   end
 
+  test "imports an FB2-only ebook download without Grimmory configured" do
+    FileUtils.rm_rf(@temp_source)
+    FileUtils.mkdir_p(@temp_source)
+    write_valid_ebook_file(File.join(@temp_source, "Russian Book.fb2"))
+
+    @book.update!(book_type: :ebook)
+    SettingsService.set(:ebook_output_path, @temp_dest_base)
+    SettingsService.set(:audiobookshelf_url, "")
+    SettingsService.set(:library_platform, "audiobookshelf")
+    SettingsService.set(:grimmory_url, "")
+    SettingsService.set(:grimmory_username, "")
+    SettingsService.set(:grimmory_password, "")
+
+    PostProcessingJob.perform_now(@download.id)
+
+    expected_dest = File.join(@temp_dest_base, @book.author, @book.title)
+    assert @request.reload.completed?, @request.issue_description
+    assert File.exist?(File.join(expected_dest, "Test Author - Test Audiobook.fb2"))
+  end
+
+  test "rejects an fb2 download that is not FictionBook content" do
+    FileUtils.rm_rf(@temp_source)
+    FileUtils.mkdir_p(@temp_source)
+    File.binwrite(File.join(@temp_source, "Notes.fb2"), "<?xml version=\"1.0\"?><html><body>not a book</body></html>")
+
+    @book.update!(book_type: :ebook)
+    SettingsService.set(:ebook_output_path, @temp_dest_base)
+    SettingsService.set(:audiobookshelf_url, "")
+
+    PostProcessingJob.perform_now(@download.id)
+
+    assert_not @request.reload.completed?
+    assert_match(/invalid ebook content/i, @request.issue_description)
+  end
+
+  test "keeps an FB2 file when the release also contains other ebook formats" do
+    FileUtils.rm_rf(@temp_source)
+    FileUtils.mkdir_p(@temp_source)
+    write_valid_ebook_file(File.join(@temp_source, "Book.epub"))
+    write_valid_ebook_file(File.join(@temp_source, "Book.pdf"))
+    write_valid_ebook_file(File.join(@temp_source, "Book.fb2"))
+    File.write(File.join(@temp_source, "release.nfo"), "notes")
+
+    @book.update!(book_type: :ebook)
+    SettingsService.set(:ebook_output_path, @temp_dest_base)
+    SettingsService.set(:audiobookshelf_url, "")
+
+    PostProcessingJob.perform_now(@download.id)
+
+    expected_dest = File.join(@temp_dest_base, @book.author, @book.title)
+    assert @request.reload.completed?, @request.issue_description
+    assert_equal [
+      "Test Author - Test Audiobook.epub",
+      "Test Author - Test Audiobook.fb2",
+      "Test Author - Test Audiobook.pdf"
+    ], Dir.children(expected_dest).sort
+    assert_not File.exist?(File.join(expected_dest, "release.nfo"))
+  end
+
+  test "imports a UTF-16 LE FictionBook ebook" do
+    import_fictionbook_download("utf-16le")
+
+    expected_dest = File.join(@temp_dest_base, @book.author, @book.title)
+    imported = File.join(expected_dest, "Test Author - Test Audiobook.fb2")
+    assert @request.reload.completed?, @request.issue_description
+    assert_equal "\xFF\xFE".b, File.binread(imported, 2)
+  end
+
+  test "imports a UTF-16 BE FictionBook ebook" do
+    import_fictionbook_download("utf-16be")
+
+    expected_dest = File.join(@temp_dest_base, @book.author, @book.title)
+    imported = File.join(expected_dest, "Test Author - Test Audiobook.fb2")
+    assert @request.reload.completed?, @request.issue_description
+    assert_equal "\xFE\xFF".b, File.binread(imported, 2)
+  end
+
+  test "imports an EPUB and a UTF-16 FB2 from the same release" do
+    FileUtils.rm_rf(@temp_source)
+    FileUtils.mkdir_p(@temp_source)
+    write_valid_ebook_file(File.join(@temp_source, "Book.epub"))
+    write_fictionbook_file(File.join(@temp_source, "Book.fb2"), encoding: "utf-16le")
+
+    @book.update!(book_type: :ebook)
+    SettingsService.set(:ebook_output_path, @temp_dest_base)
+    SettingsService.set(:audiobookshelf_url, "")
+
+    PostProcessingJob.perform_now(@download.id)
+
+    expected_dest = File.join(@temp_dest_base, @book.author, @book.title)
+    assert @request.reload.completed?, @request.issue_description
+    assert_equal [
+      "Test Author - Test Audiobook.epub",
+      "Test Author - Test Audiobook.fb2"
+    ], Dir.children(expected_dest).sort
+    assert_equal "\xFF\xFE".b, File.binread(File.join(expected_dest, "Test Author - Test Audiobook.fb2"), 2)
+  end
+
+  test "imports a windows-1251 FictionBook ebook" do
+    import_fictionbook_download("windows-1251")
+
+    expected_dest = File.join(@temp_dest_base, @book.author, @book.title)
+    imported = File.join(expected_dest, "Test Author - Test Audiobook.fb2")
+    assert @request.reload.completed?, @request.issue_description
+    contents = File.binread(imported)
+    assert_includes contents, "encoding=\"windows-1251\""
+    assert_includes contents, "\xD2\xE5\xF1\xF2".b
+  end
+
+  test "imports other ebook formats when an FB2 file is not FictionBook content" do
+    FileUtils.rm_rf(@temp_source)
+    FileUtils.mkdir_p(@temp_source)
+    write_valid_ebook_file(File.join(@temp_source, "Book.epub"))
+    write_valid_ebook_file(File.join(@temp_source, "Book.pdf"))
+    File.binwrite(File.join(@temp_source, "Notes.fb2"), "<?xml version=\"1.0\"?><html><body>not a book</body></html>")
+
+    @book.update!(book_type: :ebook)
+    SettingsService.set(:ebook_output_path, @temp_dest_base)
+    SettingsService.set(:audiobookshelf_url, "")
+
+    PostProcessingJob.perform_now(@download.id)
+
+    expected_dest = File.join(@temp_dest_base, @book.author, @book.title)
+    assert @request.reload.completed?, @request.issue_description
+    assert_equal [
+      "Test Author - Test Audiobook.epub",
+      "Test Author - Test Audiobook.pdf"
+    ], Dir.children(expected_dest).sort
+    assert File.exist?(File.join(@temp_source, "Notes.fb2"))
+  end
+
   test "imports an ebook when the release folder contains a non UTF-8 nfo" do
     FileUtils.rm_rf(@temp_source)
     FileUtils.mkdir_p(@temp_source)
@@ -5004,6 +5135,30 @@ class PostProcessingJobTest < ActiveJob::TestCase
     assert_match /source path is blank/i, @request.issue_description
   end
 
+  test "a download client outage while re-reading a blank path reports the missing path" do
+    client = DownloadClient.create!(
+      name: "Unavailable Deluge",
+      client_type: :deluge,
+      url: "http://localhost:8112",
+      password: "adminadmin"
+    )
+    Thread.current[:deluge_sessions] = { client.id => { cookie: "sessionid=cached" } }
+    @download.update!(download_client: client, download_type: "torrent", external_id: "b" * 40, download_path: "")
+
+    VCR.turned_off do
+      stub_request(:post, "http://localhost:8112/json")
+        .with(body: /"core.get_torrents_status"/)
+        .to_return(status: 503, headers: { "Content-Type" => "application/json" }, body: {}.to_json)
+
+      PostProcessingJob.perform_now(@download.id)
+    end
+
+    assert_match(/did not report/, @request.reload.issue_description)
+    assert_no_match(/TypeError|safe filesystem operation/, @request.issue_description)
+  ensure
+    Thread.current[:deluge_sessions] = {}
+  end
+
   test "re-reads a blank download path from SABnzbd so a post-processing retry can recover" do
     client = DownloadClient.create!(
       name: "Retry SABnzbd",
@@ -5162,6 +5317,197 @@ class PostProcessingJobTest < ActiveJob::TestCase
     assert @request.attention_needed?
     assert_match /no supported ebook files found/i, @request.issue_description
     assert_not File.exist?(File.join(expected_dest, "alternate.rtf"))
+  end
+
+  test "archive-only torrent fails closed and auto-select grabs the next release" do
+    info_hash = "a" * 40
+    other_hash = "b" * 40
+    prepare_ebook_import!
+    zip_path = write_scene_archive_release!(@temp_source)
+    zip_bytes = File.binread(zip_path)
+    selected = create_torrent_result!(status: :selected, seeders: 40, info_hash: info_hash)
+    duplicate = create_torrent_result!(
+      status: :rejected, seeders: 90, info_hash: info_hash, indexer: "OtherIndexer"
+    )
+    fallback = create_torrent_result!(
+      status: :rejected, seeders: 12, info_hash: other_hash, indexer: "FallbackIndexer"
+    )
+    attach_torrent_download!(info_hash: info_hash, search_result: selected)
+    enable_auto_select!
+    clear_enqueued_jobs
+
+    refute_archive_extraction { PostProcessingJob.perform_now(@download.id) }
+
+    assert_equal "failed", @download.reload.status
+    assert_nil @download.post_processing_job_id
+    assert_equal info_hash, @download.blocklisted_info_hash
+    assert_archive_only_message selected.reload.blocklist_reason
+    assert selected.blocklisted?
+    assert duplicate.reload.blocklisted?
+    assert fallback.reload.selected?
+    assert @request.reload.downloading?
+    assert_not @request.attention_needed?
+    queued = @request.downloads.order(:id).last
+    assert_equal fallback.id, queued.search_result_id
+    assert queued.queued?
+    assert_enqueued_with(job: DownloadJob)
+    assert_not File.exist?(ebook_import_directory)
+    assert_equal zip_bytes, File.binread(zip_path)
+  end
+
+  test "archive-only torrent with auto-select disabled stays failed until Retry imports the unpacked book" do
+    prepare_ebook_import!
+    zip_path = write_scene_archive_release!(@temp_source)
+    zip_bytes = File.binread(zip_path)
+    selected = create_torrent_result!(status: :selected, seeders: 20, info_hash: "c" * 40)
+    attach_torrent_download!(info_hash: "c" * 40, search_result: selected)
+    SettingsService.set(:auto_select_enabled, false)
+    clear_enqueued_jobs
+
+    refute_archive_extraction { PostProcessingJob.perform_now(@download.id) }
+
+    assert_equal "failed", @download.reload.status
+    assert @download.post_processing_job_id.present?
+    assert_not selected.reload.blocklisted?
+    assert @request.reload.attention_needed?
+    assert @request.processing?
+    assert @request.post_processing_recovery_pending?
+    assert @request.can_retry?
+    assert_archive_only_message @request.issue_description
+    assert_no_enqueued_jobs only: DownloadJob
+    assert_not File.exist?(ebook_import_directory)
+
+    write_valid_ebook_file(File.join(@temp_source, "Unpacked Book.epub"))
+
+    assert_equal :post_processing_queued, @request.retry_now!
+    refute_archive_extraction { perform_enqueued_jobs only: PostProcessingJob }
+
+    assert @request.reload.completed?, @request.issue_description
+    assert_equal "completed", @download.reload.status
+    assert File.exist?(File.join(ebook_import_directory, "Test Author - Test Audiobook.epub"))
+    assert_not File.exist?(File.join(ebook_import_directory, "Book Title.epub"))
+    assert_not File.exist?(File.join(ebook_import_directory, "Book.Title.zip"))
+    assert_equal zip_bytes, File.binread(zip_path)
+  end
+
+  test "archive-only torrent with no alternate release is blocklisted for manual review" do
+    prepare_ebook_import!
+    write_scene_archive_release!(@temp_source)
+    selected = create_torrent_result!(status: :selected, seeders: 30, info_hash: "d" * 40)
+    attach_torrent_download!(info_hash: "d" * 40, search_result: selected)
+    enable_auto_select!
+    clear_enqueued_jobs
+
+    refute_archive_extraction { PostProcessingJob.perform_now(@download.id) }
+
+    assert_equal "failed", @download.reload.status
+    assert_nil @download.post_processing_job_id
+    assert_archive_only_message selected.reload.blocklist_reason
+    assert selected.blocklisted?
+    assert @request.reload.not_found?
+    assert @request.attention_needed?
+    assert_archive_only_message @request.issue_description
+    assert_match(/no suitable alternative/i, @request.issue_description)
+    assert_no_enqueued_jobs only: DownloadJob
+    assert_not File.exist?(ebook_import_directory)
+  end
+
+  test "audiobook torrent that only contains an archive is not imported" do
+    SettingsService.set(:audiobookshelf_url, "")
+    SettingsService.set(:auto_select_enabled, false)
+    FileUtils.rm_rf(@temp_source)
+    write_scene_archive_release!(@temp_source)
+    attach_torrent_download!(info_hash: "e" * 40)
+
+    refute_archive_extraction { PostProcessingJob.perform_now(@download.id) }
+
+    assert_equal "failed", @download.reload.status
+    assert @request.reload.attention_needed?
+    assert_archive_only_message @request.issue_description
+    assert_not File.exist?(File.join(@temp_dest_base, @book.author, @book.title))
+  end
+
+  test "single-file archive torrent is not imported as the audiobook" do
+    SettingsService.set(:audiobookshelf_url, "")
+    SettingsService.set(:auto_select_enabled, false)
+    FileUtils.rm_rf(@temp_source)
+    zip_path = write_packed_ebook_zip(File.join(@temp_download_base, "packed-audiobook.zip"))
+    @download.update!(download_path: zip_path)
+    attach_torrent_download!(info_hash: "f" * 40)
+
+    refute_archive_extraction { PostProcessingJob.perform_now(@download.id) }
+
+    assert_equal "failed", @download.reload.status
+    assert_archive_only_message @request.reload.issue_description
+    assert_not File.exist?(File.join(@temp_dest_base, @book.author, @book.title))
+    assert_equal File.binread(zip_path).bytesize, File.size(zip_path)
+  end
+
+  test "torrent ebook with a loose epub imports that file and leaves the archive packed" do
+    prepare_ebook_import!
+    zip_path = write_scene_archive_release!(@temp_source)
+    zip_bytes = File.binread(zip_path)
+    write_valid_ebook_file(File.join(@temp_source, "Loose Book.epub"))
+    attach_torrent_download!(info_hash: "1" * 40)
+
+    refute_archive_extraction { PostProcessingJob.perform_now(@download.id) }
+
+    assert @request.reload.completed?, @request.issue_description
+    assert_equal "completed", @download.reload.status
+    assert File.exist?(File.join(ebook_import_directory, "Test Author - Test Audiobook.epub"))
+    assert_not File.exist?(File.join(ebook_import_directory, "Book.Title.zip"))
+    assert_not File.exist?(File.join(ebook_import_directory, "Book Title.epub"))
+    assert_equal zip_bytes, File.binread(zip_path)
+  end
+
+  test "usenet download that only contains an archive keeps the generic import failure" do
+    prepare_ebook_import!
+    write_scene_archive_release!(@temp_source)
+    client = DownloadClient.create!(
+      name: "Archive SABnzbd #{SecureRandom.hex(4)}",
+      client_type: :sabnzbd,
+      url: "http://sabnzbd.test:8080",
+      api_key: "test-api-key"
+    )
+    @download.update!(download_client: client, download_type: "usenet", external_id: "nzo_archive_only")
+
+    PostProcessingJob.perform_now(@download.id)
+
+    assert_equal "completed", @download.reload.status
+    assert @request.reload.attention_needed?
+    assert_match(/no supported ebook files found/i, @request.issue_description)
+    assert_no_match(/only contains archives/i, @request.issue_description)
+    assert_not File.exist?(ebook_import_directory)
+  end
+
+  test "torrent with no archive and no ebook keeps the generic import failure" do
+    prepare_ebook_import!
+    FileUtils.rm_rf(@temp_source)
+    FileUtils.mkdir_p(@temp_source)
+    File.write(File.join(@temp_source, "notes.rtf"), "not an ebook")
+    attach_torrent_download!(info_hash: "2" * 40)
+
+    PostProcessingJob.perform_now(@download.id)
+
+    assert_equal "completed", @download.reload.status
+    assert @request.reload.attention_needed?
+    assert_match(/no supported ebook files found/i, @request.issue_description)
+    assert_no_match(/only contains archives/i, @request.issue_description)
+  end
+
+  test "torrent with an archive plus another unsupported file keeps the generic import failure" do
+    prepare_ebook_import!
+    write_scene_archive_release!(@temp_source)
+    File.write(File.join(@temp_source, "notes.rtf"), "not an ebook")
+    attach_torrent_download!(info_hash: "3" * 40)
+
+    PostProcessingJob.perform_now(@download.id)
+
+    assert_equal "completed", @download.reload.status
+    assert @request.reload.attention_needed?
+    assert_match(/no supported ebook files found/i, @request.issue_description)
+    assert_no_match(/only contains archives/i, @request.issue_description)
+    assert_not File.exist?(ebook_import_directory)
   end
 
   test "marks single file ebook import for attention when extension is unsupported" do
@@ -6007,10 +6353,11 @@ class PostProcessingJobTest < ActiveJob::TestCase
     assert_includes @download.reload.library_replacement_state.to_s, existing
   end
 
-  test "a flat ebook replacement keeps the output directory and attaches a sibling file" do
+  test "a flat ebook replacement ignores an unrecognized FB2 and attaches a sibling file" do
     FileUtils.rm_rf(@temp_source)
     FileUtils.mkdir_p(@temp_source)
     write_valid_ebook_file(File.join(@temp_source, "Dune.epub"))
+    File.binwrite(File.join(@temp_source, "Dune.fb2"), "Unrecognized ebook")
     @book.update!(title: "Dune", author: "Frank Herbert", book_type: :ebook)
     SettingsService.set(:audiobookshelf_url, "")
     SettingsService.set(:ebook_output_path, @temp_dest_base)
@@ -6530,9 +6877,49 @@ class PostProcessingJobTest < ActiveJob::TestCase
       File.binwrite(path, "%PDF-1.7\n")
     when "djvu"
       File.binwrite(path, "AT&TFORM\0\0\0\0DJVM")
+    when "fb2"
+      File.binwrite(path, "\xEF\xBB\xBF".b + <<~XML)
+        <?xml version="1.0" encoding="utf-8"?>
+        <FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0">
+          <description><title-info><book-title>Test</book-title></title-info></description>
+        </FictionBook>
+      XML
     else
       raise "Unsupported test ebook extension: #{path}"
     end
+  end
+
+  def import_fictionbook_download(encoding)
+    FileUtils.rm_rf(@temp_source)
+    FileUtils.mkdir_p(@temp_source)
+    write_fictionbook_file(File.join(@temp_source, "Russian Book.fb2"), encoding: encoding)
+
+    @book.update!(book_type: :ebook)
+    SettingsService.set(:ebook_output_path, @temp_dest_base)
+    SettingsService.set(:audiobookshelf_url, "")
+
+    PostProcessingJob.perform_now(@download.id)
+  end
+
+  def write_fictionbook_file(path, encoding:)
+    declared = encoding == "windows-1251" ? "windows-1251" : "utf-16"
+    xml = <<~XML
+      <?xml version="1.0" encoding="#{declared}"?>
+      <FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0">
+        <description><title-info><book-title>Тест</book-title></title-info></description>
+      </FictionBook>
+    XML
+    bytes = case encoding
+    when "utf-16le"
+      "\xFF\xFE".b + xml.encode(Encoding::UTF_16LE).b
+    when "utf-16be"
+      "\xFE\xFF".b + xml.encode(Encoding::UTF_16BE).b
+    when "windows-1251"
+      xml.encode(Encoding::Windows_1251).b
+    else
+      raise "Unsupported FictionBook test encoding: #{encoding}"
+    end
+    File.binwrite(path, bytes)
   end
 
   def stub_audiobookshelf_library(base_path)
@@ -6565,5 +6952,102 @@ class PostProcessingJobTest < ActiveJob::TestCase
     stub_request(:post, "http://localhost:13378/api/libraries/lib-123/scan")
       .with(headers: { "Authorization" => "Bearer test-api-key" })
       .to_return(status: 200)
+  end
+
+  def prepare_ebook_import!
+    FileUtils.rm_rf(@temp_source)
+    FileUtils.mkdir_p(@temp_source)
+    @book.update!(book_type: :ebook)
+    @request.update!(language: "en")
+    SettingsService.set(:ebook_output_path, @temp_dest_base)
+    SettingsService.set(:audiobookshelf_url, "")
+    SettingsService.set(:auto_select_enabled, false)
+  end
+
+  def ebook_import_directory
+    File.join(@temp_dest_base, @book.author, @book.title)
+  end
+
+  def enable_auto_select!
+    SettingsService.set(:auto_select_enabled, true)
+    SettingsService.set(:auto_select_confidence_threshold, 50)
+    SettingsService.set(:auto_select_min_seeders, 1)
+    SettingsService.set(:ebook_approved_formats, [])
+    SettingsService.set(:ebook_rejected_formats, [])
+    SettingsService.set(:ebook_preferred_formats, [])
+    SettingsService.set(:audiobook_approved_formats, [])
+    SettingsService.set(:audiobook_rejected_formats, [])
+    SettingsService.set(:audiobook_preferred_formats, [])
+    SettingsService.set(:preferred_download_types, %w[torrent usenet direct])
+  end
+
+  def create_torrent_result!(status:, seeders:, info_hash:, indexer: "Prowlarr")
+    @request.search_results.create!(
+      guid: "archive-#{indexer}-#{info_hash}-#{status}",
+      title: "#{@book.title} #{@book.author} EPUB",
+      indexer: indexer,
+      status: status,
+      confidence_score: 95,
+      detected_language: "en",
+      seeders: seeders,
+      magnet_url: "magnet:?xt=urn:btih:#{info_hash}"
+    )
+  end
+
+  def attach_torrent_download!(info_hash:, search_result: nil)
+    client = DownloadClient.create!(
+      name: "Archive qBittorrent #{SecureRandom.hex(4)}",
+      client_type: :qbittorrent,
+      url: "http://qbittorrent.test:8080",
+      password: "secret"
+    )
+    @download.update!(
+      download_client: client,
+      download_type: "torrent",
+      external_id: info_hash,
+      search_result: search_result,
+      name: search_result&.title || @book.title
+    )
+    client
+  end
+
+  def write_scene_archive_release!(directory)
+    FileUtils.mkdir_p(directory)
+    zip_path = write_packed_ebook_zip(File.join(directory, "Book.Title.zip"))
+    File.write(File.join(directory, "NODE.nfo"), "nfo")
+    File.write(File.join(directory, "file_id.diz"), "diz")
+    zip_path
+  end
+
+  def write_packed_ebook_zip(path)
+    require "zip"
+
+    FileUtils.mkdir_p(File.dirname(path))
+    Zip::File.open(path, create: true) do |archive|
+      archive.get_output_stream("Book Title.epub") { |entry| entry.write("PK\x03\x04packed epub") }
+    end
+    path
+  end
+
+  def refute_archive_extraction
+    refusal = lambda { |*_args, **_kwargs, &_block|
+      flunk "torrent post-processing opened an archive"
+    }
+    Zip::File.stub(:open, refusal) do
+      Zip::File.stub(:open_buffer, refusal) do
+        ZipArchivePreflightService.stub(:validate!, refusal) do
+          DownloadClients::Qbittorrent.stub(:new, refusal) do
+            yield
+          end
+        end
+      end
+    end
+  end
+
+  def assert_archive_only_message(text)
+    assert_match(/only contains archives/i, text)
+    assert_match(/does not extract/i, text)
+    assert_match(/unpack it by hand/i, text)
+    assert_match(/press retry/i, text)
   end
 end

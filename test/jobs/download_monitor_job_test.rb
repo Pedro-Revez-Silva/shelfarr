@@ -51,14 +51,62 @@ class DownloadMonitorJobTest < ActiveJob::TestCase
   end
 
   test "does not reschedule when monitoring is not required" do
-    DownloadClient.destroy_all
+    @download.update!(status: :completed)
     clear_enqueued_jobs
 
+    assert @qbittorrent.enabled?
     assert_not DownloadMonitorJob.monitoring_required?
+    DownloadMonitorJob.perform_later
 
-    assert_no_enqueued_jobs(only: DownloadMonitorJob) do
+    enqueued = jobs_enqueued_during(DownloadMonitorJob) do
       DownloadMonitorJob.perform_now
     end
+    assert_equal 0, enqueued.size
+  end
+
+  test "an idle scheduled tick with an enabled client does not scan or write the clock" do
+    @download.update!(status: :completed)
+    assert @qbittorrent.enabled?
+    assert_not Download.active.exists?
+    Rails.cache.write(DownloadMonitorJob::SCHEDULE_CACHE_KEY, Time.current)
+    stub_request(:any, /.*/).to_raise(StandardError.new("idle tick made a network call"))
+
+    job = DownloadMonitorJob.new
+    job.stub(:monitor_active_downloads, -> { flunk "idle tick scanned downloads" }) do
+      job.perform(scheduled: true)
+    end
+    assert_not Rails.cache.exist?(DownloadMonitorJob::SCHEDULE_CACHE_KEY)
+
+    scans = 0
+    cache_deletes = []
+    cache_writes = []
+    sql_writes = []
+    record_cache = lambda do |name, _start, _finish, _id, payload|
+      key = payload[:key].to_s
+      case name
+      when "cache_write.active_support"
+        cache_writes << key
+      when "cache_delete.active_support", "cache_delete_multi.active_support"
+        cache_deletes << key
+      end
+    end
+    record_sql = lambda do |_name, _start, _finish, _id, payload|
+      sql = payload[:sql].to_s.lstrip
+      sql_writes << sql if sql.match?(/\A(?:INSERT|UPDATE|DELETE|REPLACE)\b/i)
+    end
+
+    ActiveSupport::Notifications.subscribed(record_cache, /\Acache_(?:write|delete|delete_multi)\.active_support\z/) do
+      ActiveSupport::Notifications.subscribed(record_sql, "sql.active_record") do
+        job.stub(:monitor_active_downloads, -> { scans += 1 }) do
+          job.perform(scheduled: true)
+        end
+      end
+    end
+
+    assert_equal 0, scans
+    assert_empty cache_writes
+    assert_empty cache_deletes
+    assert_empty sql_writes
   end
 
   test "does not enqueue another monitor after checking" do
@@ -217,6 +265,33 @@ class DownloadMonitorJobTest < ActiveJob::TestCase
       assert @download.downloading?
       assert_equal 1, @download.not_found_count
     end
+  end
+
+  test "an unreadable Deluge status never counts as a missing torrent" do
+    deluge = DownloadClient.create!(
+      name: "Unavailable Deluge",
+      client_type: "deluge",
+      url: "http://localhost:8112",
+      password: "adminadmin",
+      priority: 0,
+      enabled: true
+    )
+    selected = search_results(:selected_result)
+    @download.update!(download_client: deluge, search_result: selected, not_found_count: DownloadMonitorJob::NOT_FOUND_THRESHOLD - 1)
+    Thread.current[:deluge_sessions] = { deluge.id => { cookie: "sessionid=cached" } }
+
+    VCR.turned_off do
+      stub_request(:post, "http://localhost:8112/json")
+        .with(body: /"core.get_torrents_status"/)
+        .to_return(status: 503, headers: { "Content-Type" => "application/json" }, body: {}.to_json)
+
+      DownloadMonitorJob.perform_now
+    end
+
+    assert @download.reload.downloading?
+    assert_equal DownloadMonitorJob::NOT_FOUND_THRESHOLD - 1, @download.not_found_count
+    assert_nil @download.blocklisted_info_hash
+    assert_not selected.reload.blocklisted?
   end
 
   test "does not post-process incomplete paused Deluge torrents rounded to 100 percent" do
@@ -758,11 +833,13 @@ class DownloadMonitorJobTest < ActiveJob::TestCase
 
   test "ensure_running! does not enqueue when a protected monitor job is pending" do
     Rails.cache.write(DownloadMonitorJob::SCHEDULE_CACHE_KEY, 1.minute.ago.to_i)
+    DownloadMonitorJob.perform_later
 
     DownloadMonitorJob.stub(:monitor_job_pending?, true) do
-      assert_no_enqueued_jobs(only: DownloadMonitorJob) do
+      enqueued = jobs_enqueued_during(DownloadMonitorJob) do
         DownloadMonitorJob.ensure_running!
       end
+      assert_equal 0, enqueued.size
     end
   end
 
@@ -804,10 +881,12 @@ class DownloadMonitorJobTest < ActiveJob::TestCase
   test "a scheduled run before the interval elapses does not monitor or enqueue" do
     SettingsService.set(:download_check_interval, 60)
     Rails.cache.write(DownloadMonitorJob::SCHEDULE_CACHE_KEY, Time.current)
+    DownloadMonitorJob.perform_later
 
-    assert_no_enqueued_jobs(only: DownloadMonitorJob) do
+    enqueued = jobs_enqueued_during(DownloadMonitorJob) do
       DownloadMonitorJob.perform_now(scheduled: true)
     end
+    assert_equal 0, enqueued.size
     assert_equal 50, @download.reload.progress
   end
 
@@ -1321,10 +1400,20 @@ class DownloadMonitorJobTest < ActiveJob::TestCase
         }.to_json
       )
   end
+
+  def jobs_enqueued_during(job_class)
+    seen = enqueued_jobs.map { |job| job["job_id"] }
+    yield
+    enqueued_jobs.select { |job| job[:job] == job_class && !seen.include?(job["job_id"]) }
+  end
 end
 
 class DownloadMonitorReadyLeaseTest < ActiveJob::TestCase
   self.use_transactional_tests = false
+
+  def run
+    Request.suppressing_turbo_broadcasts { super }
+  end
 
   setup do
     @original_cache = Rails.cache
@@ -1341,11 +1430,19 @@ class DownloadMonitorReadyLeaseTest < ActiveJob::TestCase
       priority: 0,
       enabled: true
     )
+    @download = requests(:pending_request).downloads.create!(
+      name: "Ready lease download",
+      status: :downloading,
+      external_id: "ready-lease",
+      download_type: "torrent",
+      download_client: @client
+    )
   end
 
   teardown do
     DownloadMonitorJob.clear_schedule!
     Rails.cache = @original_cache
+    @download&.destroy
     @client&.destroy
   end
 
