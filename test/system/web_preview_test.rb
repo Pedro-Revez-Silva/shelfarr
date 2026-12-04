@@ -62,7 +62,15 @@ module WebPreviewFlows
       assert_nil page.evaluate_script("navigator.serviceWorker && navigator.serviceWorker.controller")
       assert_equal "Library preview · Shelfarr", page.title
       boot = JSON.parse(page.evaluate_script("document.getElementById('shelfarr-boot').textContent"))
-      assert_equal({ "version" => 1, "account" => users(:one).id.to_s, "mount" => "#{self.class::BASE}/preview", "api" => "#{self.class::BASE}/preview/api/v1", "classic_library" => "#{self.class::BASE}/read" }, boot)
+      base = self.class::BASE
+      assert_equal({
+        "version" => 1, "account" => users(:one).id.to_s, "mount" => "#{base}/preview", "api" => "#{base}/preview/api/v1", "classic_library" => "#{base}/read",
+        "reader_formats" => %w[cbz epub pdf],
+        "offline" => { "worker" => "#{base}/preview/read/offline-worker.js", "scope" => "#{base}/preview/read/", "downloads" => "#{base}/preview/read/downloads",
+                       "continuity_cookie" => OfflineContinuity.cookie_name("#{base}/preview") },
+        "read" => { "base" => base, "account" => "#{base}/read/offline/account", "publications" => "#{base}/read/offline/publications", "downloads" => "#{base}/read/downloads",
+                    "continuity_cookie" => OfflineContinuity.cookie_name("#{base}/read") }
+      }, boot)
     end
 
     test "the library shows the server and account, filters, searches, loads more and opens details without writing" do
