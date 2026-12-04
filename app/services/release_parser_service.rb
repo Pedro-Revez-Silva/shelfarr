@@ -38,8 +38,6 @@ class ReleaseParserService
   # More specific patterns should come before generic ones.
   # Case-sensitive two-letter codes reject letters of either case as neighbors,
   # so EN does not match inside an all-caps word such as FRENCH.
-  # Three-letter codes that are also ordinary words or names match only in
-  # uppercase, so "Dan" or "nor" is not a language tag. A separator-bounded DAN still is.
   LANGUAGE_PATTERNS = [
     { code: "en", pattern: /\benglish\b/i },
     { code: "en", pattern: /(?<![a-z])eng(?![a-z])/i },
