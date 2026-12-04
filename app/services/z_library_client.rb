@@ -98,6 +98,9 @@ class ZLibraryClient
 
       with_authenticated_retry(context: "download lookup", after_attempt: after_attempt) do |auth|
         exchange = get_file_exchange(auth, id: id, hash: hash, after_attempt: after_attempt)
+        mislabelled_link = mislabelled_eapi_download_url(exchange, eapi_file_url(auth, id: id, hash: hash))
+        return mislabelled_link if mislabelled_link
+
         response = usable_search_response(exchange)
         # Collect walled and eAPI-rejected alternates even when this exchange is not a wall.
         html_fallback_auths = []
@@ -765,11 +768,9 @@ class ZLibraryClient
 
     def bot_wall_response?(response)
       return true if redirect_location(response).match?(/diamwall/i)
-      # A book title can contain a challenge phrase. JSON, including an object
-      # labeled text/html, a results page, and a book page with a download link
-      # are not the wall.
+      # A book title can contain a challenge phrase. JSON, a results page, and a
+      # book page that already has a download link are not the wall.
       return false if response.headers["content-type"].to_s.match?(/\bjson\b/i)
-      return false if eapi_json_object?(response) == true
 
       body = response_body_string(response)
       return false if html_search_results_page?(body)
@@ -979,6 +980,12 @@ class ZLibraryClient
       payload << [ "languages[]", language ] if language.present?
 
       exchange = post_search_exchange(auth, payload, after_attempt: after_attempt)
+      mislabelled_results = mislabelled_eapi_search_results(exchange, eapi_search_url(auth), limit)
+      if mislabelled_results
+        remember_search_origin!(auth, exchange)
+        return mislabelled_results
+      end
+
       response = usable_search_response(exchange)
       primary_rejected = eapi_access_denied?(response) == true
       rejected_domains = primary_rejected ? [ URI.parse(exchange.fetch(:url)).host ] : []
@@ -1068,7 +1075,7 @@ class ZLibraryClient
 
     def post_search_exchange(auth, payload, after_attempt: nil)
       follow_exchange(
-        "#{auth[:base_url]}/eapi/book/search",
+        eapi_search_url(auth),
         method: :post,
         body: URI.encode_www_form(payload),
         after_attempt: after_attempt,
@@ -1079,7 +1086,7 @@ class ZLibraryClient
     # The file endpoint can 307 to the same bot wall search already follows.
     def get_file_exchange(auth, id:, hash:, after_attempt: nil)
       follow_exchange(
-        "#{auth[:base_url]}/eapi/book/#{id}/#{hash}/file",
+        eapi_file_url(auth, id: id, hash: hash),
         method: :get,
         after_attempt: after_attempt,
         seed_cookies: cookie_header(auth)
@@ -1128,6 +1135,13 @@ class ZLibraryClient
         reuse_session_when_probe_answers: true
       ) do |auth|
         exchange = post_search_exchange(auth, payload, after_attempt: after_attempt)
+        mislabelled_results = mislabelled_eapi_search_results(exchange, eapi_search_url(auth), limit)
+        if mislabelled_results
+          cache_auth(auth[:signature], auth)
+          remember_search_origin!(auth, exchange)
+          return mislabelled_results
+        end
+
         if search_exchange_walled?(exchange)
           walled_domains << auth[:domain]
           html_fallback_auths << auth
@@ -1159,6 +1173,9 @@ class ZLibraryClient
       each_alternate_auth(current_auth, after_attempt: after_attempt) do |auth|
         cache_auth(auth[:signature], auth)
         exchange = get_file_exchange(auth, id: id, hash: hash, after_attempt: after_attempt)
+        mislabelled_link = mislabelled_eapi_download_url(exchange, eapi_file_url(auth, id: id, hash: hash))
+        return mislabelled_link if mislabelled_link
+
         if search_exchange_walled?(exchange)
           html_fallback_auths << auth if html_fallback_auths
           next
@@ -1516,9 +1533,6 @@ class ZLibraryClient
 
     def eapi_html_response?(response)
       return false unless response.status == 200
-      # Mirrors sometimes label a JSON eAPI object as text/html. Parse failures are
-      # RemoteResult::Failed, so only an exact true skips the HTML check.
-      return false if eapi_json_object?(response) == true
 
       content_type = response.headers["content-type"].to_s
       body = response.body.to_s.lstrip
@@ -1527,12 +1541,57 @@ class ZLibraryClient
         body.start_with?("<!doctype", "<!DOCTYPE", "<html", "<HTML")
     end
 
-    def eapi_json_object?(response)
-      text = response_body_string(response).lstrip
-      return false unless text.start_with?("{")
+    def eapi_search_url(auth)
+      "#{auth[:base_url]}/eapi/book/search"
+    end
 
-      parse_json_body(response).is_a?(Hash)
+    def eapi_file_url(auth, id:, hash:)
+      "#{auth[:base_url]}/eapi/book/#{id}/#{hash}/file"
+    end
+
+    def mislabelled_eapi_search_results(exchange, url, limit)
+      books = mislabelled_eapi_data(exchange, url)&.fetch("books", nil)
+      return unless books.is_a?(Array)
+
+      parse_search_results(books.select { |book| usable_search_row?(book) }, limit).presence
+    end
+
+    def usable_search_row?(book)
+      book.is_a?(Hash) && book["id"].present? && book["hash"].present? &&
+        book.values_at("year", "filesize").all? { |value| value.nil? || value.is_a?(Integer) || value.is_a?(String) }
+    end
+
+    def mislabelled_eapi_download_url(exchange, url)
+      file = mislabelled_eapi_data(exchange, url)&.fetch("file", nil)
+      link = file["downloadLink"] if file.is_a?(Hash)
+      link if allowed_download_url?(link)
+    end
+
+    def mislabelled_eapi_data(exchange, url)
+      response = exchange[:response]
+      return unless response&.status == 200 && response_content_type(response).match?(%r{\Atext/html\b}i)
+      return unless exchange[:url].to_s.delete_suffix("/") == url
+
+      data = parsed_text_body(response)
+      data if data.is_a?(Hash) && data["success"] == 1
+    end
+
+    def parsed_text_body(response)
+      JSON.parse(response.body.to_s)
     rescue JSON::ParserError => error
+      RemoteResult::Failed.new(error)
+    end
+
+    def allowed_download_url?(url)
+      return false unless url.is_a?(String)
+
+      uri = parsed_download_uri(url)
+      uri.is_a?(URI::Generic) && ALLOWED_DOWNLOAD_SCHEMES.include?(uri.scheme) && uri.host.present?
+    end
+
+    def parsed_download_uri(url)
+      URI.parse(url)
+    rescue URI::InvalidURIError => error
       RemoteResult::Failed.new(error)
     end
 

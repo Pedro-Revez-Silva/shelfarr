@@ -170,39 +170,6 @@ class ZLibraryClientTest < ActiveSupport::TestCase
     end
   end
 
-  test "login accepts a JSON session labeled text/html" do
-    VCR.turned_off do
-      stub_request(:post, "https://z-library.sk/eapi/user/login")
-        .with(body: "email=reader%40example.com&password=secret")
-        .to_return(
-          status: 200,
-          body: zlibrary_login_success_body,
-          headers: { "Content-Type" => "text/html; charset=UTF-8" }
-        )
-
-      auth = ZLibraryClient.send(:login)
-
-      assert_equal "12345", auth[:remix_userid]
-      assert_equal "z-library.sk", auth[:domain]
-    end
-  end
-
-  test "login accepts a domains probe whose JSON is labeled text/html" do
-    VCR.turned_off do
-      stub_request(:get, "https://z-library.sk/eapi/info/domains")
-        .to_return(
-          status: 200,
-          body: { success: 1, domains: [] }.to_json,
-          headers: { "Content-Type" => "text/html; charset=UTF-8" }
-        )
-      stub_zlibrary_login_success
-
-      auth = ZLibraryClient.send(:login)
-
-      assert_equal "https://z-library.sk", auth[:base_url]
-    end
-  end
-
   test "login follows a 303 back to the same URL as a GET" do
     VCR.turned_off do
       stub_request(:post, "https://z-library.sk/eapi/user/login")
@@ -899,6 +866,33 @@ class ZLibraryClientTest < ActiveSupport::TestCase
     end
   end
 
+  test "search retries alternate eAPI domain when a text/html 200 carries a JSON challenge" do
+    SettingsService.set(:zlibrary_url, "https://z-library.sk\nhttps://z-library.bz")
+
+    VCR.turned_off do
+      stub_zlibrary_login_success
+      stub_zlibrary_login_success("z-library.bz")
+      stub_request(:post, "https://z-library.sk/eapi/book/search")
+        .to_return(
+          status: 200,
+          body: { error: "Checking your browser" }.to_json,
+          headers: { "Content-Type" => "text/html; charset=UTF-8" }
+        )
+      bz_search = stub_request(:post, "https://z-library.bz/eapi/book/search")
+        .to_return(
+          status: 200,
+          body: {
+            success: 1,
+            books: [ { id: 123, hash: "feedbeef", name: "Recovered via API", extension: "epub" } ]
+          }.to_json,
+          headers: json_headers
+        )
+
+      assert_equal [ "123" ], ZLibraryClient.search("Test Book").map(&:id)
+      assert_requested bz_search
+    end
+  end
+
   test "search cancellation after alternate login prevents its search request" do
     SettingsService.set(:zlibrary_url, "https://z-library.sk\nhttps://z-library.bz")
     continuation_checks = 0
@@ -1177,6 +1171,91 @@ class ZLibraryClientTest < ActiveSupport::TestCase
     end
   end
 
+  [
+    [ "a null book", [ nil ] ],
+    [ "a book without a hash", [ { id: 5 } ] ],
+    [ "no books", [] ],
+    [ "a book with malformed metadata", [ { id: 123, hash: "feedbeef", year: false } ] ]
+  ].each do |label, books|
+    test "search falls back to HTML results when a text/html eAPI payload has #{label}" do
+      VCR.turned_off do
+        stub_zlibrary_login_success
+        stub_request(:post, "https://z-library.sk/eapi/book/search")
+          .to_return(
+            status: 200,
+            body: { success: 1, books: books }.to_json,
+            headers: { "Content-Type" => "text/html; charset=UTF-8" }
+          )
+        html_search = stub_request(:get, %r{\Ahttps://z-library\.sk/s/})
+          .to_return(status: 200, body: zlibrary_search_html, headers: { "Content-Type" => "text/html" })
+
+        assert_equal [ "999" ], ZLibraryClient.search("Test Book").map(&:id)
+        assert_requested html_search
+      end
+    end
+  end
+
+  test "search keeps the usable books from a partial text/html eAPI payload" do
+    VCR.turned_off do
+      stub_zlibrary_login_success
+      stub_request(:post, "https://z-library.sk/eapi/book/search")
+        .to_return(
+          status: 200,
+          body: {
+            success: 1,
+            books: [
+              { id: 123, hash: "feedbeef", name: "Found Book", extension: "epub" },
+              { id: 456, name: "No Hash" },
+              nil,
+              { id: 789, hash: "cafebabe", filesize: false }
+            ]
+          }.to_json,
+          headers: { "Content-Type" => "text/html; charset=UTF-8" }
+        )
+      html_search = stub_request(:get, %r{\Ahttps://z-library\.sk/s/})
+
+      assert_equal [ "123" ], ZLibraryClient.search("Test Book").map(&:id)
+      assert_not_requested html_search
+    end
+  end
+
+  test "search uses a text/html eAPI payload after a same-origin trailing-slash redirect" do
+    VCR.turned_off do
+      stub_zlibrary_login_success
+      stub_request(:post, "https://z-library.sk/eapi/book/search")
+        .to_return(status: 307, headers: { "Location" => "https://z-library.sk/eapi/book/search/" })
+      stub_request(:post, "https://z-library.sk/eapi/book/search/")
+        .to_return(
+          status: 200,
+          body: { success: 1, books: [ { id: 123, hash: "feedbeef", name: "Just a Moment" } ] }.to_json,
+          headers: { "Content-Type" => "text/html; charset=UTF-8" }
+        )
+      html_search = stub_request(:get, %r{\Ahttps://z-library\.sk/s/})
+
+      assert_equal [ "123" ], ZLibraryClient.search("Test Book").map(&:id)
+      assert_not_requested html_search
+    end
+  end
+
+  [ "application/xhtml+xml", "text/plain" ].each do |content_type|
+    test "search keeps the existing fallback for an eAPI payload labeled #{content_type}" do
+      VCR.turned_off do
+        stub_zlibrary_login_success
+        stub_request(:post, "https://z-library.sk/eapi/book/search")
+          .to_return(
+            status: 200,
+            body: { success: 1, books: [ { id: 123, hash: "feedbeef", name: "Just a Moment" } ] }.to_json,
+            headers: { "Content-Type" => content_type }
+          )
+        html_search = stub_request(:get, %r{\Ahttps://z-library\.sk/s/})
+          .to_return(status: 200, body: zlibrary_search_html, headers: { "Content-Type" => "text/html" })
+
+        assert_equal [ "999" ], ZLibraryClient.search("Test Book").map(&:id)
+        assert_requested html_search
+      end
+    end
+  end
+
   test "search falls back to HTML results when eAPI returns generic error payload" do
     VCR.turned_off do
       stub_zlibrary_login_success
@@ -1263,6 +1342,27 @@ class ZLibraryClientTest < ActiveSupport::TestCase
     end
   end
 
+  test "get_download_url falls back to HTML book page when a text/html file response is malformed JSON" do
+    VCR.turned_off do
+      stub_zlibrary_login_success
+      stub_request(:get, "https://z-library.sk/eapi/book/999/deadbeef/file")
+        .to_return(
+          status: 200,
+          body: '{"success":1,"file":',
+          headers: { "Content-Type" => "text/html; charset=UTF-8" }
+        )
+      html_stub = stub_request(:get, "https://z-library.sk/book/999/deadbeef")
+        .to_return(
+          status: 200,
+          body: '<html><a class="btn btn-default addDownloadedBook" href="/dl/999/deadbeef/book.epub">Download</a></html>',
+          headers: { "Content-Type" => "text/html" }
+        )
+
+      assert_equal "https://z-library.sk/dl/999/deadbeef/book.epub", ZLibraryClient.get_download_url(id: "999", hash: "deadbeef")
+      assert_requested(html_stub)
+    end
+  end
+
   test "get_download_url uses a JSON file payload labeled text/html" do
     VCR.turned_off do
       stub_zlibrary_login_success
@@ -1317,6 +1417,187 @@ class ZLibraryClientTest < ActiveSupport::TestCase
         ZLibraryClient.get_download_url(id: "999", hash: "deadbeef")
       )
       assert_not_requested book_page
+    end
+  end
+
+  test "get_download_url tries the alternate file endpoint when a text/html 403 carries a JSON challenge" do
+    SettingsService.set(:zlibrary_url, "https://z-library.sk\nhttps://z-library.bz")
+    SettingsService.set(:zlibrary_email, "")
+    SettingsService.set(:zlibrary_password, "")
+    SettingsService.set(:zlibrary_remix_userid, "12345")
+    SettingsService.set(:zlibrary_remix_userkey, "saved-key")
+
+    VCR.turned_off do
+      stub_request(:get, "https://z-library.sk/eapi/book/999/deadbeef/file")
+        .to_return(
+          status: 403,
+          body: { error: "Checking your browser" }.to_json,
+          headers: { "Content-Type" => "text/html; charset=UTF-8" }
+        )
+      recovered = stub_request(:get, "https://z-library.bz/eapi/book/999/deadbeef/file")
+        .to_return(
+          status: 200,
+          body: {
+            success: 1,
+            file: { downloadLink: "https://download.z-library.bz/books/test-book.epub" }
+          }.to_json,
+          headers: json_headers
+        )
+
+      assert_equal(
+        "https://download.z-library.bz/books/test-book.epub",
+        ZLibraryClient.get_download_url(id: "999", hash: "deadbeef")
+      )
+      assert_requested recovered
+    end
+  end
+
+  test "get_download_url reads an alternate book page when its text/html file payload has no link" do
+    SettingsService.set(:zlibrary_url, "https://z-library.sk\nhttps://z-library.bz")
+
+    VCR.turned_off do
+      stub_zlibrary_login_success
+      stub_zlibrary_login_success("z-library.bz")
+      ZLibraryClient.send(:login)
+
+      stub_request(:get, "https://z-library.sk/eapi/book/999/deadbeef/file")
+        .to_return { |request| { status: 307, headers: { "Location" => request.uri.to_s } } }
+      stub_request(:get, "https://z-library.sk/book/999/deadbeef")
+        .to_return { |request| { status: 307, headers: { "Location" => request.uri.to_s } } }
+      stub_request(:get, "https://z-library.bz/eapi/book/999/deadbeef/file")
+        .to_return(
+          status: 200,
+          body: { success: 1, file: {} }.to_json,
+          headers: { "Content-Type" => "text/html; charset=UTF-8" }
+        )
+      recovered = stub_request(:get, "https://z-library.bz/book/999/deadbeef")
+        .to_return(
+          status: 200,
+          body: '<html><a class="btn btn-default addDownloadedBook" href="/dl/999/deadbeef/book.epub">Download</a></html>',
+          headers: { "Content-Type" => "text/html" }
+        )
+
+      assert_equal(
+        "https://z-library.bz/dl/999/deadbeef/book.epub",
+        ZLibraryClient.get_download_url(id: "999", hash: "deadbeef")
+      )
+      assert_requested recovered
+    end
+  end
+
+  test "get_download_url uses a text/html file payload after a same-origin trailing-slash redirect" do
+    VCR.turned_off do
+      stub_zlibrary_login_success
+      stub_request(:get, "https://z-library.sk/eapi/book/999/deadbeef/file")
+        .to_return(status: 307, headers: { "Location" => "https://z-library.sk/eapi/book/999/deadbeef/file/" })
+      stub_request(:get, "https://z-library.sk/eapi/book/999/deadbeef/file/")
+        .to_return(
+          status: 200,
+          body: {
+            success: 1,
+            file: {
+              description: "Just a Moment",
+              downloadLink: "https://z-library.sk/dl/999/deadbeef/book.epub"
+            }
+          }.to_json,
+          headers: { "Content-Type" => "text/html; charset=UTF-8" }
+        )
+      book_page = stub_request(:get, "https://z-library.sk/book/999/deadbeef")
+
+      assert_equal "https://z-library.sk/dl/999/deadbeef/book.epub", ZLibraryClient.get_download_url(id: "999", hash: "deadbeef")
+      assert_not_requested book_page
+    end
+  end
+
+  test "get_download_url reads the book page when a text/html file payload has no link" do
+    VCR.turned_off do
+      stub_zlibrary_login_success
+      stub_request(:get, "https://z-library.sk/eapi/book/999/deadbeef/file")
+        .to_return(
+          status: 200,
+          body: { success: 1, file: {} }.to_json,
+          headers: { "Content-Type" => "text/html; charset=UTF-8" }
+        )
+      book_page = stub_request(:get, "https://z-library.sk/book/999/deadbeef")
+        .to_return(
+          status: 200,
+          body: '<html><a class="btn btn-default addDownloadedBook" href="/dl/999/deadbeef/book.epub">Download</a></html>',
+          headers: { "Content-Type" => "text/html" }
+        )
+
+      assert_equal "https://z-library.sk/dl/999/deadbeef/book.epub", ZLibraryClient.get_download_url(id: "999", hash: "deadbeef")
+      assert_requested book_page
+    end
+  end
+
+  test "get_download_url reads the book page when a text/html file payload has a relative link" do
+    VCR.turned_off do
+      stub_zlibrary_login_success
+      stub_request(:get, "https://z-library.sk/eapi/book/999/deadbeef/file")
+        .to_return(
+          status: 200,
+          body: { success: 1, file: { downloadLink: "/dl/999/deadbeef/book.epub" } }.to_json,
+          headers: { "Content-Type" => "text/html; charset=UTF-8" }
+        )
+      book_page = stub_request(:get, "https://z-library.sk/book/999/deadbeef")
+        .to_return(
+          status: 200,
+          body: '<html><a class="btn btn-default addDownloadedBook" href="/dl/999/deadbeef/book.epub">Download</a></html>',
+          headers: { "Content-Type" => "text/html" }
+        )
+
+      assert_equal "https://z-library.sk/dl/999/deadbeef/book.epub", ZLibraryClient.get_download_url(id: "999", hash: "deadbeef")
+      assert_requested book_page
+    end
+  end
+
+  test "get_download_url reads an alternate book page when its text/html file payload is an eAPI error" do
+    SettingsService.set(:zlibrary_url, "https://z-library.sk\nhttps://z-library.bz")
+
+    VCR.turned_off do
+      stub_zlibrary_login_success
+      stub_zlibrary_login_success("z-library.bz")
+      ZLibraryClient.send(:login)
+
+      stub_request(:get, "https://z-library.sk/eapi/book/999/deadbeef/file")
+        .to_return { |request| { status: 307, headers: { "Location" => request.uri.to_s } } }
+      stub_request(:get, "https://z-library.sk/book/999/deadbeef")
+        .to_return { |request| { status: 307, headers: { "Location" => request.uri.to_s } } }
+      stub_request(:get, "https://z-library.bz/eapi/book/999/deadbeef/file")
+        .to_return(
+          status: 200,
+          body: { success: 0, error: "File lookup unavailable" }.to_json,
+          headers: { "Content-Type" => "text/html; charset=UTF-8" }
+        )
+      recovered = stub_request(:get, "https://z-library.bz/book/999/deadbeef")
+        .to_return(
+          status: 200,
+          body: '<html><a class="btn btn-default addDownloadedBook" href="/dl/999/deadbeef/book.epub">Download</a></html>',
+          headers: { "Content-Type" => "text/html" }
+        )
+
+      assert_equal(
+        "https://z-library.bz/dl/999/deadbeef/book.epub",
+        ZLibraryClient.get_download_url(id: "999", hash: "deadbeef")
+      )
+      assert_requested recovered
+    end
+  end
+
+  test "get_download_url uses a parsed JSON file payload whose unused field cannot be re-encoded" do
+    VCR.turned_off do
+      stub_zlibrary_login_success
+      stub_request(:get, "https://z-library.sk/eapi/book/999/deadbeef/file")
+        .to_return(
+          status: 200,
+          body: '{"success":1,"file":{"description":"\\udc00","downloadLink":"https://z-library.sk/dl/999/deadbeef/book.epub"}}',
+          headers: { "Content-Type" => "application/json; charset=UTF-8" }
+        )
+
+      assert_equal(
+        "https://z-library.sk/dl/999/deadbeef/book.epub",
+        ZLibraryClient.get_download_url(id: "999", hash: "deadbeef")
+      )
     end
   end
 
@@ -2316,6 +2597,58 @@ class ZLibraryClientTest < ActiveSupport::TestCase
       assert_equal "999", ZLibraryClient.search("Middlemarch").first.id
       assert_requested recovered
       assert_not_requested walled_html
+    end
+  end
+
+  test "search uses current HTML when an alternate HTML search returns a JSON challenge" do
+    SettingsService.set(:zlibrary_url, "https://z-library.sk\nhttps://z-lib.gd")
+    SettingsService.set(:zlibrary_email, "")
+    SettingsService.set(:zlibrary_password, "")
+    SettingsService.set(:zlibrary_remix_userid, "12345")
+    SettingsService.set(:zlibrary_remix_userkey, "saved-key")
+
+    VCR.turned_off do
+      stub_request(:post, %r{\Ahttps://(?:z-library\.sk|z-lib\.gd)/eapi/book/search\z})
+        .to_return { |request| { status: 307, headers: { "Location" => request.uri.to_s } } }
+      stub_request(:get, %r{\Ahttps://z-lib\.gd/s/})
+        .to_return(
+          status: 200,
+          body: { error: "Checking your browser" }.to_json,
+          headers: { "Content-Type" => "text/html; charset=UTF-8" }
+        )
+      current = stub_request(:get, "https://z-library.sk/s/Middlemarch?extensions%5B%5D=EPUB&extensions%5B%5D=PDF")
+        .to_return(status: 200, body: zlibrary_search_html, headers: { "Content-Type" => "text/html" })
+
+      assert_equal "999", ZLibraryClient.search("Middlemarch").first.id
+      assert_requested current
+    end
+  end
+
+  test "search uses current HTML when an alternate HTML search returns a success-shaped JSON challenge" do
+    SettingsService.set(:zlibrary_url, "https://z-library.sk\nhttps://z-lib.gd")
+    SettingsService.set(:zlibrary_email, "")
+    SettingsService.set(:zlibrary_password, "")
+    SettingsService.set(:zlibrary_remix_userid, "12345")
+    SettingsService.set(:zlibrary_remix_userkey, "saved-key")
+
+    VCR.turned_off do
+      stub_request(:post, %r{\Ahttps://(?:z-library\.sk|z-lib\.gd)/eapi/book/search\z})
+        .to_return { |request| { status: 307, headers: { "Location" => request.uri.to_s } } }
+      stub_request(:get, %r{\Ahttps://z-lib\.gd/s/})
+        .to_return(
+          status: 200,
+          body: {
+            success: 1,
+            books: [ { id: 111, hash: "cafebabe", name: "Challenge" } ],
+            message: "Checking your browser"
+          }.to_json,
+          headers: { "Content-Type" => "text/html; charset=UTF-8" }
+        )
+      current = stub_request(:get, "https://z-library.sk/s/Middlemarch?extensions%5B%5D=EPUB&extensions%5B%5D=PDF")
+        .to_return(status: 200, body: zlibrary_search_html, headers: { "Content-Type" => "text/html" })
+
+      assert_equal "999", ZLibraryClient.search("Middlemarch").first.id
+      assert_requested current
     end
   end
 
