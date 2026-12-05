@@ -39,6 +39,7 @@ describe("starting the entry over its server-rendered form", () => {
     field(container, "username").value = "reader";
     original.value = "typed-before-the-script";
     original.focus();
+    original.setSelectionRange(4, 8, "backward");
 
     act(() => startEntry(container, payload));
 
@@ -48,8 +49,29 @@ describe("starting the entry over its server-rendered form", () => {
     expect(field(container, "username").value).toBe("reader");
     expect(password.value).toBe("typed-before-the-script");
     expect(document.activeElement).toBe(password);
-    expect([password.selectionStart, password.selectionEnd]).toEqual([23, 23]);
+    expect([password.selectionStart, password.selectionEnd, password.selectionDirection]).toEqual([4, 8, "backward"]);
     expect(container.querySelectorAll("form").length).toBe(1);
+  });
+
+  test("keeps keyboard focus on the approval button the reader tabbed to", () => {
+    const consent = JSON.stringify({
+      version: 1, page: "connect", messages: [], home: "/shelf", account_name: "Reader", beta_label: null,
+      form: { action: "/shelf/connect", token: "test-form-token" }, connection: { state: "decide", code: "abcd-efgh", client: "Shelfarr for Android", requesting: true, upgrade: true },
+    });
+    const container = serverRenderedEntry(`
+      <form action="/shelf/connect" method="post" class="state-actions consent-actions">
+        <input type="hidden" name="authenticity_token" value="test-form-token">
+        <input type="hidden" name="user_code" value="abcd-efgh">
+        <button type="submit" name="decision" value="allow">Allow requesting</button>
+        <button type="submit" name="decision" value="deny">Not now</button>
+      </form>`);
+    container.querySelector<HTMLButtonElement>("button[value=deny]")!.focus();
+
+    act(() => startEntry(container, consent));
+
+    const focused = document.activeElement as HTMLButtonElement;
+    expect(Object.keys(container).some((key) => key.startsWith("__reactContainer"))).toBe(true);
+    expect([focused.tagName, focused.name, focused.value, focused.textContent]).toEqual(["BUTTON", "decision", "deny", "Not now"]);
   });
 
   test("leaves the usable server form and its typed values in place when the payload cannot be read", () => {

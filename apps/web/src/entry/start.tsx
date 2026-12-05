@@ -3,7 +3,8 @@ import { createRoot } from "react-dom/client";
 import { EntryPage, entrySchema } from "./EntryPage";
 
 type TypedField = { id: string; value: string };
-type Caret = { id: string; start: number | null; end: number | null };
+type Selection = { start: number; end: number; direction: "forward" | "backward" | "none" };
+type FocusedControl = { tag: string; id: string; name: string; value: string; text: string; selection: Selection | null };
 
 function typedFields(container: HTMLElement): TypedField[] {
   return Array.from(container.querySelectorAll<HTMLInputElement>("input[id]:not([type=hidden])"))
@@ -11,34 +12,55 @@ function typedFields(container: HTMLElement): TypedField[] {
     .map((input) => ({ id: input.id, value: input.value }));
 }
 
-function caretIn(container: HTMLElement): Caret | null {
-  const active = container.ownerDocument.activeElement;
-  if (!(active instanceof HTMLInputElement) || !active.id || !container.contains(active)) return null;
+function selectionOf(input: HTMLInputElement): Selection | null {
   try {
-    return { id: active.id, start: active.selectionStart, end: active.selectionEnd };
+    if (input.selectionStart === null || input.selectionEnd === null) return null;
+    return { start: input.selectionStart, end: input.selectionEnd, direction: input.selectionDirection ?? "none" };
   } catch {
-    return { id: active.id, start: null, end: null };
+    return null;
   }
 }
 
-function inputIn(container: HTMLElement, id: string) {
-  const input = container.ownerDocument.getElementById(id);
-  return input instanceof HTMLInputElement && container.contains(input) ? input : null;
+function focusedControl(container: HTMLElement): FocusedControl | null {
+  const active = container.ownerDocument.activeElement;
+  if (!(active instanceof HTMLElement) || active === container || !container.contains(active)) return null;
+  return {
+    tag: active.tagName,
+    id: active.id,
+    name: active.getAttribute("name") ?? "",
+    value: active.getAttribute("value") ?? "",
+    text: active.textContent ?? "",
+    selection: active instanceof HTMLInputElement ? selectionOf(active) : null,
+  };
 }
 
-function carryOver(container: HTMLElement, typed: TypedField[], caret: Caret | null) {
-  for (const field of typed) {
-    const input = inputIn(container, field.id);
-    if (input) input.value = field.value;
-  }
-  const input = caret && inputIn(container, caret.id);
-  if (!caret || !input) return;
-  input.focus();
-  if (caret.start === null || caret.end === null) return;
+function sameControl(element: Element, control: FocusedControl) {
+  return element.tagName === control.tag && element.id === control.id && (element.getAttribute("name") ?? "") === control.name
+    && (element.getAttribute("value") ?? "") === control.value && (element.textContent ?? "") === control.text;
+}
+
+function controlIn(container: HTMLElement, control: FocusedControl) {
+  const candidates = control.id ? [container.ownerDocument.getElementById(control.id)] : Array.from(container.querySelectorAll(control.tag));
+  const found = candidates.find((element) => element && container.contains(element) && sameControl(element, control));
+  return found instanceof HTMLElement ? found : null;
+}
+
+function restoreFocus(container: HTMLElement, control: FocusedControl | null) {
+  const element = control && controlIn(container, control);
+  if (!control || !element) return;
+  element.focus();
+  if (!(element instanceof HTMLInputElement) || !control.selection) return;
   try {
-    input.setSelectionRange(caret.start, caret.end);
+    element.setSelectionRange(control.selection.start, control.selection.end, control.selection.direction);
   } catch {
     return;
+  }
+}
+
+function restoreTypedValues(container: HTMLElement, typed: TypedField[]) {
+  for (const field of typed) {
+    const input = container.ownerDocument.getElementById(field.id);
+    if (input instanceof HTMLInputElement && container.contains(input)) input.value = field.value;
   }
 }
 
@@ -59,8 +81,9 @@ export function startEntry(container: HTMLElement, payload: string | null | unde
     return;
   }
   const typed = typedFields(container);
-  const caret = caretIn(container);
+  const focused = focusedControl(container);
   const root = createRoot(container);
   flushSync(() => root.render(<EntryPage data={data} />));
-  carryOver(container, typed, caret);
+  restoreTypedValues(container, typed);
+  restoreFocus(container, focused);
 }
