@@ -32,6 +32,18 @@ module Migration
         assert_equal Layout::DATABASES.sort, after.files.keys.grep(/\Aproduction[a-z_]*\.sqlite3\z/).sort
       end
 
+      def test_under_the_image_default_identity_the_upgrade_repairs_storage_ownership_and_reuses_the_keys
+        default_identity = { "PUID" => "1000", "PGID" => "1000" }
+        volume = harness.volume_case("default-identity-#{SecureRandom.hex(3)}")
+        harness.stop(harness.boot(volume, "stable", environment: default_identity))
+        container = harness.boot(volume, "candidate", environment: default_identity)
+        assert docker.logged?(container, "Using existing auto-generated secret key"), "the entrypoint did not reuse the secret key"
+        refute docker.logged?(container, "Generated new"), "the entrypoint generated a key over an existing volume"
+        harness.stop(container)
+        owners = docker.helper(volumes: [ [ volume.storage, "/volume", "ro" ] ], script: "stat -c '%u:%g %n' /volume /volume/production.sqlite3")
+        assert_equal "1000:1000 /volume\n1000:1000 /volume/production.sqlite3\n", owners.output
+      end
+
       def test_beta_predecessor_volume_upgrades_additively_on_the_candidate
         volume, before = seeded("beta")
         assert_equal 117, applied_versions(before).size

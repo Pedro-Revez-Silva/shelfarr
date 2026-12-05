@@ -10,7 +10,9 @@ module Migration
 
     module GitSource
       RELEASE_UMASK = 0o022
-      ENVIRONMENT = { "GIT_NO_REPLACE_OBJECTS" => "1", "GIT_NO_LAZY_FETCH" => "1", "GIT_CONFIG_GLOBAL" => "/dev/null", "GIT_CONFIG_SYSTEM" => "/dev/null" }.freeze
+      REPOSITORY_ROUTING = %w[GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE].freeze
+      ENVIRONMENT = { "GIT_NO_REPLACE_OBJECTS" => "1", "GIT_NO_LAZY_FETCH" => "1", "GIT_CONFIG_GLOBAL" => "/dev/null", "GIT_CONFIG_SYSTEM" => "/dev/null" }
+                    .merge(REPOSITORY_ROUTING.to_h { |name| [ name, nil ] }).freeze
 
       module_function
 
@@ -33,6 +35,7 @@ module Migration
 
       def export(root, commit, destination)
         FileUtils.mkdir_p(destination)
+        File.chmod(0o755, destination)
         statuses = Open3.pipeline([ ENVIRONMENT, "git", "-C", root, "archive", "--format=tar", commit ], [ "tar", "-x", "-C", destination, { umask: RELEASE_UMASK } ])
         raise SourceRefused, "export of #{commit[0, 12]} failed" unless statuses.all?(&:success?)
 

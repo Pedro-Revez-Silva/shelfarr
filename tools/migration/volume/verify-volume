@@ -38,6 +38,7 @@ bundle exec ruby -Itest tools/migration/volume/test/comparison_test.rb
 bundle exec ruby -Itest tools/migration/volume/test/queue_inventory_test.rb
 bundle exec ruby -Itest tools/migration/volume/test/snapshot_manifest_test.rb
 bundle exec ruby -Itest tools/migration/volume/test/queue_upgrade_test.rb
+bundle exec ruby -Itest tools/migration/volume/test/harness_identity_test.rb
 bundle exec ruby tools/migration/packaging/test/web_assets_test.rb
 bundle exec ruby tools/migration/packaging/test/image_builder_test.rb
 bundle exec ruby tools/migration/packaging/test/git_source_test.rb

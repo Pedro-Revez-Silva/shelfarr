@@ -6,6 +6,8 @@ require "fileutils"
 require "optparse"
 require_relative "lib/image_builder"
 
+File.umask(Migration::Packaging::GitSource::RELEASE_UMASK)
+
 options = { roles: %w[stable beta candidate] }
 OptionParser.new do |parser|
   parser.on("--role LIST", "comma separated: stable,beta,candidate") { |value| options[:roles] = value.split(",") }

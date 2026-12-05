@@ -65,7 +65,11 @@ module Migration
         container
       end
 
-      def host_owner = { "PUID" => Process.uid.to_s, "PGID" => Process.gid.to_s }
+      def host_owner
+        raise HarnessError, "run the volume verification as an unprivileged user; as root the app would run as root" if Process.uid.zero?
+
+        { "PUID" => Process.uid.to_s, "PGID" => Process.gid.to_s }
+      end
 
       def kill_when_applied(volume, container, count:, timeout: 120)
         deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout
