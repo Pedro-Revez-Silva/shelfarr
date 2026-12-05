@@ -1179,7 +1179,8 @@ class ZLibraryClientTest < ActiveSupport::TestCase
     [ "a book with an object id", [ { id: { value: 123 }, hash: "feedbeef" } ] ],
     [ "a book with a path in its hash", [ { id: 123, hash: "../beef" } ] ],
     [ "a book whose file lookup would be refused as a bot wall", [ { id: 123, hash: "feed-diamwall" } ] ],
-    [ "a book whose key cannot form a URL", [ { id: 123, hash: "feed beef" } ] ]
+    [ "a book whose key cannot form a URL", [ { id: 123, hash: "feed beef" } ] ],
+    [ "a book whose id contains a colon", [ { id: "123:edition", hash: "feedbeef" } ] ]
   ].each do |label, books|
     test "search falls back to HTML results when a text/html eAPI payload has #{label}" do
       VCR.turned_off do

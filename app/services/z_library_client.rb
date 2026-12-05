@@ -1562,7 +1562,7 @@ class ZLibraryClient
     end
 
     def usable_search_row?(book, auth)
-      book.is_a?(Hash) && search_row_key?(book["id"]) && search_row_key?(book["hash"]) &&
+      book.is_a?(Hash) && search_row_id?(book["id"]) && search_row_key?(book["hash"]) &&
         book.values_at(*SEARCH_ROW_TEXT_FIELDS).all? { |value| value.nil? || search_row_scalar?(value) } &&
         book.values_at(*SEARCH_ROW_NUMBER_FIELDS).all? { |value| value.nil? || search_row_number?(value) } &&
         requestable_file_url?(eapi_file_url(auth, id: book["id"], hash: book["hash"]))
@@ -1575,6 +1575,10 @@ class ZLibraryClient
     def search_row_number?(value)
       number = value.to_i if search_row_scalar?(value) || (value.is_a?(Float) && value.finite?)
       SEARCH_ROW_NUMBER_RANGE.cover?(number)
+    end
+
+    def search_row_id?(value)
+      search_row_key?(value) && !value.to_s.include?(":")
     end
 
     def search_row_key?(value)
