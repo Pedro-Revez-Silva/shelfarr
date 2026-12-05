@@ -3,11 +3,35 @@ package live
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"strings"
 
 	"github.com/Pedro-Revez-Silva/shelfarr/apps/server/internal/store"
+	"golang.org/x/text/cases"
+	"golang.org/x/text/unicode/norm"
+	"modernc.org/sqlite"
 )
+
+const catalogueFoldFunction = "shelfarr_catalogue_fold"
+
+func init() {
+	sqlite.MustRegisterDeterministicScalarFunction(catalogueFoldFunction, 1, catalogueFoldArgument)
+}
+
+func catalogueFoldArgument(_ *sqlite.FunctionContext, arguments []driver.Value) (driver.Value, error) {
+	switch value := arguments[0].(type) {
+	case string:
+		return foldCatalogueText(value), nil
+	case []byte:
+		return foldCatalogueText(string(value)), nil
+	}
+	return "", nil
+}
+
+func foldCatalogueText(value string) string {
+	return cases.Fold().String(norm.NFC.String(strings.ToValidUTF8(value, "\uFFFD")))
+}
 
 const (
 	StatusSQL   = "CASE WHEN crs.status = 2 THEN 'finished' WHEN crs.status = 1 THEN 'in_progress' WHEN crs.status = 0 THEN 'unread' WHEN cp.id IS NOT NULL THEN 'in_progress' ELSE 'unread' END"
@@ -151,8 +175,8 @@ func (d *DB) Catalogue(ctx context.Context, query CatalogueQuery) ([]CatalogueRo
 		arguments = append(arguments, query.Status)
 	}
 	if query.Search != "" {
-		sqlText += ` AND (books.title LIKE ? ESCAPE '\' OR books.author LIKE ? ESCAPE '\')`
-		pattern := "%" + escapeLike(query.Search) + "%"
+		sqlText += ` AND (` + catalogueFoldFunction + `(books.title) LIKE ? ESCAPE '\' OR ` + catalogueFoldFunction + `(books.author) LIKE ? ESCAPE '\')`
+		pattern := "%" + escapeLike(foldCatalogueText(query.Search)) + "%"
 		arguments = append(arguments, pattern, pattern)
 	}
 	if query.Sort == "title" {

@@ -7,7 +7,7 @@ class Consumer::Catalog
   FOLD_FUNCTION = "shelfarr_consumer_catalog_fold"
 
   def self.fold(value)
-    value.to_s.scrub.unicode_normalize(:nfc).downcase
+    value.to_s.scrub.unicode_normalize(:nfc).downcase(:fold)
   end
 
   def initialize(user:, reader_formats: Consumer::ReaderFormats::LEGACY)
