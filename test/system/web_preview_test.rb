@@ -119,16 +119,15 @@ module WebPreviewFlows
       assert_equal at("/read/#{@ebook.id}"), URI.parse(find("a.button--primary")[:href]).path
     end
 
-    test "Read opens the existing reader and its saved place shows up in the new library and details" do
+    test "Read opens the reader and its saved place shows up in the new library and details" do
       open_from_search("The Quiet Library")
       assert_selector "h1", text: "The Quiet Library"
       assert_no_difference "ConsumerProgress.count" do
         click_link "Start reading"
         assert_current_path at("/read/#{@ebook.id}")
-        assert_selector ".consumer-ebook iframe", wait: 20
-        within_frame(find(".consumer-ebook iframe")) { assert_text "A first chapter." }
+        within_frame(find(".epub-viewport iframe", wait: 20)) { assert_text "A first chapter." }
       end
-      find("[data-consumer-reader-target=viewport]").send_keys(:arrow_right)
+      click_button "Next page"
       progress = wait_until("the reader saved a place") { users(:one).consumer_progresses.find_by(book: @ebook) }
       assert_equal 1, progress.version
       assert_operator progress.observed_at, :<=, progress.updated_at
@@ -146,19 +145,19 @@ module WebPreviewFlows
       assert_equal progress.attributes, users(:one).consumer_progresses.find_by!(book: @ebook).attributes
     end
 
-    test "Listen opens the existing player and its saved position shows up in the new library" do
+    test "Listen opens the player and its saved position shows up in the new library" do
       visit at("/preview/library?type=audiobook")
       click_link "A Listening Life"
       assert_selector "a.button--primary", text: "Start listening"
       click_link "Start listening"
       assert_current_path at("/read/#{@audiobook.id}")
-      assert_selector "[data-consumer-reader-target=duration]", text: /0:0[89]/, wait: 15
+      assert_selector ".player-times", text: /0:0[89]/, wait: 15
       assert_empty users(:one).consumer_progresses
-      find("button[aria-label='Play audiobook']").click
-      assert_selector "button[aria-label='Pause audiobook']"
+      click_button "Play"
+      assert_button "Pause"
       page.execute_script("const audio = document.querySelector('audio'); audio.currentTime = 3; audio.dispatchEvent(new Event('timeupdate'))")
-      find("button[aria-label='Pause audiobook']").click
-      assert_text "Your place is saved", wait: 12
+      click_button "Pause"
+      assert_text "Your place is saved to your account.", wait: 12
       saved = users(:one).consumer_progresses.find_by!(book: @audiobook)
       assert_in_delta 3, saved.position_seconds, 2
 
@@ -212,8 +211,8 @@ module WebPreviewFlows
       page.execute_script("window.scrollTo(0, 900)")
       sleep 0.4
       expected = page.evaluate_script("Math.round(window.scrollY)")
-      visit at("/read")
-      assert_text "Your library."
+      visit at("/read/#{@audiobook.id}")
+      assert_selector "h1", text: "A Listening Life"
       page.go_back
       assert_current_path at("/preview/library?sort=title"), url: false
       assert_selector "article.book-card", count: 42, wait: 15
@@ -324,7 +323,7 @@ module WebPreviewFlows
     test "users who are not enabled keep the classic experience and cannot reach the preview" do
       ENV[WebPreview::Access::VARIABLE] = users(:two).id.to_s
       visit at("/preview/library")
-      assert_text "The page you were looking for doesn't exist"
+      assert_selector "h1", text: "Page not found"
       assert_no_selector "#shelfarr-boot", visible: :all
       visit at("/read")
       assert_text "Your library."

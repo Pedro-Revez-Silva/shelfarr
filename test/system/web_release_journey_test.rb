@@ -63,7 +63,7 @@ class WebReleaseJourneyTest < ApplicationSystemTestCase
       sign_in_as users(:one)
       visit library_path(@ebook)
       click_link "Start reading"
-      assert_current_path web_preview_reader_path(@ebook)
+      assert_current_path consumer_publication_path(@ebook)
       within_frame(find(".epub-viewport iframe")) { assert_text "A quiet place to begin reading." }
 
       find("summary", exact_text: "Choose a file").click
