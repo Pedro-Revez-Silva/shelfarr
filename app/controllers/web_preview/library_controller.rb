@@ -5,6 +5,7 @@ class WebPreview::LibraryController < WebPreview::APIController
 
   class RoleChanged < StandardError; end
   class SessionEnded < StandardError; end
+  class RetryNoLongerCurrent < StandardError; end
 
   RETRY_OUTCOMES = {
     post_processing_queued: [ "queued", "Post-processing has been queued for retry." ],
@@ -20,6 +21,7 @@ class WebPreview::LibraryController < WebPreview::APIController
   before_action :require_admin, only: [ :retry_post_processing, :remove ]
   rescue_from RoleChanged, with: -> { render_error("not_found", :not_found) }
   rescue_from SessionEnded, with: -> { render_error("signed_out", :unauthorized) }
+  rescue_from RetryNoLongerCurrent, with: -> { render_error("cannot_retry", :conflict, message: NOTHING_TO_RETRY) }
 
   rescue_from Consumer::Catalog::Invalid, with: ->(error) { render_error("invalid_request", :bad_request, message: error.message) }
 
@@ -52,7 +54,10 @@ class WebPreview::LibraryController < WebPreview::APIController
     book = web_book(params[:id])
     request = WebPreview::LibraryManagement.new(book).retry_request
     admitted = false
-    transition = request&.retry_post_processing_now! { admitted = confirm_still_admin! }
+    transition = request&.retry_post_processing_now! do |locked|
+      admitted = confirm_still_admin!
+      raise RetryNoLongerCurrent unless locked.import_recovery_current?
+    end
     confirm_still_admin! unless admitted
     raise SessionEnded unless session_current?
     outcome, message = RETRY_OUTCOMES[transition]

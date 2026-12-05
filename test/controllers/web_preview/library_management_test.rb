@@ -208,6 +208,30 @@ class WebPreview::LibraryManagementTest < ActionDispatch::IntegrationTest
     assert_equal [ "current-owner", "replaced-owner" ], [ current_archive.reload.post_processing_job_id, replaced_archive.reload.post_processing_job_id ]
   end
 
+  test "a copy chosen while the Library retry waits for the lock leaves the replaced archive and the new issue alone" do
+    request = Request.create!(book: @ebook, user: @member, status: :failed, attention_needed: true, issue_description: "The archive could not be imported.")
+    request.downloads.create!(name: "First copy", status: :completed, created_at: 3.days.ago, updated_at: 3.days.ago)
+    chosen = request.search_results.create!(guid: "chosen-copy", title: "Chosen copy", source: SearchResult::SOURCE_PROWLARR, status: :selected)
+    later = request.search_results.create!(guid: "later-copy", title: "Later copy", source: SearchResult::SOURCE_PROWLARR, status: :pending)
+    archive = request.downloads.create!(name: "Archive", status: :failed, search_result: chosen, post_processing_job_id: "archive-owner")
+    as(@admin)
+    assert_equal true, management.dig("attention", "retryable")
+
+    choose_later_copy = lambda do
+      chosen.update_columns(status: SearchResult.statuses.fetch("rejected"))
+      later.update_columns(status: SearchResult.statuses.fetch("selected"))
+      request.update_columns(issue_description: "No download client could take the later copy.")
+    end
+    while_retry_waits(choose_later_copy) do
+      assert_no_enqueued_jobs do
+        assert_equal({ "error" => "cannot_retry", "message" => NOTHING_TO_RETRY }, retry_post_processing)
+      end
+    end
+    assert_response :conflict
+    assert_equal [ true, "No download client could take the later copy." ], [ request.reload.attention_needed?, request.issue_description ]
+    assert_equal [ "failed", "archive-owner" ], [ archive.reload.status, archive.post_processing_job_id ]
+  end
+
   test "a book with nothing to retry is refused without touching its requests" do
     as(@admin)
     assert_equal({ "error" => "cannot_retry", "message" => NOTHING_TO_RETRY }, retry_post_processing)

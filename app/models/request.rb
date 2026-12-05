@@ -551,6 +551,11 @@ class Request < ApplicationRecord
     recoverable_import_downloads.order(updated_at: :desc, id: :desc).first
   end
 
+  def import_recovery_current?
+    download = next_import_recovery
+    download.present? && (download.search_result_id.nil? || search_results.selected.exists?(download.search_result_id))
+  end
+
   def post_processing_recovery_pending?
     return false unless persisted?
     return true if downloads.completed.where.not(post_processing_cleanup_state: [ nil, "" ]).exists?
