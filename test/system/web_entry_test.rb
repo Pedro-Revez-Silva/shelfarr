@@ -42,7 +42,7 @@ class WebEntryScriptedTest < ApplicationSystemTestCase
   test "the script replaces the server-rendered sign-in form with the same form and signs in" do
     visit new_session_path
     assert_selector "h1", text: "Sign in"
-    assert page.evaluate_script(WebEntryFlows::REACT_ROOT), "the TypeScript entry did not mount"
+    page.document.synchronize { raise Capybara::ExpectationNotMet, "the TypeScript entry did not mount" unless page.evaluate_script(WebEntryFlows::REACT_ROOT) }
     assert_selector "#shelfarr-entry form", count: 1
     assert_selector "#shelfarr-entry #main", count: 1
     sign_in_through_the_form
