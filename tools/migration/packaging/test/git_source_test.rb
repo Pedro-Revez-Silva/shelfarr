@@ -47,7 +47,7 @@ module Migration
       def test_git_ignores_a_repository_named_by_the_caller_environment
         outside = File.join(@scratch, "outside")
         FileUtils.mkdir_p(outside)
-        Open3.capture2e("git", "-C", outside, "init", "--quiet")
+        GitSource.git(outside, "init", "--quiet")
         head = git("rev-parse", "HEAD")
         previous = ENV.to_h.slice("GIT_DIR", "GIT_WORK_TREE")
         ENV["GIT_DIR"] = File.join(outside, ".git")

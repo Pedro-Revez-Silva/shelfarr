@@ -36,6 +36,7 @@ module Migration
         default_identity = { "PUID" => "1000", "PGID" => "1000" }
         volume = harness.volume_case("default-identity-#{SecureRandom.hex(3)}")
         harness.stop(harness.boot(volume, "stable", environment: default_identity))
+        docker.helper(volumes: [ [ volume.storage, "/volume", "rw" ] ], script: 'chown -R 4242:4242 /volume')
         container = harness.boot(volume, "candidate", environment: default_identity)
         assert docker.logged?(container, "Using existing auto-generated secret key"), "the entrypoint did not reuse the secret key"
         refute docker.logged?(container, "Generated new"), "the entrypoint generated a key over an existing volume"
