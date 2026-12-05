@@ -14,6 +14,8 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+DESCRIPTION = "Fixture server for the iOS simulator runtime smoke test."
+
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "scripts"))
 import mock_consumer_server as mock  # noqa: E402
 
@@ -385,7 +387,7 @@ class ControlHandler(BaseHTTPRequestHandler):
 
 def main():
     global SWITCH
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=DESCRIPTION)
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--control-port", type=int, default=8766)
     parser.add_argument("--extra-books", type=int, default=34, help="Enough to need a second library page")

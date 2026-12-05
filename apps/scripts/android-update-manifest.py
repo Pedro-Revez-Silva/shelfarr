@@ -10,6 +10,39 @@ import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
+DESCRIPTION = """Describes a signed Android APK for the in-app updater, after checking it.
+
+The APK is checked first: its signature with apksigner, its package, version and
+minimum SDK with aapt2, then its size and SHA-256. Nothing is uploaded. Needs
+ANDROID_HOME (build-tools) and java.
+
+Two outputs:
+
+  Direct feed (default): the schema 1 feed a phone reads from a fixed publisher
+  directory. The APK must be published on the feed's origin, inside its directory.
+
+    apps/scripts/android-update-manifest.py \\
+      --apk app-debug.apk \\
+      --feed-url https://example.org/downloads/android-development.json \\
+      --apk-url https://example.org/downloads/shelfarr-android-development-3.apk \\
+      --channel development --package org.shelfarr.app.debug \\
+      --signer-sha256 <64 hex> --previous-version-code 2 \\
+      --notes-file notes.txt --output android-development.json
+
+  Catalog entry (--catalog-entry): one release for the publisher catalog that
+  Shelfarr servers read (apps/scripts/android-update-catalog.py adds it). With a
+  catalog published as a GitHub release asset, the APK must be an asset of
+  another release of the same repository; otherwise it must be on the catalog's
+  origin. The signer is required, and the version name must be a calendar version.
+
+    apps/scripts/android-update-manifest.py --catalog-entry \\
+      --apk shelfarr.apk \\
+      --apk-url https://github.com/Pedro-Revez-Silva/shelfarr/releases/download/android-release-v2026.11.8.1/shelfarr-android-release-2026.11.8.1-12.apk \\
+      --channel release --package org.shelfarr.app --signer-sha256 <64 hex> \\
+      --expect-version-code 12 --expect-version-name 2026.11.8.1 \\
+      --consumer-api 1 --output entry.json
+"""
+
 MAX_APK_BYTES = 256 * 1024 * 1024
 MAX_NOTES_CHARS = 4000
 MAX_VERSION_CODE = 2_100_000_000
@@ -204,7 +237,7 @@ def write_output(text: str, output: Path) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(description=DESCRIPTION, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--apk", required=True, type=Path)
     parser.add_argument("--catalog-entry", action="store_true", help="write a publisher catalog entry instead of a direct feed")
     parser.add_argument("--feed-url", help="direct feed: the shelfarrUpdateFeedUrl the app was built with")

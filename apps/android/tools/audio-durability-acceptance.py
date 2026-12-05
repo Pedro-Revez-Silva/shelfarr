@@ -10,6 +10,45 @@ import threading
 import time
 from pathlib import Path
 
+DESCRIPTION = """Emulator-only acceptance of audiobook listening durability across abrupt process death.
+
+The requirement: local checkpoints lose no more than five seconds of listening,
+survive abrupt process death, keep the time the place was actually heard through
+restart and reconnection, and a resume rewinds once without the replay being
+saved as new activity.
+
+The device half is tools/audio-durability/AudioDurabilityProbe.kt. It is not in
+the app's test sources: compile it into a checkout's androidTest temporarily,
+build, then remove the copy:
+
+  mkdir -p app/src/androidTest/java/org/shelfarr/app/audiodurability
+  cp tools/audio-durability/AudioDurabilityProbe.kt app/src/androidTest/java/org/shelfarr/app/audiodurability/
+  ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest -PshelfarrVersionCode=<n> -PshelfarrVersionName=<name>
+  rm -r app/src/androidTest/java/org/shelfarr/app/audiodurability
+
+Everything real except the HTTP server: generated AAC audio downloaded by the
+app, decoded by ExoPlayer in PlaybackService behind the production
+MediaController/PlaybackController/PlayerViewModel, the real FileProgressStore in
+the account folder, and the Keystore session. The fixture server lives in the
+instrumented process and dies with it; the reopen stage starts it again at the
+same origin and port.
+
+This controller runs outside the device because it kills the app:
+
+  1. installs the APKs on an EMULATOR (it uninstalls the debug package first),
+  2. runs the `play` stage and watches logcat for the probe's kill window, which
+     the probe opens between two on-disk checkpoints,
+  3. SIGKILLs the app's process with `run-as <pkg> kill -9` (no pause, no
+     lifecycle callback, no flush), pulls progress.json and the probe's samples,
+     and computes what was heard at the instant of death against what was on disk,
+  4. waits so the listening time and the sync time are well apart, checking that
+     nothing rewrote the file meanwhile,
+  5. runs the `reopen` stage in a fresh process, with the pulled file's SHA-256.
+
+  ANDROID_ADB_SERVER_PORT=5190 apps/android/tools/audio-durability-acceptance.py \\
+    --serial emulator-5584 --app-apk app-debug.apk --test-apk app-debug-androidTest.apk --out report-dir
+"""
+
 PACKAGE = "org.shelfarr.app.debug"
 RUNNER = f"{PACKAGE}.test/androidx.test.runner.AndroidJUnitRunner"
 PROBE = "org.shelfarr.app.audiodurability.AudioDurabilityProbe#probe"
@@ -225,7 +264,7 @@ class Controller:
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(description=DESCRIPTION, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--adb", default="adb")
     parser.add_argument("--serial", required=True)
     parser.add_argument("--app-apk", required=True)

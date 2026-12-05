@@ -51,3 +51,5 @@
 
 # Reproducible native/web consumer dependency and build trees.
 **/node_modules/
+
+__pycache__/

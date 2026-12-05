@@ -17,6 +17,8 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
 
+DESCRIPTION = "A development stand-in for the Shelfarr consumer API."
+
 PREFIX = "/api/consumer/v1"
 BASE_SCOPES = ["library:read", "progress:write"]
 REQUEST_SCOPES = ["search:read", "requests:read", "requests:write"]
@@ -1050,7 +1052,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=DESCRIPTION)
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8099)
     parser.add_argument("--base", default="", help="Serve under this subpath, e.g. /shelfarr")

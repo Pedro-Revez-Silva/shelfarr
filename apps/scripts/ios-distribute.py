@@ -20,6 +20,8 @@ import subprocess
 import sys
 import tempfile
 
+DESCRIPTION = """Sign an iPhone/iPad archive with isolated, temporary signing material."""
+
 
 BUNDLE_ID = "org.shelfarr.app"
 METHODS = ("app-store-connect", "release-testing")
@@ -298,7 +300,7 @@ def distribute(args, env):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=DESCRIPTION)
     parser.add_argument("command", choices=("plan", "preflight", "distribute"))
     parser.add_argument("--version", required=True)
     parser.add_argument("--build", required=True)

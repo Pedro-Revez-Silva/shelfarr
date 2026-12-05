@@ -11,6 +11,8 @@ import shutil
 import subprocess
 import sys
 
+DESCRIPTION = """Collect read-only Android acceptance metadata, without app data or device serials."""
+
 
 class DeviceInfoError(Exception):
     pass
@@ -83,7 +85,7 @@ def collect(executable, package, serial=None):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=DESCRIPTION)
     parser.add_argument("--adb", default=shutil.which("adb") or "adb")
     parser.add_argument("--serial", help="Select a device when more than one is connected; not stored in the report")
     parser.add_argument("--package", default="org.shelfarr.app.debug")

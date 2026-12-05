@@ -12,6 +12,35 @@ import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
+DESCRIPTION = """Maintains the publisher catalog that Shelfarr servers read Android builds from.
+
+  {"schema_version": 1, "releases": [<entry>, ...]}
+
+An entry is what `android-update-manifest.py --catalog-entry` writes: the feed's
+release fields plus the consumer API generations the build speaks. Servers pick, per
+channel, the highest version code that shares a generation with them, so a server
+that only speaks generation 1 keeps finding the newest generation-1 build after
+newer builds move on.
+
+Local commands (no network):
+
+  check CATALOG                    validate a catalog
+  next --previous CATALOG ...      would this channel/version code/name be accepted?
+  add --entry E --previous CATALOG --output OUT
+                                   add one release (prints "added" or "unchanged")
+  verify-file --entry E --file APK the file is exactly the entry's bytes
+
+GitHub commands (through an authenticated `gh`; never print the token):
+
+  github-fetch                     download the current catalog; exit 3 when absent
+  github-publish-apk               create the APK's release at a commit and upload it
+                                   once; an existing asset must match, never replaced
+  github-promote                   replace the catalog asset, keeping the previous one
+
+Every rule is fail-closed: a malformed earlier catalog, a version that goes back, or a
+release that changes content under the same version code stops the publication.
+"""
+
 sys.dont_write_bytecode = True
 _spec = importlib.util.spec_from_file_location("android_update_manifest", Path(__file__).with_name("android-update-manifest.py"))
 manifest = importlib.util.module_from_spec(_spec)
@@ -500,7 +529,7 @@ def github_promote(args) -> int:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(description=DESCRIPTION, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--catalog-url", default=manifest.OFFICIAL_CATALOG_URL,
                         help="where the catalog is published; decides where APKs may be (default: the official one)")
     commands = parser.add_subparsers(dest="command", required=True)

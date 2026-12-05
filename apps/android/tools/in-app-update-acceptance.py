@@ -11,6 +11,36 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+DESCRIPTION = """Emulator-only acceptance of Shelfarr's real in-app Android update.
+
+An older published APK downloads a newer one from its fixed update feed, and the
+person's taps go through the app's Update card, Android's "Install unknown apps"
+switch and Android's installer confirmation. Nothing installs the new version
+with adb: the update is the app's own PackageInstaller session. The controller
+runs outside the device because the update kills the app and its instrumentation.
+
+Before and after, instrumentation seeds and verifies synthetic data:
+
+  * the seed test APK must be compiled against the OLD app's sources
+    (tools/upgrade-seed/UpgradeSeedTest.kt copied into them, as
+    upgrade-preservation.sh does); it signs in to a local fixture server that it
+    then closes, so the account stays offline;
+  * the verify test APK must be compiled against the NEW app's exact sources,
+    so its UpgradePreservationTest#verify calls only what the new app has.
+
+The feed is only read. The controller stops if the feed, the APK's bytes, the
+version Android's UI shows or the version Android installs differ from what was
+expected. It refuses anything that is not an emulator, and it needs a package
+that is not installed yet. Every UI decision is taken from a fresh accessibility
+snapshot (uiautomator XML) saved with a screenshot under --out.
+
+  ANDROID_ADB_SERVER_PORT=5190 apps/android/tools/in-app-update-acceptance.py \\
+    --serial emulator-5584 --old-apk Shelfarr-development-3.apk --old-version-code 3 \\
+    --seed-test-apk seed-3-test.apk --verify-test-apk verify-4-test.apk \\
+    --feed-url https://example.org/downloads/android-development.json \\
+    --expect-version-code 4 --expect-sha256 <64 hex> --out report-dir
+"""
+
 PACKAGE = "org.shelfarr.app.debug"
 ACTIVITY = f"{PACKAGE}/org.shelfarr.app.ui.MainActivity"
 RUNNER = f"{PACKAGE}.test/androidx.test.runner.AndroidJUnitRunner"
@@ -335,7 +365,7 @@ class Controller:
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(description=DESCRIPTION, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--adb", default="adb")
     parser.add_argument("--serial", required=True)
     parser.add_argument("--old-apk", required=True)
