@@ -1177,7 +1177,9 @@ class ZLibraryClientTest < ActiveSupport::TestCase
     [ "no books", [] ],
     [ "a book with malformed metadata", [ { id: 123, hash: "feedbeef", year: false } ] ],
     [ "a book with an object id", [ { id: { value: 123 }, hash: "feedbeef" } ] ],
-    [ "a book with a path in its hash", [ { id: 123, hash: "../beef" } ] ]
+    [ "a book with a path in its hash", [ { id: 123, hash: "../beef" } ] ],
+    [ "a book whose file lookup would be refused as a bot wall", [ { id: 123, hash: "feed-diamwall" } ] ],
+    [ "a book whose key cannot form a URL", [ { id: 123, hash: "feed beef" } ] ]
   ].each do |label, books|
     test "search falls back to HTML results when a text/html eAPI payload has #{label}" do
       VCR.turned_off do
@@ -1241,6 +1243,25 @@ class ZLibraryClientTest < ActiveSupport::TestCase
     end
   end
 
+  test "search keeps text/html eAPI books whose keys form a requestable file URL" do
+    VCR.turned_off do
+      stub_zlibrary_login_success
+      stub_request(:post, "https://z-library.sk/eapi/book/search")
+        .to_return(
+          status: 200,
+          body: {
+            success: 1,
+            books: %w[_feed -feed .feed ~feed feed-diamwall ..].map.with_index(1) { |hash, id| { id: id, hash: hash } }
+          }.to_json,
+          headers: { "Content-Type" => "text/html; charset=UTF-8" }
+        )
+      html_search = stub_request(:get, %r{\Ahttps://z-library\.sk/s/})
+
+      assert_equal %w[_feed -feed .feed ~feed], ZLibraryClient.search("Test Book").map(&:hash)
+      assert_not_requested html_search
+    end
+  end
+
   test "search reads whole-number metadata sent as floats in a text/html eAPI payload" do
     VCR.turned_off do
       stub_zlibrary_login_success
@@ -1254,6 +1275,30 @@ class ZLibraryClientTest < ActiveSupport::TestCase
       result = ZLibraryClient.search("Test Book").sole
 
       assert_equal [ "123", 4096, 2024 ], [ result.id, result.file_size, result.year ]
+    end
+  end
+
+  test "search keeps the HTML fallback when a redirect returns through another mirror" do
+    SettingsService.set(:zlibrary_url, "https://z-library.sk\nhttps://z-library.bz")
+
+    VCR.turned_off do
+      stub_zlibrary_login_success
+      stub_zlibrary_login_success("z-library.bz")
+      stub_request(:post, "https://z-library.sk/eapi/book/search")
+        .to_return(status: 307, headers: { "Location" => "https://z-library.bz/eapi/book/search" })
+      stub_request(:post, "https://z-library.bz/eapi/book/search")
+        .to_return(status: 307, headers: { "Location" => "https://z-library.sk/eapi/book/search/" })
+      stub_request(:post, "https://z-library.sk/eapi/book/search/")
+        .to_return(
+          status: 200,
+          body: { success: 1, books: [ { id: 123, hash: "feedbeef" } ] }.to_json,
+          headers: { "Content-Type" => "text/html; charset=UTF-8" }
+        )
+      html_search = stub_request(:get, %r{\Ahttps://z-library\.(?:sk|bz)/s/})
+        .to_return(status: 200, body: zlibrary_search_html, headers: { "Content-Type" => "text/html" })
+
+      assert_equal [ "999" ], ZLibraryClient.search("Test Book").map(&:id)
+      assert_requested html_search
     end
   end
 

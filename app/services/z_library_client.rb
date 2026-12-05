@@ -311,6 +311,7 @@ class ZLibraryClient
       cookies = {}
       visited = {}
       redirects_followed = 0
+      hop_urls = [ url ]
 
       loop do
         # Replay a same-URL redirect when its cookies change, even if the body
@@ -335,9 +336,9 @@ class ZLibraryClient
         end
 
         if bot_wall_response?(response) && !replayable_same_url_challenge?(response, url, cookies)
-          return { bot_wall: true, error: "bot wall", response: response, url: url }
+          return { bot_wall: true, error: "bot wall", response: response, url: url, hop_urls: hop_urls }
         end
-        return { response: response, url: url } unless login_redirect?(response)
+        return { response: response, url: url, hop_urls: hop_urls } unless login_redirect?(response)
         return { error: "too many redirects", response: response, url: url } if redirects_followed >= MAX_LOGIN_REDIRECTS
 
         location = redirect_location(response)
@@ -356,6 +357,7 @@ class ZLibraryClient
         end
 
         url = target
+        hop_urls << url
         redirects_followed += 1
       end
     end
@@ -983,7 +985,7 @@ class ZLibraryClient
       payload << [ "languages[]", language ] if language.present?
 
       exchange = post_search_exchange(auth, payload, after_attempt: after_attempt)
-      mislabelled_results = mislabelled_eapi_search_results(exchange, eapi_search_url(auth), limit)
+      mislabelled_results = mislabelled_eapi_search_results(exchange, auth, limit)
       if mislabelled_results
         remember_search_origin!(auth, exchange)
         return mislabelled_results
@@ -1138,7 +1140,7 @@ class ZLibraryClient
         reuse_session_when_probe_answers: true
       ) do |auth|
         exchange = post_search_exchange(auth, payload, after_attempt: after_attempt)
-        mislabelled_results = mislabelled_eapi_search_results(exchange, eapi_search_url(auth), limit)
+        mislabelled_results = mislabelled_eapi_search_results(exchange, auth, limit)
         if mislabelled_results
           cache_auth(auth[:signature], auth)
           remember_search_origin!(auth, exchange)
@@ -1552,17 +1554,22 @@ class ZLibraryClient
       "#{auth[:base_url]}/eapi/book/#{id}/#{hash}/file"
     end
 
-    def mislabelled_eapi_search_results(exchange, url, limit)
-      books = mislabelled_eapi_data(exchange, url)&.fetch("books", nil)
+    def mislabelled_eapi_search_results(exchange, auth, limit)
+      books = mislabelled_eapi_data(exchange, eapi_search_url(auth))&.fetch("books", nil)
       return unless books.is_a?(Array)
 
-      parse_search_results(books.select { |book| usable_search_row?(book) }, limit).presence
+      parse_search_results(books.select { |book| usable_search_row?(book, auth) }, limit).presence
     end
 
-    def usable_search_row?(book)
+    def usable_search_row?(book, auth)
       book.is_a?(Hash) && search_row_key?(book["id"]) && search_row_key?(book["hash"]) &&
         book.values_at(*SEARCH_ROW_TEXT_FIELDS).all? { |value| value.nil? || search_row_scalar?(value) } &&
-        book.values_at(*SEARCH_ROW_NUMBER_FIELDS).all? { |value| value.nil? || search_row_number?(value) }
+        book.values_at(*SEARCH_ROW_NUMBER_FIELDS).all? { |value| value.nil? || search_row_number?(value) } &&
+        requestable_file_url?(eapi_file_url(auth, id: book["id"], hash: book["hash"]))
+    end
+
+    def requestable_file_url?(url)
+      !bot_wall_url?(url) && parsed_download_uri(url).is_a?(URI::Generic)
     end
 
     def search_row_number?(value)
@@ -1571,7 +1578,8 @@ class ZLibraryClient
     end
 
     def search_row_key?(value)
-      value.is_a?(Integer) || (search_row_scalar?(value) && value.match?(/\A[0-9A-Za-z][0-9A-Za-z\-._~]*\z/))
+      value.is_a?(Integer) ||
+        (search_row_scalar?(value) && value.present? && !value.match?(%r{[/?#]}) && !%w[. ..].include?(value))
     end
 
     def search_row_scalar?(value)
@@ -1587,7 +1595,8 @@ class ZLibraryClient
     def mislabelled_eapi_data(exchange, url)
       response = exchange[:response]
       return unless response&.status == 200 && response_content_type(response).match?(%r{\Atext/html\s*(;|\z)}i)
-      return unless same_eapi_url?(exchange[:url].to_s, url)
+      hop_urls = exchange[:hop_urls]
+      return unless hop_urls.is_a?(Array) && hop_urls.all? { |hop_url| same_eapi_url?(hop_url, url) }
 
       data = parsed_text_body(response)
       data if data.is_a?(Hash) && data["success"] == 1
