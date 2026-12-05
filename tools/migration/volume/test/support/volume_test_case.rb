@@ -32,7 +32,10 @@ module Migration
 
       def cleanup
         docker.cleanup
-        FileUtils.rm_rf(scratch) unless ENV["SHELFARR_MIGRATION_KEEP"]
+        return if ENV["SHELFARR_MIGRATION_KEEP"]
+
+        docker.reclaim(scratch)
+        FileUtils.rm_rf(scratch)
       end
     end
 

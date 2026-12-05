@@ -24,7 +24,16 @@ module Migration
         link = File.join(@root, "ebooks/Dee Linked/Imported Elsewhere.epub")
         FileUtils.mkdir_p(File.dirname(link))
         File.symlink("/references/ref-target/Imported Elsewhere.epub", link)
+        readable_by_the_container
         self
+      end
+
+      def readable_by_the_container
+        [ @root, *Dir.glob("**/*", base: @root).map { |relative| File.join(@root, relative) } ].each do |path|
+          next if File.symlink?(path)
+
+          File.chmod(File.directory?(path) ? 0o755 : 0o644, path)
+        end
       end
 
       def mounts

@@ -129,6 +129,10 @@ module Migration
         Command.capture(*command, timeout: timeout)
       end
 
+      def reclaim(path)
+        helper(volumes: [ [ path, "/reclaimed", "rw" ] ], script: 'chown -R "$1" /reclaimed', arguments: [ "#{Process.uid}:#{Process.gid}" ])
+      end
+
       ACTIVE_STATES = %w[running paused restarting].freeze
 
       def containers_mounting(path, active_only: false)
