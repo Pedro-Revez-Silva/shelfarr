@@ -131,6 +131,19 @@ class WebAppInstallTest < ApplicationSystemTestCase
     end
     assert_equal 1, install_offers
   end
+
+  test "an install offer Chrome makes before the page's controllers load is still there once they do" do
+    ConsumerReachability.hold = %r{/controllers/web_app_install_controller-}
+    page.driver.browser.execute_cdp("Network.clearBrowserCache")
+    visit at(profile_path)
+    wait_until("Chrome offers installation") { install_offers == 1 }
+    within("#home-screen") { assert_no_button "Install Shelfarr" }
+    ConsumerReachability.release!
+    within("#home-screen") do
+      assert_button "Install Shelfarr"
+      assert_text "Open Shelfarr in Safari."
+    end
+  end
 end
 
 class WebAppInstalledWindowTest < ApplicationSystemTestCase
