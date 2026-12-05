@@ -1227,7 +1227,8 @@ class ZLibraryClientTest < ActiveSupport::TestCase
               null,
               {"id":789,"hash":"cafebabe","filesize":false},
               {"id":{"value":321},"hash":"deadbeef"},
-              {"id":654,"hash":"beadfeed","name":"\\udc00"}
+              {"id":654,"hash":"beadfeed","name":"\\udc00"},
+              {"id":987,"hash":"abcdef","filesize":"18446744073709551615"}
             ]}
           JSON
           headers: { "Content-Type" => "text/html; charset=UTF-8" }
@@ -1236,6 +1237,41 @@ class ZLibraryClientTest < ActiveSupport::TestCase
 
       assert_equal [ "123" ], ZLibraryClient.search("Test Book").map(&:id)
       assert_not_requested html_search
+    end
+  end
+
+  test "search reads whole-number metadata sent as floats in a text/html eAPI payload" do
+    VCR.turned_off do
+      stub_zlibrary_login_success
+      stub_request(:post, "https://z-library.sk/eapi/book/search")
+        .to_return(
+          status: 200,
+          body: '{"success":1,"books":[{"id":123,"hash":"feedbeef","filesize":4.096e3,"year":2024.0}]}',
+          headers: { "Content-Type" => "text/html; charset=UTF-8" }
+        )
+
+      result = ZLibraryClient.search("Test Book").sole
+
+      assert_equal [ "123", 4096, 2024 ], [ result.id, result.file_size, result.year ]
+    end
+  end
+
+  test "search keeps the HTML fallback after a redirect to a host with a terminal dot" do
+    VCR.turned_off do
+      stub_zlibrary_login_success
+      stub_request(:post, "https://z-library.sk/eapi/book/search")
+        .to_return(status: 307, headers: { "Location" => "https://z-library.sk./eapi/book/search/" })
+      stub_request(:post, "https://z-library.sk./eapi/book/search/")
+        .to_return(
+          status: 200,
+          body: { success: 1, books: [ { id: 123, hash: "feedbeef" } ] }.to_json,
+          headers: { "Content-Type" => "text/html; charset=UTF-8" }
+        )
+      html_search = stub_request(:get, %r{\Ahttps://z-library\.sk/s/})
+        .to_return(status: 200, body: zlibrary_search_html, headers: { "Content-Type" => "text/html" })
+
+      assert_equal [ "999" ], ZLibraryClient.search("Test Book").map(&:id)
+      assert_requested html_search
     end
   end
 

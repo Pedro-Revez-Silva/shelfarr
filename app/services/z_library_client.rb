@@ -29,7 +29,9 @@ class ZLibraryClient
 
   AUTH_TTL_SECONDS = 30.minutes
   ALLOWED_DOWNLOAD_SCHEMES = %w[http https].freeze
-  SEARCH_ROW_FIELDS = %w[name title author year extension filesize language].freeze
+  SEARCH_ROW_TEXT_FIELDS = %w[name title author extension language].freeze
+  SEARCH_ROW_NUMBER_FIELDS = %w[year filesize].freeze
+  SEARCH_ROW_NUMBER_RANGE = (-(2**63))..((2**63) - 1)
   MAX_LOGIN_ERROR_LENGTH = 200
   MAX_LOGIN_REDIRECTS = 5
   LOGIN_REDIRECT_STATUSES = [ 301, 302, 303, 307, 308 ].freeze
@@ -1559,7 +1561,13 @@ class ZLibraryClient
 
     def usable_search_row?(book)
       book.is_a?(Hash) && search_row_key?(book["id"]) && search_row_key?(book["hash"]) &&
-        book.values_at(*SEARCH_ROW_FIELDS).all? { |value| value.nil? || search_row_scalar?(value) }
+        book.values_at(*SEARCH_ROW_TEXT_FIELDS).all? { |value| value.nil? || search_row_scalar?(value) } &&
+        book.values_at(*SEARCH_ROW_NUMBER_FIELDS).all? { |value| value.nil? || search_row_number?(value) }
+    end
+
+    def search_row_number?(value)
+      number = value.to_i if search_row_scalar?(value) || (value.is_a?(Float) && value.finite?)
+      SEARCH_ROW_NUMBER_RANGE.cover?(number)
     end
 
     def search_row_key?(value)
@@ -1586,7 +1594,15 @@ class ZLibraryClient
     end
 
     def same_eapi_url?(final_url, url)
-      normalize_login_url(final_url).delete_suffix("/") == normalize_login_url(url).delete_suffix("/")
+      final_key = eapi_url_key(final_url)
+      final_key.is_a?(Array) && final_key == eapi_url_key(url)
+    end
+
+    def eapi_url_key(url)
+      uri = URI.parse(url)
+      [ uri.scheme.to_s.downcase, uri.host.to_s.downcase, uri.port, uri.path.delete_suffix("/"), uri.query ]
+    rescue URI::InvalidURIError => error
+      RemoteResult::Failed.new(error)
     end
 
     def parsed_text_body(response)
