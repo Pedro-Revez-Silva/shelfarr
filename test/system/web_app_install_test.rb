@@ -33,11 +33,12 @@ module WebAppInstallSystemTest
       Rails.application.importmap.send(:clear_cache)
       page.current_window.resize_to(390, 844)
       prepare_consumer_library
-      page.driver.browser.execute_cdp("Page.addScriptToEvaluateOnNewDocument", source: OFFERS)
+      @offers_script = page.driver.browser.execute_cdp("Page.addScriptToEvaluateOnNewDocument", source: OFFERS).fetch("identifier")
       sign_in(users(:one))
     end
 
     teardown do
+      page.driver.browser.execute_cdp("Page.removeScriptToEvaluateOnNewDocument", identifier: @offers_script) if @offers_script
       ConsumerReachability.reset!
       clear_browser_offline_state
     ensure
