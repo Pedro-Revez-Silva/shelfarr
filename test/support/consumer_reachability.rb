@@ -25,16 +25,24 @@ class ConsumerReachability
   def call(env)
     path = env["SCRIPT_NAME"].to_s + env["PATH_INFO"].to_s
     self.class.requests << path
-    if self.class.hold&.match?(path)
-      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 20
-      sleep 0.05 until self.class.released? || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
-    end
+    wait_for_release(path) if self.class.hold&.match?(path)
     return unreachable(env) if self.class.offline || self.class.drop&.match?(path)
 
     @app.call(env)
   end
 
   private
+
+  HOLD_LIMIT = 20
+
+  def wait_for_release(path)
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + HOLD_LIMIT
+    until self.class.released? || self.class.hold.nil?
+      raise "#{path} was held for #{HOLD_LIMIT} seconds and never released" if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+
+      sleep 0.05
+    end
+  end
 
   def unreachable(env)
     raise "The test server must support full hijacking" unless env["rack.hijack"]
