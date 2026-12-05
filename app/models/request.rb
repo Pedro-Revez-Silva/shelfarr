@@ -873,7 +873,7 @@ class Request < ApplicationRecord
   # Failed rows are normally history. An archive-only torrent keeps its import
   # owner so Retry can import the folder after the user unpacks it.
   def recoverable_import_downloads
-    downloads.where(status: [ :completed, :failed ]).where.not(post_processing_job_id: [ nil, "" ])
+    downloads.recoverable_import
   end
 
   def queue_fresh_search_under_lock!(**attributes)

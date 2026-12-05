@@ -140,6 +140,23 @@ class WebPreview::LibraryManagementTest < ActionDispatch::IntegrationTest
     assert_response :conflict
   end
 
+  test "retry recovers an archive-only replacement that failed after an earlier successful import" do
+    request = Request.create!(book: @ebook, user: @member, status: :processing, attention_needed: true, issue_description: "The release is an archive. Unpack it, then retry.")
+    imported = request.downloads.create!(name: "First copy", status: :completed, created_at: 2.days.ago, updated_at: 2.days.ago)
+    replacement = request.downloads.create!(name: "Archive-only replacement", status: :failed, post_processing_job_id: "archive-owner")
+    as(@admin)
+    assert management.dig("attention", "retryable")
+
+    retry_job = assert_enqueued_with(job: PostProcessingJob, args: ->(args) { args == [ replacement.id, 0, "archive-owner" ] }) do
+      assert_equal({ "account" => @admin.id.to_s, "retry" => QUEUED, "can_manage" => true }, retry_post_processing)
+    end
+    assert_response :success
+    assert_equal "completed", replacement.reload.status
+    assert_equal retry_job.job_id, replacement.post_processing_job_id
+    assert_nil imported.reload.post_processing_job_id
+    assert_not request.reload.attention_needed?
+  end
+
   test "a book with nothing to retry is refused without touching its requests" do
     as(@admin)
     assert_equal({ "error" => "cannot_retry", "message" => NOTHING_TO_RETRY }, retry_post_processing)

@@ -32,7 +32,7 @@ module WebPreview
     end
 
     def attention_request
-      @attention_request ||= attention_requests.where(id: owned_completed_downloads.select(:request_id)).first || attention_requests.first
+      @attention_request ||= attention_requests.where(id: recoverable_import_downloads.select(:request_id)).first || attention_requests.first
     end
 
     def attention_requests
@@ -40,11 +40,11 @@ module WebPreview
     end
 
     def retryable?(request)
-      owned_completed_downloads.where(request_id: request.id).exists?
+      recoverable_import_downloads.where(request_id: request.id).exists?
     end
 
-    def owned_completed_downloads
-      Download.completed.where.not(post_processing_job_id: [ nil, "" ])
+    def recoverable_import_downloads
+      Download.recoverable_import
     end
   end
 end
