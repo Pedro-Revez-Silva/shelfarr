@@ -87,6 +87,46 @@ func firstDifference(path string, got, want any) string {
 
 var tolerated = map[string]bool{"date": true, "content-length": true, "content-type": true, "set-cookie": true}
 
+var railsOnlyFields = [][]string{
+	{"capabilities"},
+	{"notifications"},
+	{"publication", "book_page"},
+	{"publication", "download_url"},
+	{"publication", "management"},
+}
+
+func parentOf(document any, path []string) (map[string]any, bool) {
+	current, ok := document.(map[string]any)
+	for _, key := range path[:len(path)-1] {
+		if !ok {
+			return nil, false
+		}
+		current, ok = current[key].(map[string]any)
+	}
+	return current, ok
+}
+
+func railsOnlyFieldsServed(actual any) []string {
+	var problems []string
+	for _, path := range railsOnlyFields {
+		if parent, ok := parentOf(actual, path); ok {
+			if _, present := parent[path[len(path)-1]]; present {
+				problems = append(problems, "Go serves the Rails-only field $."+strings.Join(path, "."))
+			}
+		}
+	}
+	return problems
+}
+
+func withoutRailsOnlyFields(expected any) any {
+	for _, path := range railsOnlyFields {
+		if parent, ok := parentOf(expected, path); ok {
+			delete(parent, path[len(path)-1])
+		}
+	}
+	return expected
+}
+
 func expectedBody(s step) any {
 	encoded, _ := json.Marshal(s.JSON)
 	value, _ := decodeJSON(encoded)
@@ -150,7 +190,8 @@ func compareStep(f fixture, s step, got result) []string {
 		if err != nil {
 			return append(problems, "body is not JSON")
 		}
-		if difference := firstDifference("$", actual, expectedBody(s)); difference != "" {
+		problems = append(problems, railsOnlyFieldsServed(actual)...)
+		if difference := firstDifference("$", actual, withoutRailsOnlyFields(expectedBody(s))); difference != "" {
 			problems = append(problems, "json body differs at "+difference)
 		}
 	} else if len(got.body) != 0 {

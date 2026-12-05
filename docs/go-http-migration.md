@@ -252,6 +252,12 @@ not a login handover: only local password sign-in for accounts that need nothing
 | `POST /preview/api/v1/auth/login` | login CSRF token | New. `{"username","password"}`; answers `{authenticated:true, account, csrf_token, expires_in}` and sets `session_id`. |
 | `POST /preview/api/v1/auth/logout` | session CSRF token, `X-Shelfarr-Account` | New. Deletes the caller's `sessions` row and clears the cookie. |
 
+Rails also answers fields for features that stay with Rails: the session's `notifications` and `capabilities`, and a
+detail's `book_page`, `download_url` and, for an administrator, `management`. Go never sends them, so the screens offer no
+upload, notification, download, book page or administration action that Go does not serve; the web app reads these
+fields only when Rails serves it. The browser differential (`TestBrowserDifferentialAgainstRails`) fails if Go sends
+any of them and compares every other field with the Rails answer.
+
 The native `/api/consumer/v1` routes still authenticate bearer credentials only and never read a cookie. The
 browser routes never read `Authorization`. No response ever carries a CORS header and `OPTIONS` is `405`.
 
