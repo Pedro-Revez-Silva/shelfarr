@@ -29,6 +29,7 @@ class ZLibraryClient
 
   AUTH_TTL_SECONDS = 30.minutes
   ALLOWED_DOWNLOAD_SCHEMES = %w[http https].freeze
+  SEARCH_ROW_FIELDS = %w[name title author year extension filesize language].freeze
   MAX_LOGIN_ERROR_LENGTH = 200
   MAX_LOGIN_REDIRECTS = 5
   LOGIN_REDIRECT_STATUSES = [ 301, 302, 303, 307, 308 ].freeze
@@ -1557,8 +1558,16 @@ class ZLibraryClient
     end
 
     def usable_search_row?(book)
-      book.is_a?(Hash) && book["id"].present? && book["hash"].present? &&
-        book.values_at("year", "filesize").all? { |value| value.nil? || value.is_a?(Integer) || value.is_a?(String) }
+      book.is_a?(Hash) && search_row_key?(book["id"]) && search_row_key?(book["hash"]) &&
+        book.values_at(*SEARCH_ROW_FIELDS).all? { |value| value.nil? || search_row_scalar?(value) }
+    end
+
+    def search_row_key?(value)
+      value.is_a?(Integer) || (search_row_scalar?(value) && value.match?(/\A[0-9A-Za-z]+\z/))
+    end
+
+    def search_row_scalar?(value)
+      value.is_a?(Integer) || (value.is_a?(String) && value.valid_encoding?)
     end
 
     def mislabelled_eapi_download_url(exchange, url)
@@ -1569,11 +1578,15 @@ class ZLibraryClient
 
     def mislabelled_eapi_data(exchange, url)
       response = exchange[:response]
-      return unless response&.status == 200 && response_content_type(response).match?(%r{\Atext/html\b}i)
-      return unless exchange[:url].to_s.delete_suffix("/") == url
+      return unless response&.status == 200 && response_content_type(response).match?(%r{\Atext/html\s*(;|\z)}i)
+      return unless same_eapi_url?(exchange[:url].to_s, url)
 
       data = parsed_text_body(response)
       data if data.is_a?(Hash) && data["success"] == 1
+    end
+
+    def same_eapi_url?(final_url, url)
+      normalize_login_url(final_url).delete_suffix("/") == normalize_login_url(url).delete_suffix("/")
     end
 
     def parsed_text_body(response)

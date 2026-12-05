@@ -1175,7 +1175,8 @@ class ZLibraryClientTest < ActiveSupport::TestCase
     [ "a null book", [ nil ] ],
     [ "a book without a hash", [ { id: 5 } ] ],
     [ "no books", [] ],
-    [ "a book with malformed metadata", [ { id: 123, hash: "feedbeef", year: false } ] ]
+    [ "a book with malformed metadata", [ { id: 123, hash: "feedbeef", year: false } ] ],
+    [ "a book with an object id", [ { id: { value: 123 }, hash: "feedbeef" } ] ]
   ].each do |label, books|
     test "search falls back to HTML results when a text/html eAPI payload has #{label}" do
       VCR.turned_off do
@@ -1195,21 +1196,40 @@ class ZLibraryClientTest < ActiveSupport::TestCase
     end
   end
 
+  test "search falls back to HTML results when a text/html eAPI book has an undecodable id" do
+    VCR.turned_off do
+      stub_zlibrary_login_success
+      stub_request(:post, "https://z-library.sk/eapi/book/search")
+        .to_return(
+          status: 200,
+          body: '{"success":1,"books":[{"id":"\\udc00","hash":"badbeef"}]}',
+          headers: { "Content-Type" => "text/html; charset=UTF-8" }
+        )
+      html_search = stub_request(:get, %r{\Ahttps://z-library\.sk/s/})
+        .to_return(status: 200, body: zlibrary_search_html, headers: { "Content-Type" => "text/html" })
+
+      assert_equal [ "999" ], ZLibraryClient.search("Test Book").map(&:id)
+      assert_requested html_search
+    end
+  end
+
   test "search keeps the usable books from a partial text/html eAPI payload" do
     VCR.turned_off do
       stub_zlibrary_login_success
       stub_request(:post, "https://z-library.sk/eapi/book/search")
         .to_return(
           status: 200,
-          body: {
-            success: 1,
-            books: [
-              { id: 123, hash: "feedbeef", name: "Found Book", extension: "epub" },
-              { id: 456, name: "No Hash" },
-              nil,
-              { id: 789, hash: "cafebabe", filesize: false }
-            ]
-          }.to_json,
+          body: <<~JSON.squish,
+            {"success":1,"books":[
+              {"id":"\\udc00","hash":"badbeef"},
+              {"id":123,"hash":"feedbeef","name":"Found Book","extension":"epub"},
+              {"id":456,"name":"No Hash"},
+              null,
+              {"id":789,"hash":"cafebabe","filesize":false},
+              {"id":{"value":321},"hash":"deadbeef"},
+              {"id":654,"hash":"beadfeed","name":"\\udc00"}
+            ]}
+          JSON
           headers: { "Content-Type" => "text/html; charset=UTF-8" }
         )
       html_search = stub_request(:get, %r{\Ahttps://z-library\.sk/s/})
@@ -1219,25 +1239,27 @@ class ZLibraryClientTest < ActiveSupport::TestCase
     end
   end
 
-  test "search uses a text/html eAPI payload after a same-origin trailing-slash redirect" do
-    VCR.turned_off do
-      stub_zlibrary_login_success
-      stub_request(:post, "https://z-library.sk/eapi/book/search")
-        .to_return(status: 307, headers: { "Location" => "https://z-library.sk/eapi/book/search/" })
-      stub_request(:post, "https://z-library.sk/eapi/book/search/")
-        .to_return(
-          status: 200,
-          body: { success: 1, books: [ { id: 123, hash: "feedbeef", name: "Just a Moment" } ] }.to_json,
-          headers: { "Content-Type" => "text/html; charset=UTF-8" }
-        )
-      html_search = stub_request(:get, %r{\Ahttps://z-library\.sk/s/})
+  [ "https://z-library.sk/eapi/book/search/", "https://Z-LIBRARY.SK:443/eapi/book/search/" ].each do |location|
+    test "search uses a text/html eAPI payload after a same-origin redirect to #{location}" do
+      VCR.turned_off do
+        stub_zlibrary_login_success
+        stub_request(:post, "https://z-library.sk/eapi/book/search")
+          .to_return(status: 307, headers: { "Location" => location })
+        stub_request(:post, "https://z-library.sk/eapi/book/search/")
+          .to_return(
+            status: 200,
+            body: { success: 1, books: [ { id: 123, hash: "feedbeef", name: "Just a Moment" } ] }.to_json,
+            headers: { "Content-Type" => "text/html; charset=UTF-8" }
+          )
+        html_search = stub_request(:get, %r{\Ahttps://z-library\.sk/s/})
 
-      assert_equal [ "123" ], ZLibraryClient.search("Test Book").map(&:id)
-      assert_not_requested html_search
+        assert_equal [ "123" ], ZLibraryClient.search("Test Book").map(&:id)
+        assert_not_requested html_search
+      end
     end
   end
 
-  [ "application/xhtml+xml", "text/plain" ].each do |content_type|
+  [ "application/xhtml+xml", "text/plain", "text/html-snapshot" ].each do |content_type|
     test "search keeps the existing fallback for an eAPI payload labeled #{content_type}" do
       VCR.turned_off do
         stub_zlibrary_login_success
@@ -1489,7 +1511,7 @@ class ZLibraryClientTest < ActiveSupport::TestCase
     VCR.turned_off do
       stub_zlibrary_login_success
       stub_request(:get, "https://z-library.sk/eapi/book/999/deadbeef/file")
-        .to_return(status: 307, headers: { "Location" => "https://z-library.sk/eapi/book/999/deadbeef/file/" })
+        .to_return(status: 307, headers: { "Location" => "https://Z-LIBRARY.SK:443/eapi/book/999/deadbeef/file/" })
       stub_request(:get, "https://z-library.sk/eapi/book/999/deadbeef/file/")
         .to_return(
           status: 200,
