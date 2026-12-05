@@ -1571,7 +1571,7 @@ class ZLibraryClient
     end
 
     def search_row_key?(value)
-      value.is_a?(Integer) || (search_row_scalar?(value) && value.match?(/\A[0-9A-Za-z]+\z/))
+      value.is_a?(Integer) || (search_row_scalar?(value) && value.match?(/\A[0-9A-Za-z][0-9A-Za-z\-._~]*\z/))
     end
 
     def search_row_scalar?(value)

@@ -1176,7 +1176,8 @@ class ZLibraryClientTest < ActiveSupport::TestCase
     [ "a book without a hash", [ { id: 5 } ] ],
     [ "no books", [] ],
     [ "a book with malformed metadata", [ { id: 123, hash: "feedbeef", year: false } ] ],
-    [ "a book with an object id", [ { id: { value: 123 }, hash: "feedbeef" } ] ]
+    [ "a book with an object id", [ { id: { value: 123 }, hash: "feedbeef" } ] ],
+    [ "a book with a path in its hash", [ { id: 123, hash: "../beef" } ] ]
   ].each do |label, books|
     test "search falls back to HTML results when a text/html eAPI payload has #{label}" do
       VCR.turned_off do
@@ -1222,7 +1223,7 @@ class ZLibraryClientTest < ActiveSupport::TestCase
           body: <<~JSON.squish,
             {"success":1,"books":[
               {"id":"\\udc00","hash":"badbeef"},
-              {"id":123,"hash":"feedbeef","name":"Found Book","extension":"epub"},
+              {"id":123,"hash":"feed-beef","name":"Found Book","extension":"epub"},
               {"id":456,"name":"No Hash"},
               null,
               {"id":789,"hash":"cafebabe","filesize":false},
@@ -1235,7 +1236,7 @@ class ZLibraryClientTest < ActiveSupport::TestCase
         )
       html_search = stub_request(:get, %r{\Ahttps://z-library\.sk/s/})
 
-      assert_equal [ "123" ], ZLibraryClient.search("Test Book").map(&:id)
+      assert_equal [ [ "123", "feed-beef" ] ], ZLibraryClient.search("Test Book").map { |result| [ result.id, result.hash ] }
       assert_not_requested html_search
     end
   end
