@@ -38,10 +38,14 @@ class ConsumerReachability
   def wait_for_release(path)
     deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + HOLD_LIMIT
     until self.class.released? || self.class.hold.nil?
-      raise "#{path} was held for #{HOLD_LIMIT} seconds and never released" if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
-
+      expire(path) if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
       sleep 0.05
     end
+  end
+
+  def expire(path)
+    self.class.hold = nil
+    raise "#{path} was held for #{HOLD_LIMIT} seconds and never released"
   end
 
   def unreachable(env)
