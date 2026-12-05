@@ -8,6 +8,7 @@ class HardcoverDeviceSignInTest < ApplicationSystemTestCase
     SettingsService.set(:hardcover_oauth_client_id, "client-123")
     SettingsService.set(:hardcover_oauth_client_secret, "")
     SettingsService.set(:hardcover_oauth_device_flow_enabled, true)
+    stub_request(:get, Hardcover::Oauth::DISCOVERY_URL).to_return(status: 404)
     stub_request(:post, "https://api.hardcover.app/oauth2/device")
       .to_return(status: 200, body: { device_code: "dev-1", user_code: "ABCD-1234", verification_uri: "https://hardcover.app/link", expires_in: 900, interval: 5 }.to_json)
     token = stub_request(:post, "https://api.hardcover.app/oauth2/token")
