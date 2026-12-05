@@ -74,6 +74,23 @@ describe("starting the entry over its server-rendered form", () => {
     expect([focused.tagName, focused.name, focused.value, focused.textContent]).toEqual(["BUTTON", "decision", "deny", "Not now"]);
   });
 
+  test("keeps keyboard focus on the home link even though the server indents its label", () => {
+    const container = serverRenderedEntry(`
+      <header class="auth-header">
+        <a class="wordmark" href="/shelf" aria-label="Shelfarr">
+          <svg width="26" height="26" aria-hidden="true"></svg>
+          shelfarr
+        </a>
+      </header>${serverForm}`);
+    container.querySelector<HTMLAnchorElement>("a.wordmark")!.focus();
+
+    act(() => startEntry(container, payload));
+
+    const focused = document.activeElement as HTMLAnchorElement;
+    expect(Object.keys(container).some((key) => key.startsWith("__reactContainer"))).toBe(true);
+    expect([focused.tagName, focused.getAttribute("href"), focused.textContent?.trim()]).toEqual(["A", "/shelf", "shelfarr"]);
+  });
+
   test("leaves the usable server form and its typed values in place when the payload cannot be read", () => {
     const container = serverRenderedEntry(serverForm);
     const username = field(container, "username");

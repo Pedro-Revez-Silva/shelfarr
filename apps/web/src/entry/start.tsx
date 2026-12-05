@@ -12,6 +12,10 @@ function typedFields(container: HTMLElement): TypedField[] {
     .map((input) => ({ id: input.id, value: input.value }));
 }
 
+function labelOf(element: Element) {
+  return (element.textContent ?? "").replace(/\s+/gu, " ").trim();
+}
+
 function selectionOf(input: HTMLInputElement): Selection | null {
   try {
     if (input.selectionStart === null || input.selectionEnd === null) return null;
@@ -29,14 +33,14 @@ function focusedControl(container: HTMLElement): FocusedControl | null {
     id: active.id,
     name: active.getAttribute("name") ?? "",
     value: active.getAttribute("value") ?? "",
-    text: active.textContent ?? "",
+    text: labelOf(active),
     selection: active instanceof HTMLInputElement ? selectionOf(active) : null,
   };
 }
 
 function sameControl(element: Element, control: FocusedControl) {
   return element.tagName === control.tag && element.id === control.id && (element.getAttribute("name") ?? "") === control.name
-    && (element.getAttribute("value") ?? "") === control.value && (element.textContent ?? "") === control.text;
+    && (element.getAttribute("value") ?? "") === control.value && labelOf(element) === control.text;
 }
 
 function controlIn(container: HTMLElement, control: FocusedControl) {
