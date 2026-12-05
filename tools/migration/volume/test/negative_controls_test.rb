@@ -113,7 +113,7 @@ module Migration
       end
 
       def test_regenerated_key_files_are_reported
-        found = mutate { |mutant| as_root(mutant, "rm /volume/#{Layout::ENCRYPTION_KEYS} /volume/#{Layout::SECRET_KEY_BASE} && echo new > /volume/#{Layout::SECRET_KEY_BASE} && echo new > /volume/#{Layout::ENCRYPTION_KEYS}") }
+        found = mutate { |mutant| as_root(mutant, Layout::KEY_FILES.map { |key| "echo new > /volume/#{key}.new && mv /volume/#{key}.new /volume/#{key}" }.join(" && ")) }
         assert_equal [ "files:.encryption_keys:changed:mode,size,mtime_ns,inode,digest", "files:.secret_key_base:changed:mode,size,mtime_ns,inode,digest" ], found.sort
       end
 
