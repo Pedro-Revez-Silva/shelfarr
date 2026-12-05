@@ -157,6 +157,21 @@ class WebPreview::LibraryManagementTest < ActionDispatch::IntegrationTest
     assert_not request.reload.attention_needed?
   end
 
+  test "an archive-only failure on a request with no earlier completed download is refused as the classic Library refuses it" do
+    request = Request.create!(book: @ebook, user: @member, status: :processing, attention_needed: true, issue_description: "The release is an archive. Unpack it, then retry.")
+    archive = request.downloads.create!(name: "Archive-only replacement of an uploaded copy", status: :failed, post_processing_job_id: "archive-owner")
+    as(@admin)
+    assert_equal false, management.dig("attention", "retryable")
+
+    assert_no_enqueued_jobs do
+      assert_equal({ "error" => "cannot_retry", "message" => NOTHING_TO_RETRY }, retry_post_processing)
+    end
+    assert_response :conflict
+    assert request.reload.attention_needed?
+    assert_equal "processing", request.status
+    assert_equal [ "failed", "archive-owner" ], [ archive.reload.status, archive.post_processing_job_id ]
+  end
+
   test "a book with nothing to retry is refused without touching its requests" do
     as(@admin)
     assert_equal({ "error" => "cannot_retry", "message" => NOTHING_TO_RETRY }, retry_post_processing)

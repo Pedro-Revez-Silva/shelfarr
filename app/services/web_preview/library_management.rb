@@ -32,19 +32,19 @@ module WebPreview
     end
 
     def attention_request
-      @attention_request ||= attention_requests.where(id: recoverable_import_downloads.select(:request_id)).first || attention_requests.first
+      @attention_request ||= retryable_requests.first || attention_requests.first
     end
 
     def attention_requests
       Request.where(book_id: @book.id, attention_needed: true).order(:id)
     end
 
-    def retryable?(request)
-      recoverable_import_downloads.where(request_id: request.id).exists?
+    def retryable_requests
+      attention_requests.where(id: Download.completed.select(:request_id)).where(id: Download.recoverable_import.select(:request_id))
     end
 
-    def recoverable_import_downloads
-      Download.recoverable_import
+    def retryable?(request)
+      retryable_requests.exists?(request.id)
     end
   end
 end
