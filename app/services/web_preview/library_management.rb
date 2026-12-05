@@ -40,15 +40,16 @@ module WebPreview
     end
 
     def retryable_requests
-      attention_requests.where(id: Download.completed.select(:request_id)).where(id: current_recoverable_imports.select(:request_id))
+      @retryable_requests ||= attention_requests.where(id: Download.completed.select(:request_id)).select { |request| current_import_recovery?(request) }
     end
 
-    def current_recoverable_imports
-      Download.recoverable_import.where(search_result_id: nil).or(Download.recoverable_import.where(search_result_id: SearchResult.selected.select(:id)))
+    def current_import_recovery?(request)
+      download = request.next_import_recovery
+      download.present? && (download.search_result_id.nil? || request.search_results.selected.exists?(download.search_result_id))
     end
 
     def retryable?(request)
-      retryable_requests.exists?(request.id)
+      retryable_requests.include?(request)
     end
   end
 end

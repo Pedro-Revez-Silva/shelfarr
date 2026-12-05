@@ -267,7 +267,7 @@ class Request < ApplicationRecord
 
       yield self if block_given?
 
-      download = recoverable_import_downloads.order(updated_at: :desc, id: :desc).first
+      download = next_import_recovery
       next :not_pending unless download
 
       expected_owner = download.post_processing_job_id
@@ -547,6 +547,10 @@ class Request < ApplicationRecord
   # proven finished are ignored once the Request is completed so older
   # successful jobs, which retained their owner id, do not block deletion.
   # A queued or running importer remains a live claim.
+  def next_import_recovery
+    recoverable_import_downloads.order(updated_at: :desc, id: :desc).first
+  end
+
   def post_processing_recovery_pending?
     return false unless persisted?
     return true if downloads.completed.where.not(post_processing_cleanup_state: [ nil, "" ]).exists?

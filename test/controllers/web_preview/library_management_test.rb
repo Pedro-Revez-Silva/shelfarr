@@ -190,6 +190,24 @@ class WebPreview::LibraryManagementTest < ActionDispatch::IntegrationTest
     assert_equal [ "failed", "archive-owner" ], [ archive.reload.status, archive.post_processing_job_id ]
   end
 
+  test "the Library refuses when the archive Retry would pick next is superseded, even if a current archive is older" do
+    request = Request.create!(book: @ebook, user: @member, status: :failed, attention_needed: true, issue_description: "The archive could not be imported.")
+    request.downloads.create!(name: "First copy", status: :completed, created_at: 3.days.ago, updated_at: 3.days.ago)
+    current = request.search_results.create!(guid: "current-copy", title: "Current copy", source: SearchResult::SOURCE_PROWLARR, status: :selected)
+    replaced = request.search_results.create!(guid: "replaced-copy", title: "Replaced copy", source: SearchResult::SOURCE_PROWLARR, status: :rejected)
+    current_archive = request.downloads.create!(name: "Current archive", status: :failed, search_result: current, post_processing_job_id: "current-owner", updated_at: 2.days.ago)
+    replaced_archive = request.downloads.create!(name: "Replaced archive", status: :failed, search_result: replaced, post_processing_job_id: "replaced-owner", updated_at: 1.day.ago)
+    as(@admin)
+    assert_equal false, management.dig("attention", "retryable")
+
+    assert_no_enqueued_jobs do
+      assert_equal({ "error" => "cannot_retry", "message" => NOTHING_TO_RETRY }, retry_post_processing)
+    end
+    assert_response :conflict
+    assert request.reload.attention_needed?
+    assert_equal [ "current-owner", "replaced-owner" ], [ current_archive.reload.post_processing_job_id, replaced_archive.reload.post_processing_job_id ]
+  end
+
   test "a book with nothing to retry is refused without touching its requests" do
     as(@admin)
     assert_equal({ "error" => "cannot_retry", "message" => NOTHING_TO_RETRY }, retry_post_processing)
