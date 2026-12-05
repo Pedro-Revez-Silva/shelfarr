@@ -25,7 +25,6 @@ class Consumer::ComicArchiveTest < ActiveSupport::TestCase
       "Vol 1/" => "", "ComicInfo.xml" => "<ComicInfo/>", "__MACOSX/Vol 1/._page2.png" => "fork", ".hidden.jpg" => png,
       "Vol 1/café 3.webp" => { data: "RIFF....WEBP", method: 0 } })
     pages = pages_of(bytes)
-    # Case-insensitive natural order: café before page, page2 before page10.
     assert_equal [ "Vol%201/caf%C3%A9%203.webp", "Vol%201/Page1.PNG", "Vol%201/page2.png", "Vol%201/page10.png" ], pages.map { |page| page[:href] }
     assert_equal [ 1, 2, 3, 4 ], pages.map { |page| page[:position] }
     assert_equal [ "image/webp", "image/png", "image/png", "image/png" ], pages.map { |page| page[:media_type] }
@@ -113,8 +112,6 @@ class Consumer::ComicArchiveTest < ActiveSupport::TestCase
     deflater = Zlib::Deflate.new(Zlib::DEFAULT_COMPRESSION, -Zlib::MAX_WBITS)
     compressed = deflater.deflate(image, Zlib::FINISH)
     deflater.close
-    # Every empty non-final stored block is valid DEFLATE and emits no bytes.
-    # Write it in small chunks to disk, rather than allocating the whole span.
     empty = "\x00\x00\x00\xff\xff".b
     blocks = ((32.megabytes + 64.kilobytes + 1 - compressed.bytesize) / 5.0).ceil
     compressed_size = blocks * 5 + compressed.bytesize

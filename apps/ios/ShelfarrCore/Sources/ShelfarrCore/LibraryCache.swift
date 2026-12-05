@@ -1,22 +1,14 @@
 import Foundation
 
-/// One title as this device last saw it from the server.
 public struct CachedTitle: Codable, Equatable, Sendable {
     public var publication: Publication
-    /// When the request that returned this copy started. An older response never
-    /// replaces a newer copy, so a slow page can't undo a status change.
     public var seenAt: Date
-    /// Its place in the server's recently-added order when last listed, if known.
     public var recentRank: Int?
 }
 
-/// How much of the library this device can show offline. It never claims the whole
-/// server library: only titles it has seen or downloaded.
 public struct LibraryCoverage: Equatable, Sendable {
-    /// Titles saved on this device in total, downloads included.
     public let titles: Int
     public let downloaded: Int
-    /// The oldest and newest time a saved title was seen from the server.
     public let oldest: Date?
     public let newest: Date?
 
@@ -25,17 +17,11 @@ public struct LibraryCoverage: Equatable, Sendable {
 
 public struct OfflinePage: Equatable, Sendable {
     public let items: [Publication]
-    /// Offset of the next page, or nil at the end.
     public let nextOffset: Int?
-    /// Matches in the saved titles, not on the server.
     public let total: Int
     public let coverage: LibraryCoverage
 }
 
-/// Canonical metadata for titles this account has seen: library pages, details,
-/// status changes and Continue. Used to browse, search, filter and sort while the
-/// server can't be reached. Bounded: the least recently seen titles are evicted first,
-/// except downloaded ones, whose records also come from the downloads manifest.
 public actor LibraryCache {
     private struct Stored: Codable {
         var version: Int
@@ -54,8 +40,6 @@ public actor LibraryCache {
         self.limit = max(1, limit)
     }
 
-    /// Records titles from one response. `recentOffset` is the position of the first item
-    /// in the server's unfiltered recently-added listing, when the response was one.
     public func record(_ publications: [Publication], seenAt: Date, recentOffset: Int? = nil) {
         guard !closed, !publications.isEmpty else { return }
         load()
@@ -74,7 +58,6 @@ public actor LibraryCache {
         persist()
     }
 
-    /// Titles that must not be evicted, such as downloads.
     public func pin(_ ids: Set<String>) {
         pinned = ids
     }
@@ -84,8 +67,6 @@ public actor LibraryCache {
         return titles[id]
     }
 
-    /// Answers a library query from saved titles alone. `downloads` are merged in, and
-    /// win only when this cache has no copy of their own.
     public func query(_ query: LibraryQuery, downloads: [Publication] = [], offset: Int = 0, limit: Int = 30) -> OfflinePage {
         load()
         var merged = titles
@@ -116,7 +97,6 @@ public actor LibraryCache {
                 return order == .orderedSame ? a.publication.id < b.publication.id : order == .orderedAscending
             }
         case .recent:
-            // The server's last-seen order first, then titles it never listed, newest first.
             sorted = matches.sorted { a, b in
                 switch (a.recentRank, b.recentRank) {
                 case let (x?, y?) where x != y: return x < y
@@ -138,7 +118,6 @@ public actor LibraryCache {
         )
     }
 
-    /// Stops all writes. The caller may then delete the file.
     public func close() {
         closed = true
         titles.removeAll()
@@ -171,23 +150,18 @@ public actor LibraryCache {
 
     private func persist() {
         guard !closed else { return }
-        // Never recreate an account folder that sign-out removed.
         guard FileManager.default.fileExists(atPath: file.deletingLastPathComponent().path) else { return }
         try? JSONEncoder().encode(Stored(version: 1, titles: titles)).write(to: file, options: .atomic)
     }
 }
 
 extension APIError {
-    /// No connection at all. Only this may fall back to what the device saved; sign-in,
-    /// certificate, redirect and server errors stay visible.
     public var allowsOfflineFallback: Bool {
         if case let .offline(certificate) = self { return !certificate }
         return false
     }
 }
 
-/// Where the next page of a listing comes from. A listing that fell back to the device
-/// stays on the device until it is reloaded.
 public enum LibraryCursor: Equatable, Sendable {
     case server(String)
     case device(Int)
@@ -196,7 +170,6 @@ public enum LibraryCursor: Equatable, Sendable {
 public struct LibraryListing: Equatable, Sendable {
     public enum Source: Equatable, Sendable {
         case server
-        /// Saved titles only; never the whole server library.
         case device(LibraryCoverage)
     }
 
@@ -205,8 +178,6 @@ public struct LibraryListing: Equatable, Sendable {
     public let source: Source
 }
 
-/// Loads one library page from the server, keeping what it returns, or from the
-/// device when, and only when, the connection is down.
 public struct LibrarySource: Sendable {
     public typealias Fetch = @Sendable (LibraryQuery, String?) async throws -> LibraryPage
 
@@ -220,7 +191,6 @@ public struct LibrarySource: Sendable {
         self.fetch = fetch
     }
 
-    /// `shown` is how many items of this listing are already on screen.
     public func load(_ query: LibraryQuery, after cursor: LibraryCursor? = nil, shown: Int = 0, downloads: [Publication] = []) async throws -> LibraryListing {
         if case let .device(offset) = cursor {
             return await device(query, offset: offset, downloads: downloads)
@@ -230,7 +200,6 @@ public struct LibrarySource: Sendable {
         if case let .server(value) = cursor { serverCursor = value } else { serverCursor = nil }
         do {
             let page = try await fetch(query, serverCursor)
-            // Only the unfiltered recently-added listing states the server's order.
             let ranked = query.filter == .all && query.status == nil && query.sort == .recent
                 && query.text.trimmingCharacters(in: .whitespaces).isEmpty
             await cache.record(page.items, seenAt: started, recentOffset: ranked ? shown : nil)

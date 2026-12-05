@@ -71,7 +71,6 @@ import org.shelfarr.app.ui.describePlace
 import kotlin.math.roundToInt
 import org.readium.r2.shared.publication.Link
 
-/** Everything drawn above the book. Touches pass through whenever the chrome is hidden. */
 @Composable
 fun ReaderScreen(
     viewModel: ReaderViewModel,
@@ -116,7 +115,6 @@ fun ReaderScreen(
         is ReaderState.ChooseFormat -> FormatChoice(theme, current, onClose, viewModel::chooseFormat)
         is ReaderState.Paged -> {
             val page by viewModel.page.collectAsState()
-            // A rotation rebuilds the pager on the page already on screen. Seeing the last-read page again reports nothing new.
             androidx.compose.runtime.key(current.format, current.pageCount) {
                 PagedReader(
                     title = current.title,
@@ -179,12 +177,10 @@ private fun SyncOverlays(sync: SyncStatus, theme: ReaderTheme, onKeepLocal: () -
     }
 }
 
-/** Several formats and nothing saved to go by: the reader chooses, and nothing is written yet. */
 @Composable
 internal fun FormatChoice(theme: ReaderTheme, state: ReaderState.ChooseFormat, onClose: () -> Unit, onChoose: (String) -> Unit) {
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().background(theme.pageColor)) {
         val viewport = maxHeight
-        // Scrolls under large text; centred when it fits.
         Column(
             Modifier
                 .fillMaxWidth()
@@ -223,7 +219,6 @@ internal fun FormatChoice(theme: ReaderTheme, state: ReaderState.ChooseFormat, o
                 }
             }
         }
-        // Drawn last so it stays above the scrolling text.
         Box(Modifier.fillMaxWidth().background(theme.pageColor).statusBarsPadding()) {
             CloseButton(theme, onClose, Modifier.padding(4.dp))
         }
@@ -304,7 +299,6 @@ fun BoxScope.ReaderBars(
     onContents: () -> Unit,
     onAppearance: () -> Unit,
     onScrub: (Float) -> Unit,
-    /** Above the place and slider: read-along controls, when the book has narration. */
     extra: @Composable () -> Unit = {},
 ) {
     val theme = settings.theme
@@ -400,8 +394,6 @@ private fun ReaderChrome(
     }
 
     Box(Modifier.fillMaxSize()) {
-        // Always-present quiet folio, so progress is never more than a glance away. Read-along adds
-        // nothing to the page until narration is used, or a later audiobook place is offered.
         if (!visible) {
             PageFoot("${(place.fraction * 100).roundToInt()}%", readAlong, theme, narration, Modifier.align(Alignment.BottomCenter))
         }
@@ -630,8 +622,6 @@ private fun ToggleRow(title: String, checked: Boolean, theme: ReaderTheme, onCha
     }
 }
 
-/** Shown when two devices disagree. Neither place is thrown away without a choice. */
-/** What a reader or listener must know about their saved place, if anything. */
 fun syncProblemCopy(status: SyncStatus): String? = when (status) {
     SyncStatus.StorageFailed -> "Couldn't save your place on this device. It will still be sent to the server when possible."
     SyncStatus.Rejected -> "The server didn't accept this place. It's still saved on this device."

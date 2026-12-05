@@ -33,10 +33,6 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.shelfarr.app.core.ServerAddress
 
-/**
- * The updater with server discovery: a Shelfarr server (two subpaths standing for two
- * servers) and a separate built-in publisher, both real HTTPS origins with routed responses.
- */
 class AppUpdaterServerTest {
     @get:Rule val folder = TemporaryFolder()
 
@@ -106,7 +102,6 @@ class AppUpdaterServerTest {
 
     private fun json(body: String): () -> MockResponse = { ok(body) }
 
-    /** [server] describes itself with a development feed at its usual place. */
     private fun describe(server: ServerAddress, versions: String = "[1]", channel: String = "development") {
         val base = server.baseUrl.encodedPath
         routes["$base/api/consumer/v1/server.json"] = json(
@@ -115,7 +110,6 @@ class AppUpdaterServerTest {
         )
     }
 
-    /** [server]'s own feed announcing [bytes] as [versionCode], served from its cache. */
     private fun serverFeed(
         server: ServerAddress,
         bytes: ByteArray = apk,
@@ -137,7 +131,6 @@ class AppUpdaterServerTest {
         inspector.archive = { AppIdentity(PACKAGE, versionCode.toLong(), "0.1.${versionCode - 1}-debug", setOf(SIGNER), minSdk = 26) }
     }
 
-    /** The built-in publisher announcing [bytes] as version 3, without the API field, as v3-era feeds do. */
     private fun publisherFeed(bytes: ByteArray = apk) {
         routes["/downloads/android-development.json"] = json(feedJson(publisher, bytes, 3, "0.1.2-debug"))
         routes["/downloads/shelfarr-3.apk"] = { ok(bytes) }
@@ -252,7 +245,6 @@ class AppUpdaterServerTest {
         updater.await { it is UpdateState.Downloading }
         waitUntil { requests.any { it.target.startsWith("/a/") && it.target.endsWith(".apk") } }
 
-        // Server B serves a different build; its feed uses the same version code.
         val base = serverB.baseUrl.encodedPath
         val apkPath = "$base/apps/android/development/4-${sha256Hex(newer)}.apk"
         routes["$base/apps/android/development.json"] = json(
@@ -303,7 +295,6 @@ class AppUpdaterServerTest {
         assertTrue(same.state.value is UpdateState.Ready)
         assertEquals(serverA.identity, same.currentBinding?.context)
 
-        // Signed in elsewhere since: the next launch neither offers nor keeps it, and checks again.
         current = serverB
         val elsewhere = updater()
         assertEquals(UpdateState.Idle(), elsewhere.state.value)
@@ -396,7 +387,6 @@ class AppUpdaterServerTest {
 
     @Test
     fun `state saved by the version before discovery still reports a finished update`() {
-        // What v3 (built-in feed only) left after handing version 4 to Android.
         val release = UpdateManifest.parse(feedJson(publisher, apk, 4, "0.1.3-debug", "/downloads/shelfarr-4.apk"), FeedExpectation(builtIn, "development", PACKAGE))
         File(directory, "state.json").writeText(
             kotlinx.serialization.json.buildJsonObject {

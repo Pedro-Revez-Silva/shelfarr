@@ -10,7 +10,6 @@ class KoboSync
   end
 
   def call(raw_cursor)
-    # A Shelfarr place queued now gets a revision inside this sync's bounds.
     Kobo::OutboundProgress.refresh(@device)
     after, upper = cursor_bounds(raw_cursor)
     entries = changed(@device.kobo_deliveries, after, upper)
@@ -19,8 +18,6 @@ class KoboSync
     entries = entries.first(PAGE_SIZE)
     next_after = more ? entries.last.sync_revision : upper
     tags, deliveries = entries.partition { |entry| entry.is_a?(KoboTag) }
-    # A shared book whose grant ended is no longer announced. The cursor still
-    # advances past it; no removal is sent, so a downloaded copy is untouched.
     deliveries = deliveries.select(&:deliverable?)
     token = verifier.generate({ "device" => @device.id, "generation" => @device.token_digest,
       "after" => next_after, "upper" => more ? upper : nil }, purpose: "kobo-sync")
@@ -30,15 +27,10 @@ class KoboSync
       state, shelfarr = Kobo::OutboundProgress.serve(delivery, progresses[delivery.book_id])
       sent << delivery if shelfarr
       if (delivery.file_sync_revision || delivery.sync_revision) > after
-        # Full upserts with stable entitlement IDs are replayable. Kobo ignores
-        # ChangedEntitlement for an unknown book: a resend between pages must
-        # still announce it if the earlier revision was never received.
         payload = { "BookEntitlement" => entitlement(delivery), "BookMetadata" => metadata(delivery) }
         payload["ReadingState"] = state if state
         { "NewEntitlement" => payload }
       elsif shelfarr
-        # Only the reading state changed since this cursor: the book is not
-        # announced again, so its entitlement, file and download stay as they are.
         { "ChangedReadingState" => { "ReadingState" => state } }
       end
     end

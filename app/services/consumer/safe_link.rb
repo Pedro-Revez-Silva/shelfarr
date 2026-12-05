@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-# A remote image or link a native app may fetch without credentials: HTTPS,
-# with a host and no embedded user information. Anything else becomes nil.
 module Consumer
   module SafeLink
     module_function

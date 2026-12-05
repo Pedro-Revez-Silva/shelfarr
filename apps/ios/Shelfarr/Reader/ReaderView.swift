@@ -2,7 +2,6 @@ import ShelfarrCore
 import SwiftUI
 import UIKit
 
-/// Hosts Readium's navigator as a child, so its gestures and selection menus work.
 private struct NavigatorHost: UIViewControllerRepresentable {
     let navigator: UIViewController
 
@@ -24,8 +23,6 @@ struct ReaderView: View {
     @ObservedObject private var settingsStore: ReaderSettingsStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
-    /// The reader's own width class. A sheet on iPad is compact inside, so the page
-    /// layout sheet is told what the reader can show rather than reading its own.
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var sheet: ReaderSheet?
     @State private var goToPage = false
@@ -45,7 +42,6 @@ struct ReaderView: View {
             theme.page.ignoresSafeArea()
             content
             if let trace = model.restoreTrace {
-                // Simulator smoke only: see RestoreTrace.
                 Color.clear
                     .frame(width: 1, height: 1)
                     .accessibilityElement()
@@ -63,10 +59,6 @@ struct ReaderView: View {
             model.book?.apply($0)
             model.applyTheme($0.theme)
         }
-        // The reading surface's size, as the navigator (which ignores the safe area) is
-        // laid out: rotation or a resized window. On iPad, hiding the controls hides the
-        // status bar and changes only the safe area; that is not a layout, and treating it
-        // as one made the next page turned an anchor instead of a reading place.
         .background(GeometryReader { proxy in
             Color.clear.onChange(of: proxy.size) { _ in model.layoutChanged() }
         }.ignoresSafeArea())
@@ -177,7 +169,6 @@ struct ReaderView: View {
         }
     }
 
-    /// Another format of this book, opened at its beginning. Shown only with several.
     @ViewBuilder
     private var formatMenu: some View {
         if model.formats.count > 1 {
@@ -202,7 +193,6 @@ struct ReaderView: View {
         }
     }
 
-    /// Quiet by default: only a small folio. A tap in the middle shows the bars.
     private func pageChrome(_ title: String) -> some View {
         VStack(spacing: 0) {
             if model.chromeVisible {
@@ -344,11 +334,6 @@ struct ReaderView: View {
     }
 }
 
-// MARK: Read-along
-
-/// The narration controls, in the reading-controls overlay: back 15 / play / forward 30
-/// (Play is the only filled control), Follow the text and speed in quiet ink, then the
-/// coverage line. Wraps onto two rows when the text is large or the window narrow.
 private struct ReadAlongBar: View {
     @ObservedObject var controller: ReadAlongController
     let theme: ReaderTheme
@@ -447,8 +432,6 @@ private struct ReadAlongBar: View {
     }
 }
 
-/// The only addition to the page itself, and only once narration has started: a small
-/// Pause/Play pill, and "Back to the narration" after browsing away from it.
 private struct ReadAlongPill: View {
     @ObservedObject var controller: ReadAlongController
     let theme: ReaderTheme
@@ -484,7 +467,6 @@ private struct ReadAlongPill: View {
     }
 }
 
-/// A later place heard on the paired audiobook, offered and never applied by itself.
 private struct ReadAlongOffer: View {
     @ObservedObject var controller: ReadAlongController
     let theme: ReaderTheme
@@ -516,7 +498,6 @@ private struct ReadAlongOffer: View {
     }
 }
 
-/// Simulator smoke only (see `RestoreTrace`): the session in fixture terms.
 private struct ReadAlongTrace: View {
     @ObservedObject var controller: ReadAlongController
 

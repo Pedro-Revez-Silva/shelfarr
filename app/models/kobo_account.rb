@@ -1,9 +1,5 @@
 # frozen_string_literal: true
 
-# This connection belongs to one Shelfarr user. Catalogue records never enter
-# the shared Book library; the owner may share the catalogue with chosen
-# household users (KoboAccountShare). Credentials stay private to the owner.
-# Authentication uses a virtual device, never anyone's physical Kobo.
 class KoboAccount < ApplicationRecord
   STATUSES = %w[pending connected expired failed reauthorization_required].freeze
   SYNC_STATUSES = %w[idle queued syncing].freeze
@@ -19,7 +15,6 @@ class KoboAccount < ApplicationRecord
   }.freeze
 
   belongs_to :user
-  # Shares (and their recipients' deliveries) are removed before the catalogue.
   has_many :kobo_account_shares, dependent: :destroy
   has_many :kobo_account_books, dependent: :destroy
   encrypts(*PRIVATE_ATTRIBUTES)
@@ -43,7 +38,6 @@ class KoboAccount < ApplicationRecord
     connected? && user && !user.deleted?
   end
 
-  # The owner, or a recipient of an effective share, may see this catalogue.
   def visible_to?(viewer)
     return false unless viewer && !viewer.deleted? && user && !user.deleted?
 

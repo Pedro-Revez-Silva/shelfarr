@@ -16,7 +16,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/** Which OS host each Android version gets, against Robolectric's JobScheduler. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class TransferSchedulerTest {
@@ -35,7 +34,6 @@ class TransferSchedulerTest {
         assertTrue(job.isPersisted)
         assertEquals(5_000_000L, job.estimatedNetworkDownloadBytes)
         assertTrue(scheduler.hasScheduledWork())
-        // Asking again keeps the running transfer instead of replacing it.
         assertEquals(TransferHostKind.USER_INITIATED_JOB, scheduler.request(1))
         assertEquals(5_000_000L, jobs.getPendingJob(TransferScheduler.JOB_ID)!!.estimatedNetworkDownloadBytes)
         assertNull("No foreground service on 14+", shadowOf(context as Application).nextStartedService)

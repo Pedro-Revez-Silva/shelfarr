@@ -11,13 +11,7 @@ import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
 
-/**
- * An in-process stand-in for the consumer API's requesting endpoints, following
- * docs/consumer-api.md. Synthetic data only: nothing is searched, bought or acquired.
- * A request moves one stage each time it is read, until a fixture publication appears.
- */
 class RequestFixtureApi(
-    /** Behave like a server that predates requesting. */
     var oldServer: Boolean = false,
 ) {
     enum class Decision { APPROVE, DENY, APPROVE_AS_OTHER_USER }
@@ -26,11 +20,6 @@ class RequestFixtureApi(
     @Volatile var decision = Decision.APPROVE
     @Volatile var searchFails = false
     @Volatile var refusedFormat: String? = null
-    /**
-     * Where new requests end after searching: "available", "not_found" or "failed", or
-     * "attention": still searching, flagged for the server's admin without a reason, as a
-     * real server with no acquisition source reports it.
-     */
     @Volatile var outcome = "available"
 
     val tokens = java.util.concurrent.ConcurrentHashMap<String, Pair<String, List<String>>>()

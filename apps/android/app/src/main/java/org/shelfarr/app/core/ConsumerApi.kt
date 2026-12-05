@@ -25,12 +25,10 @@ enum class LibraryFilter(val query: String?) {
 }
 
 enum class LibrarySort(val query: String?) {
-    /** Recently acquired first, the server default. */
     RECENT(null),
     TITLE("title"),
 }
 
-/** Everything that selects one library listing. A cursor is only valid for the query that produced it. */
 data class LibraryQuery(
     val filter: LibraryFilter = LibraryFilter.ALL,
     val text: String = "",
@@ -38,29 +36,20 @@ data class LibraryQuery(
     val sort: LibrarySort = LibrarySort.RECENT,
 )
 
-/** A fully read response. Reading happens off the main thread, inside [ConsumerApi.execute]. */
 private class Reply(val code: Int, val body: String) {
     val isSuccessful: Boolean get() = code in 200..299
 }
 
-/** Typed client for `/api/consumer/v1`. Credentials are applied by the HTTP stack. */
 class ConsumerApi(
     private val client: OkHttpClient,
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
 
-    /**
-     * Starts a browser approval. With [scope], an app asks for more than reading and
-     * listening; when already signed in, the HTTP stack sends its bearer, so the server
-     * adds the permission to this connection and only its own account may approve it.
-     */
     suspend fun startDeviceAuthorization(server: ServerAddress, clientName: String, scope: String? = null): DeviceGrant =
         post(server.api("auth/device"), ApiJson.encodeToString(DeviceRequest(clientName, scope))).parse()
 
-    /** Public, bearer-free server facts. A server without the file answers 404. */
     suspend fun serverFacts(server: ServerAddress): ServerFacts = get(server.api("server.json")).parse()
 
-    /** Metadata search beyond the library. Needs `search:read`. */
     suspend fun discover(server: ServerAddress, query: String, limit: Int = 12): List<DiscoverItem> {
         val url = server.api("discover").newBuilder()
             .addQueryParameter("q", query)
@@ -69,7 +58,6 @@ class ConsumerApi(
         return get(url).parse<DiscoverPage>().items
     }
 
-    /** This account's requests, most recently changed first. */
     suspend fun requests(server: ServerAddress, limit: Int = 30): List<RequestItem> {
         val url = server.api("requests").newBuilder().addQueryParameter("limit", limit.toString()).build()
         return get(url).parse<RequestList>().items
@@ -78,10 +66,6 @@ class ConsumerApi(
     suspend fun request(server: ServerAddress, id: String): RequestItem =
         get(server.api("requests/${encodePath(id)}")).parse<RequestEnvelope>().request
 
-    /**
-     * Asks for one format of a title. A duplicate is never an error: the server answers
-     * with what already exists, which this reports as anything but [RequestOutcome.Created].
-     */
     suspend fun createRequest(server: ServerAddress, request: NewRequest): RequestOutcome {
         val reply = post(server.api("requests"), ApiJson.encodeToString(request))
         val error = if (reply.isSuccessful) null else runCatching { ApiJson.decodeFromString<ErrorBody>(reply.body) }.getOrNull()
@@ -98,13 +82,11 @@ class ConsumerApi(
         }
     }
 
-    /** Stops a request that hasn't finished. The server decides whether it still can be. */
     suspend fun cancelRequest(server: ServerAddress, id: String): RequestItem {
         val request = Request.Builder().url(server.api("requests/${encodePath(id)}")).delete().build()
         return execute(request).parse<RequestEnvelope>().request
     }
 
-    /** Polls once. Pending and terminal states arrive as [ApiException.Authorization]. */
     suspend fun exchangeDeviceCode(server: ServerAddress, deviceCode: String): TokenResponse {
         val reply = post(server.api("auth/token"), ApiJson.encodeToString(TokenRequest(deviceCode)))
         if (reply.code == 400) {
@@ -140,13 +122,11 @@ class ConsumerApi(
         return library(url).parse()
     }
 
-    /** Library-wide recent activity across every acquired publication. */
     suspend fun continueReading(server: ServerAddress, limit: Int = 10): List<Publication> {
         val url = server.api("continue").newBuilder().addQueryParameter("limit", limit.toString()).build()
         return library(url).parse<ContinueList>().items
     }
 
-    /** Sets the explicit status. The saved place is kept by the server. */
     suspend fun setReadingStatus(server: ServerAddress, publicationId: String, status: ReadingStatus): Publication {
         val request = Request.Builder()
             .url(server.api("library/${encodePath(publicationId)}/reading_status"))
@@ -156,11 +136,6 @@ class ConsumerApi(
         return execute(request).parse()
     }
 
-    /**
-     * One publication's details. Only here does this app also declare the read-along
-     * reader feature, so EPUB assets carry their `read_along` summary; listings, Continue
-     * and status changes stay exactly as before. Older servers ignore the header.
-     */
     suspend fun publication(server: ServerAddress, id: String): Publication =
         execute(
             Request.Builder().url(server.api("library/${encodePath(id)}")).get()
@@ -169,11 +144,6 @@ class ConsumerApi(
                 .build(),
         ).parse()
 
-    /**
-     * The read-along manifest for one EPUB asset generation, from its summary's
-     * `manifest_url`, which must be on this server. The body is read with a size limit and
-     * checked against [ebookAssetId] and [generation] before anything uses it.
-     */
     suspend fun readAlong(server: ServerAddress, manifestUrl: String, ebookAssetId: String, generation: String?): ReadAlongFetch {
         val url = server.resolve(manifestUrl)?.takeIf(server::contains) ?: throw ApiException.Protocol()
         return withContext(io) {
@@ -206,7 +176,6 @@ class ConsumerApi(
                             error?.message,
                         )
                     }
-                    // This asset generation no longer exists: the book must be refreshed.
                     410 -> ReadAlongFetch.Refused(ReadAlongRefused.Kind.CHANGED, "This book changed on your server. Open it again to use the current edition.")
                     401 -> throw ApiException.Unauthorized()
                     403 -> throw ApiException.Forbidden()
@@ -234,11 +203,6 @@ class ConsumerApi(
 
     private suspend fun get(url: HttpUrl): Reply = execute(Request.Builder().url(url).get().build())
 
-    /**
-     * Every answer that describes publications declares the formats this app reads, so
-     * listings, details, Continue and status changes describe the same files and cached
-     * details never lose a PDF or CBZ. Older servers ignore it and send EPUB only.
-     */
     private suspend fun library(url: HttpUrl): Reply =
         execute(Request.Builder().url(url).get().header(READER_FORMATS_HEADER, READER_FORMATS).build())
 
@@ -296,22 +260,17 @@ class ConsumerApi(
     }
 }
 
-/** What fetching a read-along manifest found. Only [Available] ever plays narration. */
 sealed interface ReadAlongFetch {
-    /** A validated manifest, with the exact bytes it was read from (kept with a download). */
     data class Available(val readAlong: ReadAlong, val body: ByteArray) : ReadAlongFetch {
         override fun equals(other: Any?): Boolean = other is Available && other.readAlong === readAlong
         override fun hashCode(): Int = readAlong.hashCode()
     }
 
-    /** The server says this edition has no usable alignment: unaligned, stale or invalid. */
     data class Unavailable(val status: String, val message: String?) : ReadAlongFetch
 
-    /** The manifest was refused here, or belongs to another edition. */
     data class Refused(val kind: ReadAlongRefused.Kind, val message: String) : ReadAlongFetch
 }
 
-/** Reads at most [limit] bytes, failing rather than buffering more. */
 internal fun readBounded(input: java.io.InputStream, limit: Long): ByteArray {
     val output = java.io.ByteArrayOutputStream()
     val buffer = ByteArray(64 * 1024)
@@ -333,7 +292,6 @@ private object HttpUrlPathEncoder {
         base.newBuilder().addPathSegment(segment).build().encodedPathSegments.last()
 }
 
-/** Suspends until the call responds, cancelling it if the coroutine is cancelled. */
 suspend fun Call.await(): Response = suspendCancellableCoroutine { continuation ->
     enqueue(ContinuationCallback(this, continuation))
     continuation.invokeOnCancellation { runCatching { cancel() } }

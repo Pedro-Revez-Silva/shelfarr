@@ -2,13 +2,11 @@ package org.shelfarr.app.core
 
 import java.io.IOException
 
-/** 2026-11-07T09:00:00Z: tests add virtual time to a realistic wall clock. */
 const val TEST_EPOCH = 1_794_042_000_000L
 
 class MemoryStore : ProgressStore {
     val records = HashMap<String, LocalProgress>()
 
-    /** While true, writes fail like a full or read-only disk. */
     var failWrites = false
 
     override suspend fun get(publicationId: String) = records[publicationId]
@@ -21,25 +19,18 @@ class MemoryStore : ProgressStore {
     override suspend fun unsynced() = records.values.sendable()
 }
 
-/**
- * An in-memory server following docs/consumer-api.md's progress rules, so client tests
- * exercise the real contract rather than a stub that accepts everything.
- */
 class ContractServer(
     private val now: () -> Long,
     private val assets: Set<String> = setOf("a", "b"),
 ) {
     var stored: Progress? = null
 
-    /** False behaves like a server from before activity times: the fields are ignored. */
     var knowsActivityTime = true
 
     val received = mutableListOf<ProgressUpdate>()
 
-    /** Thrown before the write is applied: the request never arrived. */
     val failBefore = ArrayDeque<ApiException>()
 
-    /** The write is applied, then the response is lost on the way back. */
     var loseResponses = 0
 
     fun remote(): ProgressRemote = ProgressRemote { _, update -> save(update) }

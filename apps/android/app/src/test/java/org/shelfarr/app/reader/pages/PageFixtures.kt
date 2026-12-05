@@ -6,7 +6,6 @@ import android.graphics.Color
 import android.graphics.Paint
 import java.io.ByteArrayOutputStream
 
-/** Original page art for render tests: a coloured band, a page number and lines of "text". */
 object PageFixtures {
     private val colors = intArrayOf(0xFFB23A1E.toInt(), 0xFF1E5AB2.toInt(), 0xFF2E8B57.toInt(), 0xFF8E44AD.toInt())
 

@@ -1,10 +1,4 @@
 #!/usr/bin/env python3
-"""Checks the reader-format additions to apps/scripts/mock_consumer_server.py over real
-HTTP: what old and new clients are served, the generated PDF and CBZ, reading orders,
-page-place validation, Continue, cursors and keep-alive.
-
-    python3 -B apps/ios/RuntimeSmoke/test_formats_fixture.py
-"""
 
 import http.client
 import io
@@ -192,7 +186,6 @@ class PagePlaces(unittest.TestCase):
     def setUp(self):
         self.fixture = FixtureServer()
         self.versions = {}
-        # Each write is observed a second after the last, as reading would be.
         self.clock = mock.time.time() - 120
 
     def tearDown(self):

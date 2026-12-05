@@ -1,9 +1,5 @@
 # frozen_string_literal: true
 
-# The element IDs and readable text of an EPUB's spine documents, so a cue's
-# text target can be proven to exist in this exact generation and coverage
-# can be stated honestly. Documents are parsed lazily, within per-document
-# and total byte bounds, and never rendered.
 class Consumer::ReadAlong::TextIndex
   MAX_TOTAL_BYTES = 96.megabytes
   MAX_FRAGMENT_BYTES = 256
@@ -39,19 +35,15 @@ class Consumer::ReadAlong::TextIndex
     end
   end
 
-  # Whether `fragment` names an element in the document at `path`.
   def element?(path, fragment)
     fragment.is_a?(String) && fragment.bytesize.between?(1, MAX_FRAGMENT_BYTES) &&
       !fragment.match?(/[\s\x00-\x1f]/) && document(path).ids.include?(fragment)
   end
 
-  # Match the spine and actual element order, not fragment spelling or the
-  # order an imported alignment happened to list its cues in.
   def reading_order(path, fragment)
     [ @spine_positions.fetch(path), document(path).ids.fetch(fragment) ]
   end
 
-  # Reading-order sections with readable text, and those of them with cues.
   def coverage(aligned_paths, cue_count:, audio_ms:)
     sections = @package.linear_spine_items.map(&:path).select { |path| document(path).text }
     aligned = sections.select { |path| aligned_paths.include?(path) }

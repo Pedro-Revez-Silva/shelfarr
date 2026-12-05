@@ -14,7 +14,6 @@ module ApplicationHelper
     oidc_auth_path(OidcLinkFlow::SIGN_IN_PARAM => 1)
   end
 
-  # The public Android install page for this server, if it offers a build.
   def android_app_page_path
     channels = AndroidUpdates::Configuration.current.channels
     return if channels.empty?

@@ -3,8 +3,6 @@ import Foundation
 import FoundationNetworking
 #endif
 
-/// Fetches a small JSON body, such as a reading order, into a file without ever
-/// holding more than `limit` bytes: the transfer is cancelled once it passes the bound.
 enum BoundedFetch {
     struct TooLarge: Error {}
 
@@ -34,7 +32,6 @@ enum BoundedFetch {
         func cancel() { lock.withLock { task }?.cancel() }
     }
 
-    /// The response, and the body when it was a success within the bound.
     static func fetch(_ transport: HTTPTransport, _ request: URLRequest, scratch: URL, limit: Int64) async throws -> (HTTPURLResponse, Data?) {
         try? FileManager.default.removeItem(at: scratch)
         defer { try? FileManager.default.removeItem(at: scratch) }

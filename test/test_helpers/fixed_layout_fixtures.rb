@@ -2,15 +2,10 @@
 
 require "zlib"
 
-# Generated PDFs, page images and ZIP archives for fixed-layout tests. ZIPs are
-# assembled byte by byte so tests can describe exactly the malformed or hostile
-# structures a reader must refuse.
 module FixedLayoutFixtures
   ZipEntry = Struct.new(:name, :data, :method, :flags, :made_by, :external, :extra, :local_name, :local_flags,
     :local_crc, :crc, :compressed_size, :size, :offset, keyword_init: true)
 
-  # A real multi-page PDF using the standard Helvetica font, so a renderer
-  # also needs its bundled standard-font data.
   def fixed_layout_pdf(pages: 3, width: 400, height: 560, label: "Page")
     objects = []
     objects << "<< /Type /Catalog /Pages 2 0 R >>"
@@ -37,8 +32,6 @@ module FixedLayoutFixtures
     body
   end
 
-  # An opaque PNG of one colour with `bars` dark vertical bars, so tests can
-  # tell pages apart by their pixels.
   def fixed_layout_png(width: 300, height: 420, color: [ 200, 120, 60 ], bars: 1)
     bar_width = [ width / (bars * 2 + 1), 1 ].max
     row = (0...width).map do |x|
@@ -51,7 +44,6 @@ module FixedLayoutFixtures
       chunk.call("IDAT", Zlib::Deflate.deflate(raw)) + chunk.call("IEND", "".b)
   end
 
-  # Ten distinct colours, cycled for page N (one-based).
   def fixed_layout_page_color(position)
     [ [ 220, 80, 70 ], [ 70, 160, 90 ], [ 60, 110, 200 ], [ 230, 190, 60 ], [ 150, 80, 180 ],
       [ 60, 180, 190 ], [ 240, 140, 40 ], [ 120, 120, 120 ], [ 200, 90, 150 ], [ 100, 170, 60 ] ][(position - 1) % 10]
@@ -59,11 +51,6 @@ module FixedLayoutFixtures
 
   IMAGE_EPUB_COVER_COLOR = [ 15, 95, 85 ].freeze
 
-  # A reflowable, image-only EPUB shaped like a calibre conversion of a manga
-  # volume: an EPUB 2 package with an NCX table of contents only, a title page
-  # whose cover is an SVG <image xlink:href>, and one index.html holding every
-  # page as <p><a id/><img/></p>. No fixed-layout metadata, no viewport. Page N
-  # is one colour (fixed_layout_page_color) with a dark bar down its middle.
   def image_only_epub(pages:, width: 330, height: 500)
     images = (1..pages).to_h { |position| [ "index-#{position}_1.png", fixed_layout_png(width: width, height: height, color: fixed_layout_page_color(position), bars: 1) ] }
     manifest = images.keys.each_with_index.map { |name, index| %(<item id="img#{index + 1}" href="#{name}" media-type="image/png"/>) }.join
@@ -89,8 +76,6 @@ module FixedLayoutFixtures
     (1..count).to_h { |position| [ format("pages/%03d.png", position), fixed_layout_png(width: width, height: height, color: fixed_layout_page_color(position), bars: position) ] }
   end
 
-  # entries: { name => bytes } or ZipEntry-like hashes. Options shape the
-  # directory: :comment, :zip64_locator, :prefix, :extra_eocd.
   def fixed_layout_zip(entries, comment: "", zip64_locator: false, prefix: "".b, trailing_eocd: nil, entry_count: nil, directory_size_delta: 0)
     list = entries.map do |name, data|
       data.is_a?(Hash) ? ZipEntry.new(name: name, method: 8, flags: 0x0800, made_by: 0x0314, external: 0o100644 << 16, extra: "".b, **data) :

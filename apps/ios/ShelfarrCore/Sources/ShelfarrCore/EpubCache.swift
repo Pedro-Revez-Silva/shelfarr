@@ -5,9 +5,7 @@ import FoundationNetworking
 
 public struct CachedEpub: Equatable, Sendable {
     public let file: URL
-    /// True when the copy could not be checked against the server just now.
     public let unverified: Bool
-    /// A comic's page order for this file, already checked against the archive.
     public let readingOrder: ReadingOrder?
 
     public init(file: URL, unverified: Bool, readingOrder: ReadingOrder? = nil) {
@@ -17,14 +15,6 @@ public struct CachedEpub: Equatable, Sendable {
     }
 }
 
-/// A working copy of book files (EPUB, PDF and CBZ) so the readers can open them from
-/// disk. It lives in the caches directory: the OS may evict it, so this is not an offline
-/// library.
-///
-/// Files are scoped by account and asset id, the server's ETag decides when a copy
-/// is stale, and the token only ever travels as a request header. An EPUB keeps the
-/// `book.epub` name it always had; a PDF is `book.pdf`, a CBZ `book.cbz` with its page
-/// order beside it as `book.order.json`. A comic copy is complete only with both.
 public actor EpubCache {
     private struct Info: Codable, Sendable {
         var etag: String?
@@ -70,14 +60,12 @@ public actor EpubCache {
         if files.fileExists(atPath: book.path), let info = readInfo(infoFile) {
             var check = authorize(url)
             if let etag = info.etag { check.setValue(etag, forHTTPHeaderField: "If-None-Match") }
-            // Conditional GET: a 200 streams the replacement straight into `partial`.
             try? files.removeItem(at: partial)
             let response: HTTPURLResponse
             do {
                 response = try await transport.download(check, to: partial, onResponse: responseInfo(partialInfoFile, asset), onProgress: progress(asset, onProgress))
             } catch let APIError.offline(certificate) where !certificate {
                 if asset.readerFormat == .cbz {
-                    // Offline, a comic opens only with the page order kept beside it.
                     guard let order = Self.storedOrder(orderFile, assetId: asset.id) else { throw APIError.offline(certificate: false) }
                     onProgress(1)
                     return CachedEpub(file: book, unverified: true, readingOrder: order)
@@ -85,7 +73,6 @@ public actor EpubCache {
                 onProgress(1)
                 return CachedEpub(file: book, unverified: true)
             }
-            // Servers may ignore If-None-Match, so a 200 with the same tag is unchanged too.
             let sameTag = info.etag != nil && response.value(forHTTPHeaderField: "ETag") == info.etag
             let sameSize = info.etag == nil && info.sizeBytes == asset.sizeBytes
             if response.statusCode == 304 || ((200 ..< 300).contains(response.statusCode) && (sameTag || sameSize)) {
@@ -95,7 +82,6 @@ public actor EpubCache {
                 return CachedEpub(file: book, unverified: false, readingOrder: order)
             }
             try require(response)
-            // Replaced bytes: the order belonged to the old copy.
             try? files.removeItem(at: orderFile)
             Self.writeInfo(partialInfoFile, Info(etag: response.value(forHTTPHeaderField: "ETag"), sizeBytes: asset.sizeBytes))
         } else {
@@ -114,8 +100,6 @@ public actor EpubCache {
         return CachedEpub(file: book, unverified: false, readingOrder: order)
     }
 
-    /// Whether a complete copy of `asset` is on this device, comic page order included.
-    /// For choosing a format offline; opening still goes through `obtain`.
     public func hasCopy(accountKey: String, asset: Asset) -> Bool {
         let folder = directory(accountKey, asset.id)
         guard files.fileExists(atPath: folder.appendingPathComponent(Self.bookName(asset)).path),
@@ -127,8 +111,6 @@ public actor EpubCache {
         return true
     }
 
-    /// The comic page order for a cached CBZ: the stored one, else fetched from the
-    /// server, checked against the archive and stored. Nil for other formats.
     private func readingOrder(
         for asset: Asset,
         book: URL,
@@ -148,7 +130,6 @@ public actor EpubCache {
         } catch is BoundedFetch.TooLarge {
             throw APIError.protocolError
         }
-        // 410: this file generation is no longer the server's.
         if response.statusCode == 410 { throw APIError.notFound }
         try require(response)
         let order: ReadingOrder
@@ -213,7 +194,6 @@ public actor EpubCache {
         }
     }
 
-    /// Save the validator before any body arrives, so interrupted transfers resume.
     private func responseInfo(_ file: URL, _ asset: Asset) -> @Sendable (HTTPURLResponse) -> Void {
         { response in
             if response.statusCode == 200 {
@@ -239,8 +219,6 @@ public actor EpubCache {
     }
 
     private func verify(_ file: URL, _ asset: Asset) throws {
-        // Foundation URLs can cache resource values. A resumed download grew
-        // since the offset lookup, so verify the open file rather than that cache.
         let handle = try FileHandle(forReadingFrom: file)
         defer { try? handle.close() }
         let size = try handle.seekToEnd()
@@ -249,7 +227,6 @@ public actor EpubCache {
         let formatOK: Bool
         switch asset.readerFormat {
         case .pdf: formatOK = PDFSniff.hasHeader(head)
-        // The archive itself is checked against its page order before it is kept.
         case .cbz: formatOK = true
         case .epub, nil: formatOK = head.prefix(2) == Data("PK".utf8)
         }
@@ -259,7 +236,6 @@ public actor EpubCache {
         }
     }
 
-    /// Removes everything held for one account.
     public func clear(accountKey: String) {
         try? files.removeItem(at: root.appendingPathComponent(accountKey, isDirectory: true))
     }

@@ -1,9 +1,5 @@
 # frozen_string_literal: true
 
-# Public page for installing the Shelfarr Android app from this server. It
-# serves the server's cached build and then hands this server's public
-# address to the freshly installed app through a shelfarr://connect link.
-# Signing in still happens in the browser afterwards, as usual.
 class AndroidAppsController < ApplicationController
   include WarmEntry
 

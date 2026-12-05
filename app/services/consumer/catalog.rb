@@ -26,8 +26,6 @@ class Consumer::Catalog
     raise Invalid, "Unknown library sort" unless %w[recent title].include?(sort)
 
     limit = limit.is_a?(String) && limit.match?(/\A\d{1,3}\z/) ? limit.to_i.clamp(1, 50) : 30
-    # Cursors bind to the normalized format selection. The default keeps the
-    # identity it had before formats were negotiable, so stored cursors work.
     parts = [ @user.id, query, type, status, sort ]
     parts << @reader_formats.formats.join(",") unless @reader_formats.default?
     parts << "source:#{source}" if source.present?
@@ -41,7 +39,6 @@ class Consumer::Catalog
     if sort == "title"
       relation = relation.select("#{TITLE_SORT} AS consumer_title_sort")
       if before
-        # The leading range lets SQLite seek the expression index; the ID keeps equal titles stable.
         relation = relation.where("#{TITLE_SORT} >= ?", before[0])
           .where("#{TITLE_SORT} > ? OR (#{TITLE_SORT} = ? AND books.id > ?)", before[0], before[0], before[1])
       end

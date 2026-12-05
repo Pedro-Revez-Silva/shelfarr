@@ -1,32 +1,4 @@
 #!/usr/bin/env python3
-"""Maintains the publisher catalog that Shelfarr servers read Android builds from.
-
-  {"schema_version": 1, "releases": [<entry>, ...]}
-
-An entry is what `android-update-manifest.py --catalog-entry` writes: the feed's
-release fields plus the consumer API generations the build speaks. Servers pick, per
-channel, the highest version code that shares a generation with them, so a server
-that only speaks generation 1 keeps finding the newest generation-1 build after
-newer builds move on.
-
-Local commands (no network):
-
-  check CATALOG                    validate a catalog
-  next --previous CATALOG ...      would this channel/version code/name be accepted?
-  add --entry E --previous CATALOG --output OUT
-                                   add one release (prints "added" or "unchanged")
-  verify-file --entry E --file APK the file is exactly the entry's bytes
-
-GitHub commands (through an authenticated `gh`; never print the token):
-
-  github-fetch                     download the current catalog; exit 3 when absent
-  github-publish-apk               create the APK's release at a commit and upload it
-                                   once; an existing asset must match, never replaced
-  github-promote                   replace the catalog asset, keeping the previous one
-
-Every rule is fail-closed: a malformed earlier catalog, a version that goes back, or a
-release that changes content under the same version code stops the publication.
-"""
 
 import argparse
 import importlib.util
@@ -40,17 +12,13 @@ import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
-# The shared URL, version and API rules live in the feed generator. Loading it must
-# not leave compiled files in the checkout.
 sys.dont_write_bytecode = True
 _spec = importlib.util.spec_from_file_location("android_update_manifest", Path(__file__).with_name("android-update-manifest.py"))
 manifest = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(manifest)
 
 SCHEMA_VERSION = 1
-# The server refuses a catalog above 1 MiB (AndroidUpdates::Catalog::MAX_BYTES).
 MAX_CATALOG_BYTES = 1024 * 1024
-# Kept well under the server's own limit on listed releases.
 MAX_RELEASES = 100
 DEFAULT_KEEP = 2
 CATALOG_TAG = "android-catalog-v1"
@@ -81,14 +49,12 @@ class GitHubError(RuntimeError):
 
 
 class NotFound(GitHubError):
-    """GitHub answered 404: the release, tag or asset does not exist."""
+    pass
 
 
 def fail(message: str) -> None:
     sys.exit(f"error: {message}")
 
-
-# --- Reading -------------------------------------------------------------------------
 
 def _no_duplicate_keys(pairs):
     result = {}
@@ -143,7 +109,6 @@ def _whole(entry: dict, key: str, low: int, high: int) -> int:
 
 
 def validate_entry(entry, catalog_url: str) -> dict:
-    """One release, checked as strictly as the server and the app check it, or stricter."""
     if not isinstance(entry, dict):
         raise CatalogError("a release must be an object")
     keys = set(entry)
@@ -182,7 +147,6 @@ def validate_entry(entry, catalog_url: str) -> dict:
 
 
 def check_unique(releases: list) -> None:
-    """No two releases may share a version, a label, a URL or the same bytes."""
     seen = {}
     for release in releases:
         identities = {
@@ -226,8 +190,6 @@ def previous_releases(args) -> list:
     return load_catalog(args.previous, args.catalog_url)
 
 
-# --- Building ------------------------------------------------------------------------
-
 def serialize(releases: list) -> str:
     text = json.dumps({"schema_version": SCHEMA_VERSION, "releases": releases}, indent=2, ensure_ascii=False) + "\n"
     if len(text.encode("utf-8")) > MAX_CATALOG_BYTES:
@@ -240,11 +202,7 @@ def order(releases: list) -> list:
 
 
 def retain(releases: list, keep: int) -> list:
-    """The newest `keep` releases of each channel, package and API generation set.
 
-    A build line that a newer generation replaced stays listed, so servers that
-    only speak the older generation still find its newest builds.
-    """
     lines = {}
     for release in sorted(releases, key=lambda r: -r["version_code"]):
         line = (release["channel"], release["package_name"], tuple(release["consumer_api_versions"]))
@@ -255,7 +213,6 @@ def retain(releases: list, keep: int) -> list:
 
 
 def admit(releases: list, channel: str, package: str, code: int, name: str):
-    """'present' when exactly this version is listed, 'new' when it may be added."""
     same_package = [r for r in releases if r["package_name"] == package]
     listed = next((r for r in same_package if r["version_code"] == code), None)
     if listed:
@@ -303,12 +260,7 @@ def verify_file(entry: dict, path: Path) -> None:
         raise CatalogError(f"{path.name} does not match the entry's SHA-256")
 
 
-# --- GitHub --------------------------------------------------------------------------
-
 def gh(arguments: list, *, stdin: bytes = None, retries: int = 0) -> bytes:
-    """Runs gh with an argument list, never through a shell. A 404 raises NotFound;
-    any other failure (network, authentication, rate limit) raises GitHubError, so
-    a missing catalog is never confused with one that could not be read."""
     attempt = 0
     while True:
         result = subprocess.run(["gh", *arguments], input=stdin, capture_output=True)
@@ -379,7 +331,6 @@ def download_asset(repo: str, asset: dict, destination: Path, limit: int) -> Non
 
 
 def upload_asset(repo: str, tag: str, source: Path, name: str) -> None:
-    """Uploads source as name; gh refuses if the name exists (no --clobber)."""
     with tempfile.TemporaryDirectory() as directory:
         staged = Path(directory, name)
         shutil.copyfile(source, staged)
@@ -415,7 +366,6 @@ def require_repo(repo: str) -> None:
 
 
 def require_catalog_location(args) -> None:
-    """The GitHub commands act on the release the catalog URL names, nothing else."""
     require_repo(args.repo)
     location = manifest.github_release_asset(urlsplit(args.catalog_url))
     if not location or (f"{location['owner']}/{location['repo']}", location["tag"], location["name"]) != (args.repo, args.tag, args.name):
@@ -468,15 +418,12 @@ def github_publish_apk(args) -> int:
 
     assets = assets_by_name(release)
     if any(asset_name != name and asset_name.lower().endswith(".apk") for asset_name in assets):
-        # Catalog retention forgets old labels; their immutable releases do not.
-        # A label still identifies exactly one APK, even at the same source SHA.
         raise GitHubError(f"release {tag} already contains another APK; choose a new calendar version")
 
     with tempfile.TemporaryDirectory() as directory:
         check = Path(directory, "published.apk")
         asset = assets.get(name)
         if asset and asset.get("state") != "uploaded":
-            # A failed upload is never listed in a catalog; start it over.
             gh(["api", "--method", "DELETE", f"repos/{args.repo}/releases/assets/{int(asset['id'])}"])
             asset = None
         if asset:
@@ -498,9 +445,6 @@ def github_publish_apk(args) -> int:
 
 
 def github_promote(args) -> int:
-    """Publishes the catalog: upload as .next, verify, keep the old one as .previous,
-    then rename .next into place. At every step either the old or the new catalog
-    survives under a known name."""
     require_catalog_location(args)
     if not COMMIT.fullmatch(args.target_sha):
         fail("--target-sha must be a full commit SHA")
@@ -554,8 +498,6 @@ def github_promote(args) -> int:
     print("promoted")
     return 0
 
-
-# --- Command line --------------------------------------------------------------------
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)

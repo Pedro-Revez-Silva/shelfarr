@@ -1,16 +1,6 @@
 # frozen_string_literal: true
 
-# Read-along cues from an EPUB 3 Media Overlay already inside the book
-# (https://www.w3.org/TR/epub-33/#sec-media-overlays): each spine document's
-# manifest item names a SMIL document through `media-overlay`, and each SMIL
-# <par> pairs a <text src="chapter.xhtml#id"> with an
-# <audio src="audio.mp3" clipBegin=… clipEnd=…>.
 #
-# Only overlays whose every reference resolves inside this exact EPUB are
-# accepted: text targets must be elements of spine documents, audio must be a
-# present manifest item of an audio type, and clip intervals must be valid
-# and non-overlapping. Any failure refuses the whole overlay, so a damaged one
-# never highlights the wrong words.
 class Consumer::ReadAlong::MediaOverlay
   MAX_SMIL_BYTES = 8.megabytes
   MAX_TOTAL_SMIL_BYTES = 64.megabytes
@@ -47,7 +37,6 @@ class Consumer::ReadAlong::MediaOverlay
         text = par.at_xpath("s:text", "s" => SMIL_NS)
         clip = par.at_xpath("s:audio", "s" => SMIL_NS)
         raise Consumer::ReadAlong::CueList::Invalid, "A media overlay cue has no text" unless text
-        # A text-only <par> has no narration to follow.
         next unless clip
 
         path, fragment = @package.resolve(text["src"].to_s, from: overlay.path, fragment: true)
@@ -76,7 +65,6 @@ class Consumer::ReadAlong::MediaOverlay
     Consumer::ReadAlong::Alignment.new(texts: cues.texts, audio: audio, cues: cues.cues,
       coverage: index.coverage(cues.aligned_paths, cue_count: cues.cues.size, audio_ms: cues.audio_ms))
   rescue Consumer::ReadAlong::Clock::Invalid, Consumer::EpubPackage::Invalid => error
-    # The package opened; what failed is the overlay or a document it names.
     raise Consumer::ReadAlong::CueList::Invalid, error.message
   end
 end

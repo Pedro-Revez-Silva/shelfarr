@@ -1,20 +1,7 @@
 #!/usr/bin/env bash
-# Installs an older debug build, seeds fixture data, updates the package in place with
-# a newer build signed by the same key, then checks in the new version's process that
-# the Keystore session, preferences, the downloaded book and its queued place survived.
 #
-# Needs a running EMULATOR (it uninstalls org.shelfarr.app.debug first, which would
-# erase a real phone's data), git history, the Android SDK and JDK 17+. The baseline
-# is the published v3 source, before discovery and centralized storage names. Both
-# builds use this machine's debug key, so they update each other as published builds do.
 #
-# The seed runs inside the OLD app, so it is compiled against the old app: the baseline's
-# test APK is built from the baseline sources plus tools/upgrade-seed/UpgradeSeedTest.kt.
-# (A seed compiled against the current sources calls constructors and default-argument
-# methods the old app doesn't have as soon as a model gains a field.) Only the verify
-# stage uses the current test APK. The app itself is never uninstalled between versions.
 #
-#   apps/android/tools/upgrade-preservation.sh [new_version_code]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -58,8 +45,6 @@ cp app/build/outputs/apk/debug/app-debug.apk "$out/new.apk"
 cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$out/test.apk"
 
 instrument() {
-  # One stage per run. am instrument exits 0 even when a test fails or is skipped,
-  # so require a pass with no assumption failure.
   local stage="$1" test="$2"
   shift 2
   local log="$out/$stage.txt"
@@ -70,7 +55,6 @@ instrument() {
 }
 
 install_update() {
-  # adb streams the APK into a PackageInstaller session. -r replaces in place and keeps data.
   local apk="$1" log="$out/install-$(basename "$1" .apk).txt"
   adb install -r "$apk" | tee "$log"
   grep -q "^Success" "$log" || { echo "In-place install of $apk failed: $log" >&2; exit 1; }
@@ -88,18 +72,14 @@ adb install "$out/old-test.apk"
 adb shell dumpsys package "$package" | grep -E "versionCode|firstInstallTime|lastUpdateTime" | tee "$out/package-before.txt"
 installed_at="$(first_install)"
 
-# The old app's own process, with a seed compiled against the old app.
 instrument seed UpgradeSeedTest
 
-# An in-place update through PackageInstaller; the same signing key, so Android keeps
-# the app's data. Never an uninstall: firstInstallTime must not change.
 install_update "$out/new.apk"
 adb shell dumpsys package "$package" | grep -E "versionCode|firstInstallTime|lastUpdateTime" | tee "$out/package-after.txt"
 if [[ -z "$installed_at" || "$(first_install)" != "$installed_at" ]]; then
   echo "The update reinstalled $package instead of replacing it in place." >&2
   exit 1
 fi
-# Only the test package changes here; the app under test keeps its data.
 install_update "$out/test.apk"
 
 instrument verify UpgradePreservationTest -e shelfarrExpectVersionCode "$new_code" -e shelfarrUpgradeCleanup true

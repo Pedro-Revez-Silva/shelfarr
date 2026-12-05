@@ -106,7 +106,6 @@ final class EpubCacheTests: XCTestCase {
     }
 
     func testResumesAnInterruptedDownloadWithARange() async throws {
-        // A first response that wrote part of the file, then failed.
         let half = bytes.utf8.count / 2
         final class Dropping: HTTPTransport, @unchecked Sendable {
             let inner: FakeTransport

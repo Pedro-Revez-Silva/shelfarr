@@ -2,19 +2,14 @@ import Foundation
 @testable import ShelfarrCore
 import XCTest
 
-/// What the page views report, in the orders they can report it: images decode one at a
-/// time on a serial queue, layouts rebuild a spread without a turn, and the opening page
-/// can arrive after the restore timeout. Only the reader turning to a drawn page is reading.
 final class PageRestorationLifecycleTests: XCTestCase {
     func testAnOddPageStaysTheAnchorWhileALayoutRedrawsItsSpread() {
         var restoration = PageRestoration(opening: 5)
         XCTAssertEqual(restoration.observe(5), .settled)
-        // Rotating into two pages rebuilds spread 4-5; page 4 decodes first.
         XCTAssertEqual(restoration.observe(visible: 4 ... 5, displayed: nil), .none, "nothing drawn yet")
         XCTAssertEqual(restoration.observe(visible: 4 ... 5, displayed: 4 ... 4), .none, "page 5 is still on screen, loading")
         XCTAssertEqual(restoration.observe(visible: 4 ... 5, displayed: 4 ... 5), .none)
         XCTAssertEqual(restoration.anchor, 5)
-        // And with page 5 drawn first.
         XCTAssertEqual(restoration.observe(visible: 4 ... 5, displayed: 5 ... 5), .none)
         XCTAssertEqual(restoration.observe(5), .none, "back to one page")
         XCTAssertEqual(restoration.observe(visible: 6 ... 7, displayed: 6 ... 7), .record(6), "a real turn still records")
@@ -114,8 +109,6 @@ final class PageRestorationLifecycleTests: XCTestCase {
     }
 }
 
-/// The same reports through the reader's cursor into the real `ProgressSync` and
-/// `FileProgressStore`: what ends up durable, and with which activity time.
 final class PageCursorPersistenceTests: XCTestCase {
     private let savedAt: Int64 = 1_794_000_000_000
     private let order = ReadingOrder(assetId: "cbz", items: (1 ... 10).map { n in
@@ -132,8 +125,6 @@ final class PageCursorPersistenceTests: XCTestCase {
         try? FileManager.default.removeItem(at: folder)
     }
 
-    /// A reading session's sync: nothing is sent during the test, so the durable outbox is
-    /// exactly what the reader wrote.
     private func session(_ name: String, saved: SavedPosition?) async -> (ProgressSync, URL) {
         let file = folder.appendingPathComponent("\(name).json")
         var timing = SyncTiming()
@@ -144,7 +135,6 @@ final class PageCursorPersistenceTests: XCTestCase {
         return (sync, file)
     }
 
-    /// The reader's handling of a report: write exactly the save it returns (ReaderModel).
     private func shows(_ cursor: inout PageCursor, _ sync: ProgressSync, _ visible: ClosedRange<Int>, _ displayed: ClosedRange<Int>?, at time: Int64) async -> PageRestoration.Action {
         let outcome = cursor.shows(visible: visible, displayed: displayed, observedAt: time)
         if let save = outcome.save { await sync.update(save.position, observedAt: save.observedAt) }
@@ -173,7 +163,6 @@ final class PageCursorPersistenceTests: XCTestCase {
         var cursor = PageCursor(assetId: "cbz", pages: .comic(order), opening: 5)
         let settle = await shows(&cursor, sync, 5 ... 5, 5 ... 5, at: savedAt + 1000)
         XCTAssertEqual(settle, .settled)
-        // The layout rebuilds spread 4-5 and page 4 decodes before page 5.
         for drawn: ClosedRange<Int>? in [nil, 4 ... 4, 4 ... 5] {
             let action = await shows(&cursor, sync, 4 ... 5, drawn, at: savedAt + 5001)
             XCTAssertEqual(action, .none)
@@ -214,7 +203,6 @@ final class PageCursorPersistenceTests: XCTestCase {
             var cursor = PageCursor(assetId: "cbz", pages: .comic(order), opening: 3)
             _ = await shows(&cursor, sync, 2 ... 3, 2 ... 3, at: savedAt + 1000)
             cursor.readerNavigates()
-            // The failed half reports first, then the other half draws.
             XCTAssertEqual(cursor.couldNotShow(failed), .none)
             let pending = await shows(&cursor, sync, 4 ... 5, nil, at: savedAt + 2000)
             XCTAssertEqual(pending, .none)
@@ -228,7 +216,6 @@ final class PageCursorPersistenceTests: XCTestCase {
     }
 
     func testALateOpeningPageAfterTheTimeoutKeepsTheOtherFormatsPlace() async throws {
-        // The place is in the PDF; the comic opens at its beginning.
         let pdfPlace = SavedPosition(assetId: "pdf", locator: PageLocator.pdf(page: 99, pageCount: 100))
         let (sync, file) = await session("format-switch", saved: pdfPlace)
         var cursor = PageCursor(assetId: "cbz", pages: .comic(order), opening: 1)
@@ -255,7 +242,6 @@ final class PageCursorPersistenceTests: XCTestCase {
     }
 
     func testALateFallbackPageKeepsTheInvalidPlace() async throws {
-        // Page 40 of a ten-page comic: the reader chose where to start looking.
         let invalid = SavedPosition(assetId: "cbz", locator: .object([
             "href": .string("replaced/p40.png"), "type": .string("image/png"),
             "locations": .object(["position": .number(40)]),
@@ -286,7 +272,6 @@ final class PageCursorPersistenceTests: XCTestCase {
         let saved = SavedPosition(assetId: "pdf", locator: PageLocator.pdf(page: 4, pageCount: 6))
         let (sync, file) = await session("reopen", saved: saved)
         var cursor = PageCursor(assetId: "pdf", pages: .pdf(count: 6), opening: 4)
-        // The view starts on page 1; corrected, then the timeout hands input back.
         let first = await shows(&cursor, sync, 1 ... 1, 1 ... 1, at: savedAt + 100)
         XCTAssertEqual(first, .correct(4))
         XCTAssertEqual(cursor.timedOut(), .gaveUp)

@@ -1,11 +1,6 @@
 # frozen_string_literal: true
 
 module Kobo
-  # Library sync for a reader in Store coexistence mode: Shelfarr's selections
-  # first, then the reader's own Store library, using the reader's own Kobo
-  # sign-in. A Store failure never advances the Store cursor and never removes
-  # or replaces a Shelfarr entitlement, so local books and their reading places
-  # survive any Store outage or unexpected response.
   class StoreSync
     Result = Data.define(:items, :token, :more, :headers)
 
@@ -15,10 +10,6 @@ module Kobo
       @proxy = proxy
     end
 
-    # Returns a Result, or the Store's own 401/403 response so the reader can
-    # refresh its Kobo sign-in exactly as it would when talking to Kobo. Other
-    # refusals keep Shelfarr books flowing, as the reader's direct Kobo
-    # requests (Store, sign-in refresh) still surface the problem there.
     def call(raw_cursor, headers:, query: "")
       authorization = headers.find { |name, _| name.to_s.casecmp?("Authorization") }&.last
       cursor = SyncCursor.new(@device, authorization: authorization)
@@ -39,21 +30,17 @@ module Kobo
           extra = response.headers.select { |name, _| name.start_with?("x-kobo-") }.except("x-kobo-synctoken", "x-kobo-sync")
           record("ok")
         rescue StoreProxy::Unavailable, StoreProxy::InvalidRequest
-          # Kobo answers a malformed or unusable sign-in with 400, not 401.
           record(response && response.status.between?(400, 499) ? "rejected" : "unavailable")
         end
       end
       Result.new(items: local.items + store_items, token: cursor.write(local: local.token, store: store_token),
         more: local.more || store_more, headers: extra)
     rescue StoreProxy::Unavailable
-      # A continuation which could not be retained must not be acknowledged.
       StoreProxy::Response.new(status: 503, headers: { "content-type" => "application/json" }, body: "")
     end
 
     private
 
-    # A page is acknowledged only when it is complete and replayable. Anything
-    # else keeps the previous Store cursor so the next sync asks again.
     def page(response)
       raise StoreProxy::Unavailable unless response.status == 200
 

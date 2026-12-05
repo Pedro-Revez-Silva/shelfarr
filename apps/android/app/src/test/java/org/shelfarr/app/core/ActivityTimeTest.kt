@@ -39,7 +39,6 @@ class ActivityTimeTest {
         assertEquals(TEST_EPOCH, ActivityTime.next(TEST_EPOCH, TEST_EPOCH - 1))
         assertEquals(TEST_EPOCH + 1, ActivityTime.next(TEST_EPOCH, TEST_EPOCH))
         assertEquals(TEST_EPOCH + 2_001, ActivityTime.next(TEST_EPOCH, TEST_EPOCH + 2_000))
-        // A wildly wrong earlier time is not carried forward.
         assertEquals(TEST_EPOCH, ActivityTime.next(TEST_EPOCH, TEST_EPOCH + 3_600_000))
     }
 

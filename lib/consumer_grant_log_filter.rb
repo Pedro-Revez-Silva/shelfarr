@@ -2,10 +2,6 @@
 
 require "uri"
 
-# filter_parameters compares the raw query key in Rails' "Started GET" line,
-# so `gr%61nt=`, `grant[]=` or `x[grant]=` would log the value even though
-# Rack decodes them to a grant parameter. Redact any key that decodes to a
-# `grant` name, on every route, including unknown ones.
 module ConsumerGrantLogFilter
   private
 

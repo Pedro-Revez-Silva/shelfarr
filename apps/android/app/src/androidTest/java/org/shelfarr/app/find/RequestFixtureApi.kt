@@ -26,16 +26,7 @@ import mockwebserver3.RecordedRequest
 import okhttp3.Headers
 import okio.Buffer
 
-/**
- * (A copy of the JVM test fixture, for instrumentation, that also serves the acquired file.)
- * An in-process stand-in for the consumer API's requesting endpoints, following
- * docs/consumer-api.md. Synthetic data only: nothing is searched, bought or acquired.
- * A request moves one stage each time it is read, until a fixture publication appears.
- * That publication carries one generated file from [FixtureMedia]: a WAV for an
- * audiobook request, an EPUB for an ebook request. Only acquisition is pretended.
- */
 class RequestFixtureApi(
-    /** Behave like a server that predates requesting. */
     var oldServer: Boolean = false,
 ) {
     enum class Decision { APPROVE, DENY, APPROVE_AS_OTHER_USER }
@@ -43,21 +34,17 @@ class RequestFixtureApi(
     val server = MockWebServer()
     @Volatile var decision = Decision.APPROVE
     @Volatile var searchFails = false
-    /** Where new requests end after searching: "available", "not_found" or "failed". */
     @Volatile var outcome = "available"
 
     val tokens = java.util.concurrent.ConcurrentHashMap<String, Pair<String, List<String>>>()
     val revoked = java.util.concurrent.CopyOnWriteArrayList<String>()
     val deviceRequests = java.util.concurrent.CopyOnWriteArrayList<RecordedRequest>()
     val createRequests = AtomicInteger()
-    /** Every saved place the app sent, by publication, in order. */
     val progressWrites = java.util.concurrent.CopyOnWriteArrayList<Pair<String, ProgressUpdate>>()
-    /** Every time the app read a publication's file: whole or ranged, and how many bytes. */
     val assetReads = java.util.concurrent.CopyOnWriteArrayList<AssetRead>()
     private val progress = java.util.concurrent.ConcurrentHashMap<String, Progress>()
     private val readingStatus = java.util.concurrent.ConcurrentHashMap<String, ReadingStatus>()
 
-    /** The publication an available request became, once one has. */
     val acquired: String?
         get() = synchronized(this) { requests.values.firstNotNullOfOrNull { it["publication"] as String? } }
 
@@ -152,11 +139,6 @@ class RequestFixtureApi(
         }
     }
 
-    /**
-     * An acquired request's publication, its one generated file and its saved place, as
-     * docs/consumer-api.md describes them: details, reading status, compare-and-set
-     * progress, and the asset bytes with a strong ETag, If-None-Match and one byte range.
-     */
     private fun library(request: RecordedRequest, segments: List<String>, scopes: List<String>): MockResponse {
         val id = segments.first()
         val r = requests.values.firstOrNull { it["publication"] == id } ?: return json(404, """{"error":"not_found"}""")
@@ -225,7 +207,6 @@ class RequestFixtureApi(
         return if (request.method == "HEAD") builder.build() else builder.body(Buffer().write(bytes, start, end - start + 1)).build()
     }
 
-    /** One `bytes=` range: start-end, open-ended or suffix. Null when invalid or unsatisfiable. */
     private fun parseRange(value: String, size: Int): Pair<Int, Int>? {
         val spec = value.removePrefix("bytes=").takeIf { it != value && ',' !in it } ?: return null
         val first = spec.substringBefore('-')

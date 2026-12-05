@@ -22,8 +22,6 @@ private func dynamic(_ light: UInt32, _ dark: UInt32) -> Color {
     Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: dark) : UIColor(hex: light) })
 }
 
-/// Mirror of `apps/design/tokens.json`. `apps/scripts/check-design-tokens.py` fails
-/// the build when these values drift from that file.
 enum Palette {
     static let background = dynamic(0xFBF7F0, 0x16130F)
     static let surface = dynamic(0xFFFDF9, 0x211C17)
@@ -36,7 +34,6 @@ enum Palette {
     static let accentSoft = dynamic(0xF6E3D8, 0x3D261C)
     static let danger = dynamic(0x9B1C1C, 0xF2A3A3)
 
-    /// Backgrounds for generated covers, chosen by `coverSwatchIndex`.
     static let coverSwatches: [Color] = [
         Color(hex: 0x6E2A20), Color(hex: 0x3F4A30), Color(hex: 0x26384A),
         Color(hex: 0x7A5518), Color(hex: 0x4E2F44), Color(hex: 0x3F4649),
@@ -44,7 +41,6 @@ enum Palette {
     static let coverInk = Color(hex: 0xF7EFE2)
 }
 
-/// FNV-1a over UTF-8, so a book gets the same generated cover on every client.
 func coverSwatchIndex(_ id: String) -> Int {
     var hash: UInt32 = 0x811C_9DC5
     for byte in id.utf8 {
@@ -54,8 +50,6 @@ func coverSwatchIndex(_ id: String) -> Int {
     return Int(hash % UInt32(Palette.coverSwatches.count))
 }
 
-/// Serif for titles and long text, the system face for everything functional. All
-/// sizes follow Dynamic Type.
 enum Typeface {
     static func display(_ size: CGFloat, relativeTo style: Font.TextStyle = .title) -> Font {
         .custom("NewsreaderDisplay-Medium", size: size, relativeTo: style)

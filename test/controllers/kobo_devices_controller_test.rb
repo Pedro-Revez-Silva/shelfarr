@@ -81,7 +81,6 @@ class KoboDevicesControllerTest < ActionDispatch::IntegrationTest
     assert_select "[data-testid=kobo-edition]", text: /Kobo edition \(KEPUB\) prepared from the library EPUB · library file unchanged/
     assert_select "form[action=?][data-turbo-confirm]", send_book_kobo_device_path(@device), count: 0
 
-    # A delivery recorded before Kobo editions, already downloaded by the reader.
     delivery = @device.kobo_deliveries.sole
     delivery.update_columns(publication: delivery.publication.except("kepub").merge("format" => "EPUB", "filename" => "Book.epub"),
       kobo_kepub_copy_id: nil, last_download_at: 1.hour.ago)

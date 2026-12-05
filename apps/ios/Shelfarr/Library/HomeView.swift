@@ -6,13 +6,11 @@ final class HomeModel: ObservableObject {
     enum State {
         case loading
         case failed(Error)
-        /// `offline` is set when the server couldn't be reached and only downloads are shown.
         case loaded(inProgress: [ShelfarrCore.Publication], books: [ShelfarrCore.Publication], audiobooks: [ShelfarrCore.Publication], offline: Error?)
     }
 
     @Published private(set) var state = State.loading
 
-    /// Reloads quietly, keeping what's on screen if the refresh fails.
     func refresh(_ app: AppModel) async {
         guard let session = app.session else { return }
         let server = session.server, api = app.api(for: session)
@@ -23,7 +21,6 @@ final class HomeModel: ObservableObject {
             async let page = api.library(server: server)
             let items = try await page.items
             await cache.record(items, seenAt: started, recentOffset: 0)
-            // Library-wide recent activity; older servers without /continue fall back to the first page.
             let fetched = try await recent
             if let fetched { await cache.record(fetched, seenAt: started) }
             let continuing = fetched ?? items

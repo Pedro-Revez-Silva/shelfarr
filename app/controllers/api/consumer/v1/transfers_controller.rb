@@ -1,14 +1,9 @@
 # frozen_string_literal: true
 
-# Asset bytes for a transfer grant instead of the account bearer. Only this
-# route reads grants, and it reads nothing else: no Authorization header, no
-# cookies. Responses are never redirects.
 class API::Consumer::V1::TransfersController < API::Consumer::V1::BaseController
   include ActionController::DataStreaming
   include ConsumerMediaResponse
 
-  # One literal `grant` parameter and nothing else, so no encoded, repeated or
-  # nested spelling can stand in for it.
   QUERY = /\Agrant=([^&;=]+)\z/
 
   skip_before_action :authenticate_consumer

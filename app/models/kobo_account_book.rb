@@ -1,17 +1,12 @@
 # frozen_string_literal: true
 
-# One title in a connected account's private catalogue. Only its owner, and
-# users the owner explicitly shares the account with, can see it. It is never
-# copied into the shared Book library.
 class KoboAccountBook < ApplicationRecord
   RIGHTS = %w[drm_free protected unsupported none_offered].freeze
 
   belongs_to :kobo_account
-  # Deliveries are removed before the cached files they reference.
   has_many :kobo_deliveries, dependent: :destroy
   has_many :kobo_account_book_files, dependent: :destroy
 
-  # Titles whose recorded metadata qualifies for delivery (see #deliverable?).
   scope :sendable, -> {
     where(archived: false, ownership_type: "purchased", rights: "drm_free").where.not(media_type: "audiobook").where.not(rights_checked_at: nil)
   }
@@ -23,9 +18,6 @@ class KoboAccountBook < ApplicationRecord
   validates :rights, inclusion: { in: RIGHTS }, allow_nil: true
   validates :download_format, inclusion: { in: Kobo::DownloadRights::FORMATS }, allow_nil: true
 
-  # Why this title can, or cannot, be sent to another reader. Only a purchased
-  # ebook whose Kobo metadata offers a full EPUB marked SignedNoDrm is
-  # eligible: that is the only path verified to deliver a DRM-free file.
   def delivery_eligibility
     return :archived if archived?
     return :audiobook if media_type == "audiobook"

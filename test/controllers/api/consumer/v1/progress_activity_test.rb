@@ -3,10 +3,6 @@
 require "test_helper"
 require_relative "../../../../test_helpers/consumer_test_helper"
 
-# Activity-time reconciliation. Two devices of one account mean two tokens.
-# The client steps after a 409 follow docs/consumer-api.md: newer local
-# activity rebases with a new UUID and its original observed_at; older local
-# activity adopts the server copy.
 class API::Consumer::V1::ProgressActivityTest < ActionDispatch::IntegrationTest
   include ConsumerTestHelper
   setup do
@@ -41,7 +37,6 @@ class API::Consumer::V1::ProgressActivityTest < ActionDispatch::IntegrationTest
   end
 
   test "both arrival orders of two offline devices keep the later activity even after a backward seek" do
-    # The phone listened further earlier; the tablet later sought back.
     phone = audio_progress(seconds: 900).merge(observed_at: @earlier)
     tablet = audio_progress(seconds: 120).merge(observed_at: @later)
 
@@ -56,7 +51,6 @@ class API::Consumer::V1::ProgressActivityTest < ActionDispatch::IntegrationTest
         put @url, params: second.merge(expected_version: remote.fetch("version"), client_mutation_id: SecureRandom.uuid), headers: second_device, as: :json
         assert_response :success
       else
-        # A careless rebase of the older activity still cannot replace it.
         put @url, params: second.merge(expected_version: remote.fetch("version"), client_mutation_id: SecureRandom.uuid), headers: second_device, as: :json
         assert_response :conflict
       end
@@ -102,8 +96,6 @@ class API::Consumer::V1::ProgressActivityTest < ActionDispatch::IntegrationTest
     assert_response :success, "the same place at the same time is not a conflict"
     put @url, params: audio_progress(version: 2, seconds: 11).merge(observed_at: @later), headers: @tablet, as: :json
     assert_response :conflict
-    # An old client sends no time: its matching version still saves, and the
-    # activity time becomes unknown rather than the upload time.
     put @url, params: audio_progress(version: 2, seconds: 12), headers: @tablet, as: :json
     assert_response :success
     assert_nil response.parsed_body.dig("progress", "observed_at")
@@ -183,7 +175,6 @@ class API::Consumer::V1::ProgressActivityTest < ActionDispatch::IntegrationTest
       locator: { href: "OEBPS/chapter.xhtml", locations: { progression: 0.4 } } }
     assert_response :success
     travel 1.minute do
-      # Uploaded later, but listened to earlier while offline.
       put @url, params: audio_progress.merge(observed_at: @earlier), headers: @tablet, as: :json
       assert_response :success
       get "/api/consumer/v1/continue", headers: @phone

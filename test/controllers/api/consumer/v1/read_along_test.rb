@@ -31,7 +31,6 @@ class API::Consumer::V1::ReadAlongTest < ActionDispatch::IntegrationTest
     assert_equal "available", summary.fetch("status")
     assert_equal "/api/consumer/v1/library/#{@ebook.id}/assets/#{@asset.id}/read_along", summary.fetch("manifest_url")
 
-    # Unknown features are ignored; malformed declarations are refused.
     get "/api/consumer/v1/library/#{@ebook.id}", headers: @headers.merge("X-Shelfarr-Reader-Features" => "read-along, future-thing")
     assert_response :success
     assert response.parsed_body.fetch("assets").sole.key?("read_along")
@@ -40,7 +39,6 @@ class API::Consumer::V1::ReadAlongTest < ActionDispatch::IntegrationTest
       assert_response :bad_request, value.inspect
     end
 
-    # Listings are unchanged; read-along is a detail of one publication.
     get "/api/consumer/v1/library", headers: @headers.merge(FEATURES)
     assert response.parsed_body.fetch("items").none? { |item| item.fetch("assets").any? { |asset| asset.key?("read_along") } }
   end
@@ -111,7 +109,6 @@ class API::Consumer::V1::ReadAlongTest < ActionDispatch::IntegrationTest
     ids = %w[zebra apple moon river amber willow gate birch]
     cues = default_read_along_cues.each_with_index.map { |cue, index| cue.merge(id: ids[index]) }
     write_read_along_epub(@epub_path, overlay: false, cues: cues)
-    # Deliberately differ from filename order as well as fragment spelling.
     zip64 = Zip.write_zip64_support
     begin
       Zip.write_zip64_support = false

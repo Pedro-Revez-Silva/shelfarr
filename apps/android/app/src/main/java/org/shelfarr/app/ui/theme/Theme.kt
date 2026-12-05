@@ -24,7 +24,6 @@ import androidx.compose.ui.unit.sp
 
 enum class AppearanceMode { SYSTEM, LIGHT, DARK }
 
-/** Brand colours Material's scheme has no slot for. */
 @Immutable
 data class ExtendedColors(
     val inkMuted: Color,

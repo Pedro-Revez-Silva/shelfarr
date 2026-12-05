@@ -63,15 +63,6 @@ import org.shelfarr.app.reader.ReaderTheme
 import org.shelfarr.app.ui.theme.AppearanceMode
 import org.shelfarr.app.ui.theme.ShelfarrTheme
 
-/**
- * A PDF or comic's reading place moves only when a different page is settled on and drawn.
- *
- * Wired as the reader screen wires it: the real [PagedReader] reports to the real
- * [PageProgress] the view model uses, whose recorded pages go, with their locators, to a
- * real [ProgressSync] over a durable store and a server that follows the progress
- * contract. A hardware key is [PageProgress.turn], which is all `ReaderActivity.onKeyDown`
- * → `ReaderViewModel.turnPage` does once a PDF or comic is open.
- */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], application = Application::class, qualifiers = "w393dp-h852dp-xxhdpi")
@@ -79,7 +70,6 @@ class PageReadingTest {
     @get:Rule val compose = createComposeRule()
     @get:Rule val folder = TemporaryFolder()
 
-    /** The device's wall clock. Tests move it to tell when each thing happened. */
     private var nowMs = TEST_EPOCH
     private var toggles = 0
     private val scopes = mutableListOf<CoroutineScope>()
@@ -91,26 +81,21 @@ class PageReadingTest {
         comic?.close()
     }
 
-    /** One open book: its pager state machine and its durable, synchronised place. */
     private inner class Reading(val pageCount: Int, start: Int, val locate: (Int) -> JsonObject) {
         val store = MemoryStore()
         val server = ContractServer({ nowMs })
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined).also { scopes += it }
 
-        // Sends only when flushed, so a test can wait between reading and syncing.
         val sync = ProgressSync(
             "book", store, server.remote(), scope, now = { nowMs },
             timing = SyncTiming(debounceMs = HOUR, maxWaitMs = HOUR),
         )
         val progress = PageProgress()
 
-        /** Every page the reader recorded as read, with its activity time. */
         val recorded = CopyOnWriteArrayList<Pair<Int, Long>>()
 
         init {
-            // The saved place this session restores, reached on another day.
             runBlocking { sync.begin(SavedPosition("a", locate(start)), 0, OPENED_EARLIER) }
-            // As ReaderViewModel.recordPage: the page's locator, with the time it was seen.
             progress.open(pageCount, start) { index, observedAt ->
                 recorded += index to observedAt
                 runBlocking { sync.update(SavedPosition("a", locate(index)), observedAt) }
@@ -127,7 +112,6 @@ class PageReadingTest {
     private var generation by mutableIntStateOf(0)
     private var compact by mutableStateOf(false)
 
-    /** The reader screen's wiring of [PagedReader], keyed as a rebuild on rotation is. */
     private fun show(
         reading: Reading,
         render: suspend (Int, Int, Int) -> Bitmap,
@@ -195,7 +179,6 @@ class PageReadingTest {
         reading.flush()
         assertTrue("Nothing reached the server: ${reading.server.received}", reading.server.received.isEmpty())
 
-        // Next from the failed page reaches the page after it.
         nowMs += 60_000
         val seenAt = nowMs
         compose.onNodeWithContentDescription("Next page").performClick()
@@ -205,7 +188,6 @@ class PageReadingTest {
         assertEquals(2, reading.savedPage())
         assertEquals(seenAt, reading.saved().observedAtEpochMs)
 
-        // Waiting before the server hears of it keeps the time the page was seen.
         nowMs += 30 * 60_000
         reading.flush()
         val sent = reading.server.received.single()
@@ -219,7 +201,6 @@ class PageReadingTest {
         val reading = Reading(pageCount = 5, start = 0, locate = pdf(5))
         show(reading, drawn(failing = setOf(1)))
 
-        // Page Down: onto the page that fails.
         reading.progress.turn(1)
         settle()
         compose.onNodeWithText("Couldn't show page 2. This page's image is damaged.").assertIsDisplayed()
@@ -227,20 +208,17 @@ class PageReadingTest {
         assertTrue(reading.recorded.isEmpty())
         assertEquals(0, reading.savedPage())
 
-        // Page Down again: turning starts from the page on screen, not from the saved one.
         nowMs += 1_000
         reading.progress.turn(1)
         settle()
         assertEquals(2, reading.progress.page.value)
         assertEquals(listOf(2 to nowMs), reading.recorded)
 
-        // Page Up: back onto the failed page. The place stays on the page last seen.
         reading.progress.turn(-1)
         settle()
         assertEquals(1, reading.progress.page.value)
         assertEquals(2, reading.savedPage())
 
-        // A tap on the failed page's left edge returns to the page before it, which is read.
         nowMs += 1_000
         compose.onNodeWithContentDescription("Page 2 of 5").performTouchInput { click(Offset(width * 0.05f, height / 2f)) }
         settle()
@@ -248,7 +226,6 @@ class PageReadingTest {
         assertEquals(listOf(2 to nowMs - 1_000, 0 to nowMs), reading.recorded)
         assertEquals(0, reading.savedPage())
 
-        // Forward again over it with the right edge, twice.
         reading.progress.turn(1)
         settle()
         compose.onNodeWithContentDescription("Page 2 of 5").performTouchInput { click(Offset(width * 0.95f, height / 2f)) }
@@ -273,14 +250,12 @@ class PageReadingTest {
         assertTrue("Prefetching is not reading", reading.recorded.isEmpty())
         assertEquals(0, reading.savedPage())
 
-        // Settling on the prefetched page shows it at once.
         nowMs += 1_000
         val secondSeenAt = nowMs
         reading.progress.turn(1)
         settle()
         assertEquals(listOf(1 to secondSeenAt), reading.recorded)
 
-        // Page 3 is still being drawn: the pager is there, the place is not.
         nowMs += 1_000
         reading.progress.turn(1)
         settle()
@@ -292,7 +267,6 @@ class PageReadingTest {
         settle()
         assertEquals("Recorded when it was first seen", listOf(1 to secondSeenAt, 2 to drawnAt), reading.recorded)
 
-        // The reader moves to page 4 and back before it is drawn: page 4 was never seen.
         assertTrue("Page 4 is being drawn ahead", 3 in requested)
         reading.progress.turn(1)
         settle()
@@ -319,7 +293,6 @@ class PageReadingTest {
         compose.onNodeWithText("Try again").assertIsDisplayed()
         assertTrue(reading.recorded.isEmpty())
 
-        // Still failing: trying again changes nothing.
         compose.onNodeWithText("Try again").performClick()
         settle()
         compose.onNodeWithText("Couldn't show page 2. This device ran out of memory for it.").assertIsDisplayed()
@@ -349,9 +322,9 @@ class PageReadingTest {
         })
         compose.onNodeWithContentDescription("Page 4 of 6").assertIsDisplayed()
 
-        generation++ // a rotation rebuilds the reader on the page on screen
+        generation++
         settle()
-        compact = true // a window resize re-lays out and redraws the page
+        compact = true
         settle()
         assertTrue("Redrawn at the new size: $requested", requested.map { it.second }.distinct().size >= 2)
         compose.onNodeWithContentDescription("Page 4 of 6").performTouchInput {
@@ -386,7 +359,6 @@ class PageReadingTest {
         val built = ComicFixtures.zip(
             listOf(
                 ComicFixtures.Entry("01.png", PageFixtures.png(0)),
-                // The archive's checksum doesn't match the stored image: it opens, but this page can't be read.
                 ComicFixtures.Entry("02.jpg", PageFixtures.jpeg(1), method = 0, crc = 0x1234_5678L),
                 ComicFixtures.Entry("03.png", PageFixtures.png(2)),
                 ComicFixtures.Entry("04.png", PageFixtures.png(3)),

@@ -13,19 +13,12 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 
-/**
- * Genuine read-along fixtures, as the server builds them (docs/read-along.md): an EPUB 3
- * whose chapters name SMIL Media Overlays over one narration file inside the book, and the
- * manifests for it and for an imported alignment to a separate audiobook. Cue N is
- * `c<N>`: chapter one holds c0–c4, chapter two c5–c7, and cue N runs from 2N s to 2N+1.8 s.
- */
 object ReadAlongFixtures {
     const val GENERATION = "1f7d5b1a0e9c4d3b2a19087f6e5d4c3b2a1908f7e6d5c4b3a29180f7e6d5c4b3"
     const val OTHER_GENERATION = "2e8c6a4b2c0e1f3d5b7a9c8e6f4d2b0a1c3e5f7d9b8a6c4e2f0d1b3a5c7e9f8d"
     const val EPUB_ID = "epub-garden"
     val CUES = (0 until 8).map { cue -> listOf(if (cue < 5) 0 else 1, cue, cue * 2_000, cue * 2_000 + 1_800) }
 
-    /** 16 seconds of 8 kHz mono PCM: the audio entry's bytes. */
     val narration: ByteArray by lazy { wav(16_000) }
 
     fun wav(durationMs: Int, rate: Int = 8_000): ByteArray {
@@ -42,7 +35,6 @@ object ReadAlongFixtures {
 
     fun sentence(cue: Int): String = "Cue ${cue + 1} sounds. " + "word ".repeat(70).trim() + "."
 
-    /** A real EPUB 3. With [overlay], chapters name SMIL overlays and the WAV narration is a stored entry. */
     fun epub(overlay: Boolean = true, audio: ByteArray = narration): ByteArray {
         val docs = listOf("chapter1.xhtml" to (0..4), "chapter2.xhtml" to (5..7))
         val out = ByteArrayOutputStream()

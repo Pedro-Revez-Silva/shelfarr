@@ -10,10 +10,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/**
- * Checks the real PackageManager reading on a device: this app's own APK must read
- * back as exactly the installed identity, and a damaged copy must not read at all.
- */
 @RunWith(AndroidJUnit4::class)
 class PackageInspectorTest {
     private val context: Context = ApplicationProvider.getApplicationContext()

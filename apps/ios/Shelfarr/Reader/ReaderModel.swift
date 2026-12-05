@@ -9,12 +9,8 @@ final class ReaderModel: ObservableObject {
     enum State {
         case preparing(Double?)
         case chooseResume(local: SavedPosition, server: ReadingProgress)
-        /// Several formats and nothing to choose by: the reader picks. Suggested first.
         case chooseFormat([FormatOption])
-        /// Offline, the saved place is in a format that isn't on this device; these are.
         case formatUnavailable(saved: ReaderFormat, alternatives: [ReaderFormat])
-        /// The saved place names a page this file doesn't have. It stays saved; the reader
-        /// chooses where to start looking.
         case invalidPlace(format: ReaderFormat, pageCount: Int)
         case ready(title: String, navigator: UIViewController)
         case pages(title: String, reader: PageReaderController)
@@ -36,16 +32,11 @@ final class ReaderModel: ObservableObject {
     @Published private(set) var syncStatus = SyncStatus.idle
     @Published private(set) var notice: String?
     @Published var chromeVisible = false
-    /// How the place was restored, for the simulator smoke only (synthetic fixture places).
     @Published private(set) var restoreTrace: String?
-    /// Narration for this EPUB, when real alignment for it can be played now.
     @Published private(set) var readAlong: ReadAlongController?
-    /// Why this EPUB has no narration here, when there is something worth saying.
     @Published private(set) var readAlongNote: String?
-    /// The format open now, and the formats this book has.
     @Published private(set) var format: ReaderFormat?
     @Published private(set) var formats: [ReaderFormat] = []
-    /// The page the reader is on (one-based), and how many there are, for PDFs and comics.
     @Published private(set) var page = 0
     @Published private(set) var pageCount = 0
     @Published var layout = PageLayout() {
@@ -65,20 +56,12 @@ final class ReaderModel: ObservableObject {
     private var assetIds: [String] = []
     private var title = ""
     private var observer: UUID?
-    /// Tells Readium reporting the opened place apart from the reader moving on.
     private var restoration = ReadingRestoration(opening: nil)
-    /// The place `restoration` is restoring.
     private var restorationTarget: JSONValue?
-    /// Bounds one attempt to bring the saved place back on screen.
     private var correctionTimer: Task<Void, Never>?
     private let trace = RestoreTrace.make()
-    /// Local writes run in the order the pages were reached.
     private var lastWrite: Task<Void, Never>?
-    /// The last place Readium reported, so a layout change can be restored rather than read.
     private var lastLocator: JSONValue?
-    /// A page report waiting for the page's answer (`ReadingRestoration.isVerifying`), with
-    /// when it was reached and what it meant to the narration then. Answers arrive after
-    /// WebKit yields, when playback may have paused or started; they apply this context.
     private struct PendingPage {
         let id: Int
         let observation: ReadingObservation
@@ -88,26 +71,20 @@ final class ReaderModel: ObservableObject {
     }
     private var pendingPage: PendingPage?
     private var pendingPages = 0
-    /// Bounds a question the page never answers; no answer is never a turn.
     private var pendingPageTimer: Task<Void, Never>?
 
-    // What this open decided, kept while the reader is asked which format or page.
     private var publication: ShelfarrCore.Publication?
     private var download: DownloadRecord?
     private var useDownload = false
     private var offline = false
-    /// The saved place this session restores or keeps, in whichever format it is.
     private var place: SavedPosition?
     private var baseVersion = 0
     private var observedAt: Int64?
     private var editionNotice: String?
-    /// A format asked for (a choice, a switch); otherwise the decision picks one.
     private var requestedFormat: ReaderFormat?
 
-    // Pages.
     private var pageReader: PageReaderController?
     private var pendingReader: PageReaderController?
-    /// The open file's pages, and the saved place decided from what its view reports.
     private var pages: PageCursor.Pages?
     private var cursor: PageCursor?
 
@@ -125,7 +102,6 @@ final class ReaderModel: ObservableObject {
         await open(requested: nil)
     }
 
-    /// Loads the publication, decides the place, then the format.
     private func open(requested: ReaderFormat?) async {
         guard let session = owner, app.isCurrent(session), let sync else {
             state = .failed(APIError.unauthorized)
@@ -152,7 +128,6 @@ final class ReaderModel: ObservableObject {
             }
             guard app.isCurrent(session) else { throw CancellationError() }
             download = await downloads?.ready(publicationId)
-            // A download pins one edition. Online, it is used only while it is still the server's edition.
             useDownload = false
             if let download {
                 useDownload = offline || (metadata.map { download.matches($0.publication) } ?? false)
@@ -171,9 +146,6 @@ final class ReaderModel: ObservableObject {
 
             let local = await sync.snapshot()
             editionNotice = nil
-            // A download's details are as old as the download. The last details seen may
-            // know a newer place (another device's, perhaps in another format); it applies
-            // when it is a place in this edition.
             let editionAssets = Set(publication.playableAssets.map(\.id))
             let seen = metadata?.publication.progress.flatMap { editionAssets.contains($0.assetId) ? $0 : nil }
             let serverPlace = [seen, publication.progress].compactMap { $0 }.max { $0.version < $1.version }
@@ -213,7 +185,6 @@ final class ReaderModel: ObservableObject {
         await chooseFormat()
     }
 
-    /// The formats with a complete copy on this device, for opening offline.
     private func localFormats(_ publication: ShelfarrCore.Publication) async -> Set<ReaderFormat> {
         var found: Set<ReaderFormat> = []
         if useDownload, let format = download?.readerFormat { found.insert(format) }
@@ -250,13 +221,10 @@ final class ReaderModel: ObservableObject {
         }
     }
 
-    /// The reader picked a format: from the choice, the offline alternatives or the menu.
     func pick(_ format: ReaderFormat) async {
         await openFormat(format)
     }
 
-    /// Opens another format of this book. Its beginning is not a place: the saved one
-    /// stays until a page is turned there.
     func switchFormat(_ format: ReaderFormat) async {
         guard format != self.format, formats.contains(format) else { return }
         flush()
@@ -316,8 +284,6 @@ final class ReaderModel: ObservableObject {
         }
     }
 
-    // MARK: EPUB
-
     private func openEPUB(_ file: URL, at position: SavedPosition?) async {
         guard let opened = await ReadiumBook.open(file: file) else {
             state = .unreadable(title: "Can't open this book", message: "This file isn't a readable EPUB, or it's protected by DRM.")
@@ -328,9 +294,6 @@ final class ReaderModel: ObservableObject {
         await startReadAlong(at: position)
     }
 
-    /// Opens the narration of a read-along EPUB, when there is one this device can play.
-    /// The book reads exactly as before when there isn't: older servers, unaligned, stale
-    /// or invalid alignments, or offline without its narration downloaded.
     private func startReadAlong(at position: SavedPosition?) async {
         await readAlong?.close()
         readAlong = nil
@@ -353,7 +316,6 @@ final class ReaderModel: ObservableObject {
             readAlong = controller
             note("read-along \(narration.manifest.source.rawValue) \(narration.fromDevice ? "device" : "stream")")
             if let audiobookId, let audiobookSync {
-                // A later place heard on the audiobook's own player is offered, never written here.
                 let local = await audiobookSync.snapshot()
                 let remote = try? await app.publications(for: session).load(id: audiobookId, server: session.server, api: app.api(for: session))
                 guard readAlong === controller else { return }
@@ -362,11 +324,8 @@ final class ReaderModel: ObservableObject {
         }
     }
 
-    /// Anchors the session on the saved place (in whichever format it is) and opens the
-    /// EPUB at `position`, its place in this file, or at the beginning.
     private func start(_ position: SavedPosition?) async {
         guard let book, app.isCurrent(owner) else { return }
-        // Opening at the saved place is not reading: it keeps the time it was reached.
         await sync?.begin(position: place, baseVersion: baseVersion, observedAt: observedAt, assets: assetIds)
         correctionTimer?.cancel()
         dropPendingPage(cancellingPlay: true)
@@ -387,7 +346,6 @@ final class ReaderModel: ObservableObject {
     }
 
     private func record(_ location: ReadingLocation) {
-        // Captured before anything waits: this is when the page was reached.
         let observedAt = ActivityTime.now()
         fraction = location.fraction
         position = location.position
@@ -400,12 +358,9 @@ final class ReaderModel: ObservableObject {
                 .map { ReadingViewport.Resource(href: $0.href, progression: $0.from ... max($0.from, $0.to)) })
         }
         let observation = ReadingObservation(locator: locator, viewport: viewport)
-        // The same page reported again keeps its question and the time it was reached.
         if let pending = pendingPage, pending.observation == observation, restoration.isVerifying { return }
         let action = restoration.observe(observation)
         note("report \(RestoreTrace.describe(locator)) viewport \(RestoreTrace.describe(viewport)) -> \(RestoreTrace.describe(action))")
-        // A newer report replaces one still waiting; that one is released once this is
-        // handled, so a Play waiting for it waits for this one instead when it is pending.
         let superseded = takePendingPage()
         defer { if let superseded { release(superseded) } }
         if case .confirm = action, restoration.isVerifying {
@@ -414,20 +369,16 @@ final class ReaderModel: ObservableObject {
             return
         }
         guard action == .record else {
-            // Restoring is not reading: the saved place and its time stay as they were.
             apply(action, for: observation)
             return
         }
         save(observation, observedAt: observedAt, readAlong: readAlong, page: readAlong?.pageReported(href: locator["href"]?.stringValue))
     }
 
-    /// The reader moved to `observation`: save it with the time it was reported, as what it
-    /// meant to the narration when reported (`page`).
     private func save(_ observation: ReadingObservation, observedAt: Int64, readAlong: ReadAlongController?, page: ReadAlongController.ReportedPage?) {
         guard let asset, let sync else { return }
         let saved = SavedPosition(assetId: asset.id, locator: observation.locator)
         if let readAlong {
-            // Read-along: a page followed to, or turned while narration played, is not reading.
             guard readAlong === self.readAlong, let page, readAlong.pageAnswered(page, moved: true) else {
                 note("read-along report not written")
                 return
@@ -443,7 +394,6 @@ final class ReaderModel: ObservableObject {
         return pendingPages
     }
 
-    /// Clears the page waiting for its answer, without settling it.
     private func takePendingPage() -> PendingPage? {
         pendingPageTimer?.cancel()
         pendingPageTimer = nil
@@ -451,24 +401,17 @@ final class ReaderModel: ObservableObject {
         return pendingPage
     }
 
-    /// The reader reset: a page still waiting means nothing. After a new layout a Play
-    /// waiting for it goes ahead from the narration; opening, closing or going to another
-    /// place is newer than that Play (`cancellingPlay`), so it doesn't.
     private func dropPendingPage(cancellingPlay: Bool) {
         if cancellingPlay { readAlong?.cancelQueuedPlay() }
         if let pending = takePendingPage() { release(pending) }
     }
 
-    /// A waiting page that turned out not to be a turn, or can't be known to be: nothing
-    /// is written and the saved place stays. A Play waiting for it goes ahead.
     private func release(_ pending: PendingPage) {
         restoration.abandonVerification(for: pending.observation)
         guard let page = pending.page, let readAlong = pending.readAlong, readAlong === self.readAlong else { return }
         readAlong.pageAnswered(page, moved: false)
     }
 
-    /// Asks the page whether the restored heard element is still on screen for report
-    /// `pending`. Hidden means the reader turned: saved as it was when reported.
     private func ask(_ pending: PendingPage) {
         guard let book, let href = pending.observation.locator["href"]?.stringValue,
               case let .array(fragments)? = restorationTarget?["locations"]?["fragments"], case let .string(fragment)? = fragments.first
@@ -483,7 +426,6 @@ final class ReaderModel: ObservableObject {
         }
         Task { [weak self] in
             let answer = await book.isElementVisible(href: target, fragment: fragment)
-            // Superseded, released or closed meanwhile: that already settled it.
             guard let self, self.book === book, self.pendingPage?.id == pending.id, let answered = self.takePendingPage() else { return }
             guard let visible = answer else {
                 self.note("element \(fragment) unknown -> not written")
@@ -505,10 +447,8 @@ final class ReaderModel: ObservableObject {
     private func apply(_ action: ReadingRestoration.Action, for observation: ReadingObservation? = nil) {
         switch action {
         case .none, .record:
-            // A report that is reading is saved by `record` or `ask`, never here.
             return
         case .confirm:
-            // A place heard names its element: ask the page whether that element is shown.
             guard let observation, let book, let href = observation.locator["href"]?.stringValue,
                   case let .array(fragments)? = restorationTarget?["locations"]?["fragments"], case let .string(fragment)? = fragments.first
             else { return }
@@ -533,8 +473,6 @@ final class ReaderModel: ObservableObject {
         }
     }
 
-    /// Sends the reader back to the saved place and waits for a report showing it. The
-    /// jump finishing proves nothing; the timeout only bounds a failure.
     private func correct(to target: JSONValue, attempt: Int) {
         book?.setInputEnabled(false)
         correctionTimer?.cancel()
@@ -549,14 +487,11 @@ final class ReaderModel: ObservableObject {
         Task { [weak self] in
             let accepted = await book.go(toLocatorJSON: json)
             self?.note("go #\(attempt) accepted=\(accepted)")
-            // A jump to where the page already is reports nothing; have Readium measure it.
             guard accepted else { return }
             await book.remeasure()
             self?.note("remeasure #\(attempt)")
         }
     }
-
-    // MARK: Pages
 
     private func openPages(_ file: URL, order: ReadingOrder?, at position: SavedPosition?) async {
         let reader: PageReaderController
@@ -607,10 +542,8 @@ final class ReaderModel: ObservableObject {
         pageCount = count
         reader.delegate = self
         if trace != nil { reader.trace = { [weak self] in self?.note($0) } }
-        // The session keeps the saved place, whichever page this file then shows.
         await sync?.begin(position: place, baseVersion: baseVersion, observedAt: observedAt, assets: assetIds)
         guard let target else {
-            // A place this file can't show is never replaced by an invented page one.
             note("invalid place \(RestoreTrace.describe(position?.locator)) pages=\(count)")
             pendingReader = reader
             state = .invalidPlace(format: format ?? .pdf, pageCount: count)
@@ -619,7 +552,6 @@ final class ReaderModel: ObservableObject {
         show(reader, at: target)
     }
 
-    /// From the invalid-place choice: where to start looking. Looking is not reading.
     func startLooking(atLastPage: Bool) {
         guard case let .invalidPlace(_, count) = state, let reader = pendingReader else { return }
         pendingReader = nil
@@ -640,9 +572,6 @@ final class ReaderModel: ObservableObject {
         waitForRestoredPage(reader)
     }
 
-    /// Bounds how long input waits for the page being restored. Giving up hands input back
-    /// and records nothing; the page stays pending, so if it shows late that is still not
-    /// reading, and only the reader turning moves the place.
     private func waitForRestoredPage(_ reader: PageReaderController) {
         correctionTimer?.cancel()
         correctionTimer = Task { [weak self, weak reader] in
@@ -670,7 +599,6 @@ final class ReaderModel: ObservableObject {
         pageReader?.readerTurn(forward: forward)
     }
 
-    /// A real turn, written with the time its page was drawn.
     private func save(_ save: PageCursor.Save) {
         guard let sync else { return }
         enqueue { await sync.update(save.position, observedAt: save.observedAt) }
@@ -690,8 +618,6 @@ final class ReaderModel: ObservableObject {
         pages = nil
         book = nil
     }
-
-    // MARK: Shared
 
     private func note(_ line: String) {
         guard let trace else { return }
@@ -726,8 +652,6 @@ final class ReaderModel: ObservableObject {
             await readAlong?.finishWrites()
             guard let position = await sync.useServer() else { return }
             note("reopen \(RestoreTrace.describe(position.locator))")
-            // Going to the chosen saved place is not new reading. A place in another file
-            // opens that file.
             guard position.assetId == asset?.id else {
                 await open(requested: nil)
                 return
@@ -743,14 +667,11 @@ final class ReaderModel: ObservableObject {
                 dropPendingPage(cancellingPlay: true)
                 restorationTarget = position.locator
                 apply(restoration.reopen(at: position.locator))
-                // The other device's place is where narration starts, as it is.
                 readAlong?.restored(position.locator, arrival: .adopted)
             }
         }
     }
 
-    /// Text size, page colours or the window changed. With narration, the report the new
-    /// layout causes anchors the page rather than being saved as reading; turns after it are.
     func layoutChanged() {
         guard readAlong != nil, lastLocator != nil, case .ready = state, !restoration.isCorrecting else { return }
         dropPendingPage(cancellingPlay: false)
@@ -759,7 +680,6 @@ final class ReaderModel: ObservableObject {
         note("layout")
     }
 
-    /// The reader is closing: save the place heard and unload the narration.
     func leave() {
         dropPendingPage(cancellingPlay: true)
         flush()
@@ -780,13 +700,11 @@ final class ReaderModel: ObservableObject {
 extension ReaderModel: PageReaderDelegate {
     func pageReader(_ reader: PageReaderController, navigatedTo page: Int) {
         guard reader === pageReader, cursor?.isRestoring == false else { return }
-        // Where the reader is, drawn or not; the saved place only moves with a drawn page.
         self.page = page
         fraction = pageFraction(page)
     }
 
     func pageReader(_ reader: PageReaderController, shows visible: ClosedRange<Int>, drawn displayed: ClosedRange<Int>?) {
-        // Captured before anything waits: this is when the page was reached.
         let observedAt = ActivityTime.now()
         guard reader === pageReader, var cursor else { return }
         let outcome = cursor.shows(visible: visible, displayed: displayed, observedAt: observedAt)
@@ -809,7 +727,6 @@ extension ReaderModel: PageReaderDelegate {
             notice = Self.pageRestoreFailed
         case let .record(turned):
             page = turned
-            // A layout keeps this page on screen: the view's target follows the saved page.
             reader.anchor = turned
             if notice == Self.pageRestoreFailed { notice = nil }
             if let save = outcome.save { self.save(save) }
@@ -819,9 +736,6 @@ extension ReaderModel: PageReaderDelegate {
 
     func pageReader(_ reader: PageReaderController, couldNotShow failed: Int) {
         guard reader === pageReader, var cursor else { return }
-        // A page that can't be drawn is never saved. If it was the one being restored,
-        // stop holding input for it; the saved place stays until the reader turns to a
-        // page that shows.
         let action = cursor.couldNotShow(failed)
         self.cursor = cursor
         note("page \(failed) failed -> \(RestoreTrace.describe(action))")
@@ -836,8 +750,6 @@ extension ReaderModel: PageReaderDelegate {
         let endedRestore = cursor.readerNavigates()
         self.cursor = cursor
         guard endedRestore else { return }
-        // The reader chose to move on: the restored page stays saved until a page they
-        // reach is drawn.
         note("reader navigates while restoring")
         correctionTimer?.cancel()
         reader.setInputEnabled(true)

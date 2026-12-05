@@ -165,8 +165,6 @@
 .consumer-reading-status span { flex-basis:100%; font-size:12px; color:var(--muted); }
 .consumer-recovery { display:flex; flex-wrap:wrap; justify-content:center; gap:12px; margin-top:20px; }
 
-/* Reading mode: the book text fills the viewport. Controls and notices float
-   above it, so revealing them never resizes or reflows the pages. */
 .consumer-app--reading { height:100dvh; overflow:hidden; background:var(--surface); }
 .consumer-main.consumer-reading { max-width:none; height:100dvh; margin:0; padding:0; }
 .consumer-reading-session--ebook { position:fixed; inset:0; background:var(--surface); }
@@ -207,7 +205,6 @@
 .consumer-reader-notice button { border:0; background:transparent; color:var(--accent); text-decoration:underline; font-size:12px; min-height:36px; flex-shrink:0; }
 .consumer-reading-session:not(.consumer-reading-session--ebook) .consumer-reader-notice { margin:0 0 14px; justify-content:space-between; border-radius:12px; }
 .consumer-reading-session--ebook .consumer-conflict,.consumer-reading-session--ebook .consumer-reader-error { background:var(--surface); box-shadow:0 6px 20px #17261914; }
-/* Read-along: controls live in the reading overlay; a small pill appears only once narration has started. */
 .consumer-read-along { padding:10px 0 8px; border-bottom:1px solid var(--line); }
 .consumer-read-along__tools { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; }
 .consumer-read-along__play { min-height:48px; min-width:96px; padding:0 22px; border:0; border-radius:30px; background:var(--accent); color:var(--paper)!important; font-weight:600; font-size:14px; }
@@ -229,8 +226,6 @@
 .consumer-reading .consumer-notice { position:fixed; z-index:45; top:max(10px,env(safe-area-inset-top)); left:50%; transform:translateX(-50%); width:min(calc(100vw - 32px),32rem); background:var(--surface); font-size:12px; }
 @media (max-width:600px) { .consumer-reader-title small { display:none; } .consumer-reader-controls .consumer-chapters select { max-width:none; } }
 
-/* Offline downloads: one quiet row in the reading controls or under the
-   player, a marker on the shelf, and the Downloads page. */
 .consumer-offline { margin:4px auto 0; padding-top:8px; border-top:1px solid var(--line); font-size:12px; color:var(--muted); }
 .consumer-audio-panel .consumer-offline { margin-top:24px; padding-top:14px; text-align:left; }
 .consumer-offline__row { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px 12px; }
@@ -271,7 +266,6 @@
 .consumer-app--offline .consumer-main { padding-bottom:60px; }
 .consumer-app--offline .consumer-main.consumer-reading { padding:0; }
 
-/* PDF and CBZ pages: the page fills the screen; controls overlay it on a deliberate tap. */
 .consumer-pages { position:absolute; inset:0; background:var(--paper); }
 .consumer-pages[hidden] { display:none; }
 .consumer-pages:focus { outline:none; }
@@ -283,7 +277,6 @@
 .consumer-page img { user-select:none; -webkit-user-select:none; }
 .consumer-page--cbz { background:transparent; box-shadow:none; }
 @media (prefers-color-scheme:dark) { .consumer-pages { background:#0d0b09; } }
-/* PDF.js text layer: invisible, selectable text positioned over the canvas. */
 .consumer-page .textLayer { position:absolute; inset:0; overflow:clip; opacity:1; line-height:1; text-align:initial; -webkit-text-size-adjust:none; text-size-adjust:none; forced-color-adjust:none; transform-origin:0 0; z-index:0; --min-font-size:1; --text-scale-factor:calc(var(--total-scale-factor) * var(--min-font-size)); --min-font-size-inv:calc(1 / var(--min-font-size)); }
 .consumer-page .textLayer :is(span,br) { color:transparent; position:absolute; white-space:pre; cursor:text; transform-origin:0% 0%; user-select:text; -webkit-user-select:text; }
 .consumer-page .textLayer > :not(.markedContent),.consumer-page .textLayer .markedContent span:not(.markedContent) { z-index:1; --font-height:0; font-size:calc(var(--text-scale-factor) * var(--font-height)); --scale-x:1; --rotate:0deg; transform:rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv)); }

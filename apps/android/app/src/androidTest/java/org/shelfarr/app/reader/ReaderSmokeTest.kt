@@ -56,7 +56,6 @@ import org.shelfarr.app.core.SavedPosition
 import org.shelfarr.app.ui.player.PlayerState
 import org.shelfarr.app.ui.player.PlayerViewModel
 
-/** Exercises the real Activity, HTTP/cache path and WebView, beyond ZIP parsing. */
 @RunWith(AndroidJUnit4::class)
 class ReaderSmokeTest {
     @Test
@@ -83,7 +82,6 @@ class ReaderSmokeTest {
                 await("chapter two progress reached the server") { saved.get()?.locator?.get("href").toString().contains("c2.xhtml") }
                 screenshot(scenario, "chapter-two.png")
             }
-            // Each write says when the page was reached, on this device's clock.
             val reached = requireNotNull(ActivityTime.parse(saved.get()?.observedAt)) { "observed_at missing: ${writes.last()}" }
             assertTrue("observed at $reached, opened at $openedAt", reached in openedAt..System.currentTimeMillis())
             assertTrue(writes.none { it.resolveConflict == true })
@@ -91,10 +89,8 @@ class ReaderSmokeTest {
             ActivityScenario.launch<ReaderActivity>(ReaderActivity.intent(app, "book")).use { scenario ->
                 awaitText(scenario, "Second chapter is rendered")
                 screenshot(scenario, "chapter-two-resumed.png")
-                // Restoring the saved page is not reading: give the debounce time, then expect silence.
                 SystemClock.sleep(6_000)
             }
-            // Closing flushes in the background; anything it had to send would have gone by now.
             SystemClock.sleep(1_000)
             assertEquals("reopening sent ${writes.drop(beforeReopen)}", beforeReopen, writes.size)
         } finally {
@@ -158,7 +154,6 @@ class ReaderSmokeTest {
                 awaitText(scenario, "First chapter is rendered")
                 await("the saved paragraphs actually visible") { evaluate(scenario, visible) == visibleParagraphs }
                 screenshot(scenario, "exact-place-restored.png")
-                // The existing quiet observation window also proves reopening invents no activity.
                 SystemClock.sleep(6_000)
                 assertEquals(opened, shown(scenario))
                 val restored = runBlocking { sync.snapshot() }
@@ -224,7 +219,6 @@ class ReaderSmokeTest {
             }
             await("both downloads are complete") { downloads.ready("offline-book") != null && downloads.ready("offline-audio") != null }
 
-            // The latest synced place is newer than the download's metadata snapshot.
             runBlocking {
                 val progress = requireNotNull(app.container.currentAccount()).progress
                 progress.sync("offline-book").begin(SavedPosition("offline-epub", buildJsonObject {
@@ -233,7 +227,6 @@ class ReaderSmokeTest {
                 }), 4)
                 progress.sync("offline-audio").begin(SavedPosition("track-1", positionSeconds = 1.0), 5)
             }
-            // No server from here on: anything that still opens came from the device.
             web.close()
 
             ActivityScenario.launch<ReaderActivity>(ReaderActivity.intent(app, "offline-book")).use { scenario ->
@@ -250,7 +243,6 @@ class ReaderSmokeTest {
             await("the player opens the downloaded audiobook") { player.get().state.value is PlayerState.Active }
             val notice = (player.get().state.value as PlayerState.Active).notice.orEmpty()
             assertTrue(notice, notice.contains("download"))
-            // CI's emulator has no audio device, so assert the honest part: local files, prepared, no failure.
             await("downloaded tracks are prepared") {
                 val snapshot = app.container.playback.snapshot.value
                 snapshot.fromDevice && snapshot.durationMs > 0 && snapshot.problem == null
@@ -274,7 +266,6 @@ class ReaderSmokeTest {
     private fun file(bytes: ByteArray, etag: String, type: String) =
         MockResponse.Builder().code(200).headers(Headers.headersOf("ETag", etag, "Content-Type", type)).body(Buffer().write(bytes)).build()
 
-    /** A short mono 16-bit PCM tone, written by hand so the fixture is original. */
     private fun wav(seconds: Int, hertz: Int): ByteArray {
         val rate = 8_000
         val samples = rate * seconds
@@ -319,8 +310,6 @@ class ReaderSmokeTest {
     }
 
     private fun screenshot(scenario: ActivityScenario<ReaderActivity>, name: String) {
-        // PixelCopy reads the submitted window buffer, rather than racing the
-        // compositor. Require actual text pixels as well as the DOM assertion.
         var rendered: Bitmap? = null
         await("a painted EPUB page for $name") {
             val image = captureWindow(scenario) ?: return@await false
@@ -330,7 +319,6 @@ class ReaderSmokeTest {
         }
         val bitmap = requireNotNull(rendered)
         try {
-            // Gradle pulls this before uninstalling the app and clearing its files.
             val output = requireNotNull(InstrumentationRegistry.getArguments().getString("additionalTestOutputDir"))
             val folder = File(output)
             check(folder.isDirectory || folder.mkdirs()) { "Cannot create test output directory" }
@@ -356,8 +344,6 @@ class ReaderSmokeTest {
     }
 
     private fun hasTextPixels(image: Bitmap): Boolean {
-        // The fixture opens with the paper theme and hidden chrome. This region
-        // excludes the system bars and progress label, so a blank page fails.
         var ink = 0
         for (y in image.height / 10 until image.height * 3 / 5 step 2) {
             for (x in image.width / 10 until image.width * 9 / 10 step 2) {

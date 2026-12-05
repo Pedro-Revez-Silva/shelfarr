@@ -4,8 +4,6 @@ require "base64"
 require "cgi"
 
 module Kobo
-  # Kobo has no public third-party OAuth registration for this integration.
-  # This uses the reader activation protocol: approval stays on Kobo's site.
   class AccountClient
     PLATFORM_ID = "00000000-0000-0000-0000-000000000373"
     APP_VERSION = "4.38.23171"
@@ -77,8 +75,6 @@ module Kobo
       Page.new(items: items, cursor: next_cursor, more: more, bytes: response.body.bytesize)
     end
 
-    # Current metadata for one owned title, including Kobo's short-lived
-    # signed download links. The caller must never persist or log the links.
     def book_metadata(entitlement_id)
       id = entitlement_id.to_s
       raise HttpClient::Error, "protocol_changed" unless id.match?(/\A[A-Za-z0-9-]{1,80}\z/)

@@ -1,21 +1,7 @@
 # frozen_string_literal: true
 
-# A bounded, strict reader for plain ZIP32 archives on an already-pinned
-# descriptor. Comics (CBZ) and EPUB publications share it.
 #
-# Nothing is reopened by pathname. Only plain ZIP32 archives on one disk are
-# accepted: the end-of-central-directory record must be unambiguous, the
-# directory must end exactly where that record begins, and its size and entry
-# count are bounded before any entry is parsed. Each entry's local header must
-# repeat the directory's flags, method, name and (without a data descriptor)
-# CRC and sizes, and entries must not overlap. Encryption, ZIP64, Unicode-path
-# overrides, symlinks and special files, traversal and duplicate or ambiguous
-# names reject the whole archive.
 #
-# Entry data is read only through #read_entry, which inflates within the
-# directory's announced size and checks the CRC, or #stream_entry, which
-# serves byte ranges of a stored (uncompressed) entry or inflates a deflated
-# one up to the requested range without ever exceeding its announced size.
 class Consumer::ZipDirectory
   class Invalid < StandardError; end
 
@@ -30,12 +16,9 @@ class Consumer::ZipDirectory
   EOCD_BYTES = 22
   CENTRAL_BYTES = 46
   LOCAL_BYTES = 30
-  # Deflate options (bits 1-2), data descriptor (3) and UTF-8 names (11).
-  # Encryption (0, 6), masked headers (13) and reserved bits are refused.
   ALLOWED_FLAGS = 0x080e
   DATA_DESCRIPTOR = 0x0008
   UTF8_NAMES = 0x0800
-  # ZIP64 sizes, Info-ZIP Unicode path (an alternative name) and AES encryption.
   REFUSED_EXTRAS = [ 0x0001, 0x7075, 0x9901 ].freeze
   STORED = 0
   DEFLATED = 8
@@ -47,7 +30,6 @@ class Consumer::ZipDirectory
     @file = file
   end
 
-  # Every validated entry, in directory order.
   def entries
     @entries ||= begin
       directory_offset, count, directory = central_directory
@@ -57,8 +39,6 @@ class Consumer::ZipDirectory
     raise Invalid, "This archive can't be read"
   end
 
-  # The whole decoded entry, refused above `limit` decoded bytes or when its
-  # CRC disagrees with the directory.
   def read_entry(entry, limit:)
     raise Invalid, "#{entry.name} is larger than #{limit} bytes" if entry.size > limit
     raise Invalid, "#{entry.name} is a folder" if entry.directory
@@ -71,9 +51,6 @@ class Consumer::ZipDirectory
     raise Invalid, "#{entry.name} is damaged"
   end
 
-  # Yields decoded bytes first..last (inclusive) of the entry in chunks. A
-  # deflated entry is inflated from its start, never beyond its announced
-  # size; the CRC is checked when the whole entry was produced.
   def stream_entry(entry, first, last)
     raise Invalid, "Invalid range" unless first >= 0 && last >= first && last < entry.size
 
@@ -97,8 +74,6 @@ class Consumer::ZipDirectory
         chunk = read([ CHUNK, remaining ].min, cursor)
         cursor += chunk.bytesize
         remaining -= chunk.bytesize
-        # The block form yields output as it is produced, so a highly
-        # compressed chunk is refused before it can grow past the entry.
         inflater.inflate(chunk) do |output|
           raise Invalid, "#{entry.name} decodes beyond its announced size" if produced + output.bytesize > entry.size
 
@@ -135,9 +110,6 @@ class Consumer::ZipDirectory
     bytes
   end
 
-  # The one end-of-central-directory record whose comment reaches end of file.
-  # Two consistent candidates (a record hidden in another's comment) are
-  # ambiguous: other ZIP readers may choose either.
   def central_directory
     size = @file.size
     raise Invalid, "This archive is too small" if size < EOCD_BYTES
@@ -203,8 +175,6 @@ class Consumer::ZipDirectory
     entries
   end
 
-  # Names are UTF-8 when flagged, otherwise ASCII only: legacy code pages are
-  # ambiguous. No absolute, drive, backslash, control, empty, "." or ".." parts.
   def entry_name(raw, flags)
     raise Invalid, "This archive contains an unsupported name" unless raw.bytesize.between?(1, MAX_NAME_BYTES)
     raise Invalid, "This archive's names need UTF-8" unless (flags & UTF8_NAMES).positive? || raw.ascii_only?
@@ -233,8 +203,6 @@ class Consumer::ZipDirectory
     true
   end
 
-  # Unix modes are in the high half of the external attributes. Only regular
-  # files and folders are accepted; links and devices are refused.
   def special_file?(made_by, external)
     return false unless (made_by >> 8) == 3
 
@@ -242,8 +210,6 @@ class Consumer::ZipDirectory
     !type.zero? && type != 0o100000 && type != 0o040000
   end
 
-  # The local header in front of each entry must describe the same entry, and
-  # entries must not share bytes.
   def check_local_records(entries, directory_offset)
     checked = entries.map do |entry|
       header = read(LOCAL_BYTES, entry.offset)

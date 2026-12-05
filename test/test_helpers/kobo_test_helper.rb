@@ -22,9 +22,6 @@ module KoboTestHelper
     </manifest><spine><itemref idref="c1"/><itemref idref="c2"/><itemref idref="c3"/></spine></package>
   XML
 
-  # A chapter as kepubify writes it: an XHTML document type, Kobo's wrapper
-  # divs and a koboSpan per sentence ("kobo.<paragraph>.<sentence>").
-  # Every sentence has exactly 40 characters of text, so offsets are known.
   def kepub_chapter(number, paragraphs: 5, first: 1)
     body = paragraphs.times.map do |index|
       paragraph = first + index
@@ -39,7 +36,6 @@ module KoboTestHelper
     XHTML
   end
 
-  # A three-chapter KEPUB library file, delivered to Kobo as KEPUB.
   def prepare_kobo_kepub(chapters: {})
     File.unlink(@path) if @path && File.exist?(@path)
     @path = File.join(@root, "Book.kepub.epub")
@@ -84,10 +80,6 @@ module KoboTestHelper
     </package>
   XML
 
-  # An ordinary chapter as publishers and Calibre write it: no Kobo markup,
-  # inline elements, Unicode, an anchor, an image and an entity. Paragraph N
-  # holds "Chapter C paragraph N begins here. It has a <em>second</em> sentence!
-  # “And a third?” Finally ends." so each sentence is easy to find in a copy.
   def plain_chapter(number, doctype: :html5, paragraphs: 5)
     body = paragraphs.times.map do |index|
       n = index + 1
@@ -120,7 +112,6 @@ module KoboTestHelper
 
   PNG = Base64.decode64("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=")
 
-  # A three-chapter DRM-free plain EPUB 2 or 3 library file (no Kobo markup).
   def prepare_plain_epub(version: 3, chapters: {})
     File.unlink(@path) if @path && File.exist?(@path)
     @path = File.join(@root, "Book.epub")

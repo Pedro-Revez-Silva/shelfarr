@@ -73,29 +73,23 @@ import org.shelfarr.app.ui.theme.ShelfarrTheme
 sealed interface DetailsState {
     data object Loading : DetailsState
 
-    /** [offline] means these are the last details seen on this device, not the server's. */
     data class Loaded(val publication: Publication, val offline: Boolean = false) : DetailsState
     data class Failed(val error: ApiException) : DetailsState
 }
 
-/** An explicit status change in flight, or the reason the last one didn't reach the server. */
 data class StatusEdit(val saving: ReadingStatus? = null, val error: ApiException? = null)
 
-/** Everything the publication page can ask for besides opening it. */
 interface DetailsActions {
     fun download() {}
 
-    /** Download one format of a book that has several, by the reader's explicit choice. */
     fun downloadFormat(format: ReadingFormat) {}
     fun cancelDownload() {}
     fun removeDownload() {}
     fun retryDownload() {}
     fun setStatus(status: ReadingStatus) {}
 
-    /** Download (or add to a ready download) this book's read-along narration, or the text alone. */
     fun downloadNarration(include: Boolean) {}
 
-    /** Delete narration kept with a ready book ([all]), or stop an unfinished fetch; the book itself stays. */
     fun removeNarration(all: Boolean) {}
 
     object None : DetailsActions
@@ -122,7 +116,6 @@ class DetailsViewModel(private val container: AppContainer, private val id: Stri
                 mutableState.value = DetailsState.Loaded(publication)
             } catch (error: ApiException) {
                 if (mutableState.value is DetailsState.Loaded) return@launch
-                // Offline, show what this device knows. Sign-in and certificate errors stay visible.
                 val local = if (error.isPlainOffline) {
                     services.recall(id)
                 } else {
@@ -138,10 +131,8 @@ class DetailsViewModel(private val container: AppContainer, private val id: Stri
         load()
     }
 
-    /** The format the next [download] keeps; null keeps the saved or already downloaded one. */
     private var downloadFormat: ReadingFormat? = null
 
-    /** Whether the next [download] keeps read-along narration too; null keeps the earlier choice. */
     private var downloadNarration: Boolean? = null
 
     fun prepareDownload(format: ReadingFormat?, narration: Boolean? = null) {
@@ -187,7 +178,6 @@ class DetailsViewModel(private val container: AppContainer, private val id: Stri
         viewModelScope.launch { services.downloads.retry(id) }
     }
 
-    /** Needs the server: nothing is changed locally until it has accepted the status. */
     override fun setStatus(status: ReadingStatus) {
         val services = account ?: return
         val loaded = mutableState.value as? DetailsState.Loaded ?: return

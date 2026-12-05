@@ -1,6 +1,5 @@
 import Foundation
 
-/// CRC-32 (ISO-HDLC, as ZIP uses it).
 public enum CRC32 {
     private static let table: [UInt32] = (0 ..< 256).map { index -> UInt32 in
         var value = UInt32(index)
@@ -21,13 +20,6 @@ public enum CRC32 {
     }
 }
 
-/// A raw DEFLATE (RFC 1951) decoder for one ZIP entry, bounded by the size the entry
-/// declares. It is plain Swift so the same code runs, and is tested, on every platform.
-///
-/// It refuses rather than repairs: more output than declared, less, input left over
-/// after the final block, a truncated stream, invalid or over-subscribed codes and
-/// distances before the start of the output all fail. Nothing is allocated beyond the
-/// declared size.
 public enum Inflate {
     public enum Failure: Error, Equatable, Sendable {
         case truncated
@@ -51,8 +43,6 @@ public enum Inflate {
         return output
     }
 
-    // MARK: Tables
-
     fileprivate static let lengthBase: [Int] = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258]
     fileprivate static let lengthExtra: [Int] = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0]
     fileprivate static let distanceBase: [Int] = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577]
@@ -63,16 +53,12 @@ public enum Inflate {
         var lengths = [Int](repeating: 8, count: 288)
         for index in 144 ..< 256 { lengths[index] = 9 }
         for index in 256 ..< 280 { lengths[index] = 7 }
-        // Codes 286 and 287 exist in the fixed code but never appear in valid data.
         return try! Huffman(lengths: lengths)
     }()
 
     fileprivate static let fixedDistances: Huffman = try! Huffman(lengths: [Int](repeating: 5, count: 32))
 
-    /// A canonical Huffman code as one lookup table indexed by the next `maxBits` input
-    /// bits (least significant first, as DEFLATE packs them).
     fileprivate struct Huffman {
-        /// symbol << 4 | length; 0 marks a bit pattern no code uses.
         let table: [UInt32]
         let maxBits: Int
 
@@ -81,7 +67,6 @@ public enum Inflate {
             guard maxBits <= 15 else { throw Failure.invalid("code length") }
             var counts = [Int](repeating: 0, count: 16)
             for length in lengths where length > 0 { counts[length] += 1 }
-            // Over-subscribed codes are refused; incomplete ones only fail if an unused pattern appears.
             var left = 1
             for bits in 1 ... 15 {
                 left = left * 2 - counts[bits]
@@ -110,8 +95,6 @@ public enum Inflate {
             self.maxBits = maxBits
         }
     }
-
-    // MARK: Decoder
 
     private struct Decoder {
         let input: UnsafeRawBufferPointer
@@ -174,18 +157,15 @@ public enum Inflate {
                 default: throw Failure.invalid("block type")
                 }
             }
-            // Only the final byte's padding may be left; any further byte is not this entry.
             guard position == input.count, count < 8 else { throw Failure.trailingData }
         }
 
         mutating func stored() throws {
-            // Skip to a byte boundary, then LEN and its complement.
             _ = try take(count % 8)
             let length = try take(16)
             let complement = try take(16)
             guard length == ~complement & 0xFFFF else { throw Failure.invalid("stored length") }
             var remaining = length
-            // Whole bytes already buffered first, then straight from the input.
             while remaining > 0, count >= 8 {
                 try emit(UInt8(try take(8)))
                 remaining -= 1
@@ -215,7 +195,6 @@ public enum Inflate {
                 let distance = Inflate.distanceBase[code] + (try take(Inflate.distanceExtra[code]))
                 guard distance <= written else { throw Failure.invalid("distance") }
                 guard length <= output.count - written else { throw Failure.tooLong }
-                // Byte by byte: a copy may overlap the bytes it produces.
                 var from = written - distance
                 for _ in 0 ..< length {
                     output[written] = output[from]
@@ -257,20 +236,7 @@ public enum Inflate {
     }
 }
 
-// MARK: Streaming
-
 extension Inflate {
-    /// Decodes one raw DEFLATE entry from `read` to `write` without holding it in memory:
-    /// a 32 KiB window and small buffers only, so a narration file of any size inside an
-    /// EPUB can be copied out. The same refusals as `decode(_:expectedSize:)` apply:
-    /// more or less output than `expectedSize`, compressed bytes left over after the
-    /// final block, truncation, invalid codes and distances before the start.
-    ///
-    /// - Parameters:
-    ///   - compressedSize: the entry's compressed length; exactly this much is read.
-    ///   - read: returns up to the given number of further compressed bytes (never more).
-    ///   - write: receives the output in order, in chunks of at most 64 KiB.
-    /// - Returns: the CRC-32 of the output.
     public static func stream(compressedSize: Int64, expectedSize: Int64, read: (Int) throws -> Data, write: (Data) throws -> Void) throws -> UInt32 {
         guard compressedSize >= 0, expectedSize >= 0 else { throw Failure.invalid("size") }
         return try withoutActuallyEscaping(read) { read in
@@ -309,7 +275,6 @@ extension Inflate {
             pending.reserveCapacity(Self.chunk)
         }
 
-        /// Fetches the next compressed chunk when the buffer is used up. False at the end.
         mutating func more() throws -> Bool {
             guard position == input.count else { return true }
             guard remaining > 0 else { return false }
@@ -380,7 +345,6 @@ extension Inflate {
                 default: throw Failure.invalid("block type")
                 }
             }
-            // Only the final byte's padding may be left; any further byte is not this entry.
             guard remaining == 0, position == input.count, count < 8 else { throw Failure.trailingData }
         }
 

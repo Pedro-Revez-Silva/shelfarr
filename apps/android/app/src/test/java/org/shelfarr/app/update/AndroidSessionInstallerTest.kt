@@ -27,7 +27,6 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 
-/** Exercises the production adapter; only Android's blocking framework endpoint is replaced. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class, shadows = [BlockingPackageInstaller::class])
 class AndroidSessionInstallerTest {

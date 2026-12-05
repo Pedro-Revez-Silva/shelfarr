@@ -22,7 +22,6 @@ module ActiveSupport
     include VCRHelper
     include ReleaseChannelTestHelper
 
-    # Kobo editions prepared by a test never reach the app's storage/ cache.
     setup do
       @kobo_kepub_cache_env = ENV["KOBO_KEPUB_CACHE_PATH"]
       ENV["KOBO_KEPUB_CACHE_PATH"] = File.join(Dir.tmpdir, "kobo-kepub-#{Process.pid}-#{SecureRandom.hex(8)}")

@@ -1,5 +1,3 @@
-"""Signing-policy, environment isolation and cleanup checks; no Apple secrets."""
-
 import base64
 import copy
 from datetime import datetime, timedelta, timezone

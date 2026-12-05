@@ -15,7 +15,6 @@ import org.shelfarr.app.core.Publication
 import org.shelfarr.app.core.ReadingStatus
 import org.shelfarr.app.core.ServerAddress
 
-/** The signed-in server, for resolving cover URLs without threading it everywhere. */
 val LocalServer = staticCompositionLocalOf<ServerAddress?> { null }
 
 fun formatDuration(milliseconds: Long): String {
@@ -37,14 +36,12 @@ fun formatBytes(bytes: Long): String = when {
     else -> "$bytes B"
 }
 
-/** The one-based page of a PDF or comic locator, or null for EPUB and audio places. */
 fun pageOf(locator: JsonObject?): Long? {
     val type = runCatching { locator?.get("type")?.jsonPrimitive?.contentOrNull }.getOrNull() ?: return null
     if (type != "application/pdf" && !type.startsWith("image/")) return null
     return runCatching { locator?.get("locations")?.jsonObject?.get("position")?.jsonPrimitive?.longOrNull }.getOrNull()
 }
 
-/** A saved place in words: a page for PDFs and comics, a percentage for books, a timestamp for audio. */
 fun describePlace(locator: JsonObject?, positionSeconds: Double?): String {
     val total = locator?.get("locations")?.jsonObject?.get("totalProgression")?.jsonPrimitive?.doubleOrNull
     val page = pageOf(locator)
@@ -56,7 +53,6 @@ fun describePlace(locator: JsonObject?, positionSeconds: Double?): String {
     }
 }
 
-/** Short status for a publication in progress, e.g. `42%` or `Track 3 · 12:20`. */
 fun Publication.progressLabel(): String? {
     val saved = progress ?: return null
     pageOf(saved.locator)?.let { page -> return "Page $page" + (saved.totalProgression?.let { " · ${(it * 100).roundToInt()}%" } ?: "") }
@@ -67,7 +63,6 @@ fun Publication.progressLabel(): String? {
     return if (tracks.size > 1 && index >= 0) "Track ${index + 1} · $time" else time
 }
 
-/** 0–1 through the publication, when that can honestly be worked out. */
 fun Publication.progressFraction(): Float? {
     val saved: Progress = progress ?: return null
     saved.totalProgression?.let { return it.toFloat() }
@@ -78,7 +73,6 @@ fun Publication.progressFraction(): Float? {
 
 val Publication.primaryActionLabel: String
     get() = when {
-        // Finished stays finished: opening it again doesn't promise a restart.
         status == ReadingStatus.FINISHED && bookType == BookType.EBOOK -> "Open book"
         status == ReadingStatus.FINISHED -> "Play audiobook"
         progress?.isUsable == true && bookType == BookType.EBOOK -> "Continue reading"
@@ -94,7 +88,6 @@ val ReadingStatus.label: String
         ReadingStatus.FINISHED -> "Finished"
     }
 
-/** "just now", "12 min ago", "3 h ago", "yesterday", "4 days ago", or a date, for freshness notes. */
 fun formatAgo(epochMs: Long, nowMs: Long = System.currentTimeMillis()): String {
     val minutes = ((nowMs - epochMs).coerceAtLeast(0)) / 60_000
     return when {

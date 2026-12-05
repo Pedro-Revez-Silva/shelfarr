@@ -1,13 +1,7 @@
 # frozen_string_literal: true
 
 module Kobo
-  # Classifies the download variants Kobo lists for a catalogue title.
   #
-  # Only a full EPUB or EPUB3 marked SignedNoDrm, served from Kobo's fixed
-  # HTTPS download host, has been verified to deliver a DRM-free file. Every
-  # other variant (Adobe or Kobo DRM, an unlabelled or "None" DRM type, KEPUB,
-  # fixed-layout, PDF, samples) is reported as protected or unsupported rather
-  # than guessed. Shelfarr never removes DRM or transfers content keys.
   module DownloadRights
     FORMATS = %w[EPUB3 EPUB].freeze
     VERIFIED_DRM = "SignedNoDrm"
@@ -37,8 +31,6 @@ module Kobo
       Choice.new(rights: protected ? "protected" : "unsupported", format: nil, size: nil, url: nil)
     end
 
-    # The signed URL must be Kobo's own HTTPS download host on the default
-    # port, with no credentials or fragment. It is never stored or logged.
     def trusted_url?(value)
       return false unless value.is_a?(String) && value.bytesize <= MAX_URL_BYTES && !value.match?(/[\x00-\x20\x7f\\]/)
 
@@ -47,7 +39,6 @@ module Kobo
         uri.fragment.nil? && uri.path.start_with?("/")
     end
 
-    # An unparseable address becomes an empty generic URI, which is never trusted.
     def parse(value)
       URI.parse(value)
     rescue URI::InvalidURIError

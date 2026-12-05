@@ -70,10 +70,6 @@ import org.shelfarr.app.update.UpdateRelease
 import org.shelfarr.app.update.UpdateState
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
-/**
- * Renders every main screen on the JVM. Content here is test fixture data for
- * reviewing layout; the shipped app has no demo content.
- */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], application = Application::class, qualifiers = "w393dp-h852dp-xxhdpi")
@@ -351,7 +347,6 @@ class ScreenshotTest {
         )
     }
 
-    /** A link for another server while signed in: it explains, and nothing changes. */
     @Test
     fun connect_link_other_server() {
         compose.setContent {

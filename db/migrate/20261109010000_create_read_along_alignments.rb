@@ -1,8 +1,5 @@
 class CreateReadAlongAlignments < ActiveRecord::Migration[8.1]
   def change
-    # An imported text/audio alignment between one EPUB generation and the
-    # exact audiobook files it was computed from. Bound by content digests
-    # and by the asset generations verified at import; never inferred.
     create_table :read_along_alignments do |t|
       t.references :ebook_book, null: false, foreign_key: { to_table: :books, on_delete: :cascade }, index: { unique: true }
       t.references :audiobook_book, null: false, foreign_key: { to_table: :books, on_delete: :cascade }

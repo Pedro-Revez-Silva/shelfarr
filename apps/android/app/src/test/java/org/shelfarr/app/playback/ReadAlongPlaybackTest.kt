@@ -43,10 +43,6 @@ import org.shelfarr.app.core.SyncTiming
 import org.shelfarr.app.core.TEST_EPOCH
 import org.shelfarr.app.core.cueJson
 
-/**
- * Read-along narration through the same controller, checkpoints and sync as audiobooks.
- * Places come only from narration actually heard, with the time it was heard.
- */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class ReadAlongPlaybackTest {
@@ -55,7 +51,6 @@ class ReadAlongPlaybackTest {
     private val address = (ServerAddress.parse("https://books.example") as ServerAddress.ParseResult.Valid).address
     private val hrefs = listOf("OEBPS/chapter1.xhtml", "OEBPS/chapter2.xhtml")
 
-    /** One device store for every publication, logging each distinct place as it lands on disk. */
     private val store = object : ProgressStore {
         val memory = MemoryStore()
         val writes = mutableListOf<Triple<Long, String, SavedPosition>>()
@@ -73,7 +68,6 @@ class ReadAlongPlaybackTest {
     private val ebookServer = ContractServer(now = ::wallClock, assets = setOf(ReadAlongFixtures.EPUB_ID, "epub-lighthouse"))
     private val audioServer = ContractServer(now = ::wallClock, assets = setOf("lh-1", "lh-2"))
 
-    /** What the other publication had on this device when each send left. */
     private val seenAtSend = mutableListOf<Pair<String, Long?>>()
 
     private fun wallClock() = TEST_EPOCH + SystemClock.elapsedRealtime()
@@ -140,7 +134,6 @@ class ReadAlongPlaybackTest {
         for ((at, _, position) in places) {
             val locator = position.locator!!
             val offset = locator.point()["offset_ms"]!!.jsonPrimitive.long
-            // The element is the cue reached at that offset; the offset is what was heard then.
             assertEquals("c${(offset / 2_000).coerceAtMost(7)}", locator.fragment())
             assertTrue("heard $offset at $at", offset in 0..at)
         }
@@ -186,7 +179,6 @@ class ReadAlongPlaybackTest {
         assertEquals(book.observedAtEpochMs, audio.observedAtEpochMs)
         assertEquals("lh-2", audio.position!!.assetId)
         assertEquals(book.position!!.locator!!.point()["offset_ms"]!!.jsonPrimitive.long / 1_000.0, audio.position!!.positionSeconds!!, 0.0005)
-        // Pausing sent both; when each left, the other was already saved with the same time.
         assertTrue(seenAtSend.isNotEmpty())
         for ((sender, other) in seenAtSend) {
             val own = saved(sender)!!.observedAtEpochMs
@@ -203,11 +195,11 @@ class ReadAlongPlaybackTest {
         load(queue(overlay()), NarrationStart(0, 13_743, resume = true))
         assertEquals(8_743L, player.positionMs)
         idle(2_000)
-        controller.togglePlay() // pause inside the replayed span
+        controller.togglePlay()
         idle()
         assertEquals(exact, saved()!!.position)
         assertEquals(heardAt, saved()!!.observedAtEpochMs)
-        controller.togglePlay() // a second resume within the replay does not rewind again
+        controller.togglePlay()
         idle()
         assertEquals(10_743L, player.positionMs)
         idle(1_500)
@@ -215,7 +207,6 @@ class ReadAlongPlaybackTest {
         idle()
         assertEquals(exact, saved()!!.position)
         assertTrue(ebookServer.received.isEmpty())
-        // Playing on past the saved place is new listening.
         controller.togglePlay()
         idle(5_000)
         assertTrue(saved()!!.position!!.locator!!.point()["offset_ms"]!!.jsonPrimitive.long > 13_743)
@@ -229,7 +220,6 @@ class ReadAlongPlaybackTest {
         val first = ebookPlaces().first()
         assertEquals("c6", first.third.locator!!.fragment())
         assertTrue(first.third.locator!!.point()["offset_ms"]!!.jsonPrimitive.long in 12_000..12_700)
-        // While playing, a later choice on the page is again exact and immediate.
         controller.playNarrationAt(0, 4_000)
         idle()
         assertEquals("c2", saved()!!.position!!.locator!!.fragment())
@@ -260,7 +250,6 @@ class ReadAlongPlaybackTest {
         controller.togglePlay()
         idle()
         val attempt = ebookServer.received.single()
-        // The retry waits behind the first attempt and repeats it exactly.
         idle(6_000)
         val retry = ebookServer.received.last()
         assertEquals(attempt, retry)
@@ -281,7 +270,6 @@ class ReadAlongPlaybackTest {
         idle(3_000)
         controller.togglePlay()
         idle()
-        // "Use other device": that place and its own time are adopted.
         val adoptedAt = wallClock() - 30_000
         val adopted = SavedPosition("lh-2", positionSeconds = 40.0)
         runBlocking { audiobook.begin(adopted, 5, adoptedAt, listOf("lh-1", "lh-2")) }

@@ -1,8 +1,5 @@
 # frozen_string_literal: true
 
-# The browser reader's view of a publication: the shared consumer projection
-# with same-session media and progress URLs under the deployment subpath, and
-# the scope that binds this browser's outbox and downloads to the account.
 module ConsumerWebPublication
   WEB_EBOOK_LIMIT = 32.megabytes
 
@@ -26,8 +23,6 @@ module ConsumerWebPublication
     value
   end
 
-  # An imported alignment narrates with a separate audiobook. Listening in
-  # read-along saves that audiobook's own place too, through its own outbox.
   def paired_audiobook(read_along)
     id = read_along.dig(:audiobook, :id)
     audiobook = Book.acquired.where(book_type: :audiobook).find_by(id: id)
@@ -37,12 +32,6 @@ module ConsumerWebPublication
       progress: Current.user.consumer_progresses.find_by(book: audiobook)&.representation }
   end
 
-  # Downloads are offered only for media this browser can open again: audio
-  # tracks, EPUBs within the web renderer's limit, and PDFs and CBZs (read
-  # page by page with ranges, so the server's own limits apply). A CBZ
-  # download also stores its reading order. A read-along EPUB is read entry
-  # by entry, so its limit applies to the text, styles and images it loads,
-  # not to narration audio, which is streamed or played from the cache.
   def web_offline_supported?(representation)
     assets = representation[:assets]
     return false if assets.empty?
@@ -58,7 +47,6 @@ module ConsumerWebPublication
     asset.dig(:read_along, :text_bytes) if asset.dig(:read_along, :status) == "available"
   end
 
-  # The browser reader opens every supported reading format.
   def web_reader_formats
     Consumer::ReaderFormats::WEB
   end

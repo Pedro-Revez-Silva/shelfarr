@@ -2,26 +2,17 @@ import Foundation
 import ShelfarrCore
 import UIKit
 
-/// Reads along in one open EPUB: plays its narration through the app's one playback
-/// engine, highlights the element being heard with a Readium decoration, follows pages
-/// only for cues out of view, and writes the places heard. The rules are
-/// `ReadAlongSession` and `ReadAlongProgress` in ShelfarrCore; this drives them.
 @MainActor
 final class ReadAlongController: ObservableObject, ReadAlongListener {
     @Published private(set) var playing = false
-    /// Narration has played in this session: the small Pause/Play pill shows.
     @Published private(set) var started = false
     @Published private(set) var follow: Bool
-    /// The reader moved away while narration played: "Back to the narration" shows.
     @Published private(set) var suspended = false
     @Published private(set) var speed: Float = 1
-    /// "Your audiobook is further along", while it waits for a choice.
     @Published private(set) var offer: String?
     @Published private(set) var problem: String?
-    /// The coverage line for the reading controls.
     let note: String
     let fromDevice: Bool
-    /// Simulator smoke only: the session's state in fixture terms (see `RestoreTrace`).
     @Published private(set) var trace: String?
 
     let manifest: ReadAlongManifest
@@ -34,23 +25,13 @@ final class ReadAlongController: ObservableObject, ReadAlongListener {
     private let api: ConsumerAPI
     private var tint: UIColor
     private let traces: Bool
-    /// Writes run in the order they were heard.
     private var lastWrite: Task<Void, Never>?
-    /// A page move this controller made; the reports it causes are display only.
     private var followMoving = false
-    /// Where the last follow went, until its report arrives (or a few seconds pass).
     private var followTarget: (href: String, until: Date)?
     private var heardCount = 0
-    /// The last listening checkpoint recorded, as "audio:ms" (Debug UI-test trace only).
     private var lastSaved = "-"
     private var followCount = 0
-    /// Play was asked for while a page reported while paused waited for its answer; it
-    /// goes ahead, from that page or the narration, once the report settles.
     private var queuedPlay = false
-    /// Simulator smoke only: every highlight change since narration last began, as
-    /// `cue/follows` (`p1/0,-/0,p2/0`). A fixture cue lasts two seconds, about as long as
-    /// one trace query takes on a hosted simulator, so the order heard is recorded here
-    /// rather than sampled. Bounded; empty unless `traces`.
     private var shownCues: [String] = []
     private static let shownLimit = 64
 
@@ -98,17 +79,12 @@ final class ReadAlongController: ObservableObject, ReadAlongListener {
 
     private var loaded: Bool { engine.isNarrating(for: self) }
 
-    // MARK: Opening
-
-    /// The reader opened at `locator`. Narration will start there; nothing plays or is written.
     func restored(_ locator: JSONValue?, arrival: ReadAlongSession.Arrival = .resume) {
-        // A place opened or chosen now is newer than a Play still waiting for a page.
         queuedPlay = false
         session.restore(locator, arrival: arrival)
         updateTrace("restored")
     }
 
-    /// Offers the paired audiobook's place when it was heard later than the ebook's.
     func consider(audiobook progress: ReadingProgress?, local: LocalProgress?, ebookObservedAt: Int64?) {
         let localTime = local?.observedAt
         let serverTime = progress?.observedAtMillis
@@ -122,7 +98,6 @@ final class ReadAlongController: ObservableObject, ReadAlongListener {
         updateTrace("offer")
     }
 
-    /// Shows the audiobook's place and makes it where narration starts. Not activity.
     func acceptOffer() {
         offer = nil
         queuedPlay = false
@@ -136,15 +111,12 @@ final class ReadAlongController: ObservableObject, ReadAlongListener {
         offer = nil
     }
 
-    // MARK: Controls
-
     func togglePlay() {
         if loaded, session.playing {
             engine.pause()
             return
         }
         if queuedPlay {
-            // Pressed again before the waiting page settled: don't play after all.
             queuedPlay = false
             updateTrace("play-cancelled")
             return
@@ -153,9 +125,6 @@ final class ReadAlongController: ObservableObject, ReadAlongListener {
         start(session.plan(loaded: loaded))
     }
 
-    /// Media controls use the same pending choice as the reader's Play button, and wait
-    /// for the same page report. Returning false leaves a plain resume (including its
-    /// rewind) to the engine.
     func narrationResumeRequested() -> Bool {
         let plan = session.plan(loaded: loaded)
         guard plan != .resume else { return false }
@@ -164,13 +133,10 @@ final class ReadAlongController: ObservableObject, ReadAlongListener {
         return true
     }
 
-    /// Pause from the lock screen or a headset: a Play still waiting doesn't go ahead.
     func narrationPauseRequested() {
         cancelQueuedPlay()
     }
 
-    /// Something newer than a Play still waiting for a page (pause, closing, another
-    /// place): that Play doesn't go ahead.
     func cancelQueuedPlay() {
         guard queuedPlay else { return }
         queuedPlay = false
@@ -194,8 +160,6 @@ final class ReadAlongController: ObservableObject, ReadAlongListener {
         }
     }
 
-    /// Plays from the narration on the page in view: its first cue starting there, else
-    /// the cue it continues, else the next narrated document's first cue.
     private func playFromPage() async {
         let cue = await visibleCue() ?? 0
         let point = ReadAlongManifest.Point(audio: manifest.audio(ofCue: cue), ms: manifest.beginMs(ofCue: cue), cue: cue, exact: false)
@@ -247,7 +211,6 @@ final class ReadAlongController: ObservableObject, ReadAlongListener {
         updateTrace("follow")
     }
 
-    /// "Back to the narration": shows the cue heard and resumes following.
     func returnToNarration() {
         let cue = session.returnToNarration()
         suspended = false
@@ -255,34 +218,22 @@ final class ReadAlongController: ObservableObject, ReadAlongListener {
         updateTrace("return")
     }
 
-    // MARK: The reader's reports
-
-    /// What a page report in `href` means, decided when it is reported.
     enum ReportedPage: Equatable {
-        /// The page this controller moved to: display only, never written.
         case display
-        /// A page the reader may have turned to. Browsing while narration played or
-        /// reading while paused is fixed now; it takes effect when the page answers.
         case turn(Int)
     }
 
-    /// The reader reported a page it would save. A follow's own move is display only;
-    /// otherwise what the turn would mean is kept with it until `pageAnswered`.
     func pageReported(href: String?) -> ReportedPage {
         if followMoving { return .display }
         if let target = followTarget {
             followTarget = nil
             if Date() < target.until, let href, ReadingRestoration.same(href, target.href) {
-                // The report of the follow's own move: display only.
                 return .display
             }
         }
         return .turn(session.turnReported())
     }
 
-    /// Whether reported `page` moved the reader, now known. True when it was reading
-    /// (paused when reported) and must be written with its own time; browsing pauses
-    /// following. A Play waiting for it then goes ahead, from the page if it was read.
     @discardableResult
     func pageAnswered(_ page: ReportedPage, moved: Bool) -> Bool {
         var reading = false
@@ -298,11 +249,8 @@ final class ReadAlongController: ObservableObject, ReadAlongListener {
         return reading
     }
 
-    /// While narration plays, reports are never reading, whatever caused them.
     var suppressesReading: Bool { session.playing || followMoving }
 
-    /// Paused reading shares the narration write queue: a pause checkpoint already
-    /// queued before this turn must reach disk first, even if its store is still busy.
     func recordReading(_ position: SavedPosition, observedAt: Int64) {
         let ebook = progress.ebook
         let previous = lastWrite
@@ -312,12 +260,9 @@ final class ReadAlongController: ObservableObject, ReadAlongListener {
         }
     }
 
-    /// Explicit conflict choices settle earlier observations before replacing them.
     func finishWrites() async {
         await lastWrite?.value
     }
-
-    // MARK: ReadAlongListener
 
     func narration(at track: Int, seconds: Double, playing: Bool) {
         let tick = session.tick(audio: track, ms: Int64((seconds * 1000).rounded()), playing: playing)
@@ -373,8 +318,6 @@ final class ReadAlongController: ObservableObject, ReadAlongListener {
         session.paused()
     }
 
-    // MARK: Page
-
     private func redrawHighlight() {
         guard let book else { return }
         if let cue = session.highlighted {
@@ -384,8 +327,6 @@ final class ReadAlongController: ObservableObject, ReadAlongListener {
         }
     }
 
-    /// Brings `cue`'s element into view when it isn't. With `force` false this is
-    /// following and only happens while it should.
     private func show(_ cue: Int, force: Bool) async {
         guard let book, !followMoving else { return }
         if !force, !(session.playing && session.follow && !session.suspended) { return }
@@ -400,9 +341,6 @@ final class ReadAlongController: ObservableObject, ReadAlongListener {
         updateTrace("followed")
     }
 
-    // MARK: Closing
-
-    /// Saves the place heard at once and unloads the narration (leaving, sign-out).
     func close() async {
         queuedPlay = false
         session.turnAbandoned()
@@ -413,8 +351,6 @@ final class ReadAlongController: ObservableObject, ReadAlongListener {
         book?.highlight(href: nil, fragment: nil, tint: tint)
     }
 
-    /// Lifecycle checkpoints (background, the reader hidden): the engine saves the place
-    /// heard and the writes are sent.
     func checkpointNow() {
         guard loaded else { return }
         engine.checkpointNow()

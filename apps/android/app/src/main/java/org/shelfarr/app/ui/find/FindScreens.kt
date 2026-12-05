@@ -76,14 +76,6 @@ import org.shelfarr.app.ui.components.ShelfarrIcons
 import org.shelfarr.app.ui.components.errorCopy
 import org.shelfarr.app.ui.theme.ShelfarrTheme
 
-/*
- * Find is deliberately its own tab, not part of Library search: Library is what you
- * have, Find is asking for something new. Every step is a full screen with large
- * targets and wrapping text (no sheets, no fixed-height rows), so it stays usable at
- * the largest font sizes, and nothing requests on a single stray tap: a title opens
- * a page where the format is chosen and the request is one clearly labelled button.
- */
-
 @Composable
 fun FindScreen(
     access: RequestAccess,
@@ -325,7 +317,6 @@ private fun ResultRow(item: DiscoverItem, onChoose: (DiscoverItem) -> Unit) {
     }
 }
 
-/** "Ebook or audiobook", or each format's state in reading order when they differ. */
 internal fun formatsLine(item: DiscoverItem): String {
     val options = listOf(BookType.EBOOK, BookType.AUDIOBOOK).mapNotNull(item::format)
     if (options.size == 2 && options.all { it.state == FormatState.REQUESTABLE }) return "Ebook or audiobook"
@@ -371,7 +362,6 @@ private fun RequestRow(request: RequestItem, onOpen: (RequestItem) -> Unit) {
     }
 }
 
-/** A search result, where the format is chosen and the request made. */
 @Composable
 fun TitleScreen(
     state: TitleState,
@@ -502,7 +492,6 @@ private fun FormatRow(
     }
 }
 
-/** Follows one request to the moment it can be opened. */
 @Composable
 fun RequestScreen(
     state: TrackState,

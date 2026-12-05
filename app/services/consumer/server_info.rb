@@ -1,13 +1,8 @@
 # frozen_string_literal: true
 
-# What a native app may learn about this server before it signs in.
 module Consumer
   module ServerInfo
-    # Consumer API generations this server implements. Independent of the
-    # server's and the apps' release labels.
     API_VERSIONS = [ 1 ].freeze
-    # Optional consumer capabilities. "requests": apps may ask for the
-    # opt-in requesting permission and use /discover and /requests.
     FEATURES = %w[requests].freeze
 
     module_function

@@ -2,19 +2,6 @@ import Network
 import UIKit
 import XCTest
 
-/// PDFs and comics in the real app against `RuntimeSmoke/smoke_server.py`, on iPhone and
-/// iPad: pages render (checked in the screen's pixels: every fixture page has its own
-/// colour), page turns are saved with the time they were reached, rotation, zoom and
-/// reopening write nothing, an impossible saved place is kept until a real turn, each
-/// format downloads, and a comic reopens and turns offline, then syncs on reconnecting.
-///
-/// Slow pages are made deterministic with `SHELFARR_UITEST_COMIC_PAGE_DELAYS` (Debug,
-/// UI test only): a comic page arriving after the restore timeout, and a spread whose
-/// left half decodes before the saved right half, write nothing until the reader turns.
-///
-/// Fixture files (`build_pdf`, `build_cbz` in apps/scripts/mock_consumer_server.py):
-/// `pdf-1` has six pages, `comic-1` ten PNG pages, `multi-1` an EPUB and a PDF. They are
-/// listed only because the app declares PDF and CBZ.
 final class FormatsSmokeTests: XCTestCase {
     private var port: UInt16 = 0
     private var controlPort: UInt16 = 0
@@ -22,7 +9,6 @@ final class FormatsSmokeTests: XCTestCase {
     private var userId = ""
     private let wait: TimeInterval = 30
 
-    /// `PAGE_COLOURS` in the mock server, in page order.
     private static let pageColours: [(Int, Int, Int)] = [
         (204, 64, 51), (51, 153, 77), (51, 89, 191), (230, 191, 38), (153, 64, 166),
         (38, 166, 179), (230, 115, 38), (115, 115, 115), (191, 51, 115), (89, 140, 38),
@@ -41,7 +27,6 @@ final class FormatsSmokeTests: XCTestCase {
         self.controlPort = controlPort
         try setOnline(true)
         try freshFixture()
-        // A device-flow token from the fixture server; nothing here is a real credential.
         let grant = try json(request(port, "POST", "/api/consumer/v1/auth/device", body: ["client_name": "Shelfarr iOS formats smoke"]))
         let issued = try json(request(port, "POST", "/api/consumer/v1/auth/token", body: ["device_code": grant["device_code"] as? String ?? ""]))
         token = try XCTUnwrap(issued["access_token"] as? String)
@@ -52,8 +37,6 @@ final class FormatsSmokeTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         if controlPort != 0 { try? setOnline(true) }
     }
-
-    // MARK: PDF
 
     func testPDFPagesRenderTurnAndReopenWithoutWriting() throws {
         let app = launch(reset: true)
@@ -68,7 +51,6 @@ final class FormatsSmokeTests: XCTestCase {
         }
 
         try step("The page's external link is not followed") {
-            // The fixture's link covers the bottom of page 1; a tap there is a middle tap.
             middleTap(app, y: isPad ? 0.80 : 0.72)
             XCTAssertTrue(app.buttons["Close book"].waitForExistence(timeout: 10), "the tap showed the controls")
             XCTAssertEqual(app.state, .runningForeground, "nothing left the app")
@@ -94,9 +76,6 @@ final class FormatsSmokeTests: XCTestCase {
             let pageButton = app.buttons["reader-page"]
             XCTAssertTrue(pageButton.waitForExistence(timeout: wait))
             pageButton.tap()
-            // SwiftUI doesn't carry an identifier onto a text field inside an alert (the
-            // hosted iOS 18.5 and 26 hierarchies show it without one), so the alert's own
-            // field is typed into, by its placeholder.
             let alert = app.alerts["Go to page"]
             XCTAssertTrue(alert.waitForExistence(timeout: wait), "the Go to page alert opened")
             XCTAssertTrue(alert.staticTexts["Pages 1 to 6"].exists, "it names the range")
@@ -127,7 +106,7 @@ final class FormatsSmokeTests: XCTestCase {
             screenshot(app, "33-pdf-landscape")
             XCUIDevice.shared.orientation = .portrait
             XCTAssertTrue(waitForPage(app, 5, of: 6))
-            sleep(7) // longer than the write debounce
+            sleep(7)
             XCTAssertEqual(try progressWrites(book).count, written, "a rotation is not reading")
         }
 
@@ -151,7 +130,6 @@ final class FormatsSmokeTests: XCTestCase {
     }
 
     func testAnImpossibleSavedPageIsKeptUntilARealTurn() throws {
-        // Another device saved page 40 of a six-page PDF (a replaced file, say).
         _ = try request(controlPort, "POST", "/place", json: ["publication": "pdf-1", "asset": "pdf-1", "page": 40])
         let app = launch(reset: true)
         let book = "pdf-1"
@@ -186,8 +164,6 @@ final class FormatsSmokeTests: XCTestCase {
         }
     }
 
-    // MARK: Comics
-
     func testComicDownloadsReadsOfflineAndSyncsOnReconnecting() throws {
         let app = launch(reset: true)
         let book = "comic-1"
@@ -217,7 +193,7 @@ final class FormatsSmokeTests: XCTestCase {
             XCTAssertTrue(page.waitForExistence(timeout: wait))
             page.doubleTap()
             sleep(1)
-            page.swipeLeft() // pans the zoomed page
+            page.swipeLeft()
             XCTAssertTrue(waitForPage(app, 2, of: 10), "a drag while zoomed never turns")
             page.doubleTap()
             middleTap(app)
@@ -243,8 +219,6 @@ final class FormatsSmokeTests: XCTestCase {
                 screenshot(app, "43-comic-spread")
                 XCUIDevice.shared.orientation = .portrait
                 XCTAssertTrue(waitForPage(app, 2, of: 10))
-                // The page label read "Page 2 of 10" in landscape too: wait for the portrait
-                // layout's single page before turning from it.
                 let single = app.descendants(matching: .any)
                     .matching(NSPredicate(format: "identifier == %@ AND label == %@", "comic-page-2", "Page 2 of 10")).firstMatch
                 XCTAssertTrue(single.waitForExistence(timeout: wait), "page 2 alone again in portrait")
@@ -300,16 +274,12 @@ final class FormatsSmokeTests: XCTestCase {
         }
     }
 
-    // MARK: Slow pages
-
     func testSlowFallbackPageAfterTheTimeoutWritesNothingUntilAReadersTurn() throws {
-        // Another device saved page 40 of the ten-page comic (a replaced archive, say).
         _ = try request(controlPort, "POST", "/place", json: ["publication": "comic-1", "asset": "cbz-1", "page": 40])
         let book = "comic-1"
         let saved = try savedPlace(book)
         XCTAssertEqual(saved.page, 40)
         let before = try progressWrites(book).count
-        // Page 1 decodes after nine seconds: past the five-second restore timeout.
         let app = launch(reset: true, comicPageDelays: "1:9")
         try open(app, book)
 
@@ -326,7 +296,7 @@ final class FormatsSmokeTests: XCTestCase {
             XCTAssertTrue(log.contains { $0.hasSuffix("-> settled") }, "the late page settles the restore: \(log)")
             XCTAssertFalse(log.contains { $0.contains("-> record") }, "a late page is not reading: \(log)")
             attachTrace(app, "45-comic-slow-page-trace")
-            sleep(7) // longer than the write debounce
+            sleep(7)
             XCTAssertEqual(try progressWrites(book).count, before, "nothing was written")
             XCTAssertEqual(try savedPlace(book), saved, "page 40 is still the saved place, with its time")
         }
@@ -340,7 +310,6 @@ final class FormatsSmokeTests: XCTestCase {
             XCTAssertTrue(waitForPage(app, 2, of: 10))
             XCTAssertTrue(waitFor { self.shownColour(app) == 1 }, "page 2 drew")
             closeReader(app)
-            // This case's own write, not a page an earlier write named.
             XCTAssertTrue(waitFor(timeout: 40) { ((try? self.progressWrites(book))?.count ?? 0) > before }, "the turn reached the server")
             let log = try progressWrites(book)
             XCTAssertEqual(log.count, before + 1, "one write: the turn")
@@ -356,7 +325,6 @@ final class FormatsSmokeTests: XCTestCase {
         _ = try request(controlPort, "POST", "/place", json: ["publication": "comic-1", "asset": "cbz-1", "page": 5])
         let book = "comic-1"
         let saved = try savedPlace(book)
-        // Page 5, the right half of spread 4-5, decodes three seconds after page 4.
         let app = launch(reset: true, comicPageDelays: "5:3")
         try open(app, book)
         var before = 0
@@ -382,7 +350,7 @@ final class FormatsSmokeTests: XCTestCase {
             XCTAssertEqual(pageLabel(app), "Page 5 of 10", "still page 5")
             XCUIDevice.shared.orientation = .portrait
             XCTAssertTrue(waitForPage(app, 5, of: 10), "back to page 5 alone")
-            sleep(7) // longer than the write debounce
+            sleep(7)
             XCTAssertEqual(try progressWrites(book).count, before, "rotating wrote nothing")
             XCTAssertEqual(try savedPlace(book), saved, "page 5 keeps its time")
         }
@@ -395,7 +363,6 @@ final class FormatsSmokeTests: XCTestCase {
             XCTAssertTrue(waitFor { self.restoreLog(app).contains { $0.contains("-> record 6") } }, "\(restoreLog(app))")
             XCUIDevice.shared.orientation = .portrait
             XCTAssertTrue(waitForPage(app, 6, of: 10))
-            // Back to the default layout, which is not reading either.
             setPageLayout(app, rightToLeft: false, spreads: false)
             closeReader(app)
             XCTAssertTrue(waitFor(timeout: 40) { (try? self.progressWrites(book))?.lastPage == 6 }, "the turn reached the server")
@@ -403,8 +370,6 @@ final class FormatsSmokeTests: XCTestCase {
             XCTAssertEqual(try progressWrites(book).count, before + 1, "one write: the turn")
         }
     }
-
-    // MARK: Several formats
 
     func testAChoiceOfFormatAndAnOfflineAlternative() throws {
         let app = launch(reset: true)
@@ -416,7 +381,6 @@ final class FormatsSmokeTests: XCTestCase {
             XCTAssertTrue(epub.waitForExistence(timeout: 60), "asked which format")
             XCTAssertTrue(app.buttons["format-choice-pdf"].exists)
             screenshot(app, "50-format-choice")
-            // The EPUB, so the PDF has no reading copy on this device for the offline step.
             epub.tap()
             XCTAssertTrue(app.webViews.firstMatch.waitForExistence(timeout: 60), "Readium opened the EPUB")
             sleep(2)
@@ -435,7 +399,6 @@ final class FormatsSmokeTests: XCTestCase {
         }
 
         try step("Offline, a place in the PDF offers the downloaded EPUB") {
-            // Another device reads the PDF; the app sees it online, then loses the server.
             _ = try request(controlPort, "POST", "/place", json: ["publication": book, "asset": "pdf-m", "page": 3])
             app.navigationBars.buttons.firstMatch.tap()
             try openDetails(app, book)
@@ -464,11 +427,8 @@ final class FormatsSmokeTests: XCTestCase {
         }
     }
 
-    // MARK: App helpers
-
     private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
 
-    /// `comicPageDelays`: `page:seconds` pairs a comic's pages wait before decoding.
     private func launch(reset: Bool, comicPageDelays: String? = nil) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-shelfarr-ui-test"] + (reset ? ["-shelfarr-ui-test-reset"] : [])
@@ -483,7 +443,6 @@ final class FormatsSmokeTests: XCTestCase {
         return app
     }
 
-    /// Page layout choices are remembered on the device across launches: set them.
     private func setPageLayout(_ app: XCUIApplication, rightToLeft: Bool, spreads: Bool) {
         middleTap(app)
         let layoutButton = app.buttons["Page layout"]
@@ -498,13 +457,9 @@ final class FormatsSmokeTests: XCTestCase {
         XCTAssertTrue(waitForAbsence(app.buttons["Close book"]))
     }
 
-    /// The page layout sheet's spreads switch, set through the control. On iPad the
-    /// choice must be offered; a SwiftUI form toggle spans its row, so the tap goes to the
-    /// switch itself, and the new value is read back.
     private func setSpreads(_ app: XCUIApplication, _ on: Bool) {
         let toggle = app.switches["Two pages side by side"]
         XCTAssertTrue(toggle.waitForExistence(timeout: wait), "iPad offers two pages side by side")
-        // The sheet opens at medium height on iPad; the choice may be below its fold.
         for _ in 0 ..< 3 where !toggle.isHittable { app.swipeUp() }
         XCTAssertTrue(toggle.isHittable, "the spreads switch scrolled into view")
         if isOn(toggle) != on {
@@ -580,7 +535,6 @@ final class FormatsSmokeTests: XCTestCase {
         close.tap()
     }
 
-    /// "Page N of M", from the folio or the page button.
     private func pageLabel(_ app: XCUIApplication) -> String? {
         let element = app.descendants(matching: .any)["reader-page"].firstMatch
         return element.exists ? element.label : nil
@@ -590,8 +544,6 @@ final class FormatsSmokeTests: XCTestCase {
         waitFor { self.pageLabel(app) == "Page \(page) of \(count)" }
     }
 
-    /// Which fixture page colour is on screen, read from the pixels in the upper part of
-    /// the page (clear of the "Page N" text and the comic's dark band).
     private func shownColour(_ app: XCUIApplication) -> Int? {
         guard let image = app.screenshot().image.cgImage else { return nil }
         var votes: [Int: Int] = [:]
@@ -631,8 +583,6 @@ final class FormatsSmokeTests: XCTestCase {
         add(attachment)
     }
 
-    /// The library is sorted by recent activity, so a book another device just read moves
-    /// to the top while the list may still be scrolled down: look down, then back up.
     private func scroll(_ app: XCUIApplication, to element: XCUIElement) -> Bool {
         if element.waitForExistence(timeout: 10) { return true }
         for _ in 0 ..< 12 {
@@ -676,11 +626,8 @@ final class FormatsSmokeTests: XCTestCase {
         try XCTContext.runActivity(named: name) { _ in try body() }
     }
 
-    // MARK: Fixture server
-
     private enum SmokeError: Error { case unconfigured, timeout, http(Int), malformed }
 
-    /// The server's saved place: which write it came from, and its page.
     private struct SavedPlace: Equatable {
         let version: Int?
         let mutationId: String?
@@ -727,16 +674,11 @@ final class FormatsSmokeTests: XCTestCase {
         _ = try request(controlPort, "POST", online ? "/online" : "/offline")
     }
 
-    /// Each case starts from the fixture as the server started: no places, writes,
-    /// activity or counters from an earlier case (XCTest runs them in one server, by name).
-    /// The previous case's app is stopped first, so nothing it still sends lands in this
-    /// case's record. Within the case, places persist across relaunches and offline.
     private func freshFixture() throws {
         XCUIApplication().terminate()
         _ = try request(controlPort, "POST", "/reset")
     }
 
-    /// Plain HTTP/1.1 over TCP; ATS doesn't govern Network framework connections.
     private func request(_ port: UInt16, _ method: String, _ path: String, body: [String: String]? = nil, json object: [String: Any]? = nil, bearer: String? = nil) throws -> Data {
         let payload: Data
         if let object {

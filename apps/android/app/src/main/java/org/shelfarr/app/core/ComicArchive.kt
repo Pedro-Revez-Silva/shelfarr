@@ -15,25 +15,19 @@ import java.util.zip.Inflater
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-/** A file this app downloaded but cannot safely read. Shown to the reader; never retried silently. */
 class UnreadableFile(message: String, cause: Throwable? = null) : Exception(message, cause)
 
-/** The server no longer offers this exact file generation (410). Anything pinned to it is stale. */
 class GenerationGone : Exception("This file was replaced on the server")
 
-/** One page of a CBZ generation, exactly as `GET …/assets/:asset_id/reading_order` lists it. */
 @Serializable
 data class ReadingOrderItem(
-    /** One-based place in the reading order. */
     val position: Int,
-    /** The ZIP entry name, URL-escaped. Also the locator `href` for this page. */
     val href: String,
     @SerialName("media_type") val mediaType: String,
     @SerialName("size_bytes") val sizeBytes: Long,
     @SerialName("compressed_size") val compressedSize: Long,
     @SerialName("compression_method") val compressionMethod: Int,
     @SerialName("local_header_offset") val localHeaderOffset: Long,
-    /** Eight lower-case hex digits. */
     val crc32: String,
 )
 
@@ -44,7 +38,6 @@ data class ReadingOrder(
     val items: List<ReadingOrderItem>,
 )
 
-/** A validated page: [ReadingOrderItem] with its decoded entry name. */
 data class ComicPage(
     val position: Int,
     val href: String,
@@ -61,10 +54,6 @@ data class ComicPage(
     override fun hashCode(): Int = 31 * position + href.hashCode()
 }
 
-/**
- * Bounds shared with the server's archive inspection. The client accepts at least
- * what the server can produce, and never more than it can bound in memory.
- */
 object ComicLimits {
     const val MAX_ENTRIES = 10_000
     const val MAX_IMAGE_BYTES = 32L shl 20
@@ -79,11 +68,6 @@ object ComicLimits {
     internal fun eocdSearch(size: Long): Int = minOf(size, EOCD_SEARCH.toLong()).toInt()
 }
 
-/**
- * Checks a reading order against the asset it claims to describe, without touching the
- * archive. Positions must run 1…N in order, every href must be a canonical escape of a
- * safe ZIP-root name, and sizes, methods and CRCs must be ones this reader can verify.
- */
 fun ReadingOrder.validate(asset: Asset): List<ComicPage> {
     fun bad(reason: String): Nothing = throw UnreadableFile("The comic's page list is unusable: $reason")
     if (assetId != asset.id) bad("it describes a different file")
@@ -105,7 +89,6 @@ fun ReadingOrder.validate(asset: Asset): List<ComicPage> {
         if (total > ComicLimits.MAX_TOTAL_IMAGE_BYTES) bad("the pages exceed 2 GiB")
         if (item.compressionMethod != 0 && item.compressionMethod != 8) bad("a page uses unsupported compression")
         if (item.compressedSize < 0 || (item.compressionMethod == 0 && item.compressedSize != item.sizeBytes)) bad("a page size is inconsistent")
-        // Deflate never needs much more than its input; anything larger is not a real page.
         if (item.compressedSize > item.sizeBytes + (item.sizeBytes shr 6) + 1024) bad("a page size is inconsistent")
         if (item.localHeaderOffset < 0 || item.localHeaderOffset > 0xFFFF_FFFFL) bad("a page offset is out of range")
         if (asset.sizeBytes > 0 && item.localHeaderOffset + 30 + item.compressedSize > asset.sizeBytes) bad("a page lies outside the file")
@@ -131,7 +114,6 @@ private const val UNRESERVED = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuv
 
 private fun hexDigit(char: Char): Int = if (char.code < 128) HEX.indexOf(char.lowercaseChar()) else -1
 
-/** Percent-decodes [href], accepting only the server's canonical escaping (everything else escaped). */
 internal fun decodeHref(href: String): ByteArray? {
     if (href.isEmpty() || href.length > ComicLimits.MAX_NAME_BYTES * 3) return null
     val out = java.io.ByteArrayOutputStream(href.length)
@@ -145,7 +127,6 @@ internal fun decodeHref(href: String): ByteArray? {
                 val low = hexDigit(href[index + 2])
                 if (high < 0 || low < 0) return null
                 val value = high * 16 + low
-                // An escaped unreserved character is a second spelling of the same name.
                 if (value.toChar() in UNRESERVED) return null
                 out.write(value)
                 index += 3
@@ -160,7 +141,6 @@ internal fun decodeHref(href: String): ByteArray? {
     return out.toByteArray()
 }
 
-/** Strict UTF-8 and the same unsafe-name rules the server applies. Null when unsafe. */
 internal fun decodeName(bytes: ByteArray): String? {
     if (bytes.isEmpty() || bytes.size > ComicLimits.MAX_NAME_BYTES) return null
     val name = try {
@@ -188,15 +168,6 @@ private class CentralEntry(
     val localHeaderOffset: Long,
 )
 
-/**
- * A downloaded CBZ, read one page at a time. Opening checks the archive's own ZIP32
- * central directory against the server's reading order: exactly the same image entries,
- * sizes, methods, offsets and CRCs, with no encrypted, split, ZIP64, symlinked or
- * traversing entries. Nothing is ever extracted to disk. Pages are inflated into memory
- * only up to their declared size and must match their CRC.
- *
- * Reads are positional, so several pages may be read at once from different threads.
- */
 class ComicArchive private constructor(
     private val file: RandomAccessFile,
     val pages: List<ComicPage>,
@@ -206,7 +177,6 @@ class ComicArchive private constructor(
 
     val pageCount: Int get() = pages.size
 
-    /** The page's image bytes. Throws [UnreadableFile] for anything that doesn't verify. */
     fun pageBytes(index: Int): ByteArray {
         val page = pages[index]
         val start = dataStarts[index]
@@ -245,7 +215,6 @@ class ComicArchive private constructor(
                             remaining -= count
                             inflater.setInput(input, 0, count)
                         }
-                        // Raw inflate may need one byte past the stream to see its end.
                         !padded -> {
                             padded = true
                             inflater.setInput(scratch, 0, 1)
@@ -275,10 +244,6 @@ class ComicArchive private constructor(
     override fun close() = file.close()
 
     companion object {
-        /**
-         * Opens [archive] for reading in [pages]' order, or throws [UnreadableFile]. Bounded:
-         * at most 64 KiB of tail, an 8 MiB directory and 10,000 entries are read.
-         */
         fun open(archive: File, pages: List<ComicPage>, expectedSize: Long = 0): ComicArchive {
             val file = try {
                 RandomAccessFile(archive, "r")
@@ -321,8 +286,6 @@ class ComicArchive private constructor(
                 val locator = ByteArray(4).also { readFully(channel, endOffset - 20, it, 0, 4) }
                 if (locator.u32(0) == 0x07064b50L) bad("it is a ZIP64 archive")
             }
-            // The directory ends exactly at its end record, and the record ends the file: no
-            // self-extracting prefix with shifted offsets and no trailing data.
             if (directoryOffset + directorySize != endOffset || end + 22 + comment != tailLength) bad("its layout is unsupported")
 
             val directory = ByteArray(directorySize.toInt()).also { readFully(channel, directoryOffset, it, 0, it.size) }

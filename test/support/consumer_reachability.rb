@@ -1,9 +1,5 @@
 # frozen_string_literal: true
 
-# Makes the test server unreachable for a browser, as a stopped server or lost
-# connection would: matching requests get their connection closed without any
-# response, so fetches fail with a network error. Requests can also be held
-# open until released, to observe a download in progress.
 class ConsumerReachability
   class << self
     attr_accessor :offline, :drop, :hold

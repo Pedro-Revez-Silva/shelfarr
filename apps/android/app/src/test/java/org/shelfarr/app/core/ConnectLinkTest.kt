@@ -23,7 +23,6 @@ class ConnectLinkTest {
             address("https://books.example.org:8443/a/b"),
             parse("shelfarr://connect?server=https%3a%2f%2fbooks.example.org%3a8443%2fa%2fb"),
         )
-        // A trailing slash names the same server.
         assertEquals(address("https://books.example.org/shelfarr"), parse("shelfarr://connect?server=https%3A%2F%2Fbooks.example.org%2Fshelfarr%2F"))
     }
 

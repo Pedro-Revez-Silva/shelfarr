@@ -57,7 +57,6 @@ final class LibraryCacheTests: XCTestCase {
     func testAnOlderResponseNeverUndoesANewerCopy() async {
         let cache = LibraryCache(file: file)
         let started = Date()
-        // A status change lands after a library request started but before it returned.
         await cache.record([title("a", "Dune", status: .finished)], seenAt: started.addingTimeInterval(1))
         await cache.record([title("a", "Dune", status: .inProgress)], seenAt: started, recentOffset: 0)
         let saved = await cache.title("a")
@@ -74,7 +73,6 @@ final class LibraryCacheTests: XCTestCase {
         XCTAssertEqual(after.items.count, 2, "the cache stays bounded")
         XCTAssertTrue(after.items.contains { $0.id == "kept" }, "a pinned download outlives eviction")
 
-        // A download the cache never saw still shows offline, from its own record.
         let page = await cache.query(LibraryQuery(sort: .title), downloads: [title("only-downloaded", "Aardvark")])
         XCTAssertEqual(page.items.first?.id, "only-downloaded")
         XCTAssertEqual(page.coverage.downloaded, 1)
@@ -140,7 +138,6 @@ final class LibraryCacheTests: XCTestCase {
                 XCTFail("\(error) must stay visible")
             } catch let actual as APIError { XCTAssertEqual(actual, error) }
         }
-        // A failed later page keeps the online list instead of switching sources mid-way.
         script.results = [.failure(APIError.offline(certificate: false))]
         do {
             _ = try await source.load(LibraryQuery(), after: .server("c2"), shown: 2)

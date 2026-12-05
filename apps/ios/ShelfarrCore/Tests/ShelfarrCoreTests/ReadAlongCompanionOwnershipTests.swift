@@ -2,9 +2,6 @@ import Foundation
 @testable import ShelfarrCore
 import XCTest
 
-/// Who owns a paired audiobook survives a relaunch, like the downloads themselves: every
-/// "relaunch" here is a fresh router, download manager, library and coordinator over the
-/// same disk, with the transfers still held by the system stand-in.
 final class ReadAlongCompanionOwnershipTests: ReadAlongPreparationTestCase {
     private func prepared(_ publication: Publication, _ fetched: ReadAlongPreparations.Fetched) async throws {
         let task = try XCTUnwrap(request(publication, fetched: fetched))
@@ -15,12 +12,9 @@ final class ReadAlongCompanionOwnershipTests: ReadAlongPreparationTestCase {
         await downloads.record("40")?.state
     }
 
-    /// Still queued or transferring (a relaunched manager plans it again).
     private func companionActive() async -> Bool {
         await downloads.record("40")?.isActive == true
     }
-
-    // MARK: Relaunch
 
     func testCancellingTheBookAfterARelaunchCancelsTheCompanionItQueued() async throws {
         let earlier = imported(generation: F.otherGeneration)
@@ -60,7 +54,6 @@ final class ReadAlongCompanionOwnershipTests: ReadAlongPreparationTestCase {
         await downloads.start()
         await downloads.enqueue(ebook)
         try await prepared(ebook, imported())
-        // The user taps Download on the audiobook the book queued: it's theirs now.
         preparations.userRequested("40")
         await downloads.enqueue(narration)
         XCTAssertEqual(storedCompanions()?["40"]?["owned"] as? Bool, false)
@@ -129,7 +122,6 @@ final class ReadAlongCompanionOwnershipTests: ReadAlongPreparationTestCase {
         try await prepared(ebook, imported())
         XCTAssertEqual(generations(), [F.generation])
 
-        // Cancel reached the book's download, and the process ended before its cleanup ran.
         preparations.userStopped("12")
         _ = preparations.invalidate("12")
         await downloads.cancel("12")
@@ -139,7 +131,6 @@ final class ReadAlongCompanionOwnershipTests: ReadAlongPreparationTestCase {
         let before = await companionActive()
         XCTAssertTrue(before)
         await preparations.resumeReleases(downloads: downloads)
-        // What the service does for a cancelled book at launch.
         let cleanup = try XCTUnwrap(preparations.interruptedCleanup("12"))
         await preparations.cleanUp(cleanup, removing: false, library: library, downloads: nil)
 
@@ -159,23 +150,18 @@ final class ReadAlongCompanionOwnershipTests: ReadAlongPreparationTestCase {
         XCTAssertEqual(storedCompanions()?["40"]?["owned"] as? Bool, true, "written ahead of the enqueue")
         XCTAssertEqual(storedCompanions()?["40"]?["books"] as? [String], ["12"])
 
-        // The process ends here; nothing was queued. A new launch cancels nothing that isn't there.
         let abandoned = downloads!
         await relaunch()
         await cancel("12")
         let state = await companionState()
         XCTAssertNil(state)
         XCTAssertNil(storedCompanions()?["40"])
-        // Let the abandoned process's held step finish against its closed manager.
         await abandoned.close()
         await gate.release()
         await task.value
     }
 
-    // MARK: Migration and damage
-
     func testCompanionsQueuedBeforeOwnershipWasKeptStayOrdinaryDownloads() async throws {
-        // An earlier build queued the audiobook for the book and kept no ownership file.
         await downloads.start()
         await downloads.enqueue(ebook)
         await downloads.enqueue(narration)
@@ -202,7 +188,6 @@ final class ReadAlongCompanionOwnershipTests: ReadAlongPreparationTestCase {
         let state = await companionActive()
         XCTAssertTrue(state, "ownership that can't be read is never assumed")
 
-        // New ownership is kept normally from then on; the loss stays reported.
         await downloads.enqueue(otherEbook)
         try await prepared(otherEbook, imported("13", ebookAssetId: otherAssetId))
         XCTAssertEqual(storedCompanions()?["40"]?["books"] as? [String], ["13"])
@@ -225,13 +210,11 @@ final class ReadAlongCompanionOwnershipTests: ReadAlongPreparationTestCase {
     func testAClaimThatCantBeWrittenIsReportedAndLeavesNothingStale() async throws {
         await downloads.start()
         await downloads.enqueue(ebook)
-        // Something that can't be written over sits where ownership is kept.
         try FileManager.default.createDirectory(at: companionsFile.appendingPathComponent("blocked"), withIntermediateDirectories: true)
         try await prepared(ebook, imported())
         XCTAssertEqual(preparations.storageProblem, .unwritable)
         XCTAssertFalse(FileManager.default.fileExists(atPath: companionsFile.path), "nothing stale is left to be trusted later")
 
-        // This launch still knows, from memory.
         await cancel("12")
         let state = await companionState()
         XCTAssertEqual(state, .cancelled)
@@ -242,7 +225,6 @@ final class ReadAlongCompanionOwnershipTests: ReadAlongPreparationTestCase {
         await downloads.enqueue(ebook)
         try await prepared(ebook, imported())
         XCTAssertNotNil(storedCompanions()?["40"])
-        // The file is replaced by something that can't be written over.
         try FileManager.default.removeItem(at: companionsFile)
         try FileManager.default.createDirectory(at: companionsFile.appendingPathComponent("blocked"), withIntermediateDirectories: true)
 
@@ -262,14 +244,11 @@ final class ReadAlongCompanionOwnershipTests: ReadAlongPreparationTestCase {
         await downloads.enqueue(ebook)
         try await prepared(ebook, imported())
         preparations.end()
-        // The account's folder is deleted after sign-out.
         try FileManager.default.removeItem(at: root.appendingPathComponent("acct/read-along"))
         preparations.userRequested("40")
         _ = preparations.invalidate("12")
         XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("acct/read-along").path))
     }
-
-    // MARK: Cancel and request at once
 
     func testACompanionReleasedWhileAnotherBookQueuesItKeepsDownloading() async throws {
         await downloads.start()
@@ -277,13 +256,11 @@ final class ReadAlongCompanionOwnershipTests: ReadAlongPreparationTestCase {
         try await prepared(ebook, imported())
         try await until("the companion's transfers") { liveJobs("/files/track-a").count + liveJobs("/files/track-b").count == 2 }
 
-        // Cancel the first book; its companion's transfers are being stopped.
         await cancelGate.hold()
         preparations.userStopped("12")
         let cleanup = preparations.stopped("12", removing: false, library: library, downloads: downloads)
         try await until("the companion's cancel waiting on the executor") { await cancelGate.arrived == 1 }
 
-        // Meanwhile the other edition's preparation decides to use it and queues it.
         try await prepared(otherEbook, imported("13", ebookAssetId: otherAssetId))
         await cancelGate.release()
         await cleanup.value

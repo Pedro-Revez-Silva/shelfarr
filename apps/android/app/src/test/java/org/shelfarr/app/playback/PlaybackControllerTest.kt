@@ -41,7 +41,6 @@ import org.shelfarr.app.core.SavedPosition
 import org.shelfarr.app.core.ServerAddress
 import org.shelfarr.app.core.TEST_EPOCH
 
-/** A scripted audio player: position advances with Robolectric's clock while playing. */
 @OptIn(UnstableApi::class)
 internal class FakeAudioPlayer : SimpleBasePlayer(Looper.getMainLooper()) {
     private var items: List<MediaItem> = emptyList()
@@ -53,7 +52,6 @@ internal class FakeAudioPlayer : SimpleBasePlayer(Looper.getMainLooper()) {
     private var state = Player.STATE_IDLE
     private var discontinuity: Pair<Int, Long>? = null
 
-    /** Every seek the player was asked for, as (track index, milliseconds). */
     val seeks = mutableListOf<Pair<Int, Long>>()
 
     val trackIndex: Int get() = index
@@ -133,7 +131,6 @@ internal class FakeAudioPlayer : SimpleBasePlayer(Looper.getMainLooper()) {
     override fun handleSetPlaybackParameters(playbackParameters: androidx.media3.common.PlaybackParameters): ListenableFuture<*> =
         Futures.immediateVoidFuture()
 
-    /** Lock screen, headset or audio focus pausing playback. */
     fun pauseFromOutside(reason: Int) {
         freeze()
         playWhenReady = false
@@ -141,7 +138,6 @@ internal class FakeAudioPlayer : SimpleBasePlayer(Looper.getMainLooper()) {
         publish()
     }
 
-    /** The lock screen or a headset button pressing play. */
     fun playFromOutside() {
         freeze()
         playWhenReady = true
@@ -149,7 +145,6 @@ internal class FakeAudioPlayer : SimpleBasePlayer(Looper.getMainLooper()) {
         publish()
     }
 
-    /** A seek bar on the lock screen or notification. */
     fun seekFromOutside(positionMs: Long) {
         seeks += index to positionMs
         basePositionMs = positionMs
@@ -158,17 +153,12 @@ internal class FakeAudioPlayer : SimpleBasePlayer(Looper.getMainLooper()) {
         publish()
     }
 
-    /**
-     * A controller's paused position settling once the service reports where playback really
-     * stopped, as a MediaController corrects its estimate. Nothing more is heard.
-     */
     fun settlePausedPosition(positionMs: Long) {
         basePositionMs = positionMs
         baseAt = SystemClock.elapsedRealtime()
         publish()
     }
 
-    /** Playback reaches the end of a track and carries on into the next one. */
     fun finishTrack() {
         index++
         basePositionMs = 0
@@ -182,7 +172,6 @@ internal class FakeAudioPlayer : SimpleBasePlayer(Looper.getMainLooper()) {
     }
 }
 
-/** A store that remembers every distinct place written, with when it was written. */
 private class LoggingStore : org.shelfarr.app.core.ProgressStore {
     val memory = MemoryStore()
     val writes = mutableListOf<Pair<Long, SavedPosition>>()
@@ -285,7 +274,6 @@ class PlaybackControllerTest {
         assertTrue("checkpoints: ${store.writes.size}", store.writes.size >= 12)
         assertTrue("largest gap ${gaps.max()}ms", gaps.max() <= 5_000)
         assertTrue("saved place lagged by ${worstLag}ms", worstLag <= 5_000)
-        // Each checkpoint carries the time it was heard.
         val record = store.memory.records.getValue("p")
         assertEquals(TEST_EPOCH + store.writes.last().first, record.observedAtEpochMs)
     }
@@ -407,12 +395,10 @@ class PlaybackControllerTest {
         idle(3_000)
         controller.togglePlay()
         idle()
-        // The pre-roll was heard again, but the place to come back to is still 100s.
         assertEquals(SavedPosition("t1", positionSeconds = 100.0), saved())
         assertEquals(heardAt, store.memory.records.getValue("p").observedAtEpochMs)
         assertTrue(server.received.isEmpty())
 
-        // Restarting inside the same replay continues from where it stopped.
         controller.togglePlay()
         idle()
         assertEquals(98_000L, player.positionMs)
@@ -535,7 +521,6 @@ class PlaybackControllerTest {
         open(SavedPosition("t0", positionSeconds = 10.0), version = 1, observedAt = started)
         server.stored = Progress("t0", positionSeconds = 10.0, version = 1, clientMutationId = "seed", observedAt = ActivityTime.format(started))
         idle(20_000)
-        // Another device was used a moment after this one's last checkpoint.
         server.stored = Progress(
             "t2", positionSeconds = 400.0, version = server.stored!!.version + 1, clientMutationId = "other",
             observedAt = ActivityTime.format(wallClock() + 1),
@@ -547,7 +532,6 @@ class PlaybackControllerTest {
         assertEquals("the player stays where the listener is", seeks, player.seeks.size)
         assertEquals(0, player.trackIndex)
 
-        // Listening on here is the newest activity, so it is what the server ends up with.
         idle(6_000)
         runBlocking { sync.flush() }
         idle()

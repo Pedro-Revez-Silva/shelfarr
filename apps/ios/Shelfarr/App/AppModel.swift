@@ -2,10 +2,8 @@ import Foundation
 import ShelfarrCore
 import SwiftUI
 
-/// The app's dependency graph and session state.
 @MainActor
 final class AppModel: ObservableObject {
-    /// One per process, created at launch, including a background relaunch with no UI.
     static let shared = AppModel()
 
     @Published private(set) var state: SessionState
@@ -13,7 +11,6 @@ final class AppModel: ObservableObject {
         didSet { UserDefaults.standard.set(appearance.rawValue, forKey: Self.appearanceKey) }
     }
 
-    /// Bumped after reading, listening or status changes, so the library stays current.
     @Published var libraryGeneration = 0
 
     let sessions: SessionManager
@@ -26,7 +23,6 @@ final class AppModel: ObservableObject {
     let downloads = DownloadsModel()
     let transferRouter: TransferRouter
     let backgroundDownloads: BackgroundDownloadSession
-    /// Runs grant-less transfers in this process, behind the transport's redirect checks.
     let foregroundDownloads: InProcessDownloadExecutor
 
     private var registry: ProgressRegistry?
@@ -45,8 +41,6 @@ final class AppModel: ObservableObject {
         #endif
         let sessions = SessionManager(store: store)
         let transport = URLSessionTransport(credential: { sessions.credential() })
-        // Follows whoever is signed in. A refusal is replayed only for the sign-in that held
-        // the refused token, with the replacement it was handed over to.
         let api = ConsumerAPI(
             transport: transport,
             credential: { sessions.credential() },
@@ -77,25 +71,18 @@ final class AppModel: ObservableObject {
         sessions.onChange = { [weak self] _ in
             Task { @MainActor in self?.apply() }
         }
-        // A replacement token left unconfirmed by an earlier launch is checked with exactly
-        // that token, before the old one's first refusal can end the sign-in.
         sessions.useCandidateCheck { credential in
             try await ConsumerAPI(transport: transport, credential: { credential }).me(server: credential.server)
         }
-        // Resume this account's unfinished downloads at launch. Its manager is connected to
-        // the router before the background session exists, so no early callback is dropped.
         if sessions.signedIn != nil { _ = downloadsForSession() }
         backgroundDownloads.activate()
         if let session = sessions.signedIn, sessions.hasPendingHandover(for: session) {
-            // Confirms it now rather than at the first refusal.
             _ = requesting
         }
     }
 
-    /// Narration kept with downloads, and what readers need to read along.
     lazy var readAlong = ReadAlongService(app: self)
 
-    /// Adding the opt-in requesting permission to this connection, in place.
     lazy var requesting: RequestingAccess = {
         let transport = self.transport
         let access = RequestingAccess(
@@ -117,12 +104,8 @@ final class AppModel: ObservableObject {
         state = newState
         guard changed else { return }
         if case let .signedIn(before) = previousState, case .signedIn = newState, sessions.continuing(before) != nil {
-            // The same sign-in goes on: fresher details, or requesting added in place with a
-            // new token for this account. Playback, an open book, unsent places and downloads
-            // all read the live credential through `sessions.continuing`, so nothing restarts.
             return
         }
-        // Narration work for the previous sign-in stops before anything else can resume.
         readAlong.endPreparations()
         if sessions.signedIn == nil { requesting.detach() }
         let previous = registry
@@ -137,7 +120,6 @@ final class AppModel: ObservableObject {
             await previous?.stopAll()
             await previousDownloads?.close()
             await downloads.attach(nil)
-            // A signed-in account resumes its own queue; an expired one keeps its files.
             if sessions.signedIn != nil { _ = downloadsForSession() }
         }
     }
@@ -146,12 +128,10 @@ final class AppModel: ObservableObject {
         sessions.signedIn
     }
 
-    /// Whether `session` is still the live sign-in, perhaps with a token handed over in place.
     func isCurrent(_ session: Session?) -> Bool {
         session.flatMap(sessions.continuing) != nil
     }
 
-    /// The account's own folder; deleted on sign-out.
     func accountFolder(_ session: Session) -> URL {
         accountDirectory(session)
     }
@@ -161,16 +141,10 @@ final class AppModel: ObservableObject {
             .appendingPathComponent("accounts/\(session.accountKey)", isDirectory: true)
     }
 
-    /// A client for `session`'s sign-in. It follows a token handed over in place (so a
-    /// stream or a load that is already running keeps working) and sends nothing once
-    /// that sign-in has ended, so it can never carry another account's token.
     func api(for session: Session) -> ConsumerAPI {
         SignInBinding(session: session, sessions: sessions).api(transport: transport)
     }
 
-    /// Runs `work`, which sends `session`'s token on its own (`api(for:).authorized`), once
-    /// more when the server refused that token because it was being handed over to a
-    /// replacement. Any other refusal is rethrown as it was.
     func followingHandover<T>(_ session: Session, _ work: () async throws -> T) async throws -> T {
         let sent = sessions.continuing(session)
         do {
@@ -192,7 +166,6 @@ final class AppModel: ObservableObject {
         )
     }
 
-    /// Titles this account has seen, for browsing offline. One per account, never shared.
     func libraryCache(for session: Session) -> LibraryCache {
         if let cache = libraryCaches[session.accountKey] { return cache }
         let directory = accountDirectory(session)
@@ -202,14 +175,12 @@ final class AppModel: ObservableObject {
         return cache
     }
 
-    /// Keeps a status change or other fresh copy for offline browsing.
     func remember(_ publication: ShelfarrCore.Publication, for session: Session) {
         let cache = libraryCache(for: session)
         let seen = Date()
         Task { await cache.record([publication], seenAt: seen) }
     }
 
-    /// Live progress sync for the signed-in account. Accounts never share a store.
     func progressRegistry() -> ProgressRegistry? {
         guard let session else { return nil }
         if let registrySession, isCurrent(registrySession), let registry { return registry }
@@ -223,7 +194,6 @@ final class AppModel: ObservableObject {
         return created
     }
 
-    /// Managed downloads for the signed-in account, bound to its own credential.
     func downloadsForSession() -> DownloadManager? {
         guard let session else { return nil }
         if let downloadSession, isCurrent(downloadSession), let downloadManager { return downloadManager }
@@ -239,8 +209,6 @@ final class AppModel: ObservableObject {
         let manager = DownloadManager(
             root: root,
             account: session.accountKey,
-            // The live token's tag: it changes when requesting is added in place, at the
-            // same moment `api` starts sending the new token.
             currentCredential: { binding.credentialTag },
             transport: transport,
             executors: DownloadExecutors(
@@ -262,12 +230,9 @@ final class AppModel: ObservableObject {
                 let values = try? root.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
                 return values?.volumeAvailableCapacityForImportantUsage
             },
-            // Only a refusal of the token in use now signs out; an earlier token's late refusals are replanned.
             onUnauthorized: { binding.refused($0) },
-            // One refused while its replacement is being confirmed waits, then continues with it.
             resolveRefusal: { await binding.resolveRefusal($0) }
         )
-        // Before anything can deliver this account's events.
         manager.connect()
         downloadManager = manager
         downloadSession = session
@@ -278,7 +243,6 @@ final class AppModel: ObservableObject {
         model.onCancel = { [weak readAlong] in readAlong?.downloadCancelled($0) }
         model.onRemove = { [weak readAlong] in readAlong?.downloadRemoved($0) }
         Task {
-            // The next account's transfers wait until the previous ones have stopped.
             await previous?.close()
             await manager.start()
             await model.attach(manager)
@@ -286,8 +250,6 @@ final class AppModel: ObservableObject {
         return manager
     }
 
-    /// Best effort: an explicit Read or Listen marks an unread publication in progress.
-    /// It never blocks opening, and never changes a finished status.
     func markStarted(_ publication: ShelfarrCore.Publication) {
         guard publication.status == .unread, let session else { return }
         let api = self.api(for: session)
@@ -301,26 +263,21 @@ final class AppModel: ObservableObject {
         Task {
             await manager?.retryInterrupted()
             await registry.flushAll()
-            // Validates the token; a 401 flows through `onRejected`.
             _ = try? await api.me(server: session.server)
         }
     }
 
     func onBackground() {
-        // The place being listened to is saved at once, not at the next checkpoint.
         playback.checkpointNow()
         guard let registry = progressRegistry() else { return }
         Task { await registry.flushAll() }
     }
 
-    /// Disconnects this device: last sync, server-side revoke, then every local trace.
-    /// Local cleanup happens whether or not the server could be reached.
     func disconnect() async {
         guard let session else {
             sessions.clear()
             return
         }
-        // No narration work for this account writes or queues anything from now on.
         readAlong.endPreparations()
         await playback.stop()
         let registry = progressRegistry()
@@ -339,7 +296,6 @@ final class AppModel: ObservableObject {
         await registry?.stopAll()
         self.registry = nil
         registrySession = nil
-        // Stop every transfer before the account's files are deleted.
         await downloadManager?.close()
         downloadManager = nil
         downloadSession = nil
@@ -348,14 +304,12 @@ final class AppModel: ObservableObject {
         sessions.clear()
         await epubCache.clear(accountKey: session.accountKey)
         pageLayouts.forget(accountKey: session.accountKey)
-        // No late write may recreate the account folder.
         await libraryCaches.removeValue(forKey: session.accountKey)?.close()
         try? FileManager.default.removeItem(at: accountDirectory(session))
         CoverLoader.clearCache()
     }
 }
 
-/// Publishes one account's download records for SwiftUI.
 @MainActor
 final class DownloadsModel: ObservableObject {
     @Published private(set) var records: [String: DownloadRecord] = [:] {
@@ -363,9 +317,6 @@ final class DownloadsModel: ObservableObject {
     }
     private(set) var manager: DownloadManager?
     private var observation: UUID?
-    /// Read-along follows downloads: their states, and what the user asks for, cancels and
-    /// removes. Each is told synchronously, before the manager acts, so narration work for
-    /// a stopped download stops first.
     var onRecords: (@MainActor ([String: DownloadRecord]) -> Void)?
     var onEnqueue: (@MainActor (ShelfarrCore.Publication, ReaderFormat?) -> Void)?
     var onCancel: (@MainActor (String) -> Void)?
@@ -389,7 +340,6 @@ final class DownloadsModel: ObservableObject {
         records.values.filter(\.isReady).sorted { $0.updatedAt > $1.updatedAt }.map(\.publication)
     }
 
-    /// A book's download holds one format; without one it keeps the format it has.
     func enqueue(_ publication: ShelfarrCore.Publication, format: ReaderFormat? = nil) {
         guard let manager else { return }
         Task { await manager.enqueue(publication, format: format) }
@@ -408,7 +358,6 @@ final class DownloadsModel: ObservableObject {
         Task { await manager.remove(id) }
     }
 
-    /// Retrying is asking for the download again, with the details and format it has.
     func retry(_ id: String) {
         guard let manager else { return }
         Task { await manager.retry(id) }

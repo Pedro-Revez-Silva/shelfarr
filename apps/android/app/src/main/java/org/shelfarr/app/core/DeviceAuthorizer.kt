@@ -8,10 +8,6 @@ sealed interface AuthorizationOutcome {
     data object Denied : AuthorizationOutcome
 }
 
-/**
- * Runs the token polling loop for one grant. There is exactly one sequential loop
- * per call and it stops at approval, expiry, denial or coroutine cancellation.
- */
 class DeviceAuthorizer(
     private val api: ConsumerApi,
     private val now: () -> Long = System::currentTimeMillis,
@@ -37,7 +33,6 @@ class DeviceAuthorizer(
                     else -> return AuthorizationOutcome.Expired
                 }
             } catch (error: ApiException) {
-                // A dropped connection must not cost the user their sign-in attempt.
                 if (!error.isRetryable) throw error
                 transientFailures++
             }

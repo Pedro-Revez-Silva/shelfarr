@@ -5,15 +5,11 @@ import FoundationNetworking
 @testable import ShelfarrCore
 import XCTest
 
-/// Serves files by path, honouring HEAD, Range and If-Range like the real server,
-/// and can drop a transfer part way through a body.
 final class FileServer: HTTPTransport, @unchecked Sendable {
     struct Entry {
         var data: Data
         var etag: String
-        /// Write this many bytes of the next body, then fail as a dropped connection.
         var cutAfter: Int?
-        /// Only cut the request for this range.
         var cutRange: String?
         var status: Int?
         var failure: APIError?
@@ -28,9 +24,7 @@ final class FileServer: HTTPTransport, @unchecked Sendable {
         set { lock.withLock { entries[path] = newValue } }
     }
 
-    /// Every request, HEAD and GET, in order.
     var allRequests: [URLRequest] { lock.withLock { requests } }
-    /// Body requests only.
     var contentRequests: [URLRequest] { allRequests.filter { $0.httpMethod != "HEAD" } }
 
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
@@ -71,7 +65,6 @@ final class FileServer: HTTPTransport, @unchecked Sendable {
         return response
     }
 
-    /// What a server sends for `request`: a range when `If-Range` still matches, else the whole file.
     static func respond(_ request: URLRequest, _ data: Data, _ etag: String) -> (Int, Data, [String: String]) {
         var headers = ["ETag": etag]
         if let range = request.value(forHTTPHeaderField: "Range"), request.value(forHTTPHeaderField: "If-Range") == etag {
@@ -85,8 +78,6 @@ final class FileServer: HTTPTransport, @unchecked Sendable {
     }
 }
 
-/// Stands in for the system's background transfer daemon: transfers outlive the
-/// manager that submitted them, and finish only when the test says so.
 final class FakeSystem: DownloadExecutor, @unchecked Sendable {
     struct Job {
         let tag: TransferTag
@@ -102,7 +93,6 @@ final class FakeSystem: DownloadExecutor, @unchecked Sendable {
 
     init(router: TransferRouter) { currentRouter = router }
 
-    /// After a relaunch the app owns a new router.
     var router: TransferRouter {
         get { lock.withLock { currentRouter } }
         set { lock.withLock { currentRouter = newValue } }
@@ -135,12 +125,10 @@ final class FakeSystem: DownloadExecutor, @unchecked Sendable {
         }
     }
 
-    /// Adds a transfer the manager never submitted, as left by an older install or account.
     func adopt(_ tag: TransferTag, url: URL) {
         lock.withLock { jobs.append(Job(tag: tag, request: URLRequest(url: url))) }
     }
 
-    /// Loses a transfer without any callback, as when it was never handed to the daemon.
     func forget(_ tag: TransferTag) {
         lock.withLock { jobs.removeAll { $0.tag == tag } }
     }
@@ -172,7 +160,6 @@ final class FakeSystem: DownloadExecutor, @unchecked Sendable {
     }
 }
 
-/// Issues asset grants the way the server would, or refuses to.
 final class Grants: @unchecked Sendable {
     enum Mode { case issue, unsupported, offServer, signedOut }
     private let lock = NSLock()
@@ -201,7 +188,6 @@ final class Grants: @unchecked Sendable {
     }
 }
 
-/// Waits until every delivered event has been durably processed.
 func idle(_ router: TransferRouter) async {
     await withCheckedContinuation { continuation in router.whenIdle { continuation.resume() } }
 }
@@ -307,8 +293,6 @@ class DownloadTestCase: XCTestCase {
     }
 }
 
-/// Downloads through the in-process executor: the same manager, router and events as
-/// the app's background session, over a fake HTTP server.
 final class DownloadsTests: DownloadTestCase {
     private let router = TransferRouter()
     private lazy var executor = InProcessDownloadExecutor(transport: transport, router: router, scratch: root.appendingPathComponent("scratch"))
@@ -358,7 +342,6 @@ final class DownloadsTests: DownloadTestCase {
         let found = await downloads.fileURL(ready, assetId: "e1")
         let file = try XCTUnwrap(found)
         XCTAssertEqual(try Data(contentsOf: file), epub)
-        // The HEAD that checks the server, then one plain GET for a small file.
         XCTAssertEqual(transport.allRequests.map { $0.httpMethod ?? "GET" }, ["HEAD", "GET"])
         XCTAssertTrue(transport.allRequests.allSatisfy { $0.value(forHTTPHeaderField: "Authorization") == "Bearer secret" })
         XCTAssertNil(transport.contentRequests.first?.value(forHTTPHeaderField: "Range"))
@@ -404,7 +387,6 @@ final class DownloadsTests: DownloadTestCase {
         await downloads.retryInterrupted()
         let done = try await wait(downloads, "audio", [.ready])
         let resumed = transport.contentRequests.dropFirst(before)
-        // Only ranges that weren't already on the device are asked for again.
         XCTAssertFalse(resumed.isEmpty)
         XCTAssertLessThan(resumed.count, before)
         for request in resumed {
@@ -419,7 +401,6 @@ final class DownloadsTests: DownloadTestCase {
     }
 
     func testAPartialTransferResumesAfterRestart() async throws {
-        // One range in flight at a time, so the first two are on disk when the third drops.
         transport["/files/e1"]?.cutAfter = 10
         transport["/files/e1"]?.cutRange = "bytes=2000-2999"
         let downloads = manager(chunk: 1_000, window: 1)
@@ -444,7 +425,6 @@ final class DownloadsTests: DownloadTestCase {
     }
 
     func testAFirstManifestMigratesAndResumesItsPartialFile() async throws {
-        // The format before tickets: records only, a .part file and an .etag sidecar.
         let downloads = downloadsRoot("acct")
         let folder = downloads.appendingPathComponent(String(SHA256.hexDigest(Data("book".utf8)).prefix(32)))
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -462,8 +442,6 @@ final class DownloadsTests: DownloadTestCase {
         XCTAssertEqual(loaded?.bytesDone, 1_500)
         await migrated.start()
         let done = try await wait(migrated, "book", [.ready])
-        // Tickets run concurrently, so request arrival order isn't guaranteed.
-        // Every missing byte is requested once, without refetching the migrated prefix.
         let requests = transport.contentRequests
         XCTAssertEqual(requests.count, 3)
         XCTAssertEqual(requests.compactMap { $0.value(forHTTPHeaderField: "Range") }.sorted(), [

@@ -6,8 +6,6 @@ class KoboDevicesController < ApplicationController
   def index
     @devices = Current.user.kobo_devices.order(:name)
     base_url = request.base_url + request.script_name
-    # New readers keep their Kobo Store by default where that is possible.
-    # Receiving Shelfarr places stays off until physical-reader acceptance.
     @device = Current.user.kobo_devices.new(base_url: base_url, share_progress: true, receive_progress: false,
       store_coexistence: URI.parse(base_url).scheme == "https")
   end
@@ -24,8 +22,6 @@ class KoboDevicesController < ApplicationController
 
   def show
     @device = Current.user.kobo_devices.find(params[:id])
-    # The same bounded evaluation the next sync runs, so the page says what
-    # that sync will send. It is idempotent and never changes reading times.
     Kobo::OutboundProgress.refresh(@device)
     load_deliveries
   end
@@ -42,7 +38,6 @@ class KoboDevicesController < ApplicationController
     end
   end
 
-  # An explicit choice of the Kobo place over the saved Shelfarr place.
   def use_kobo_place
     device = Current.user.kobo_devices.find(params[:id])
     delivery = device.kobo_deliveries.find_by!(entitlement_id: params[:entitlement_id].to_s)
@@ -56,8 +51,6 @@ class KoboDevicesController < ApplicationController
     redirect_to kobo_device_path(device), alert: KoboDevicesHelper::KOBO_PLACE_REFUSALS.fetch(:invalid)
   end
 
-  # An explicit choice to send Shelfarr's place although it could not be
-  # compared with this reader's place automatically.
   def send_shelfarr_place
     device = Current.user.kobo_devices.find(params[:id])
     delivery = device.kobo_deliveries.find_by!(entitlement_id: params[:entitlement_id].to_s)

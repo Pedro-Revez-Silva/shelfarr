@@ -16,16 +16,11 @@ public struct Credential: Equatable, Sendable, CustomStringConvertible {
 }
 
 public protocol HTTPTransport: Sendable {
-    /// Performs one request. Redirects that leave the credential scope are refused.
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse)
 
-    /// Streams the response body into `file`, truncating unless the server sends
-    /// a partial response. Non-success bodies are not written.
     func download(_ request: URLRequest, to file: URL, onResponse: @escaping @Sendable (HTTPURLResponse) -> Void, onProgress: @escaping @Sendable (Int64) -> Void) async throws -> HTTPURLResponse
 }
 
-/// The default transport. It re-checks every redirect, so a token can never follow
-/// the server somewhere else.
 public final class URLSessionTransport: NSObject, HTTPTransport, URLSessionDataDelegate, @unchecked Sendable {
     private final class Transfer {
         var body = Data()

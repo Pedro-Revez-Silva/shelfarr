@@ -1,17 +1,10 @@
 # frozen_string_literal: true
 
 module Kobo
-  # A reader keeps one x-kobo-synctoken. With Store coexistence it carries two
-  # positions: Shelfarr's own signed cursor and Kobo's Store cursor. Kobo's part
-  # can contain account material, so the envelope is encrypted, not just signed,
-  # and bound to this reader's current connection address.
   class SyncCursor
     PREFIX = "sf2."
     MAX_BYTES = 16.kilobytes
     MAX_STORE_BYTES = StoreProxy::MAX_HEADER_BYTES
-    # A common reverse proxy has a 4 KiB response-header buffer. The cursor
-    # must leave room for the remaining headers, even when Kobo's own cursor
-    # grows during a full Store replay.
     MAX_WIRE_BYTES = 3.kilobytes
     REFERENCE_TTL = 30.days
     Parts = Data.define(:local, :store)
@@ -29,12 +22,8 @@ module Kobo
       raw = raw.to_s
       return EMPTY if raw.empty? || raw.bytesize > MAX_BYTES
       return envelope(raw.delete_prefix(PREFIX)) if raw.start_with?(PREFIX)
-      # Shelfarr's earlier single cursor (a signed "data--digest" message).
-      # KoboSync verifies it. It is never forwarded to Kobo, even if invalid.
       return Parts.new(local: raw, store: nil) if raw.match?(/--\h{40,128}\z/)
 
-      # An unbound cursor cannot establish which Kobo sign-in it came from.
-      # Replay the Store once rather than attaching it to a different account.
       EMPTY
     end
 
@@ -45,9 +34,6 @@ module Kobo
       token = seal(claims)
       return token if token.bytesize <= MAX_WIRE_BYTES
 
-      # Keep the overflow encrypted in the bounded application cache. Only
-      # an authenticated, reader/sign-in-bound reference goes over the wire.
-      # Repeated replies with the same claims reuse one cache entry.
       reference = reference_for(claims)
       referenced = claims.except("store").merge("store_reference" => reference)
       encrypted = encryptor.encrypt_and_sign(claims, purpose: "kobo-sync-overflow")
@@ -107,8 +93,6 @@ module Kobo
 
       stored["store"]
     rescue StandardError => error
-      # An expired/evicted entry replays Store without rewinding Shelfarr's
-      # local cursor or borrowing another reader's Store position.
       Rails.logger.warn("[Kobo] Stored sync cursor unavailable (#{error.class.name})")
       RemoteResult::Failed.new(error)
     end

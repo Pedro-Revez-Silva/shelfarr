@@ -6,7 +6,6 @@ import org.shelfarr.app.core.FormatState
 import org.shelfarr.app.core.RequestItem
 import org.shelfarr.app.core.RequestStage
 
-/** A request's state in plain words: a short headline and one sentence of detail. */
 data class StageCopy(val headline: String, val detail: String)
 
 fun RequestItem.stageCopy(): StageCopy = when (stage) {
@@ -29,7 +28,6 @@ fun RequestItem.stageCopy(): StageCopy = when (stage) {
     RequestStage.UNKNOWN -> StageCopy("Requested", "Shelfarr is working on it.")
 }
 
-/** One line under a format's name on the title page. */
 fun FormatOption.summary(): String = when (state) {
     FormatState.REQUESTABLE -> if (bookType == BookType.EBOOK) "Read it in the app" else "Listen in the app"
     FormatState.IN_LIBRARY -> "Already in your library"
@@ -38,7 +36,6 @@ fun FormatOption.summary(): String = when (state) {
     FormatState.UNKNOWN -> "Not available to request"
 }
 
-/** The steps a request passes through, for the tracker. Returns the index reached. */
 internal fun RequestItem.stepReached(): Int = when (stage) {
     RequestStage.QUEUED, RequestStage.UNKNOWN -> 0
     RequestStage.SEARCHING, RequestStage.NOT_FOUND, RequestStage.AWAITING_PURCHASE -> 1

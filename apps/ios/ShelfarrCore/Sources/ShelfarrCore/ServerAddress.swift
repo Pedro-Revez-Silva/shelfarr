@@ -1,14 +1,9 @@
 import Foundation
 
-/// The configured Shelfarr server: an origin plus an optional subpath.
-///
-/// This is also the credential boundary. A bearer token is only attached to URLs
-/// for which `contains(_:)` returns true.
 public struct ServerAddress: Hashable, Codable, Sendable {
     public let scheme: String
     public let host: String
     public let port: Int?
-    /// Normalised subpath with no trailing slash; empty at the root.
     public let basePath: String
 
     public var display: String {
@@ -21,7 +16,6 @@ public struct ServerAddress: Hashable, Codable, Sendable {
 
     public var baseURL: URL { URL(string: display)! }
 
-    /// Builds the URL of an endpoint under `/api/consumer/v1`.
     public func api(_ path: String, query: [(String, String)] = []) -> URL {
         var components = URLComponents()
         components.scheme = scheme
@@ -34,14 +28,12 @@ public struct ServerAddress: Hashable, Codable, Sendable {
         return components.url!
     }
 
-    /// Percent-encodes an opaque id for use as one path segment.
     public static func pathSegment(_ value: String) -> String {
         var allowed = CharacterSet.urlPathAllowed
         allowed.remove(charactersIn: "/?#%;")
         return value.addingPercentEncoding(withAllowedCharacters: allowed) ?? value
     }
 
-    /// True when `url` shares this server's scheme, host, port and subpath.
     public func contains(_ url: URL) -> Bool {
         guard let components = URLComponents(url: url, resolvingAgainstBaseURL: true),
               components.scheme?.lowercased() == scheme,
@@ -53,11 +45,6 @@ public struct ServerAddress: Hashable, Codable, Sendable {
         return path == basePath || path.hasPrefix(basePath + "/")
     }
 
-    /// Resolves a URL from an API response.
-    ///
-    /// Absolute URLs are returned untouched, so callers must still check
-    /// `contains(_:)`. A server-relative path gains the configured subpath unless
-    /// it already has it.
     public func resolve(_ reference: String) -> URL? {
         let value = reference.trimmingCharacters(in: .whitespacesAndNewlines)
         if value.isEmpty || value.hasPrefix("//") { return nil }
@@ -92,8 +79,6 @@ public struct ServerAddress: Hashable, Codable, Sendable {
         case cleartextNotAllowed
     }
 
-    /// Parses user input. HTTPS is assumed when no scheme is given. Plain HTTP
-    /// needs `allowLocalHTTP` and a host that is only reachable locally.
     public static func parse(_ input: String, allowLocalHTTP: Bool = false) -> ParseResult {
         let value = input.trimmingCharacters(in: .whitespacesAndNewlines)
         if value.isEmpty { return .empty }
@@ -124,8 +109,6 @@ public struct ServerAddress: Hashable, Codable, Sendable {
 
     private static func effectivePort(_ port: Int?, scheme: String) -> Int { port ?? defaultPort(scheme) }
 
-    /// Collapses dot segments, including percent-encoded ones, so a path can't
-    /// escape the subpath while still appearing to start with it.
     static func normalised(path: String) -> String {
         var output: [Substring] = []
         for segment in path.split(separator: "/", omittingEmptySubsequences: true) {

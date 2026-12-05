@@ -2,9 +2,6 @@
 
 require "zlib"
 
-# An imported alignment between one EPUB and the separate audiobook files it
-# was computed from (see Consumer::ReadAlong::Import). It is usable only while
-# both asset generations it was verified against are still current.
 class ReadAlongAlignment < ApplicationRecord
   MAX_CUE_BYTES = 64.megabytes
 
@@ -19,7 +16,6 @@ class ReadAlongAlignment < ApplicationRecord
     audio.map { |track| track.fetch("asset_id") }
   end
 
-  # { "texts" => [...], "cues" => [[text, fragment, audio, begin_ms, end_ms], ...] }
   def payload
     data = Zlib::GzipReader.new(StringIO.new(cues_gzip)).read(MAX_CUE_BYTES + 1)
     raise ArgumentError, "Stored read-along cues are too large" if data.to_s.bytesize > MAX_CUE_BYTES
@@ -35,8 +31,6 @@ class ReadAlongAlignment < ApplicationRecord
     self.cues_gzip = io.string
   end
 
-  # Changes whenever the alignment, its source document or either bound
-  # asset generation does, so clients and offline copies can tell.
   def generation
     Digest::SHA256.hexdigest([ "imported", id, document_sha256, ebook_asset_id, *audio_asset_ids, updated_at&.utc&.iso8601(6) ].join("\0"))
   end

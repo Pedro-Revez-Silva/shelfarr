@@ -21,7 +21,6 @@ import org.shelfarr.app.core.ServerAddress
 import org.shelfarr.app.core.TEST_EPOCH
 import org.shelfarr.app.core.ActivityTime
 
-/** What counts as reading next to narration, and what Play and the audiobook offer decide. */
 class ReadAlongReadingTest {
     private fun place(href: String, progression: Double? = null, fragment: String? = null, generation: String? = null): JsonObject = buildJsonObject {
         put("href", href)
@@ -35,10 +34,8 @@ class ReadAlongReadingTest {
 
     @Test
     fun `opening at a narration place is not reading, wherever its page is`() {
-        // Saved by element with no progression (read-along, or another reader's fragment).
         val saved = place("OEBPS/chapter2.xhtml", fragment = "c6", generation = ReadAlongFixtures.GENERATION)
         val restoration = ReadingRestoration(saved)
-        // Readium lands mid-chapter, on the page holding the element.
         assertFalse(restoration.isReading(place("OEBPS/chapter2.xhtml", progression = 0.62)))
         assertFalse(restoration.isReading(place("OEBPS/chapter2.xhtml", progression = 0.62)))
         assertTrue(restoration.isReading(place("OEBPS/chapter2.xhtml", progression = 0.7)))
@@ -46,14 +43,11 @@ class ReadAlongReadingTest {
 
     @Test
     fun `the measured narration page restores silently before a real turn`() {
-        // The pagination callback reports the page actually laid out, without the
-        // currentLocator flow's synthetic opening value.
         val saved = place("OEBPS/chapter2.xhtml", fragment = "c7", generation = ReadAlongFixtures.GENERATION)
         val restoration = ReadingRestoration(saved)
         val reports = listOf(place("OEBPS/chapter2.xhtml", progression = 0.5), place("OEBPS/chapter2.xhtml", progression = 0.5))
         val read = reports.map(restoration::isReading)
         assertEquals(listOf(false, false), read)
-        // Turning on from the restored page is still reading.
         assertTrue(restoration.isReading(place("OEBPS/chapter2.xhtml", progression = 0.75)))
     }
 
@@ -85,10 +79,8 @@ class ReadAlongReadingTest {
         val restoration = ReadingRestoration(place("OEBPS/chapter1.xhtml", progression = 0.1))
         assertFalse(restoration.isReading(place("OEBPS/chapter1.xhtml", progression = 0.1)))
         assertTrue(restoration.isReading(place("OEBPS/chapter1.xhtml", progression = 0.2)))
-        // Following the narration to the next chapter: shown, not read.
         restoration.adopt(place("OEBPS/chapter2.xhtml", progression = 0.0))
         assertFalse(restoration.isReading(place("OEBPS/chapter2.xhtml", progression = 0.0)))
-        // Turning on from there, though, is reading again.
         assertTrue(restoration.isReading(place("OEBPS/chapter2.xhtml", progression = 0.1)))
     }
 
@@ -97,14 +89,11 @@ class ReadAlongReadingTest {
 
     @Test
     fun `Play from a page starts at the narration that page shows`() {
-        // The first narrated element in view, else the next after the page, else the next narrated document.
         assertEquals(3, ReadAlongDecisions.cueForPage(overlay, 0, "c3", null))
         assertEquals(4, ReadAlongDecisions.cueForPage(overlay, 0, null, "c4"))
         assertEquals(5, ReadAlongDecisions.cueForPage(overlay, 0, null, null))
-        // A page outside the narrated text, or a document with nothing after, starts at the first cue.
         assertEquals(0, ReadAlongDecisions.cueForPage(overlay, null, null, null))
         assertEquals(0, ReadAlongDecisions.cueForPage(overlay, 1, null, null))
-        // An ID that isn't a cue of this document is not trusted.
         assertEquals(5, ReadAlongDecisions.cueForPage(overlay, 0, "c6", null))
     }
 
@@ -117,10 +106,8 @@ class ReadAlongReadingTest {
         assertEquals(later, ReadAlongDecisions.offer(ebook, now - 60_000, later, now - 1_000, now))
         assertNull(ReadAlongDecisions.offer(ebook, now - 1_000, later, now - 60_000, now))
         assertNull(ReadAlongDecisions.offer(ebook, now - 60_000, ebook.copy(offsetMs = 4_500), now - 1_000, now))
-        // Unknown or implausible audiobook times never claim to be later.
         assertNull(ReadAlongDecisions.offer(ebook, now - 60_000, later, null, now))
         assertNull(ReadAlongDecisions.offer(ebook, null, later, now + ActivityTime.FUTURE_TOLERANCE_MS + 1, now))
-        // With no narration place for the text, the audiobook's place is offered as it is.
         assertEquals(later, ReadAlongDecisions.offer(null, now - 1_000, later, null, now))
         assertNull(ReadAlongDecisions.offer(ebook, now, null, now, now))
     }

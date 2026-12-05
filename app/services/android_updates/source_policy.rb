@@ -3,12 +3,7 @@
 require "uri"
 
 module AndroidUpdates
-  # Where the server may fetch Android catalogs and APKs from.
   #
-  # The official publisher lives on GitHub releases: APKs must be release
-  # assets of the Shelfarr repository, and only GitHub's own release-asset
-  # hosts may be redirected to. A custom catalog keeps every request, including
-  # redirects, on its exact HTTPS origin.
   class SourcePolicy
     GITHUB_HOST = "github.com"
     GITHUB_RELEASE_PREFIX = "/Pedro-Revez-Silva/shelfarr/releases/download/"
@@ -41,8 +36,6 @@ module AndroidUpdates
       @default_source
     end
 
-    # Self-hosted publishers may sit on the operator's own network. The
-    # official one never does.
     def allow_private_network?
       !default_source?
     end
@@ -51,14 +44,12 @@ module AndroidUpdates
       same_uri?(uri, @catalog_uri)
     end
 
-    # An apk_url as written in the catalog: no query, an .apk path.
     def allowed_artifact?(uri)
       return false unless self.class.clean_https?(uri) && uri.path.end_with?(".apk")
 
       default_source? ? github_release_asset?(uri) : same_origin?(uri)
     end
 
-    # A redirect from an allowed request. Signed asset URLs carry a query.
     def allowed_redirect?(uri)
       return false unless self.class.clean_https?(uri, allow_query: true)
 

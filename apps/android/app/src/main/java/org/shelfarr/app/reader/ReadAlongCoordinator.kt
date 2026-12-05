@@ -48,24 +48,18 @@ import org.shelfarr.app.playback.NarrationStart
 import org.shelfarr.app.playback.PlaybackController
 import org.shelfarr.app.playback.ReadAlongSink
 
-/** What the reading controls say about narration. Text-only books show nothing at all. */
 sealed interface ReadAlongUi {
-    /** No read-along, and nothing worth saying: the reader stays exactly as it was. */
     data object Off : ReadAlongUi
 
-    /** Narration exists in some form but can't be used here. Shown only inside the reading controls. */
     data class Unavailable(val message: String) : ReadAlongUi
 
     data object Preparing : ReadAlongUi
 
     data class Ready(
-        /** Where the narration comes from and how much of the text it covers. */
         val note: String,
         val playing: Boolean = false,
         val buffering: Boolean = false,
-        /** Narration was used in this session, so the small pill stays while reading. */
         val started: Boolean = false,
-        /** The reader moved away while it played: page-follow waits for "Back to the narration". */
         val browsing: Boolean = false,
         val follow: Boolean = true,
         val speed: Float = 1f,
@@ -76,18 +70,9 @@ sealed interface ReadAlongUi {
     ) : ReadAlongUi
 }
 
-/** A later place heard in the paired audiobook on its own. Offered, never written into the ebook. */
 data class AudiobookOffer(val title: String, val place: NarrationPlace)
 
-/**
- * The parts of read-along that are pure decisions, kept apart so they can be tested
- * without a player or a WebView.
- */
 internal object ReadAlongDecisions {
-    /**
-     * The audiobook's most recent known place: this device's unsynced one, or the server's,
-     * by activity time. Equal or unknown times prefer what this device holds.
-     */
     fun audiobookPlace(local: LocalProgress?, server: Progress?, now: Long): Pair<SavedPosition, Long?>? {
         val mine = local?.position?.let { it to local.observedAtEpochMs?.takeIf { time -> ActivityTime.isPlausible(time, now) } }
         val theirs = server?.takeIf { it.isUsable }?.let { SavedPosition.from(it) to it.observedAtEpochMs?.takeIf { time -> ActivityTime.isPlausible(time, now) } }
@@ -100,11 +85,6 @@ internal object ReadAlongDecisions {
         }
     }
 
-    /**
-     * Offers the audiobook's place when it maps to a cue of this text and was heard after
-     * the ebook's place, or when the ebook has no narration place at all. Never when they
-     * already agree.
-     */
     fun offer(ebook: NarrationPlace?, ebookObservedAt: Long?, audiobook: NarrationPlace?, audiobookObservedAt: Long?, now: Long): NarrationPlace? {
         audiobook ?: return null
         val ebookTime = ebookObservedAt?.takeIf { ActivityTime.isPlausible(it, now) }
@@ -115,7 +95,6 @@ internal object ReadAlongDecisions {
         return audiobook
     }
 
-    /** The cue to play for a page: the one the page shows, the next one in its document, or the next narrated document's first. */
     fun cueForPage(readAlong: ReadAlong, text: Int?, visible: String?, after: String?): Int {
         if (text != null) {
             visible?.let { readAlong.cueFor(text, it) }?.takeIf { it >= 0 }?.let { return it }
@@ -126,18 +105,8 @@ internal object ReadAlongDecisions {
     }
 }
 
-/** What the page on screen shows of the narration, from the WebView. */
 data class PageCues(val href: String, val visible: String?, val after: String?)
 
-/**
- * Read-along for one open EPUB (docs/read-along.md).
- *
- * It loads the manifest (this account's download when it is complete for the same
- * generation, otherwise the server's, streamed), maps its documents to the reader's own
- * links, and drives the highlight and page-follow from the narration actually playing in
- * the shared [PlaybackController]. Places are written only by [ReadAlongSink] from real
- * listening; nothing here moves the saved place.
- */
 class ReadAlongCoordinator(
     private val scope: CoroutineScope,
     private val playback: PlaybackController,
@@ -151,12 +120,10 @@ class ReadAlongCoordinator(
 
     private val mutableHighlight = MutableStateFlow<Locator?>(null)
 
-    /** The element being heard (or where narration paused), for the reader to decorate. */
     val highlight: StateFlow<Locator?> = mutableHighlight.asStateFlow()
 
     private val mutableShow = MutableSharedFlow<ShowRequest>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
-    /** Display-only moves: following the narration, or a place the reader asked to see. Never reading. */
     val show: SharedFlow<ShowRequest> = mutableShow.asSharedFlow()
 
     data class ShowRequest(val locator: Locator, val onlyIfHidden: Boolean)
@@ -173,19 +140,13 @@ class ReadAlongCoordinator(
     private var session: Session? = null
     private var watcher: Job? = null
 
-    /** The narration place restored with the page; exact only when it names this generation's offset. */
     private var start: NarrationPlace? = null
 
-    /** The reader turned pages while narration was paused: the next Play starts from the page. */
     private var readSinceHeard = true
     private var shownCue = -2
 
     val isAvailable: Boolean get() = session != null
 
-    /**
-     * Prepares read-along for [asset] once the book is open at [opening]. Says nothing for a
-     * plain EPUB, and never blocks reading.
-     */
     suspend fun open(
         publication: Publication,
         asset: Asset,
@@ -229,7 +190,6 @@ class ReadAlongCoordinator(
         }
         val usesLocal = local != null && local.generation == readAlong.generation
 
-        // Every narrated document must be one the reader actually has.
         val readingOrder = readium.readingOrder
         val paths = readingOrder.map { HeardPlaceMapper.decodePath(it.url().toString()) }
         val links = readAlong.texts.map { href ->
@@ -241,7 +201,6 @@ class ReadAlongCoordinator(
         val mapper = HeardPlaceMapper(readAlong, hrefs, progressions)
 
         val pairedId = readAlong.pairedPublicationId
-        // Nothing is written for the audiobook until narration is actually played.
         val paired = pairedId?.let(services.progress::sync)
         val info = NarrationInfo(publication.id, readAlong.generation)
         val key = readAlong.generation.take(12)
@@ -269,7 +228,6 @@ class ReadAlongCoordinator(
 
         start = readAlong.placeFromLocator(opening, mapper::textIndexOf)
         val attached = playback.isNarrating(info)
-        // An exact narration place resumes; a reading place starts from the page shown.
         readSinceHeard = !attached && start?.exact != true
 
         val source = when (readAlong.source) {
@@ -290,7 +248,6 @@ class ReadAlongCoordinator(
             fromDevice = usesLocal,
         )
         watch()
-        // Paused narration of this book may still be loaded: a later audiobook place is offered then too.
         if (readAlong.source == ReadAlongSource.IMPORTED && !(attached && playback.isListening) && pairedId != null && paired != null) {
             offerAudiobookPlace(readAlong, pairedId, paired, offline)
         }
@@ -336,7 +293,6 @@ class ReadAlongCoordinator(
         updateReady { if (it.playing) it else it.copy(offer = AudiobookOffer(title, offered)) }
     }
 
-    /** True when the next Play has to know which narration the page on screen shows. */
     val needsPageCues: Boolean
         get() {
             val info = session?.queue?.info ?: return false
@@ -344,20 +300,13 @@ class ReadAlongCoordinator(
             return readSinceHeard || start == null || playback.snapshot.value.let { it.narration == info && it.ended }
         }
 
-    /** The narrated fragments of [href], in document order, for finding what the page shows. */
     fun fragmentsOf(href: String): List<String> {
         val current = session ?: return emptyList()
         val text = current.mapper.textIndexOf(href) ?: return emptyList()
         return current.readAlong.cuesOf(text).map(current.readAlong::fragmentOf).distinct()
     }
 
-    /**
-     * Play or pause. A paused narration resumes where it was (rewinding once), unless the
-     * reader has turned pages since, or never heard any: then it plays from the cue on the
-     * page on screen, exactly there.
-     */
     fun toggle(page: PageCues?) {
-        // A place being adopted is put in place first; Play never races it.
         restoring?.let { pending ->
             scope.launch {
                 pending.await()
@@ -370,12 +319,10 @@ class ReadAlongCoordinator(
 
     private var restoring: CompletableDeferred<Unit>? = null
 
-    /** A place is about to be adopted (for example "Use other device"): Play waits for [restoredTo] or [restoreAbandoned]. */
     fun restoreStarting() {
         if (restoring == null) restoring = CompletableDeferred()
     }
 
-    /** Nothing was adopted after all. */
     fun restoreAbandoned() {
         restoring?.complete(Unit)
         restoring = null
@@ -436,7 +383,6 @@ class ReadAlongCoordinator(
         if (follow) backToNarration()
     }
 
-    /** Shows the narration being heard again after browsing, and resumes page-follow. */
     fun backToNarration() {
         val current = session ?: return
         updateReady { it.copy(browsing = false) }
@@ -445,7 +391,6 @@ class ReadAlongCoordinator(
         mutableShow.tryEmit(ShowRequest(locatorFor(current, cue), onlyIfHidden = true))
     }
 
-    /** Goes to the audiobook's later place: shown and ready to resume, still not activity. */
     fun useOffer() {
         val current = session ?: return
         val offer = (mutableUi.value as? ReadAlongUi.Ready)?.offer ?: return
@@ -454,18 +399,11 @@ class ReadAlongCoordinator(
         mutableShow.tryEmit(ShowRequest(locatorFor(current, offer.place.cue), onlyIfHidden = false))
     }
 
-    /**
-     * Makes [place] where the narration goes on from. When this book's narration is already
-     * loaded, the player itself is moved there as a restoration (not listening), so the next
-     * Play, in the app or from the lock screen or a headset, resumes there with the one rewind,
-     * and the place keeps its own activity time until playback passes it.
-     */
     private fun adopt(current: Session, place: NarrationPlace?) {
         start = place
         readSinceHeard = place?.exact != true
         if (place != null && playback.isNarrating(current.queue.info)) {
             playback.restore(place.track, place.offsetMs)
-            // The player now holds the adopted place; Play resumes it rather than the page.
             readSinceHeard = false
             shownCue = -2
         }
@@ -473,10 +411,6 @@ class ReadAlongCoordinator(
 
     fun dismissOffer() = updateReady { it.copy(offer = null) }
 
-    /**
-     * The reader's view moved without us moving it. While narration plays that is browsing
-     * (nothing is written); while paused, [onRead] records it as reading by the caller.
-     */
     fun onUserMoved() {
         val info = session?.queue?.info ?: return
         if (playback.isNarrating(info) && playback.isListening) {
@@ -484,16 +418,13 @@ class ReadAlongCoordinator(
         }
     }
 
-    /** A normal reading place was written while narration was paused or never started. */
     fun onRead() {
         if (session != null) readSinceHeard = true
     }
 
-    /** True while this book's narration is playing: page turns are browsing, never reading. */
     val isPlayingHere: Boolean
         get() = session?.queue?.info?.let { playback.isNarrating(it) && playback.isListening } == true
 
-    /** A remote or chosen place was adopted for the text: narration goes on from there, loaded or not. */
     fun restoredTo(locator: JsonObject?) {
         session?.let { current -> adopt(current, current.readAlong.placeFromLocator(locator, current.mapper::textIndexOf)) }
         restoreAbandoned()
@@ -508,7 +439,6 @@ class ReadAlongCoordinator(
         }
     }
 
-    /** Follows the narration once; returns how long until it can next change. */
     private fun tick(): Long {
         val current = session ?: return IDLE_MS
         val info = current.queue.info
@@ -525,7 +455,6 @@ class ReadAlongCoordinator(
         val playing = playback.isListening
         val readAlong = current.readAlong
         val cue = point?.let { readAlong.cueAt(it.track, it.offsetMs) } ?: -1
-        // Between cues nothing is highlighted while playing; paused, the place it stopped stays marked.
         val shown = when {
             cue >= 0 -> cue
             !playing && point != null -> readAlong.cueReached(point.track, point.offsetMs)
@@ -553,7 +482,6 @@ class ReadAlongCoordinator(
                 speed = snapshot.speed,
             )
         }
-        // Only narration actually heard makes it the newest activity again.
         if (snapshot.isPlaying && point != null) readSinceHeard = false
         if (!playing || point == null) return IDLE_MS
         val boundary = readAlong.nextBoundary(point.track, point.offsetMs) ?: return FRAME_MAX_MS
@@ -561,7 +489,6 @@ class ReadAlongCoordinator(
         return ((boundary - point.offsetMs) / speed).toLong().coerceIn(FRAME_MIN_MS, FRAME_MAX_MS)
     }
 
-    /** A Readium locator for a cue's element, which its navigator scrolls to and decorates by ID. */
     private fun locatorFor(current: Session, cue: Int): Locator {
         val link = current.links[current.readAlong.textOf(cue)]
         val href = Url(link.url().toString()) ?: link.url()
@@ -578,7 +505,6 @@ class ReadAlongCoordinator(
         if (updated != ready) mutableUi.value = updated
     }
 
-    /** Stops following. Narration itself carries on in the background service. */
     fun close() {
         watcher?.cancel()
         watcher = null

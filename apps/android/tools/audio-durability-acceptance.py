@@ -1,42 +1,5 @@
 #!/usr/bin/env python3
-"""Emulator-only acceptance of audiobook listening durability across abrupt process death.
 
-The requirement: local checkpoints lose no more than five seconds of listening,
-survive abrupt process death, keep the time the place was actually heard through
-restart and reconnection, and a resume rewinds once without the replay being
-saved as new activity.
-
-The device half is tools/audio-durability/AudioDurabilityProbe.kt. It is not in
-the app's test sources: compile it into a checkout's androidTest temporarily,
-build, then remove the copy:
-
-  mkdir -p app/src/androidTest/java/org/shelfarr/app/audiodurability
-  cp tools/audio-durability/AudioDurabilityProbe.kt app/src/androidTest/java/org/shelfarr/app/audiodurability/
-  ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest -PshelfarrVersionCode=<n> -PshelfarrVersionName=<name>
-  rm -r app/src/androidTest/java/org/shelfarr/app/audiodurability
-
-Everything real except the HTTP server: generated AAC audio downloaded by the
-app, decoded by ExoPlayer in PlaybackService behind the production
-MediaController/PlaybackController/PlayerViewModel, the real FileProgressStore in
-the account folder, and the Keystore session. The fixture server lives in the
-instrumented process and dies with it; the reopen stage starts it again at the
-same origin and port.
-
-This controller runs outside the device because it kills the app:
-
-  1. installs the APKs on an EMULATOR (it uninstalls the debug package first),
-  2. runs the `play` stage and watches logcat for the probe's kill window, which
-     the probe opens between two on-disk checkpoints,
-  3. SIGKILLs the app's process with `run-as <pkg> kill -9` (no pause, no
-     lifecycle callback, no flush), pulls progress.json and the probe's samples,
-     and computes what was heard at the instant of death against what was on disk,
-  4. waits so the listening time and the sync time are well apart, checking that
-     nothing rewrote the file meanwhile,
-  5. runs the `reopen` stage in a fresh process, with the pulled file's SHA-256.
-
-  ANDROID_ADB_SERVER_PORT=5190 apps/android/tools/audio-durability-acceptance.py \\
-    --serial emulator-5584 --app-apk app-debug.apk --test-apk app-debug-androidTest.apk --out report-dir
-"""
 import argparse
 import hashlib
 import json
@@ -100,7 +63,6 @@ class Controller:
     def device_ms(self):
         return int(self.sh("date", "+%s%3N").strip())
 
-    # ------------------------------------------------------------------
     def run(self):
         qemu = (self.sh("getprop", "ro.kernel.qemu").strip(), self.sh("getprop", "ro.boot.qemu").strip())
         if "1" not in qemu:
@@ -160,7 +122,6 @@ class Controller:
                 payload = line.split("ADUR", 1)[1].lstrip(" :").strip()
                 event = payload.split(" ", 1)[0]
                 if event == "playing" and not evidence:
-                    # Out-of-process evidence that audio is genuinely being rendered for this app.
                     time.sleep(2)
                     evidence["audio"] = self.sh("dumpsys", "audio")
                     evidence["flinger"] = self.sh("dumpsys", "media.audio_flinger")
@@ -182,7 +143,6 @@ class Controller:
             pid = window["pid"]
             if self.pid() != str(pid):
                 raise Failure(f"Process {pid} is not the app's ({self.pid()})")
-            # SIGKILL from outside: no pause, no onStop, no flush. Device clock on both sides.
             killed = self.adb("shell", f"a=$(date +%s%3N); run-as {PACKAGE} kill -9 {pid}; s=$?; echo $a $(date +%s%3N) $s").split()
             before_ms, after_ms = int(killed[0]), int(killed[1])
             if killed[2] != "0":
@@ -218,7 +178,6 @@ class Controller:
             raise Failure(f"Sampling stopped {after_ms - last['wall']}ms before the kill")
         if last["diskPos"] != disk_pos or last["diskObs"] != disk_obs:
             raise Failure(f"progress.json at death {disk_pos}/{disk_obs} differs from the last sampled {last}")
-        # Heard at death, conservatively from the latest moment the kill could have landed.
         heard_at_kill = last["pos"] + (after_ms - last["wall"])
         loss = heard_at_kill - disk_pos
         since_checkpoint = after_ms - disk_obs
@@ -233,11 +192,9 @@ class Controller:
         self.event("death-state", **kill)
         if loss > LOSS_BOUND_MS:
             raise Failure(f"{loss}ms of listening lost at death (bound {LOSS_BOUND_MS})")
-        # A checkpoint write takes milliseconds; 300ms clear of it is between checkpoints.
         if loss < 300 or since_checkpoint < 300:
             raise Failure(f"The kill landed on a checkpoint boundary ({loss}ms, {since_checkpoint}ms); not the experiment asked for")
 
-        # Listening and syncing well apart. Nothing may touch the file meanwhile.
         restarts = []
         end = time.monotonic() + self.args.gap_s
         while time.monotonic() < end:
@@ -289,7 +246,6 @@ def main():
             controller.save("logcat-crash.txt", controller.adb("logcat", "-d", "-b", "crash", check=False))
         except Exception:
             pass
-        # Keep whatever the probe recorded on the device, for the diagnosis.
         for name in ("run.json", "play-samples.jsonl", "reopen-samples.jsonl", "reopen-result.json"):
             try:
                 controller.pull_private(f"files/audio-durability/{name}", name)

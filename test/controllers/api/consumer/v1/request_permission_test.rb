@@ -2,7 +2,6 @@
 
 require "test_helper"
 
-# Requesting is an explicit, browser-approved addition to an app connection.
 class API::Consumer::V1::RequestPermissionTest < ActionDispatch::IntegrationTest
   REQUESTING = "library:read progress:write search:read requests:read requests:write"
 
@@ -40,7 +39,6 @@ class API::Consumer::V1::RequestPermissionTest < ActionDispatch::IntegrationTest
     assert new_token.consumer_device?
     assert_equal users(:one), new_token.user
 
-    # A lost token response must not strand the app: the old credential still works.
     get "/api/consumer/v1/me", headers: @old_headers
     assert_response :success
     assert_not @old_token.reload.revoked?
@@ -162,7 +160,6 @@ class API::Consumer::V1::RequestPermissionTest < ActionDispatch::IntegrationTest
   test "profile revocation removes issued upgrades before and after adoption without affecting other connections" do
     [ false, true ].each do |adopted|
       original, original_raw = APIToken.issue!(name: "Phone", user: users(:one), scopes: ConsumerDeviceGrant::SCOPES)
-      # Simulate a connection made before lineage existed.
       original.update!(connection_key: nil)
       replacement, replacement_raw = APIToken.issue!(name: "Phone", user: users(:one), scopes: REQUESTING.split,
         replaces: original, issued_via: APIToken::CONSUMER_DEVICE)
@@ -188,8 +185,6 @@ class API::Consumer::V1::RequestPermissionTest < ActionDispatch::IntegrationTest
       original, = APIToken.issue!(name: "Phone", user: users(:one), scopes: ConsumerDeviceGrant::SCOPES)
       grant, code, = ConsumerDeviceGrant.issue!(client_name: "Phone", scope: REQUESTING, replaces: original)
       grant.decide!(actor: users(:one), allow: true)
-      # Bypass revoke!'s proactive invalidation to prove exchange independently
-      # refuses an origin that becomes unusable between approval and polling.
       original.update!(change)
       assert_no_difference "APIToken.count" do
         post "/api/consumer/v1/auth/token", params: { device_code: code }, as: :json

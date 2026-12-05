@@ -216,7 +216,6 @@ class API::Consumer::V1::TransfersControllerTest < ActionDispatch::IntegrationTe
       get "/nowhere?gr%61nt=#{grant}&x[grant]=#{grant}&Grant=#{grant}"
       get "/nowhere?grant[]=#{grant};grant=#{grant}"
     end
-    # Short messages: a failure must not print the captured log and its grants.
     assert log.include?("/api/consumer/v1/nowhere?grant=[FILTERED]"), "unknown route query is filtered"
     assert log.include?("gr%61nt=[FILTERED]&x[grant]=[FILTERED]"), "encoded and nested keys are filtered"
     assert log.include?("grant[]=[FILTERED]"), "array keys are filtered"

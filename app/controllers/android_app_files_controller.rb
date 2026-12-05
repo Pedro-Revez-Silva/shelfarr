@@ -1,9 +1,5 @@
 # frozen_string_literal: true
 
-# The server's Android feed and the cached APK bytes it points to. Public: no
-# session, cookie or bearer is read. Bytes come only from the verified cache
-# (never a redirect upstream), opened without following symlinks and chosen
-# by the promoted build, not by the requested name.
 class AndroidAppFilesController < ActionController::API
   include PinnedFileRanges
 
@@ -73,7 +69,6 @@ class AndroidAppFilesController < ActionController::API
     }.compact
   end
 
-  # Returns :streaming once the response body owns the file.
   def serve(release, file)
     etag = %Q("#{release.sha256}")
     headers["Cache-Control"] = "public, max-age=31536000, immutable"
@@ -98,7 +93,6 @@ class AndroidAppFilesController < ActionController::API
     headers["Content-Length"] = (last - first + 1).to_s
     headers["Content-Range"] = "bytes #{first}-#{last}/#{release.size_bytes}" if range
     self.status = range ? :partial_content : :ok
-    # HEAD describes the complete file without reading it.
     return self.response_body = "" if request.head?
 
     self.response_body = PinnedFileResponseBody.new(file, offset: first, length: last - first + 1)

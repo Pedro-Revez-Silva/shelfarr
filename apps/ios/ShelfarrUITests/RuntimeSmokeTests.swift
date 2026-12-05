@@ -2,23 +2,10 @@ import Network
 import UIKit
 import XCTest
 
-/// Drives the real app on a simulator against `RuntimeSmoke/smoke_server.py`: library
-/// and search, details, a rendered EPUB, downloads through the background session, a
-/// local audiobook, reopening everything with the server unreachable (a cold, offline
-/// restore of a place inside a chapter that writes nothing), the activity time sent with
-/// reading progress, a silent reopen, and the audiobook resume rewind. It runs on iPhone
-/// and iPad simulators alike.
-///
-/// It needs `SHELFARR_SMOKE_PORT` and `SHELFARR_SMOKE_CONTROL_PORT` in the test runner's
-/// environment (`TEST_RUNNER_` prefixed for xcodebuild); `apps/scripts/ios-runtime-smoke.sh`
-/// sets them. Without them it fails rather than passing vacuously.
 final class RuntimeSmokeTests: XCTestCase {
     private var port: UInt16 = 0
     private var controlPort: UInt16 = 0
     private var token = ""
-    /// The test's own credential for reading the server's saved places. The app's `token`
-    /// can be retired by the app itself: allowing requesting adopts a new token and
-    /// revokes the old one (RequestingAccess.settleHandover), as the Find case does.
     private var observer = ""
     private var userId = ""
     private let wait: TimeInterval = 30
@@ -35,11 +22,8 @@ final class RuntimeSmokeTests: XCTestCase {
         self.port = port
         self.controlPort = controlPort
         try setOnline(true)
-        // The fixture as the server started (see `FormatsSmokeTests.freshFixture`), after
-        // the previous case's app has stopped sending.
         XCUIApplication().terminate()
         _ = try request(controlPort, "POST", "/reset")
-        // A real device-flow token from the fixture server; nothing here is a real credential.
         let grant = try json(request(port, "POST", "/api/consumer/v1/auth/device", body: ["client_name": "Shelfarr iOS smoke"]))
         let issued = try json(request(port, "POST", "/api/consumer/v1/auth/token", body: ["device_code": grant["device_code"] as? String ?? ""]))
         token = try XCTUnwrap(issued["access_token"] as? String)
@@ -65,7 +49,6 @@ final class RuntimeSmokeTests: XCTestCase {
             XCTAssertTrue(item(app, "book-1").waitForExistence(timeout: wait), "the library lists the fixture book")
             XCTAssertTrue(item(app, "audio-1").exists)
             screenshot(app, "02-library")
-            // Load the second page online, so offline browsing has more than one page saved.
             XCTAssertTrue(scroll(app, to: item(app, "book-x34")), "the second library page loads")
             app.swipeDown(velocity: .fast)
             app.swipeDown(velocity: .fast)
@@ -156,7 +139,6 @@ final class RuntimeSmokeTests: XCTestCase {
             let app = XCUIApplication()
             let writes = try progressWrites("book-1").count
             try setOnline(true)
-            // Coming to the foreground retries every unsynced place at once.
             XCUIDevice.shared.press(.home)
             sleep(2)
             app.activate()
@@ -167,8 +149,6 @@ final class RuntimeSmokeTests: XCTestCase {
         }
     }
 
-    /// Reading sends the time each page was reached; reopening at the saved page and
-    /// closing again is not reading, so nothing more is written.
     func testReaderSendsActivityTimeAndReopensSilently() throws {
         let app = launch(reset: true)
         let book = "book-x1"
@@ -210,8 +190,6 @@ final class RuntimeSmokeTests: XCTestCase {
         }
     }
 
-    /// A paused restart replays five seconds once and keeps the paused place saved; a
-    /// deliberate move plays from exactly where it was put.
     func testAudiobookResumeRewindsOnceAndKeepsTheSavedPlace() throws {
         let app = launch(reset: true)
         let book = "audio-1"
@@ -253,10 +231,6 @@ final class RuntimeSmokeTests: XCTestCase {
             XCTAssertTrue((paused - 6.5 ... paused - 2.5).contains(restarted), "resumed at \(restarted) after pausing at \(paused)")
             toggle(app, "Pause").tap()
             XCTAssertTrue(toggle(app, "Play").waitForExistence(timeout: wait))
-            // Where the pause really landed, not where it was meant to. The replay is track 1
-            // from `restarted` up to `paused`. On a loaded hosted iPhone (Xcode 26, job
-            // 128961028895) the Pause tap reached the app 45 s after Play: track 1 ran out and
-            // track 2 played to 0:15, which was rightly saved as new listening.
             let track = try XCTUnwrap(trackNumber(app), "the player shows its track")
             let stopped = try XCTUnwrap(elapsed(slider))
             sleep(2)
@@ -267,7 +241,6 @@ final class RuntimeSmokeTests: XCTestCase {
                 XCTAssertEqual(try progressWrites(book).count, writes, "the replayed seconds wrote nothing")
                 XCTAssertEqual(try savedProgress(book).assetId, "track-1")
             } else if track == 1 && stopped == paused {
-                // At the saved second itself: held or just past it, the place is the same.
                 XCTAssertLessThanOrEqual(abs(saved - paused), 1.5, "paused at the saved place: \(saved) vs \(paused)")
                 XCTAssertEqual(try savedProgress(book).assetId, "track-1")
             } else {
@@ -293,12 +266,6 @@ final class RuntimeSmokeTests: XCTestCase {
         }
     }
 
-    // MARK: App
-
-    /// Find → allow requesting through the real browser approval → search → choose a
-    /// format → request (with repeated taps) → follow it → listen. The fixture server
-    /// approves in the browser by itself and moves the request one stage per poll;
-    /// nothing is searched for, bought or acquired.
     func testFindRequestFollowAndOpen() throws {
         let app = launch(reset: true)
 
@@ -310,7 +277,6 @@ final class RuntimeSmokeTests: XCTestCase {
             XCTAssertEqual(allow.label, "Allow requesting")
             screenshot(app, "20-find-allow-requesting")
             allow.tap()
-            // The approval page opens in the browser; the fixture approves it.
             app.activate()
             XCTAssertTrue(app.textFields["find-query"].waitForExistence(timeout: 60), "approval adds requesting to this connection in place")
             screenshot(app, "21-find-allowed")
@@ -341,7 +307,6 @@ final class RuntimeSmokeTests: XCTestCase {
             XCTAssertEqual(listen.label, "Listen now")
             screenshot(app, "25-request-ready")
             listen.tap()
-            // The acquisition is the fixture's; the files are real WAV tracks, decoded and played.
             let slider = app.sliders["Position"]
             XCTAssertTrue(slider.waitForExistence(timeout: wait), "the acquired audiobook opens in the player")
             XCTAssertTrue(waitFor { (slider.value as? String)?.hasSuffix("of 0:45") == true }, "the acquired track's duration loaded: \(slider.value ?? "")")
@@ -411,7 +376,6 @@ final class RuntimeSmokeTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-shelfarr-ui-test"] + (reset ? ["-shelfarr-ui-test-reset"] : [])
         app.launchEnvironment = [
-            // localhost: the Debug build's local-networking exception covers it.
             "SHELFARR_UITEST_SERVER": "http://localhost:\(port)",
             "SHELFARR_UITEST_TOKEN": token,
             "SHELFARR_UITEST_USER_ID": userId,
@@ -421,7 +385,6 @@ final class RuntimeSmokeTests: XCTestCase {
         return app
     }
 
-    /// A tab: in the bottom bar on iPhone, and in the top bar or sidebar on iPad.
     private func tab(_ app: XCUIApplication, _ name: String) -> XCUIElement {
         let bar = app.tabBars.buttons[name]
         return bar.exists ? bar : app.buttons.matching(identifier: name).firstMatch
@@ -446,8 +409,6 @@ final class RuntimeSmokeTests: XCTestCase {
         download.tap()
     }
 
-    /// Prose from each chapter of the fixture EPUB (`build_epub` in
-    /// apps/scripts/mock_consumer_server.py): a restored place can be in any of them.
     private static let chapterProse = [
         "The rain had stopped by the time she reached the harbour.",
         "Nothing in the valley was quite where the old maps put it.",
@@ -461,10 +422,6 @@ final class RuntimeSmokeTests: XCTestCase {
         return app.webViews.staticTexts.matching(prose).firstMatch
     }
 
-    /// The saved place is back on screen, restored rather than read: the shown position
-    /// reaches it, and since opening nothing was recorded as reading. The navigator may
-    /// report a wrong page first and be sent back, so this waits for the restore to finish;
-    /// the app gives up after two bounded attempts.
     private func expectRestored(_ app: XCUIApplication, _ place: String, _ name: String) {
         let restoring = waitFor(timeout: 25) {
             self.restoreLog(app).contains { $0.hasSuffix("-> settled") } && self.close(self.shownProgress(app) ?? "", place)
@@ -477,8 +434,6 @@ final class RuntimeSmokeTests: XCTestCase {
         XCTAssertFalse(log.contains { $0.hasSuffix("-> gave-up") }, "the saved place showed: \(log)")
     }
 
-    /// Turns on while the reader is at the very start of a chapter, so the saved place is
-    /// inside one, which a cold open has to lay out before it can show.
     private func turnPastAChapterStart(_ app: XCUIApplication) {
         for _ in 0 ..< 3 where (lastReportedProgression(app) ?? 0) <= 0 {
             turnPage(app)
@@ -486,13 +441,6 @@ final class RuntimeSmokeTests: XCTestCase {
         XCTAssertGreaterThan(lastReportedProgression(app) ?? 0, 0, "the saved place is inside a chapter: \(restoreLog(app))")
     }
 
-    /// Swipes one page forward and waits until the navigator reports a later place.
-    ///
-    /// The report arrives after the swipe returns: on iPad (iOS 18.5) the page before the
-    /// last turn was still the latest report a second later, so reading the trace straight
-    /// after a swipe saw where the previous one landed. Waiting for each turn's own report
-    /// keeps the next look at the trace on this page; a swipe that reports nothing new, or
-    /// a reader that never reported a page to turn from, fails here.
     private func turnPage(_ app: XCUIApplication) {
         var from: Double?
         XCTAssertTrue(waitFor(timeout: 10) { from = self.lastReportedTotal(app); return from != nil },
@@ -502,27 +450,22 @@ final class RuntimeSmokeTests: XCTestCase {
                       "the swipe turned to a later page: \(restoreLog(app))")
     }
 
-    /// The fixture-only restore trace the Debug reader exposes under the UI test argument.
     private func restoreTrace(_ app: XCUIApplication) -> [String] {
         let element = app.descendants(matching: .any)["reader-restore-trace"].firstMatch
         guard element.exists else { return [] }
         return element.label.components(separatedBy: "\n")
     }
 
-    /// Trace lines since the reader last opened a place.
     private func restoreLog(_ app: XCUIApplication) -> [String] {
         let lines = restoreTrace(app)
         guard let start = lines.lastIndex(where: { $0.hasPrefix("open ") }) else { return lines }
         return Array(lines[start...])
     }
 
-    /// The navigator's latest report since the reader opened this place, split into words:
-    /// `report c1.xhtml@0.3333 total=0.4000 viewport …`.
     private func lastReport(_ app: XCUIApplication) -> [Substring]? {
         restoreLog(app).last { $0.hasPrefix("report ") }?.split(separator: " ")
     }
 
-    /// The progression inside its chapter of the navigator's latest report.
     private func lastReportedProgression(_ app: XCUIApplication) -> Double? {
         guard let report = lastReport(app), report.count > 1,
               let at = report[1].split(separator: "@").last
@@ -530,7 +473,6 @@ final class RuntimeSmokeTests: XCTestCase {
         return Double(at)
     }
 
-    /// The progression through the whole book of the navigator's latest report.
     private func lastReportedTotal(_ app: XCUIApplication) -> Double? {
         guard let report = lastReport(app), report.count > 2, report[2].hasPrefix("total=") else { return nil }
         return Double(report[2].dropFirst("total=".count))
@@ -549,7 +491,6 @@ final class RuntimeSmokeTests: XCTestCase {
         return label.label
     }
 
-    /// The position shown right now, without waiting for it.
     private func shownProgress(_ app: XCUIApplication) -> String? {
         let label = app.staticTexts["reader-progress"]
         return label.exists ? label.label : nil
@@ -570,13 +511,6 @@ final class RuntimeSmokeTests: XCTestCase {
         close.tap()
     }
 
-    /// Types into the library search field, revealing it first.
-    ///
-    /// iPhone hides the field above the list until it is pulled down. iPadOS 18 puts it in
-    /// the navigation bar, and since the Find tab joined the top tab bar it is collapsed
-    /// there into a "Search" bar button that opens the field (CI accessibility snapshot,
-    /// iPad, iOS 18.5: NavigationBar "Library" holds Button "Search" and no SearchField,
-    /// where the three-tab app showed the field itself). Swiping does not reveal it.
     private func search(_ app: XCUIApplication, _ text: String) {
         let field = app.searchFields.firstMatch
         if !field.waitForExistence(timeout: 5) {
@@ -589,13 +523,6 @@ final class RuntimeSmokeTests: XCTestCase {
         XCTAssertEqual(searchText(field), text, "the library search field took the query")
     }
 
-    /// Empties the library search and leaves search mode, failing if either doesn't happen.
-    ///
-    /// The search bar changed on iOS 26: its "Cancel" text button became a round
-    /// xmark button labelled "Close" (CI accessibility snapshot, iPhone 17 Pro, iOS 26.5),
-    /// so looking only for "Cancel" left the query in place. The field's own clear
-    /// button is the one button inside the field on iOS 18 and 26 alike, and deleting
-    /// the text is the fallback when it isn't offered.
     private func clearSearch(_ app: XCUIApplication) {
         let field = app.searchFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: wait), "the library search field")
@@ -604,14 +531,12 @@ final class RuntimeSmokeTests: XCTestCase {
         if clear.exists, clear.isHittable {
             clear.tap()
         } else if !typed.isEmpty {
-            // Put the caret after the text before deleting it, unless the keyboard is still up from typing.
             if !app.keyboards.firstMatch.exists { field.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap() }
             field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: typed.count))
         }
         XCTAssertTrue(waitFor(timeout: 10) { self.searchText(field).isEmpty },
                       "the library search query was cleared, not left as “\(searchText(field))”")
 
-        // iPhone always offers a way out of search mode; iPad's toolbar field may not.
         let leave = app.buttons.matching(NSPredicate(format: "label IN %@", ["Cancel", "Close"])).firstMatch
         if leave.exists {
             leave.tap()
@@ -622,13 +547,11 @@ final class RuntimeSmokeTests: XCTestCase {
         XCTAssertTrue(searchText(field).isEmpty, "leaving search kept the query empty")
     }
 
-    /// What is typed in a search field: its value, minus the placeholder an empty field reports.
     private func searchText(_ field: XCUIElement) -> String {
         guard field.exists, let value = field.value as? String else { return "" }
         return value == field.placeholderValue ? "" : value
     }
 
-    /// The full player's play/pause button, when it reads `label`. The mini player has its own.
     private func toggle(_ app: XCUIApplication, _ label: String) -> XCUIElement {
         let found = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", "player-toggle", label)).firstMatch
         _ = found.waitForExistence(timeout: wait)
@@ -641,7 +564,6 @@ final class RuntimeSmokeTests: XCTestCase {
         found.tap()
     }
 
-    /// Seconds into the track, from the scrubber's "m:ss of m:ss".
     private func elapsed(_ slider: XCUIElement) -> Double? {
         guard let value = slider.value as? String, let shown = value.components(separatedBy: " of ").first else { return nil }
         let parts = shown.split(separator: ":").compactMap { Double($0) }
@@ -649,7 +571,6 @@ final class RuntimeSmokeTests: XCTestCase {
         return parts.reduce(0) { $0 * 60 + $1 }
     }
 
-    /// The player's "Track n of m" line, shown when a book has several tracks.
     private func trackNumber(_ app: XCUIApplication) -> Int? {
         let line = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Track ")).firstMatch
         guard line.waitForExistence(timeout: wait) else { return nil }
@@ -694,11 +615,8 @@ final class RuntimeSmokeTests: XCTestCase {
         try XCTContext.runActivity(named: name) { _ in try body() }
     }
 
-    // MARK: Fixture server
-
     private enum SmokeError: Error { case unconfigured, timeout, http(Int), malformed }
 
-    /// The server's saved place for one publication: which write it came from.
     private struct SavedProgress: Equatable {
         let version: Int?
         let mutationId: String?
@@ -724,7 +642,6 @@ final class RuntimeSmokeTests: XCTestCase {
         let lastObservedAt: String?
     }
 
-    /// What the app has sent for one publication, as the fixture server recorded it.
     private func progressWrites(_ publication: String) throws -> ProgressWrites {
         let stats = try json(request(controlPort, "GET", "/stats"))
         let log = (stats["progress_writes"] as? [String: Any])?[publication] as? [String: Any]
@@ -737,7 +654,6 @@ final class RuntimeSmokeTests: XCTestCase {
         )
     }
 
-    /// The server's saved audio place for one publication.
     private func savedSeconds(_ publication: String) throws -> Double {
         let body = try json(request(port, "GET", "/api/consumer/v1/library/\(publication)/progress", bearer: observer))
         return try XCTUnwrap((body["progress"] as? [String: Any])?["position_seconds"] as? Double)
@@ -747,8 +663,6 @@ final class RuntimeSmokeTests: XCTestCase {
         _ = try request(controlPort, "POST", online ? "/online" : "/offline")
     }
 
-    /// Plain HTTP/1.1 over a TCP connection. The runner's generated Info.plist has no ATS
-    /// exception, and ATS doesn't govern Network framework connections.
     private func request(_ port: UInt16, _ method: String, _ path: String, body: [String: String]? = nil, bearer: String? = nil) throws -> Data {
         let payload = try body.map { try JSONSerialization.data(withJSONObject: $0) } ?? Data()
         var head = "\(method) \(path) HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nConnection: close\r\nContent-Length: \(payload.count)\r\n"

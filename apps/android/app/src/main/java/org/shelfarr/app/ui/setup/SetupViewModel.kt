@@ -35,7 +35,6 @@ sealed interface SetupPhase {
         val secondsLeft: Long,
     ) : SetupPhase
 
-    /** The attempt ended; the reader can start a fresh one. */
     data class Ended(val server: ServerAddress, val denied: Boolean) : SetupPhase
 }
 
@@ -44,26 +43,17 @@ data class SetupState(
     val allowLocalHttp: Boolean = false,
     val phase: SetupPhase = SetupPhase.EnterServer,
     val errorMessage: String? = null,
-    /** Set when an old session ended, to explain why this screen is back. */
     val expiredFor: String? = null,
-    /** The address came from a server's "Open Shelfarr" link rather than typing. */
     val fromLink: Boolean = false,
-    /** The server a [SetupPhase.Connecting] request is for. */
     val connectingTo: ServerAddress? = null,
 ) {
-    /** Whether a sign-in is being started or awaits approval, for deciding what a link may do. */
     val signInActivity: SignInActivity
         get() = if (phase is SetupPhase.Connecting || phase is SetupPhase.Authorizing) SignInActivity.IN_PROGRESS else SignInActivity.IDLE
 
-    /** The server a sign-in under way is for. */
     val signingInTo: ServerAddress?
         get() = (phase as? SetupPhase.Authorizing)?.server ?: if (phase is SetupPhase.Connecting) connectingTo else null
 }
 
-/**
- * Whether [pending]'s approval pages are on its own server's HTTPS address. A link, not
- * the person, chose that server, so its sign-in must not lead the browser elsewhere.
- */
 internal fun approvalStaysOnServer(pending: PendingAuthorization): Boolean = listOf(
     pending.grant.verificationUri,
     pending.grant.verificationUriComplete,
@@ -84,7 +74,6 @@ class SetupViewModel(private val container: AppContainer) : ViewModel() {
     private var polling: Job? = null
 
     init {
-        // Android may have killed us while the browser was in front.
         container.sessions.pendingAuthorization(System.currentTimeMillis())?.let(::await)
     }
 
@@ -99,12 +88,6 @@ class SetupViewModel(private val container: AppContainer) : ViewModel() {
 
     fun onAddressChange(value: String) = mutableState.update { it.copy(address = value, errorMessage = null, fromLink = false) }
 
-    /**
-     * A server's "Open Shelfarr" link, already checked by `ConnectLink` and allowed by
-     * `ConnectLinks.decide`: starts the usual browser approval for [server] without
-     * typing. It never opens the browser by itself; the approval screen names the
-     * server first, and the person opens the browser from there.
-     */
     fun connectFromLink(server: ServerAddress) {
         val current = mutableState.value
         if (current.signInActivity == SignInActivity.IN_PROGRESS) return
@@ -138,7 +121,6 @@ class SetupViewModel(private val container: AppContainer) : ViewModel() {
             try {
                 val grant = container.api.startDeviceAuthorization(server, CLIENT_NAME)
                 val pending = PendingAuthorization(server, grant, System.currentTimeMillis() + grant.expiresIn * 1_000)
-                // A link chose this server, not the person: approval must stay on its own address.
                 if (fromLink && !approvalStaysOnServer(pending)) {
                     mutableState.update {
                         it.copy(
@@ -222,7 +204,6 @@ class SetupViewModel(private val container: AppContainer) : ViewModel() {
         mutableState.update { it.copy(phase = SetupPhase.EnterServer) }
     }
 
-    /** Starting over after an expired session means choosing a new server is allowed too. */
     fun startOver() = cancel()
 
     private fun fail(message: String) = mutableState.update { it.copy(errorMessage = message) }

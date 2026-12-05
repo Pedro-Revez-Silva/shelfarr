@@ -71,14 +71,6 @@ import org.shelfarr.app.core.buildHttpClient
 import org.shelfarr.app.playback.FakeAudioPlayer
 import org.shelfarr.app.playback.PlaybackController
 
-/**
- * The reader's read-along wiring end to end, without a WebView: account services, the
- * manifest fetched over HTTP, a Media Overlay EPUB parsed by Readium, the shared playback
- * controller and its listening checkpoints, against a scripted Media3 player.
- *
- * Regressions for places adopted while narration is loaded, paused page turns, and the
- * lock screen or a headset playing narration behind the reader's back.
- */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class ReadAlongWiringTest {
@@ -90,7 +82,6 @@ class ReadAlongWiringTest {
     private val context = ApplicationProvider.getApplicationContext<Application>()
     private lateinit var server: ServerAddress
     private lateinit var services: AccountServices
-    /** This device's places, readable without suspending the main thread. */
     private val store = org.shelfarr.app.core.MemoryStore()
     private var audiobookProgress: String = """{"progress":null}"""
 
@@ -116,7 +107,6 @@ class ReadAlongWiringTest {
         server = (ServerAddress.parse(web.url("/").toString(), true) as ServerAddress.ParseResult.Valid).address
         val directory = folder.newFolder("account")
         val client = buildHttpClient({ Credential(server, "token") })
-        // Nothing reaches a server in these tests: places stay on this device, as when offline.
         val registry = ProgressRegistry(store, { _, _ -> throw ApiException.Offline() }, scope)
         val downloads = DownloadManager(File(directory, "downloads"), client, server, { throw ApiException.NotFound() }, io)
         services = AccountServices(
@@ -166,7 +156,6 @@ class ReadAlongWiringTest {
 
     private val hrefs = listOf("OEBPS/chapter1.xhtml", "OEBPS/chapter2.xhtml")
 
-    /** An exact narration place as this app (or the web reader) saves it. */
     private fun heard(manifest: String, asset: String, generation: String, track: Int, ms: Long): SavedPosition {
         val readAlong = ReadAlong.read(manifest.byteInputStream(), asset, generation, server)
         return SavedPosition(asset, readAlong.locatorFor(track, ms, hrefs::get) { null })
@@ -200,18 +189,16 @@ class ReadAlongWiringTest {
         idle()
         assertFalse(player.isPlaying)
 
-        // "Use other device": the server's place is adopted, with that device's time.
         val adoptedAt = wallClock() - 120_000
         val adopted = heard(ReadAlongFixtures.overlayManifest(), ReadAlongFixtures.EPUB_ID, ReadAlongFixtures.GENERATION, 0, 13_743)
         readAlong.restoreStarting()
-        readAlong.toggle(null) // pressed while the adoption is still being saved
+        readAlong.toggle(null)
         idle()
         assertFalse("Play went ahead before the adopted place was in", player.isPlaying)
         runBlocking { services.progress.sync("garden-1").begin(adopted, 3, adoptedAt, listOf(ReadAlongFixtures.EPUB_ID)) }
         readAlong.restoredTo(adopted.locator)
         idle()
         assertTrue(player.isPlaying)
-        // The genuine resume: five seconds before the adopted place, once.
         assertEquals(8_743L, player.positionMs)
         idle(3_500)
         assertEquals(adopted, saved("garden-1")!!.position)
@@ -233,7 +220,6 @@ class ReadAlongWiringTest {
         runBlocking { services.progress.sync("garden-1").begin(adopted, 2, adoptedAt, listOf(ReadAlongFixtures.EPUB_ID)) }
         readAlong.restoredTo(adopted.locator)
         idle()
-        // A media command, not the app's own button.
         player.playFromOutside()
         idle()
         assertEquals(7_400L, player.positionMs)
@@ -252,7 +238,6 @@ class ReadAlongWiringTest {
         readAlong.toggle(null)
         idle()
         val pausedAt = player.positionMs
-        // Turning pages while paused is reading: a normal place, newer than what was heard.
         val reading = SavedPosition(
             ReadAlongFixtures.EPUB_ID,
             buildJsonObject {
@@ -267,25 +252,21 @@ class ReadAlongWiringTest {
         val readTime = saved("garden-1")!!.observedAtEpochMs!!
         assertTrue(readTime >= readAt)
         idle(1_000)
-        // Leaving the app, and anything else that checkpoints, sees only the unchanged paused audio.
         controller.checkpointNow()
         idle()
         scope.launch { services.progress.sync("garden-1").flush() }
         idle()
         assertEquals(reading, saved("garden-1")!!.position)
         assertEquals(readTime, saved("garden-1")!!.observedAtEpochMs)
-        // So the next Play is from the page read, exactly there.
         readAlong.toggle(PageCues("OEBPS/chapter2.xhtml", "c5", null))
         idle()
         assertEquals(10_000L, player.positionMs)
         readAlong.toggle(null)
         idle()
 
-        // Another paused page turn, then narration actually heard again from a headset: that
-        // hearing is the newest activity, so the app's Play then resumes it rather than the page.
         readAlong.onRead()
         runBlocking { services.progress.sync("garden-1").update(reading.copy(locator = JsonObject(reading.locator!! + ("title" to kotlinx.serialization.json.JsonPrimitive("again")))), wallClock()) }
-        player.playFromOutside() // a genuine resume: five seconds back, once
+        player.playFromOutside()
         idle(8_000)
         readAlong.toggle(null)
         idle()
@@ -310,7 +291,6 @@ class ReadAlongWiringTest {
         val listenedAt = System.currentTimeMillis() - 1_000
         audiobookProgress = """{"progress":{"asset_id":"lh-2","position_seconds":7.5,"version":9,"observed_at":"${ActivityTime.format(listenedAt)}"}}"""
 
-        // Back in the book with its narration still loaded and paused.
         val second = coordinator(lighthouse, lighthouseBook, saved("lighthouse-1")!!.position, saved("lighthouse-1")!!.observedAtEpochMs)
         idle()
         val offer = (second.ui.value as ReadAlongUi.Ready).offer
@@ -321,7 +301,6 @@ class ReadAlongWiringTest {
         idle()
         assertEquals(1, player.trackIndex)
         assertEquals(2_500L, player.positionMs)
-        // Taking the offer writes nothing: it is restoring, not listening.
         assertEquals(before, saved("lighthouse-1"))
         player.playFromOutside()
         idle(3_000)

@@ -40,7 +40,6 @@ import org.shelfarr.app.update.InstallRequest
 import org.shelfarr.app.update.UpdateRelease
 import org.shelfarr.app.update.UpdateState
 
-/** What the update section can ask for. */
 interface UpdateActions {
     fun check() {}
     fun download() {}
@@ -165,7 +164,6 @@ internal fun UpdateSection(state: UpdateState, nowMs: Long, actions: UpdateActio
     }
 }
 
-/** Opt-in: downloads may start on their own; installing still always waits for the person. */
 @Composable
 private fun AutoDownloadRow(enabled: Boolean, onChange: (Boolean) -> Unit) {
     Row(

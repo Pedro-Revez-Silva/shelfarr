@@ -33,7 +33,6 @@ extension HandoverTests {
     }
 }
 
-/// Holds requests until the test lets them go.
 final class Gate: @unchecked Sendable {
     private let lock = NSLock()
     private var open = false
@@ -62,14 +61,6 @@ final class Gate: @unchecked Sendable {
     }
 }
 
-/// The server's credential model for adding a permission in place (app/models/api_token.rb,
-/// `ConsumerDeviceGrant`), as an in-memory transport with synthetic tokens:
-///
-/// * a device approval started with a bearer replaces that bearer, and exchanging its code
-///   issues the replacement in the same connection while the old token keeps working;
-/// * the first request authenticated with the replacement retires the token it replaces
-///   *before* the request is handled or answered, so a lost or slow answer still retires it;
-/// * revoking any token revokes its whole connection, replacement included.
 final class RetiringServer: HTTPTransport, @unchecked Sendable {
     struct Token {
         var user: String
@@ -92,13 +83,9 @@ final class RetiringServer: HTTPTransport, @unchecked Sendable {
     private var devices: [String: String?] = [:]
     private var counter = 0
     private var log: [Seen] = []
-    /// `/me` waits here after it has authenticated, so the old token is already retired.
     var meGate: Gate?
-    /// `/me` waits here before it is authenticated: nothing is retired yet.
     var holdMe: Gate?
-    /// `/me` fails like a dropped connection after it has authenticated.
     var meDrops = false
-    /// The replacement is issued to this user instead, as a server bug would.
     var approvesAs: String?
 
     func issue(user: String = "u1", scopes: [String] = RequestScopes.base) -> String {
@@ -130,7 +117,6 @@ final class RetiringServer: HTTPTransport, @unchecked Sendable {
         if path == "me", let held = holdMe { await held.pass() }
         var (status, body) = lock.withLock { prepare(method, path, bearer, request) }
         if status == 0 {
-            // Authenticated `/me`: the replaced token is gone before anything is answered.
             if let gate = meGate { await gate.pass() }
             if meDrops {
                 record(method, path, bearer, request, status: -1)
@@ -156,7 +142,6 @@ final class RetiringServer: HTTPTransport, @unchecked Sendable {
         lock.withLock { log.append(Seen(method: method, path: path, bearer: bearer, body: request.httpBody, status: status)) }
     }
 
-    /// `APIToken.authenticate`: usable, then retire what it replaces. Caller holds `lock`.
     private func authenticate(_ bearer: String?) -> Token? {
         guard let bearer, var token = tokens[bearer], !token.revoked else { return nil }
         if let previous = token.replaces {
@@ -168,7 +153,6 @@ final class RetiringServer: HTTPTransport, @unchecked Sendable {
         return token
     }
 
-    /// Status and body, or status 0 for an authenticated `/me`. Caller holds `lock`.
     private func prepare(_ method: String, _ path: String, _ bearer: String?, _ request: URLRequest) -> (Int, String) {
         if path == "auth/device" {
             var replaces: String?
@@ -187,7 +171,6 @@ final class RetiringServer: HTTPTransport, @unchecked Sendable {
             counter += 1
             let token = "synthetic-\(counter)"
             let scopes = RequestScopes.base + RequestScopes.requesting
-            // Exchange alone leaves the old token working: a lost token response costs nothing.
             tokens[token] = Token(user: approvesAs ?? previous.user, scopes: scopes, replaces: replaces, connection: previous.connection)
             return (200, #"{"access_token":"\#(token)","token_type":"Bearer","scope":"\#(scopes.joined(separator: " "))","expires_in":2592000}"#)
         }
@@ -231,7 +214,6 @@ private final class Harness {
         requesting = Self.requesting(sessions, server)
     }
 
-    /// The app's wiring: the signed-in API ends a session it sees refused; `apiFor` never does.
     static func requesting(_ sessions: SessionManager, _ server: RetiringServer) -> RequestingAccess {
         let api = ConsumerAPI(transport: server, credential: { sessions.credential() }, onRejected: { sessions.markExpired($0) })
         return RequestingAccess(
@@ -245,7 +227,6 @@ private final class Harness {
         )
     }
 
-    /// A new process over the same Keychain and server, wired as `AppModel` does.
     func relaunch() {
         sessions = SessionManager(store: store)
         let server = self.server
@@ -268,8 +249,6 @@ private final class Harness {
 
     var stream: URL { address.api("assets/a1/content") }
 
-    /// Starts adding requesting and returns once the server has retired `before`'s token
-    /// while it holds back its answer to the replacement's first request.
     func startHandover(_ before: Session) async throws {
         server.meGate = Gate()
         _ = await requesting.start(before)
@@ -287,8 +266,6 @@ private func until(_ what: String, file: StaticString = #filePath, line: UInt = 
     throw CancellationError()
 }
 
-/// The old token is refused from the moment the server first authenticates its replacement,
-/// before the app has read that answer. Work already running must follow the sign-in over.
 @MainActor
 final class HandoverTests: XCTestCase {
     func testAStreamRefusedBeforeTheNewTokenIsConfirmedContinuesWithIt() async throws {
@@ -333,7 +310,6 @@ final class HandoverTests: XCTestCase {
         let sending = Task { await sync.flush() }
         try await until("the place sent with the old token was refused") { harness.server.refusals("library/pub-1/progress", of: before.accessToken) == 1 }
 
-        // Five-second checkpoints keep landing on the device while the answer waits.
         await sync.update(SavedPosition(assetId: "a1", positionSeconds: 47), observedAt: 6_000)
         let local = try await store.get("pub-1")
         XCTAssertEqual(local?.position?.positionSeconds, 47, "a local checkpoint is never held up by the handover")
@@ -364,14 +340,11 @@ final class HandoverTests: XCTestCase {
         let playing = Task { try await bound.bytes(at: stream, range: 0 ... 3) }
         try await until("the old token's refusal") { harness.server.refusals("assets/a1/content", of: before.accessToken) == 1 }
 
-        // Disconnected from the server's web page: the whole connection, replacement included.
         harness.server.revokeConnection(of: before.accessToken)
         harness.server.meGate?.release()
         harness.server.meGate = nil
-        // The first answer to /me went out before the revoke; the next check is refused.
         do {
             _ = try await playing.value
-            // The replayed request was refused with the replacement, ending the sign-in.
         } catch APIError.unauthorized {}
         await harness.requesting.settle()
         try await until("the sign-in ends") { harness.sessions.signedIn == nil }
@@ -386,7 +359,6 @@ final class HandoverTests: XCTestCase {
         harness.server.holdMe = Gate()
         _ = await harness.requesting.start(before)
         try await until("the replacement's first request") { harness.server.holdMe?.arrivals == 1 }
-        // Disconnected on the server between exchange and first use: the whole connection.
         harness.server.revokeConnection(of: before.accessToken)
         let stream = harness.stream
         let playing = Task { try await bound.bytes(at: stream, range: 0 ... 3) }
@@ -421,7 +393,6 @@ final class HandoverTests: XCTestCase {
         let kept = try XCTUnwrap(harness.sessions.pendingUpgrade(accountKey: before.accountKey)?.issued)
         XCTAssertTrue(harness.server.isUsable(kept.accessToken))
 
-        // Still unanswered: work refused meanwhile waits for the connection, it isn't signed out.
         do {
             _ = try await bound.bytes(at: harness.stream, range: 0 ... 3)
             XCTFail("the replacement can't be confirmed yet")
@@ -430,7 +401,6 @@ final class HandoverTests: XCTestCase {
         }
         XCTAssertEqual(harness.sessions.signedIn?.accessToken, before.accessToken, "nothing ended")
 
-        // The app is killed. The next launch confirms the stored replacement for this account.
         harness.server.meDrops = false
         harness.relaunch()
         XCTAssertEqual(harness.sessions.signedIn?.accessToken, before.accessToken)
@@ -538,8 +508,6 @@ final class HandoverTests: XCTestCase {
         XCTAssertTrue(notice?.contains("different account") == true)
     }
 
-    /// Transitions are whole: a replacement paused in its storage write can't interleave
-    /// with a sign-out and a new sign-in, and the new sign-in never inherits its token.
     nonisolated func testTransitionsDoNotInterleaveWithTheirStorageWrites() throws {
         final class PausingStore: SecretStore, @unchecked Sendable {
             let lock = NSLock()

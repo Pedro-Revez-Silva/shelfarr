@@ -1,36 +1,4 @@
 #!/usr/bin/env python3
-"""Fixture server for the iOS simulator runtime smoke test.
-
-It serves apps/scripts/mock_consumer_server.py unchanged and adds, for the smoke test only:
-
-* asset transfer grants, so the app's background URLSession path runs: a grant is
-  minted with the bearer and then authorizes GET/HEAD of one asset with no bearer;
-* a control port that takes the API offline (listener closed and live connections
-  dropped) and back online, so the app can be relaunched without a connection;
-* counters that let the test prove downloads used grants and never sent the bearer
-  with them;
-* a record of progress writes per publication (count, and the latest body's
-  `observed_at`, `resolve_conflict` and place, with the asset and page of a PDF or
-  comic place), so the test can check activity times and that reopening a saved place
-  writes nothing;
-* `POST /place` on the control port, which saves a page place as another device would
-  (`{"publication", "asset", "page"}`), including a page the file doesn't have (a PDF
-  page past the end, or a comic page from a replaced archive);
-* read-along books with known alignment (read_along_fixture.py): summaries on details
-  that declare `X-Shelfarr-Reader-Features: read-along`, manifests, resources and paired
-  audio, the server's `locations.readAlong` validation on progress writes, and control
-  endpoints `POST /read-along/reset`, `/read-along/stale`, `/read-along/realign` and
-  `/audio-place` (`{"publication", "asset", "seconds", "ago"}`, a listening place heard
-  `ago` seconds earlier on another player);
-* `POST /reset` on the control port: a fresh fixture, as the server started. Every UI
-  test case calls it first, so no case sees another's saved places, activity order,
-  requests, progress writes or counters. Within a case, places and writes persist across
-  app relaunches and going offline, as on a real server.
-
-Development only: no real security, in memory, bound to 127.0.0.1.
-
-    python3 apps/ios/RuntimeSmoke/smoke_server.py --port 8765 --control-port 8766
-"""
 
 import argparse
 import json
@@ -81,7 +49,6 @@ class Stats:
 
 
 class ProgressLog:
-    """Progress PUT bodies as the app sent them, before the mock applies them."""
 
     def __init__(self):
         self.lock = threading.Lock()
@@ -106,7 +73,6 @@ class ProgressLog:
             log = self.writes.setdefault(publication_id, {"count": 0, "last": None, "resolving": 0, "without_observed_at": 0,
                                                            "reading_places": 0, "heard_places": 0})
             log["count"] += 1
-            # A place with a locator is heard (it names its narration) or read.
             if entry["has_locator"]:
                 log["heard_places" if entry["read_along"] is not None else "reading_places"] += 1
             log["last"] = entry
@@ -133,15 +99,6 @@ EXTRA_BOOKS = 34
 
 
 class QuickServer(ThreadingHTTPServer):
-    """Binds without HTTPServer.server_bind's socket.getfqdn() reverse DNS lookup.
-
-    That lookup only fills in a name the handlers never read, and on CI Macs it can take
-    longer than the test's 15-second request timeout. It ran at startup (the iPad server
-    once took more than 10 seconds to print its first line) and on every return online:
-    on the iOS 26 iPhone lane the control port answered POST /online only after the test
-    had given up, so the test failed with "timeout" and the server's late reply hit a
-    reset connection.
-    """
 
     daemon_threads = True
 
@@ -206,7 +163,6 @@ class SmokeHandler(mock.Handler):
         super().finish()
 
     def parse_request(self):
-        # Keep-alive connections opened before going offline must fail too.
         if SWITCH.offline:
             self.close_connection = True
             try:
@@ -285,7 +241,6 @@ class SmokeHandler(mock.Handler):
     def do_PUT(self):
         match = PROGRESS.fullmatch(self.route())
         if match and READING is not None:
-            # The raw body, so the write is logged once, by the mock's own handler.
             try:
                 body = json.loads(self.raw_body() or b"{}")
             except ValueError:
@@ -317,7 +272,6 @@ class SmokeHandler(mock.Handler):
 
 
 def save_audio_place(request):
-    """A listening place another player heard `ago` seconds ago (default 5)."""
     state = mock.Handler.state
     publication, asset, seconds = request["publication"], request["asset"], float(request["seconds"])
     observed = time.time() - float(request.get("ago", 5))
@@ -332,12 +286,6 @@ def save_audio_place(request):
 
 
 def install_fixture(extra_books):
-    """A fresh fixture: the mock's books and the read-along books, with no places,
-    activity, statuses, requests, devices or tokens, no progress writes and zeroed
-    counters. It is built before it replaces the old one, so a request in flight sees one
-    or the other. Transfer grants stay valid until they expire, as before: a background
-    download still finishing from the previous case is not turned into a failure.
-    `POST /reset` builds the same fixture again."""
     global READING, EXTRA_BOOKS
     state = mock.State(True, 0, False, extra_books)
     read_along = reading.ReadAlong(state)
@@ -352,7 +300,6 @@ def install_fixture(extra_books):
 
 
 def reset_read_along():
-    """Fresh read-along books: no saved places, the first alignment, nothing stale."""
     state = mock.Handler.state
     READING.reset()
     with state.lock:
@@ -367,9 +314,6 @@ def reset_read_along():
 
 
 def save_place(request):
-    """Another device's page place, observed a minute ago. Not validated against the page
-    count: a PDF or comic place past the end is exactly what the reader must keep. A comic
-    page past the end names a file this generation's reading order doesn't have."""
     state = mock.Handler.state
     publication, asset, page = request["publication"], request["asset"], int(request["page"])
     if state.files[asset][2] == "pdf":

@@ -1,8 +1,5 @@
 # frozen_string_literal: true
 
-# This server's public HTTPS base address (with any deployment subpath), as
-# handed to the Android app in shelfarr://connect?server=... Only a clean
-# HTTPS address qualifies: no credentials, query, fragment or dot segments.
 class AndroidServerAddress
   CONNECT_URL = "shelfarr://connect"
   LABEL = /[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?/

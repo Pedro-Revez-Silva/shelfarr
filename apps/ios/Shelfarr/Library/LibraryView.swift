@@ -4,14 +4,9 @@ import SwiftUI
 @MainActor
 final class LibraryModel: ObservableObject {
     @Published var filter: LibraryFilter = .all
-    /// Every edit is seen here, as typed, not when the view next notices: searching waits
-    /// for a pause, then looks up what the field says then. (A hosted iPhone run showed
-    /// "Mock Book 034" in the field over the results of a prefix of it: the one lookup
-    /// after typing used the text it was scheduled with, and nothing searched again.)
     @Published var query = "" {
         didSet { if query != oldValue, let app { reload(app, debounce: true) } }
     }
-    /// Nil shows every status.
     @Published var status: ReadingStatus?
     @Published var sort: LibrarySort = .recent
     @Published private(set) var items: [ShelfarrCore.Publication] = []
@@ -19,14 +14,12 @@ final class LibraryModel: ObservableObject {
     @Published private(set) var loadingMore = false
     @Published private(set) var error: Error?
     @Published private(set) var pageFailed = false
-    /// Set while the list shows titles saved on this device because the server is unreachable.
     @Published private(set) var offline: LibraryCoverage?
 
     private var next: LibraryCursor?
     private var request: Task<Void, Never>?
     private var pageRequest: Task<Void, Never>?
     private var generation = 0
-    /// The app this list belongs to, once it has loaded.
     private weak var app: AppModel?
 
     private var listing: LibraryQuery {
@@ -40,7 +33,6 @@ final class LibraryModel: ObservableObject {
         }
     }
 
-    /// Every downloaded title is browsable offline, from its own record.
     private func saved(_ app: AppModel) -> [ShelfarrCore.Publication] {
         app.downloads.records.values.map(\.publication)
     }
@@ -60,7 +52,6 @@ final class LibraryModel: ObservableObject {
         request = Task {
             if debounce { try? await Task.sleep(nanoseconds: 350_000_000) }
             if Task.isCancelled { return }
-            // What the field says when the pause ends, not when it was scheduled.
             let listing = self.listing
             loading = true
             error = nil
@@ -68,7 +59,6 @@ final class LibraryModel: ObservableObject {
             await cache.pin(Set(downloads.map(\.id)))
             do {
                 let page = try await source.load(listing, downloads: downloads)
-                // A response for an older query or account never replaces the current one.
                 guard !Task.isCancelled, self.generation == generation, app.isCurrent(session) else { return }
                 apply(page, append: false)
             } catch is CancellationError {
@@ -95,7 +85,6 @@ final class LibraryModel: ObservableObject {
               items.suffix(6).contains(where: { $0.id == publication.id })
         else { return }
         let generation = self.generation
-        // The cursor is bound to the query that produced it.
         let listing = self.listing
         let source = source(app, session), shown = items.count, downloads = saved(app)
         loadingMore = true
@@ -132,7 +121,6 @@ struct LibraryView: View {
             .padding(.horizontal, 20)
             .padding(.top, 8)
             HStack(spacing: 8) {
-                // Menus rather than a scrolling chip row, so the active choice is always on screen.
                 Menu {
                     Picker("Status", selection: $model.status) {
                         Text("Any status").tag(ReadingStatus?.none)
@@ -244,7 +232,6 @@ struct LibraryView: View {
     }
 }
 
-/// Says plainly that the list is what this device saved, and how fresh it is.
 struct OfflineLibraryBanner: View {
     let coverage: LibraryCoverage
     let host: String?

@@ -50,7 +50,6 @@ module KoboDevicesHelper
     end
   end
 
-  # Which file this reader is offered for a library book.
   def kobo_edition_text(delivery)
     return if delivery.private_source? || delivery.publication.blank?
 
@@ -66,7 +65,6 @@ module KoboDevicesHelper
     end
   end
 
-  # Sending again replaces a downloaded plain EPUB with a different file.
   def kobo_send_again_confirmation(delivery, device)
     publication = delivery.publication || {}
     return unless delivery.last_download_at && publication["format"] == "EPUB" && !publication.key?("kepub_unavailable")
@@ -123,7 +121,6 @@ module KoboDevicesHelper
     Notice.new(tone, text, choosable)
   end
 
-  # What happened to the owner's Shelfarr place for this reader.
   def kobo_outbound_notice(delivery, progress)
     outbound = delivery.progress_outbound
     return Notice.new(:info, "No Shelfarr reading place to send yet. Read this book in Shelfarr, then sync this Kobo.", false) if outbound.blank? || progress.nil?

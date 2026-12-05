@@ -6,7 +6,6 @@ import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Response
 
-/** The credential the app currently holds, if any. */
 data class Credential(val server: ServerAddress, val accessToken: String) {
     override fun toString(): String = "Credential(server=$server)"
 }
@@ -15,26 +14,14 @@ fun interface CredentialSource {
     fun current(): Credential?
 }
 
-/**
- * Decides a refusal of [rejected] before it is reported: while that sign-in is being
- * handed over to a replacement token, the server may already have retired [rejected].
- * Called on an HTTP thread; it may block until the handover is answered or [canceled].
- */
 fun interface RefusalResolver {
     fun resolve(rejected: Credential, canceled: () -> Boolean): RefusalResolution
 }
 
-/** Thrown when a replacement token couldn't be confirmed yet: to callers, a dropped connection. */
 class HandoverPendingIOException : IOException("The sign-in's new token is being confirmed")
 
-/** Thrown from the network stack, so OkHttp treats it as a normal failed call. */
 class BlockedRedirectIOException(val location: String) : IOException("Redirect left the configured server")
 
-/**
- * Attaches the bearer token to in-scope requests and nothing else, and refuses
- * to follow a redirect out of scope. OkHttp's own redirect handling is disabled
- * so that this is the only code that can decide to re-send a request.
- */
 class ScopedAuthInterceptor(
     private val credentials: CredentialSource,
     private val onRejected: (Credential) -> Unit = {},
@@ -44,8 +31,6 @@ class ScopedAuthInterceptor(
     override fun intercept(chain: Interceptor.Chain): Response {
         var request = chain.request()
         var hops = 0
-        // Once a refusal is resolved, the replay carries exactly the credential it resolved to,
-        // so it can never pick up a different sign-in's token from [credentials].
         var replay: Credential? = null
         while (true) {
             val credential = replay ?: credentials.current()
@@ -59,7 +44,6 @@ class ScopedAuthInterceptor(
                     is RefusalResolution.Replay -> if (resolution.credential.accessToken != attached.accessToken &&
                         resolution.credential.server.contains(request.url)
                     ) {
-                        // The same sign-in goes on with a replacement token: once more with it, never a loop.
                         response.close()
                         replay = resolution.credential
                         continue
@@ -97,7 +81,6 @@ class ScopedAuthInterceptor(
     }
 }
 
-/** The single HTTP stack behind the API, EPUB downloads, covers and audio. */
 fun buildHttpClient(
     credentials: CredentialSource,
     refusals: RefusalResolver? = null,

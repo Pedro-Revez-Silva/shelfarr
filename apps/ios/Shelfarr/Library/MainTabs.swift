@@ -1,7 +1,6 @@
 import ShelfarrCore
 import SwiftUI
 
-/// Bottom navigation with the now-playing strip above it.
 struct MainTabs: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var playback: PlaybackEngine
@@ -39,7 +38,6 @@ struct MainTabs: View {
     }
 
     private func start(_ publication: ShelfarrCore.Publication) {
-        // An explicit Read or Listen may mark an unread book in progress; it never blocks opening.
         model.markStarted(publication)
         switch publication.bookType {
         case .ebook: reading = publication

@@ -24,7 +24,6 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.shelfarr.app.ui.theme.ShelfarrTheme
 
-/** The real shell's NavHost startup and back navigation, without account or network fixtures. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], application = Application::class)
@@ -36,7 +35,6 @@ class RequestedScreenNavigationTest {
         compose.setContent {
             ShelfarrTheme {
                 val navController = rememberNavController()
-                // Match MainShell: the request is composed before the shell installs its graph.
                 RequestedScreenNavigation(navController, requested)
                 MainShellLayout(navController, miniPlayer = null) {
                     screen(HOME) { Text("Home destination") }

@@ -28,7 +28,6 @@ import org.shelfarr.app.core.SessionState
 import org.shelfarr.app.ui.theme.AppearanceMode
 import org.shelfarr.app.ui.theme.ShelfarrTheme
 
-/** The link handling ShelfarrApp uses, with the decision and dialog wired as in the app. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class ConnectLinkUiTest {

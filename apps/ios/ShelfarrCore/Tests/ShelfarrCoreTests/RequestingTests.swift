@@ -13,8 +13,6 @@ private final class Secrets: SecretStore, @unchecked Sendable {
     func delete(_ name: String) { _ = lock.withLock { values.removeValue(forKey: name) } }
 }
 
-/// The consumer API's requesting contract (docs/consumer-api.md) as an in-memory
-/// transport. Synthetic data only; a request moves one stage each time it is read.
 final class RequestFixture: HTTPTransport, @unchecked Sendable {
     enum Decision { case approve, deny, approveAsOtherUser }
 
@@ -27,7 +25,6 @@ final class RequestFixture: HTTPTransport, @unchecked Sendable {
     private(set) var revoked: [String] = []
     private(set) var deviceBearers: [String?] = []
     private(set) var creates = 0
-    /// The bearer of every progress write that reached the server.
     private(set) var progressBearers: [String] = []
     private var devices: [String: (scopes: [String], polls: Int)] = [:]
     private var requests: [(id: String, work: String, type: String, title: String, step: Int, stage: String, percent: Int?, attention: Bool)] = []
@@ -152,8 +149,6 @@ final class RequestFixture: HTTPTransport, @unchecked Sendable {
         let stage = requests[index].stage
         if ["available", "failed", "not_found"].contains(stage) { return index }
         if stage == "searching", outcome == "attention" {
-            // The server can't progress it alone (no source configured, or a choice to make):
-            // it stays searching and is flagged, without saying why.
             requests[index].attention = true
             return index
         }
@@ -229,7 +224,6 @@ private final class Harness: FindBackend {
 
     private var session: Session { sessions.signedIn! }
 
-    // FindBackend
     var access: RequestAccess { requesting.state }
     func refreshAccess() async { await requesting.refresh(session) }
     func allowRequesting() async -> URL? { await requesting.start(session) }
@@ -273,9 +267,6 @@ final class RequestingTests: XCTestCase {
         XCTAssertNil(harness.sessions.pendingUpgrade(accountKey: before.accountKey))
     }
 
-    /// An open book's place, saved offline before requesting was added, reaches the server
-    /// with the new token afterwards: the old token is revoked, nothing signs out, and the
-    /// sync built before the upgrade is the one that delivers it.
     func testAnUnsentPlaceFromBeforeTheUpgradeIsDeliveredWithTheNewToken() async throws {
         let harness = Harness()
         let before = harness.signIn()
@@ -438,15 +429,12 @@ final class RequestingTests: XCTestCase {
         }
         flow.stopTracking()
         let request = flow.track.request
-        // Still open (tracking keeps following it), nothing is ready, and it can be cancelled.
         XCTAssertEqual(request?.stage, .searching)
         XCTAssertEqual(request?.stage.isOpen, true)
         XCTAssertEqual(request?.attentionNeeded, true)
         XCTAssertEqual(request?.isReady, false)
         XCTAssertEqual(request?.canCancel, true)
         XCTAssertEqual(request?.stageCopy.headline, "Waiting for the server's admin")
-        // The API doesn't say why (a real server with no source looked the same), so the copy
-        // must not claim that copies were found.
         XCTAssertFalse(request?.stageCopy.detail.contains("found") ?? true)
         XCTAssertEqual(harness.fixture.creates, 1, "following the request never sends another")
     }
@@ -480,7 +468,6 @@ final class RequestingTests: XCTestCase {
         await flow.submitSettled()
         let id = flow.track.request!.id
         flow.startTracking(id)
-        // Not found stays open (the server looks again), so tracking keeps polling until the page closes.
         for _ in 0 ..< 200 where flow.track.request?.stage != .notFound {
             try? await Task.sleep(nanoseconds: 1_000_000)
         }

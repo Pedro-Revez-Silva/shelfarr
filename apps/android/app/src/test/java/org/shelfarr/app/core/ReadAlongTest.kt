@@ -21,7 +21,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 
-/** The manifest is checked before anything uses it, and every place comes from a real cue. */
 class ReadAlongTest {
     private val server = (ServerAddress.parse("https://books.example/shelfarr") as ServerAddress.ParseResult.Valid).address
     private val hrefs = listOf("OEBPS/chapter1.xhtml", "OEBPS/chapter2.xhtml")
@@ -59,7 +58,6 @@ class ReadAlongTest {
         assertEquals(hrefs, readAlong.texts)
         assertEquals(0..4, readAlong.cuesOf(0))
         assertEquals(5..7, readAlong.cuesOf(1))
-        // Inside a cue, between cues (nothing highlighted), and the cue reached.
         assertEquals(1, readAlong.cueAt(0, 2_500))
         assertEquals(-1, readAlong.cueAt(0, 3_900))
         assertEquals(1, readAlong.cueReached(0, 3_900))
@@ -72,7 +70,6 @@ class ReadAlongTest {
         assertEquals(-1, readAlong.cueFor(0, "c6"))
         assertEquals(5, readAlong.firstCueAfter(0))
         assertEquals("Narration covers all 2 sections.", readAlong.coverage.describe())
-        // Kept as the server gave it; resolved against this server (and its subpath) when played.
         val url = readAlong.tracks.single().url
         assertEquals("/api/consumer/v1/library/garden-1/assets/epub-garden/read_along/resources/OEBPS/audio/narration.wav", url)
         assertEquals("/shelfarr$url", server.resolve(url)!!.encodedPath)
@@ -93,9 +90,7 @@ class ReadAlongTest {
         assertEquals(ReadAlongFixtures.GENERATION, point["generation"]!!.jsonPrimitive.content)
         assertEquals(0, point["audio"]!!.jsonPrimitive.int)
         assertEquals(13_743L, point["offset_ms"]!!.jsonPrimitive.long)
-        // A media overlay has no separate audiobook to write.
         assertNull(places.audiobook)
-        // Never an interpolated place: before any cue there is none.
         val early = read(ReadAlongFixtures.overlayManifest(cues = ReadAlongFixtures.CUES.map { cueJson(it[0], "c${it[1]}", 0, it[2] + 500, it[3] + 500) }))
         assertNull(HeardPlaceMapper(early, hrefs).placesAt(0, 499).ebook)
     }
@@ -128,14 +123,10 @@ class ReadAlongTest {
             mapper::textIndexOf,
         )
         assertEquals(NarrationPlace(0, 13_743, 6, exact = true), place("OEBPS/chapter2.xhtml", "c6", ReadAlongFixtures.GENERATION, 13_743))
-        // Another generation's offset falls back to the start of the element's cue.
         assertEquals(NarrationPlace(0, 12_000, 6, exact = false), place("OEBPS/chapter2.xhtml", "c6", ReadAlongFixtures.OTHER_GENERATION, 13_743))
-        // An offset whose cue is in another document is not this place either.
         assertEquals(NarrationPlace(0, 2_000, 1, exact = false), place("OEBPS/chapter1.xhtml", "c1", ReadAlongFixtures.GENERATION, 13_743))
-        // A reading place with no narrated element gives no narration place.
         assertNull(place("OEBPS/chapter1.xhtml", null, null, 0))
         assertNull(place("OEBPS/notes.xhtml", "c1", ReadAlongFixtures.GENERATION, 2_000))
-        // A leading slash or percent-encoding still names the same document.
         assertEquals(1, mapper.textIndexOf("/OEBPS/chapter2.xhtml"))
     }
 
@@ -143,7 +134,6 @@ class ReadAlongTest {
     fun `another edition or generation is changed, not invalid`() {
         refused(ReadAlongFixtures.overlayManifest(generation = ReadAlongFixtures.OTHER_GENERATION), ReadAlongRefused.Kind.CHANGED)
         refused(ReadAlongFixtures.overlayManifest(), ReadAlongRefused.Kind.CHANGED, assetId = "epub-other")
-        // Without a known generation (offline, from the stored manifest) any valid one is accepted.
         assertNotNull(read(ReadAlongFixtures.overlayManifest(generation = ReadAlongFixtures.OTHER_GENERATION), generation = null))
     }
 
@@ -157,7 +147,6 @@ class ReadAlongTest {
         refused(edit("text", JsonArray(emptyList())))
         refused(edit("cues", JsonArray(emptyList())))
         refused("{not json")
-        // Numbers are numbers: no strings, fractions or out-of-range values.
         refused(withCue(1, buildJsonArray { add(JsonPrimitive("0")); add(JsonPrimitive("c1")); add(JsonPrimitive(0)); add(JsonPrimitive(2_000)); add(JsonPrimitive(3_800)) }))
         refused(withCue(1, buildJsonArray { add(JsonPrimitive(0)); add(JsonPrimitive("c1")); add(JsonPrimitive(0)); add(JsonPrimitive(2_000.5)); add(JsonPrimitive(3_800)) }))
         refused(withCue(1, buildJsonArray { add(JsonPrimitive(0)); add(JsonPrimitive("c1")); add(JsonPrimitive(0)); add(JsonPrimitive(2_000)) }))
@@ -167,14 +156,11 @@ class ReadAlongTest {
         refused(withCue(1, cueJson(0, "c 1", 0, 2_000, 3_800)))
         refused(withCue(1, cueJson(0, "c1", 0, 3_800, 3_800)))
         refused(withCue(7, cueJson(1, "c7", 0, 14_000, ReadAlongLimits.MAX_MS + 1)))
-        // Overlap beyond the 5 ms rounding tolerance, and an open end that isn't last.
         refused(withCue(1, cueJson(0, "c1", 0, 1_700, 3_800)))
         assertEquals(8, read(withCue(1, cueJson(0, "c1", 0, 1_796, 3_800))).cueCount)
         refused(withCue(1, cueJson(0, "c1", 0, 2_000, null)))
         assertEquals(8, read(withCue(7, cueJson(1, "c7", 0, 14_000, null))).cueCount)
-        // Canonical reading order: a later document's cue can't come first.
         refused(withCue(0, cueJson(1, "c0", 0, 0, 1_800)))
-        // Paths stay inside the package and audio stays on this server.
         for (href in listOf("../chapter1.xhtml", "/OEBPS/chapter1.xhtml", "https://evil.example/c.xhtml", "OEBPS\\c.xhtml", "OEBPS//c.xhtml")) {
             refused(ReadAlongFixtures.overlayManifest().replace("\"OEBPS/chapter1.xhtml\"", JsonPrimitive(href).toString()))
         }
@@ -222,7 +208,6 @@ class ReadAlongTest {
         assertFalse(summary.copy(generation = "short").isAvailable)
         assertFalse(summary.copy(source = "tts").isAvailable)
         assertFalse(summary.copy(manifestUrl = null).isAvailable)
-        // An existing EPUB opens exactly as before: the summary changes nothing about the file.
         assertEquals(ReadingFormat.EPUB, old.readingFormat)
         assertEquals(old.readingFormat, old.copy(readAlong = summary).readingFormat)
     }
@@ -230,7 +215,6 @@ class ReadAlongTest {
     @Test
     fun `a manifest body larger than the bound is refused while reading`() {
         val head = ReadAlongFixtures.overlayManifest().toByteArray()
-        // A valid manifest followed by endless whitespace: never buffered, refused at the bound.
         val endless = object : java.io.InputStream() {
             var position = 0L
             override fun read(): Int = if (position < head.size) head[position++.toInt()].toInt() and 0xff else ' '.code.also { position++ }

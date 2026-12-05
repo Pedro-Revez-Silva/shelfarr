@@ -5,7 +5,6 @@ import FoundationNetworking
 @testable import ShelfarrCore
 import XCTest
 
-/// PDF and comic downloads through the same manager, executor and events as EPUB.
 final class FormatDownloadsTests: DownloadTestCase {
     private let router = TransferRouter()
     private lazy var executor = InProcessDownloadExecutor(transport: transport, router: router, scratch: root.appendingPathComponent("scratch"))
@@ -50,7 +49,6 @@ final class FormatDownloadsTests: DownloadTestCase {
         await first.enqueue(book)
         _ = try await wait(first, "book", [.ready])
         await first.close()
-        // Rewrite the manifest as a version without formats wrote it.
         var manifest = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: manifestURL())) as? [String: Any])
         var records = try XCTUnwrap(manifest["records"] as? [String: [String: Any]])
         XCTAssertEqual(records["book"]?["format"] as? String, "epub")
@@ -91,7 +89,6 @@ final class FormatDownloadsTests: DownloadTestCase {
         XCTAssertEqual(try Data(contentsOf: file), pdfBytes)
         XCTAssertTrue(record.matches(twoFormats))
 
-        // Retrying keeps the format.
         await downloads.remove("book")
         transport["/files/p1"] = .init(data: Data("<html>login</html>".utf8) + Data(repeating: 0x20, count: pdfBytes.count - 18), etag: "\"p1\"")
         await downloads.enqueue(twoFormats, format: .pdf)
@@ -124,8 +121,6 @@ final class FormatDownloadsTests: DownloadTestCase {
         opened.close()
         await downloads.close()
 
-        // A restart keeps it ready; without its order it is missing, and trying again
-        // fetches only the order.
         let restarted = manager()
         await restarted.start()
         let stillReady = await restarted.ready("comic")

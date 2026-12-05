@@ -27,7 +27,6 @@ import org.readium.r2.streamer.parser.DefaultPublicationParser
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** Opens a real EPUB through the same Readium path the reader uses. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class ReadiumIntegrationTest {

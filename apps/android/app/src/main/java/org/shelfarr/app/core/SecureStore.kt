@@ -11,17 +11,12 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** Small named secrets, unreadable outside this app and this device. */
 interface SecureStore {
     fun read(name: String): String?
     fun write(name: String, value: String)
     fun delete(name: String)
 }
 
-/**
- * AES-256-GCM with a non-exportable Android Keystore key. Ciphertext lives in
- * `noBackupFilesDir`, so it never reaches device backups or transfers either.
- */
 class KeystoreSecureStore(context: Context) : SecureStore {
     private val directory = StorageLayout.secureDirectory(context).apply { mkdirs() }
 
@@ -42,7 +37,6 @@ class KeystoreSecureStore(context: Context) : SecureStore {
             cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(TAG_BITS, iv))
             String(cipher.doFinal(ciphertext), Charsets.UTF_8)
         } catch (_: java.security.GeneralSecurityException) {
-            // The key was invalidated or the file is damaged: treat as signed out.
             file.delete()
             null
         } catch (_: java.nio.BufferUnderflowException) {

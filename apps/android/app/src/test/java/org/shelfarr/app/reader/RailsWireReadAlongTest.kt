@@ -29,12 +29,6 @@ import org.shelfarr.app.core.ReadAlong
 import org.shelfarr.app.core.ReadAlongSource
 import org.shelfarr.app.core.ServerAddress
 
-/**
- * Opt-in: the client against bytes the real Rails API served (details with the feature
- * header, manifests and the EPUBs), recorded into SHELFARR_RAILS_WIRE_DIR by a server-side
- * integration run. Writes the progress bodies this app would send back, for that run to
- * PUT to the real progress endpoint. Skipped when the directory isn't given.
- */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class RailsWireReadAlongTest {
@@ -84,7 +78,6 @@ class RailsWireReadAlongTest {
         write("put-imported-audiobook.json", PendingMutation(paired.audiobook!!, 0, UUID.randomUUID().toString(), heardAt))
         read("paired-publication.txt").writeText(imported.pairedPublicationId!!)
 
-        // A saved place read back from the server is restored exactly, by this generation.
         val back = ApiJson.parseToJsonElement(read("put-overlay.json").readText()) as JsonObject
         val restored = overlay.placeFromLocator(back["locator"] as JsonObject, overlayMapper::textIndexOf)
         assertEquals(13_743L, restored!!.offsetMs)

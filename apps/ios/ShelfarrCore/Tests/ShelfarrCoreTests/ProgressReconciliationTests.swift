@@ -1,8 +1,6 @@
 @testable import ShelfarrCore
 import XCTest
 
-/// Two devices with their own stores and clocks, against a server that follows the
-/// activity-time contract. The later real activity must win however the writes arrive.
 final class ProgressReconciliationTests: XCTestCase {
     private let earlier = baseTime + 60000
     private let later = baseTime + 120_000
@@ -45,7 +43,6 @@ final class ProgressReconciliationTests: XCTestCase {
         await sa.stop(); await sb.stop()
     }
 
-    /// Device A listens far into the book first; device B, later, deliberately seeks back.
     private func offlineUse(restart: Bool) async -> (ContractServer, Device, Device, ProgressSync, ProgressSync) {
         let server = ContractServer(clock: later + 600_000)
         let a = Device("A", server: server, clock: earlier)
@@ -73,7 +70,6 @@ final class ProgressReconciliationTests: XCTestCase {
             XCTAssertEqual(server.stored?.observedAtMillis, later)
             XCTAssertTrue(server.received.allSatisfy { $0.resolveConflict == nil }, "automatic rebasing never sets the flag")
 
-            // A opens again online: the later activity wins even though it is earlier in the book.
             let localA = try await a.store.get("p")
             XCTAssertEqual(
                 ResumeDecision.decide(publication: audiobook(), server: server.stored, local: localA, now: a.clock.now),
@@ -105,20 +101,16 @@ final class ProgressReconciliationTests: XCTestCase {
         let b = Device("B", server: server, clock: baseTime)
         let syncA = a.sync()
         await syncA.begin(position: nil, baseVersion: 0, assets: ["a"])
-        // A's first write lands, but its answer is lost.
         await syncA.update(seconds(100), observedAt: baseTime + 1000)
         server.fail(.loseResponse)
         await syncA.flush()
-        // A keeps listening; this place waits behind the unanswered write.
         await syncA.update(seconds(400), observedAt: baseTime + 3000)
-        // Meanwhile B listened in between and synced.
         let syncB = b.sync()
         await syncB.begin(position: nil, baseVersion: 0, assets: ["a"])
         await syncB.update(seconds(250), observedAt: baseTime + 2000)
         await syncB.flush()
         XCTAssertEqual(server.stored?.positionSeconds, 250)
 
-        // Now A restarts and retries.
         let restarted = a.sync()
         await restarted.flush()
         let fromA = server.received.filter { $0.clientMutationId.hasPrefix("A") }
@@ -211,7 +203,6 @@ final class ProgressReconciliationTests: XCTestCase {
     }
 
     func testAFarFutureRemoteTimeAsksRatherThanWinning() async {
-        // This device's clock is ten minutes slow, so the other device's honest time looks future.
         let server = ContractServer(clock: baseTime + 3_600_000)
         server.seed(ReadingProgress(assetId: "a", positionSeconds: 80, version: 1, clientMutationId: "B-1", observedAt: ActivityTime.format(baseTime + 600_000)))
         let slow = Device("S", server: server, clock: baseTime)
@@ -256,7 +247,6 @@ final class ProgressReconciliationTests: XCTestCase {
         await sync.flush()
         guard case .conflict = await status(sync) else { return XCTFail("unknown server time must ask") }
 
-        // Another device writes again before the choice reaches the server.
         server.seed(ReadingProgress(assetId: "a", positionSeconds: 81, version: 2, clientMutationId: "B-2", observedAt: ActivityTime.format(baseTime + 4500)))
         a.clock.set(baseTime + 9000)
         await sync.keepLocal()
@@ -285,8 +275,6 @@ final class ProgressReconciliationTests: XCTestCase {
     }
 
     func testAdoptingALaterPlaceNeverStopsLaterPlaybackFromWinning() async throws {
-        // The adoption only changes the saved record; the next checkpoint of a session that is
-        // still playing here is newer again and is sent.
         let server = ContractServer(clock: baseTime + 3_600_000)
         let a = Device("A", server: server, clock: baseTime)
         let b = Device("B", server: server, clock: baseTime)

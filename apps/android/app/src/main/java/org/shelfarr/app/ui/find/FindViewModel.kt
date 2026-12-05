@@ -25,14 +25,11 @@ import org.shelfarr.app.core.RequestAccess
 import org.shelfarr.app.core.RequestItem
 import org.shelfarr.app.core.RequestOutcome
 
-/** Everything Find needs from the account, so tests can run it against a fixture server. */
 interface FindBackend {
     val access: StateFlow<RequestAccess>
     suspend fun refreshAccess()
-    /** Starts browser approval; the page to open, or null if nothing should open. */
     suspend fun allowRequesting(): String?
     fun cancelApproval()
-    /** Asks the server what this credential may do now, after a 403. */
     suspend fun refreshScopes()
     suspend fun discover(query: String): List<DiscoverItem>
     suspend fun requests(): List<RequestItem>
@@ -74,14 +71,12 @@ class ContainerFindBackend(private val container: AppContainer) : FindBackend {
 
 data class FindState(
     val query: String = "",
-    /** The query the shown results answer; results stay put while a new search runs. */
     val searchedFor: String? = null,
     val searching: Boolean = false,
     val results: List<DiscoverItem> = emptyList(),
     val searchError: Throwable? = null,
     val requests: List<RequestItem> = emptyList(),
     val requestsLoaded: Boolean = false,
-    /** Set when the list on screen is from earlier because the server can't be reached now. */
     val requestsError: Throwable? = null,
 )
 
@@ -89,7 +84,6 @@ data class TitleState(
     val item: DiscoverItem? = null,
     val formats: List<BookType> = emptyList(),
     val submitting: Boolean = false,
-    /** What the last attempt said, in plain words. */
     val message: String? = null,
 )
 
@@ -102,10 +96,6 @@ data class TrackState(
     val opening: Boolean = false,
 )
 
-/**
- * Find, choose a format, request, follow it, open it. Shared by the Find tab, the title
- * page and the request page, so a result tapped in one is the one shown in the next.
- */
 class FindViewModel(
     private val backend: FindBackend,
     private val pollIntervalMs: Long = 5_000,
@@ -124,7 +114,6 @@ class FindViewModel(
     val track: StateFlow<TrackState> = trackState.asStateFlow()
 
     private val browser = Channel<String>(Channel.CONFLATED)
-    /** Approval pages to open in the system browser. */
     val openBrowser: Flow<String> = browser.receiveAsFlow()
 
     private val navigation = Channel<FindDestination>(Channel.BUFFERED)
@@ -190,7 +179,6 @@ class FindViewModel(
         }
     }
 
-    /** While Find is visible, keeps open requests current at a gentle pace. */
     suspend fun followRequests() {
         while (true) {
             delay(pollIntervalMs * 3)
@@ -265,7 +253,6 @@ class FindViewModel(
         navigation.trySend(FindDestination.Request(request.id))
     }
 
-    /** Shows [request] at once, then keeps it current until it finishes or the page closes. */
     fun follow(request: RequestItem) {
         trackState.value = TrackState(request = request)
     }
@@ -274,7 +261,6 @@ class FindViewModel(
         if (trackState.value.request?.id != id) trackState.value = TrackState(loading = true)
     }
 
-    /** Polls the shown request while the page is visible. Cancel the returned job when it isn't. */
     fun startTracking(id: String) {
         trackJob?.cancel()
         trackJob = viewModelScope.launch {
@@ -318,7 +304,6 @@ class FindViewModel(
         }
     }
 
-    /** Fetches the acquired publication so it can open straight into the reader or player. */
     fun openPublication(id: String, onReady: (Publication) -> Unit) {
         if (trackState.value.opening) return
         trackState.update { it.copy(opening = true, cancelMessage = null) }
@@ -337,7 +322,6 @@ class FindViewModel(
             try {
                 backend.refreshScopes()
             } catch (_: ApiException) {
-                // The next visit asks again.
             }
         }
     }

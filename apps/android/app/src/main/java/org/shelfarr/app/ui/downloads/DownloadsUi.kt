@@ -53,15 +53,11 @@ import org.shelfarr.app.ui.components.ShelfarrIcons
 import org.shelfarr.app.ui.formatBytes
 import org.shelfarr.app.ui.theme.ShelfarrTheme
 
-/** What a download is doing, in words. Partial downloads never read as ready. */
 data class DownloadCopy(val title: String, val detail: String, val canRetry: Boolean = false)
 
-/** Read-along narration follows the EPUB, so it's offered only when the book downloads as one. */
 private fun defaultIsEpub(publication: Publication): Boolean = defaultReadingAsset(publication)?.isEpub == true
 
-/** The words on a stopped download's retry button. */
 fun retryLabel(record: DownloadRecord): String {
-    // A ready book's only stopped transfer is its narration.
     val problem = if (record.isReady) record.narrationStopProblem else record.problem
     return when {
         record.state == DownloadState.CANCELLED -> "Download again"
@@ -72,10 +68,6 @@ fun retryLabel(record: DownloadRecord): String {
     }
 }
 
-/**
- * What a download is doing. [narrationShown]: the narration's own words are on screen too
- * (the book's page), so a stopped narration isn't explained twice.
- */
 fun downloadCopy(record: DownloadRecord, narrationShown: Boolean = false): DownloadCopy {
     val total = record.bytesTotal
     val amount = if (total != null) "${formatBytes(record.bytesDone)} of ${formatBytes(total)}" else "${formatBytes(record.bytesDone)} so far"
@@ -116,7 +108,6 @@ fun downloadCopy(record: DownloadRecord, narrationShown: Boolean = false): Downl
     }
 }
 
-/** What a book's read-along narration download is doing, and what can be done about it. */
 data class NarrationCopy(val text: String, val action: NarrationAction? = null, val progress: Float? = null)
 
 enum class NarrationAction(val label: String) {
@@ -127,10 +118,6 @@ enum class NarrationAction(val label: String) {
     REMOVE("Remove narration"),
 }
 
-/**
- * Narration words for a book's download page. Null when there is nothing to say: no
- * read-along for this edition and none kept. [current] is the server's summary, when known.
- */
 fun narrationCopy(record: DownloadRecord, current: ReadAlongSummary?, offline: Boolean): NarrationCopy? {
     if (!record.isReady) return null
     val available = current?.takeIf { it.isAvailable }
@@ -139,7 +126,6 @@ fun narrationCopy(record: DownloadRecord, current: ReadAlongSummary?, offline: B
     val size = available?.audioBytes?.takeIf { it > 0 }?.let { " · ${formatBytes(it)}" }.orEmpty()
     return when {
         record.narrationRequested && record.narrationProblem == null -> NarrationCopy("Preparing narration…", NarrationAction.STOP, 0f)
-        // Stopped before anything was pinned: the request is kept and resumes from the start.
         record.narrationRequested -> {
             val why = narrationStopWords(record.narrationProblem)
             val keptNote = if (kept != null) " The earlier narration on this device still plays offline." else " The book itself reads offline."
@@ -168,7 +154,6 @@ fun narrationCopy(record: DownloadRecord, current: ReadAlongSummary?, offline: B
     }
 }
 
-/** Why narration stopped, in words, whether before or after its files were pinned. */
 fun narrationStopWords(problem: DownloadProblem?): String = when (problem) {
     DownloadProblem.OFFLINE -> "Narration paused: no connection. It continues when you're back online."
     DownloadProblem.SERVER -> "Narration paused: your server had a problem. It tries again shortly."
@@ -187,7 +172,6 @@ private fun fileCount(record: DownloadRecord): String {
     return " · file ${(done + 1).coerceAtMost(record.files.size)} of ${record.files.size}"
 }
 
-/** The download controls on a publication's page. */
 @Composable
 fun DownloadPanel(
     publication: Publication,
@@ -198,22 +182,17 @@ fun DownloadPanel(
     onRemove: () -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
-    /** Several reading formats and no saved one: Download asks which, then calls this. */
     onDownloadFormat: (ReadingFormat) -> Unit = {},
-    /** Read-along: download with (true) or without (false) the narration, or add it to a ready book. */
     onNarration: (Boolean) -> Unit = {},
-    /** Deletes narration kept with the book: everything ([all]), or only an unfinished fetch. */
     onRemoveNarration: (all: Boolean) -> Unit = {},
 ) {
     var confirmRemove by remember { mutableStateOf(false) }
     var choosing by remember { mutableStateOf(false) }
     val choices = publication.readingAssets
-    // A saved place keeps its format; with none, a book offered in several formats asks.
     val mustChoose = record == null && choices.size > 1 && choices.none { it.id == publication.progress?.assetId }
     val size = if (mustChoose) 0 else downloadableAssets(publication, record?.pinnedFormat).sumOf { it.sizeBytes }
     val pinnedEpub = record?.files?.singleOrNull()?.assetId
     val readAlong = (publication.assets.firstOrNull { it.id == pinnedEpub } ?: publication.epubAsset)?.readAlong
-    // Narration comes with a book that has a real alignment, unless the reader asks for the text alone.
     val narration = readAlong?.takeIf { it.isAvailable && !mustChoose && publication.bookType == BookType.EBOOK && defaultIsEpub(publication) }
     Column(modifier.fillMaxWidth()) {
         when {
@@ -266,7 +245,6 @@ fun DownloadPanel(
                         Spacer(Modifier.width(8.dp))
                     }
                     Text(copy.title, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-                    // Narration has its own Stop below; Cancel is only for the book's own transfer.
                     when {
                         record.isActive && !record.isReady -> TextButton(onClick = onCancel) { Text("Cancel") }
                         else -> TextButton(onClick = { confirmRemove = true }) { Text("Remove") }
@@ -361,7 +339,6 @@ private fun Caption(text: String) {
     )
 }
 
-/** Everything this account keeps on the device, with what each download is doing. */
 @Composable
 fun DownloadsScreen(
     records: List<DownloadRecord>,
@@ -370,7 +347,6 @@ fun DownloadsScreen(
     onCancel: (String) -> Unit,
     onRemove: (String) -> Unit,
     onRetry: (String) -> Unit,
-    /** Notifications are off, so progress is only visible here and in the system's Task Manager. */
     notificationsOff: Boolean = false,
     onTurnOnNotifications: () -> Unit = {},
 ) {
@@ -389,7 +365,6 @@ fun DownloadsScreen(
             return@Column
         }
         val used = records.sumOf { it.bytesDone }
-        // Explanations scroll with the list, so large text never pins them over the downloads.
         LazyColumn(
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),

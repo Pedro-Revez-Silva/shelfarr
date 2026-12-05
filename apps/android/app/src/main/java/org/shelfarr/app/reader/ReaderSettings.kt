@@ -16,7 +16,6 @@ import org.readium.r2.navigator.preferences.Theme
 import org.readium.r2.shared.ExperimentalReadiumApi
 import org.shelfarr.app.core.ApiJson
 
-/** Page colours. These apply to the book and its chrome, independent of the app theme. */
 enum class ReaderTheme(
     val label: String,
     val page: Long,
@@ -26,7 +25,6 @@ enum class ReaderTheme(
     val hairline: Long,
     val accent: Long,
     val readium: Theme,
-    /** Behind the words being narrated. Readium draws it at 30% under the text, so the text keeps its own contrast. */
     val narration: Long,
 ) {
     PAPER("Paper", 0xFFFBF7F0, 0xFF2A241D, 0xFF665B4E, 0xFFFFFDF9, 0xFFE6DCCB, 0xFFA33A22, Theme.LIGHT, 0xFFE8A93A),
@@ -57,9 +55,7 @@ data class ReaderSettings(
     val margins: Double = 1.0,
     val justify: Boolean = false,
     val scroll: Boolean = false,
-    /** Read-along: turn pages to follow the narration. */
     val followNarration: Boolean = true,
-    /** Read-along narration speed. */
     val narrationSpeed: Float = 1f,
 ) {
     @OptIn(ExperimentalReadiumApi::class)
@@ -88,7 +84,6 @@ data class ReaderSettings(
     }
 }
 
-/** Display preferences only, so plain app preferences are the right home. */
 class ReaderSettingsStore(private val preferences: SharedPreferences) {
     private val state = MutableStateFlow(load())
     val settings: StateFlow<ReaderSettings> = state.asStateFlow()

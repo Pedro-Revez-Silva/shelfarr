@@ -7,10 +7,6 @@ import android.util.Log
 import kotlinx.coroutines.launch
 import org.shelfarr.app.ShelfarrApplication
 
-/**
- * Handles Cancel on the progress notification. The intent names the account it was
- * built for; if someone else is signed in by the time it is tapped, it does nothing.
- */
 class DownloadActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != ACTION_CANCEL) return

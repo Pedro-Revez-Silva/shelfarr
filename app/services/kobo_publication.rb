@@ -2,8 +2,6 @@
 
 require "zip"
 
-# Reuse the web download's canonical root and reference-import authorization.
-# Only the already-open descriptor is read; rubyzip never reopens its pathname.
 class KoboPublication
   include LibraryFileDownload
 
@@ -14,10 +12,6 @@ class KoboPublication
   MAX_XML_BYTES = 1024 * 1024
   MAX_EPUB_BYTES = 250.megabytes
 
-  # rubyzip uses an IO's #path for entry reads if present. A File created
-  # from a descriptor has a nil path, and a normal File would be reopened.
-  # This adapter exposes only stream operations and duplicates the descriptor
-  # when rubyzip opens an entry, so closing that entry keeps our pin alive.
   class ArchiveIO
     extend Forwardable
     def_delegators :@file, :size, :read, :seek, :tell, :pos, :eof, :eof?, :close, :closed?, :binmode
@@ -35,11 +29,6 @@ class KoboPublication
     @book = book
   end
 
-  # What a Kobo is offered for this book. A KEPUB library file is delivered as
-  # it is. A plain EPUB is delivered as a Kobo edition (KEPUB) prepared from it
-  # (Kobo::KepubCache), so the Kobo engine and its sentence markers are used;
-  # the library file is not changed. When that copy cannot be made safely, the
-  # EPUB itself is delivered, with the reason.
   def snapshot
     file = open_file
     before = fingerprint(file)
@@ -60,8 +49,6 @@ class KoboPublication
     file&.close unless file&.closed?
   end
 
-  # Validates an already-open file that is not a library Book (a private
-  # Kobo account copy) with the same rules, returning its package version.
   def self.validate_file(file)
     new(nil).send(:validate_epub, file)
   rescue Zip::Error, Nokogiri::XML::SyntaxError, IOError
@@ -124,9 +111,6 @@ class KoboPublication
     raise Unavailable, "This EPUB cover is unavailable"
   end
 
-  # Spine resources of the open edition, keyed by their decoded ZIP-root path.
-  # Values keep the manifest's own (URL-encoded) spelling, which is what the
-  # web reader saves as a locator href. Unsafe or missing items are skipped.
   def reading_order(file)
     with_archive(file) do |zip|
       package_path, package = package_document(zip)
@@ -150,8 +134,6 @@ class KoboPublication
     raise Unavailable, "This EPUB's reading order is unavailable"
   end
 
-  # The bytes of one resource of the open edition, by its decoded ZIP path.
-  # The declared size is checked first and the read itself stops at the limit.
   def resource(file, path, limit:)
     with_archive(file) do |zip|
       entry = zip.find_entry(path)

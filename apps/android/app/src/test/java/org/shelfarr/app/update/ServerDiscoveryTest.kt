@@ -10,7 +10,6 @@ import org.junit.Assert.fail
 import org.junit.Test
 import org.shelfarr.app.core.ServerAddress
 
-/** Asks a real HTTPS server for its description, with a subpath, and checks every boundary. */
 class ServerDiscoveryTest {
     private val origin = TestTls.httpsServer()
     private val server = address(origin.url("/shelfarr").toString())

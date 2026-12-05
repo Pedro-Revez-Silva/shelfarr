@@ -204,7 +204,6 @@ class ProgressSyncTest {
         assertTrue("still unsynced, so opening offers a choice", kept.hasUnsyncedChanges)
         assertTrue(store.unsynced().isEmpty())
 
-        // Opening the book again tries once more.
         sync.begin(at(2.0), 0)
         runCurrent()
         assertEquals(2, remote.calls.size)

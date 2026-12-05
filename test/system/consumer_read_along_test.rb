@@ -5,17 +5,12 @@ require_relative "../test_helpers/consumer_test_helper"
 require_relative "../test_helpers/read_along_fixtures"
 require_relative "../support/consumer_reachability"
 
-# Read-along in a real browser under a deployment subpath, with genuine EPUB 3
-# Media Overlays and an imported alignment. The narration fixture sounds a
-# different pitch for each cue, so the test proves that the highlighted text,
-# the manifest interval and the served audio bytes correspond.
 class ConsumerReadAlongTest < ApplicationSystemTestCase
   include ConsumerTestHelper
   include ReadAlongFixtures
 
   BASE = "/shelf"
   APP = Rack::URLMap.new(BASE => ConsumerReachability.new(Rails.application))
-  # Seconds of audio a highlight read in the same frame may trail its clock.
   HIGHLIGHT_LAG = 0.05
 
   setup do
@@ -49,7 +44,6 @@ class ConsumerReadAlongTest < ApplicationSystemTestCase
     assert_text "Narration from this book. Narration covers all 2 sections."
     capture("read-along-controls-mobile.png")
 
-    # Every cue's interval of the served narration sounds that cue's pitch.
     manifest = page.evaluate_async_script(<<~JS)
       const done = arguments[arguments.length - 1]
       const url = JSON.parse(document.querySelector("[data-consumer-reader-target=publication]").textContent).assets[0].read_along.manifest_url
@@ -79,7 +73,6 @@ class ConsumerReadAlongTest < ApplicationSystemTestCase
       highlighted << cue if cue && highlighted.last != cue
       time = audio_time
       expected = (time / 2).floor
-      # While a cue sounds, its own paragraph (and only it) is highlighted.
       assert_equal "c#{expected}", cue, "at #{time}s" if cue && (time % 2).between?(0.3, 1.5)
       cue == "c6"
     end
@@ -150,9 +143,6 @@ class ConsumerReadAlongTest < ApplicationSystemTestCase
     find("[data-consumer-reader-target=readAlongPillPlay]").click
   end
 
-  # On a 390×844 phone the first two cues share the chapter's first page, so
-  # following narration never turns a page for the second. Turned to 844×390,
-  # that page holds only the first cue.
   test "a cue already in view stays in view while it sounds through an orientation turn" do
     set_viewport(390, 844)
     open_reader
@@ -167,7 +157,6 @@ class ConsumerReadAlongTest < ApplicationSystemTestCase
     find("[data-consumer-reader-target=readAlongPillPlay]").click
   end
 
-  # At 155% the second cue no longer starts on the chapter's first page.
   test "a cue already in view stays in view while it sounds through a text size change" do
     set_viewport(390, 844)
     open_reader
@@ -190,8 +179,6 @@ class ConsumerReadAlongTest < ApplicationSystemTestCase
     set_viewport(390, 844)
     open_reader
     writes = {}
-    # Follow off: the turned layout keeps the chapter opening; the page never
-    # jumps to the cue being heard.
     start_slow_narration(follow: false)
     wait_until("the second cue sounds") { cue_frame("c1")["active"] == "c1" }
     set_viewport(844, 390, wait: false)
@@ -201,8 +188,6 @@ class ConsumerReadAlongTest < ApplicationSystemTestCase
     assert frames.all? { |frame| frame["visible"] }, "Follow off still turned away from the chapter opening"
     assert_not find("[data-consumer-reader-target=readAlongFollow]", visible: :all).checked?
 
-    # Browsing away while following: a layout change keeps the browsed page
-    # and does not silently return to the narration.
     reveal_reading_controls
     check "Follow the text"
     find("[data-consumer-reader-target=chapters]").find("option[value='chapter2.xhtml']").select_option
@@ -213,8 +198,6 @@ class ConsumerReadAlongTest < ApplicationSystemTestCase
     wait_until("the turned layout settles on the browsed chapter") do
       cue_frame("c5").then { |frame| frame["visible"] && frame["viewport"] == [ 390, 844 ] }
     end
-    # Chapter one (cues to 9.8 seconds) keeps sounding, its highlight in the
-    # section not shown; the browsed chapter stays on the page.
     browsing = []
     deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 10
     until (frame = cue_frame("c5"))["time"] >= 9.8
@@ -227,8 +210,6 @@ class ConsumerReadAlongTest < ApplicationSystemTestCase
     assert_match(/chapter 2/, find("[data-consumer-reader-target=location]", visible: :all).text(:all))
     assert_button "Back to the narration"
 
-    # Paused: the layout change keeps the place the reader returned to and
-    # writes nothing.
     click_button "Back to the narration"
     wait_until("the heard cue shows again") { cue_visible?(active_cue) }
     find("[data-consumer-reader-target=readAlongPillPlay]").click
@@ -267,8 +248,6 @@ class ConsumerReadAlongTest < ApplicationSystemTestCase
     within_frame(find(".consumer-ebook iframe")) { assert_text "Cue 1 sounds the quiet tone." }
     reveal_reading_controls
     play_pause("Play")
-    # Each frame sampled on the way highlights only the cue its audio clock is
-    # sounding, and nothing between cues.
     wait_until("offline narration highlights the fourth cue as it sounds", timeout: 20) do
       time, paused, cue = narration_frame
       assert_highlight_heard time, cue unless paused
@@ -278,12 +257,10 @@ class ConsumerReadAlongTest < ApplicationSystemTestCase
     play_pause("Pause")
     heard = paused_time
     heard_at = Time.current
-    # The place is wherever the narration actually stopped (in or after cue 3).
     reached = "c#{(heard / 2).floor}"
     assert_operator heard, :>=, 6
     wait_until("the stopped narration's highlight and page settle") do
       time, paused, cue = narration_frame
-      # Stopped between cues, the reader may mark the cue it last reached.
       paused && time == heard && (cue == reached || (cue.nil? && heard % 2 >= 1.8)) && cue_visible?(reached)
     end
     assert_text "Saved on this device. It will sync when you're back online.", wait: 12
@@ -293,8 +270,6 @@ class ConsumerReadAlongTest < ApplicationSystemTestCase
     sleep 1.2
     ConsumerReachability.offline = false
     page.execute_script("window.dispatchEvent(new Event('online'))")
-    # An earlier checkpoint whose upload was interrupted is retried unchanged
-    # first; the stopped place follows it.
     progress = wait_for_heard(@ebook, heard)
     assert_equal reached, progress.locator.dig("locations", "fragments", 0)
     assert_operator progress.observed_at, :>=, paused_from - 0.5
@@ -324,7 +299,6 @@ class ConsumerReadAlongTest < ApplicationSystemTestCase
       assert_text "Available offline", wait: 20
     end
 
-    # The same file with a different (still genuine) overlay is a new edition.
     cues = default_read_along_cues.map { |cue| cue.merge(clip_end: format("0:00:%06.3f", Consumer::ReadAlong::Clock.milliseconds(cue[:clip_end]) / 1000.0 - 0.1)) }
     write_read_along_epub(@epub_path, cues: cues)
     visit at(consumer_publication_path(@ebook))
@@ -411,7 +385,6 @@ class ConsumerReadAlongTest < ApplicationSystemTestCase
     assert_equal Consumer::LibraryAssets.new(@audiobook).list.first.id, audiobook.asset_id
     assert_equal "c#{(heard / 2).floor}", ebook.locator.dig("locations", "fragments", 0)
 
-    # Listening further in the audiobook's own player is offered, not written.
     visit at(consumer_publication_path(@audiobook))
     assert_selector "[data-consumer-reader-target=duration]", text: /0:1[56]/, wait: 15
     page.execute_script("const seek = document.querySelector('[data-consumer-reader-target=seek]'); seek.value = String(13 / 16 * 100); seek.dispatchEvent(new Event('change', { bubbles: true }))")
@@ -446,7 +419,6 @@ class ConsumerReadAlongTest < ApplicationSystemTestCase
     within_frame(find(".consumer-ebook iframe")) { assert_text "Cue 1 sounds the quiet tone." }
   end
 
-  # The overlay's narration button, by its current label.
   def play_pause(label)
     find("[data-consumer-reader-target=readAlongPlay]", text: label).click
   end
@@ -456,8 +428,6 @@ class ConsumerReadAlongTest < ApplicationSystemTestCase
     audio_time
   end
 
-  # The saved place once it is the one heard at `seconds` (earlier five-second
-  # checkpoints may arrive first).
   def wait_for_heard(book, seconds, timeout: 20)
     deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout
     loop do
@@ -477,10 +447,6 @@ class ConsumerReadAlongTest < ApplicationSystemTestCase
     page.evaluate_script("(document.querySelector('.consumer-ebook iframe')?.contentDocument?.querySelector('.shelfarr-read-along-active')?.id || '').replace('user-content-', '') || null")
   end
 
-  # The audio clock, whether it is paused, and the highlighted cue, as one
-  # animation frame shows them. The reader moves the highlight in its own
-  # frame callback, which runs before this one; separate reads could instead
-  # see a clock that passed a cue boundary before the frame showing it.
   def narration_frame
     page.evaluate_async_script(<<~JS)
       const done = arguments[arguments.length - 1]
@@ -492,9 +458,6 @@ class ConsumerReadAlongTest < ApplicationSystemTestCase
     JS
   end
 
-  # Cue N sounds from 2N to 2N + 1.8 seconds. The clock read in a frame may
-  # be a moment newer than the one the reader read in that frame, so only just
-  # after a boundary may the previous state still show.
   def assert_highlight_heard(time, cue)
     phase = time % 2
     sounding = phase < 1.8
@@ -519,8 +482,6 @@ class ConsumerReadAlongTest < ApplicationSystemTestCase
     JS
   end
 
-  # Exactly this CSS viewport with one window resize (headless Chromium's
-  # window includes its own chrome, measured once).
   def set_viewport(width, height, wait: true)
     @window_chrome ||= begin
       page.current_window.resize_to(width, height)
@@ -531,7 +492,6 @@ class ConsumerReadAlongTest < ApplicationSystemTestCase
     wait_until("the viewport is #{width}×#{height}") { page.evaluate_script("[innerWidth, innerHeight]") == [ width, height ] } if wait
   end
 
-  # Speed 0.75 gives each cue 2.4 seconds, room for a layout change inside it.
   def start_slow_narration(follow: true)
     reveal_reading_controls
     find("[data-consumer-reader-target=readAlongSpeed]").find("option[value='0.75']").select_option
@@ -540,8 +500,6 @@ class ConsumerReadAlongTest < ApplicationSystemTestCase
     hide_reading_controls
   end
 
-  # One animation frame: the audio clock, the highlighted cue, and where
-  # `cue` starts relative to the reader's viewport (the controller's own test).
   def cue_frame(cue)
     page.evaluate_async_script(<<~JS, cue)
       const [cue, done] = arguments
@@ -564,14 +522,11 @@ class ConsumerReadAlongTest < ApplicationSystemTestCase
     page.evaluate_script("parseFloat(getComputedStyle(document.querySelector('.consumer-ebook iframe').contentDocument.getElementById('user-content-#{cue}')).fontSize)")
   end
 
-  # Every saved version seen, and whether it is a heard (read-along) place.
   def record_writes(writes)
     progress = users(:one).consumer_progresses.find_by(book: @ebook)
     writes[progress.version] = progress.locator.dig("locations", "readAlong").present? if progress
   end
 
-  # After a layout change, while `cue` keeps sounding: it must show in the new
-  # layout (viewport and text size) before it stops, and stay shown from then on.
   def assert_cue_kept_in_view(cue, viewport:, writes:, font: nil)
     frames = []
     shown = false
@@ -596,7 +551,6 @@ class ConsumerReadAlongTest < ApplicationSystemTestCase
     frames
   end
 
-  # Frames of `watch` while `cue` sounds.
   def sample_while_sounding(cue, watch:, writes:)
     frames = []
     deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 10
@@ -634,7 +588,6 @@ class ConsumerReadAlongTest < ApplicationSystemTestCase
     session = user.sessions.create!
     signed = ActionDispatch::TestRequest.create.cookie_jar.tap { |jar| jar.signed[:session_id] = session.id }[:session_id]
     clear_browser_offline_state
-    # A page without scripts: nothing opens offline storage before the test does.
     visit at("/up")
     page.driver.browser.manage.add_cookie(name: "session_id", value: signed, path: "/")
   end

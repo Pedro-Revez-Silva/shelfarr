@@ -46,7 +46,6 @@ final class PlayerModel: ObservableObject {
             do {
                 online = try await app.api(for: session).publication(server: session.server, id: publicationId)
             } catch let error as APIError where error.isPlainOffline {
-                // Only a lost connection may fall back to the download. Certificates are surfaced.
                 offline = true
             }
             guard app.isCurrent(session) else { throw CancellationError() }
@@ -58,7 +57,6 @@ final class PlayerModel: ObservableObject {
                 state = .noAudio
                 return
             }
-            // All of the files, or none: a partial download never stands in for the book.
             if let download { localFiles = await downloads?.fileURLs(download) }
             if offline, localFiles == nil { throw APIError.offline(certificate: false) }
             let notice = offline ? "Playing the download on this device. Your place will sync when you're back online." : nil
@@ -94,7 +92,6 @@ final class PlayerModel: ObservableObject {
 
     private func play(_ publication: ShelfarrCore.Publication, _ start: SavedPosition?, baseVersion: Int, observedAt: Int64? = nil, notice: String? = nil) async {
         guard let session = owner, app.isCurrent(session), let sync else { return }
-        // Restoring the saved place is not listening: it keeps the time it was reached.
         await sync.begin(position: start, baseVersion: baseVersion, observedAt: observedAt, assets: publication.audioAssets.map(\.id))
         app.playback.load(publication, server: session.server, api: app.api(for: session), sync: sync, start: start, localFiles: localFiles)
         state = .active(notice: notice)
@@ -273,7 +270,6 @@ struct PlayerView: View {
     }
 }
 
-/// Shown while this device can't write its saved place. It is still sent to the server.
 let storageFailedMessage = "Couldn't save your place on this device. It will still sync to your server."
 
 func speedLabel(_ speed: Float) -> String {
@@ -587,7 +583,6 @@ private struct PlayerOptionsSheet: View {
     }
 }
 
-/// The always-available strip above the tab bar while audio is loaded.
 struct MiniPlayer: View {
     @EnvironmentObject private var playback: PlaybackEngine
     let open: () -> Void

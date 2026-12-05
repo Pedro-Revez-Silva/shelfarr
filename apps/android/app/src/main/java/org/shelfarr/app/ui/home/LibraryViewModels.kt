@@ -40,11 +40,8 @@ sealed interface HomeState {
         val inProgress: List<Publication>,
         val books: List<Publication>,
         val audiobooks: List<Publication>,
-        /** Finished downloads on this device, newest first. */
         val downloads: List<Publication> = emptyList(),
-        /** Any downloads exist, finished or not, so there is something to manage. */
         val hasDownloadRecords: Boolean = false,
-        /** Set when the server couldn't be reached and only this device's downloads are shown. */
         val offline: ApiException? = null,
     ) : HomeState {
         val isEmpty: Boolean get() = inProgress.isEmpty() && books.isEmpty() && audiobooks.isEmpty() && downloads.isEmpty()
@@ -83,7 +80,6 @@ class HomeViewModel(
     private var request: Job? = null
 
     init {
-        // Back online after showing only downloads: fetch the shelves again.
         viewModelScope.launch {
             online.distinctUntilChanged().collect { available ->
                 if (available && (base.value as? HomeState.Loaded)?.offline != null) refresh()
@@ -91,7 +87,6 @@ class HomeViewModel(
         }
     }
 
-    /** Reloads quietly, keeping what's on screen if the refresh fails. */
     fun refresh() {
         request?.cancel()
         request = viewModelScope.launch {
@@ -101,7 +96,7 @@ class HomeViewModel(
                         try {
                             loadContinue()
                         } catch (_: ApiException.NotFound) {
-                            null // An older server without /continue: derive from the first page below.
+                            null
                         }
                     }
                     val shelf = async { loadShelf() }
@@ -110,7 +105,6 @@ class HomeViewModel(
                         .filter { it.progress?.isUsable == true }
                         .sortedByDescending { it.progress?.updatedAt.orEmpty() }
                     HomeState.Loaded(
-                        // Library-wide recent activity; an explicit "finished" or "unread" leaves Continue.
                         inProgress = recent.filter { it.status == ReadingStatus.IN_PROGRESS },
                         books = items.filter { it.bookType == BookType.EBOOK },
                         audiobooks = items.filter { it.bookType == BookType.AUDIOBOOK },
@@ -138,13 +132,11 @@ class HomeViewModel(
     }
 }
 
-/** The library shown from this device because the server couldn't be reached. */
 data class OfflineLibrary(val reason: ApiException, val coverage: LibraryCoverage)
 
 data class LibraryState(
     val filter: LibraryFilter = LibraryFilter.ALL,
     val query: String = "",
-    /** Null shows every status. */
     val status: ReadingStatus? = null,
     val sort: LibrarySort = LibrarySort.RECENT,
     val items: List<Publication> = emptyList(),
@@ -152,9 +144,7 @@ data class LibraryState(
     val loadingMore: Boolean = false,
     val nextCursor: String? = null,
     val error: ApiException? = null,
-    /** A later page failed: the list stays, with a way to carry on. */
     val pageFailed: Boolean = false,
-    /** Set while [items] come from this device rather than the server. */
     val offline: OfflineLibrary? = null,
 ) {
     val libraryQuery: LibraryQuery get() = LibraryQuery(filter, query, status, sort)
@@ -163,9 +153,7 @@ data class LibraryState(
 
 class LibraryViewModel(
     private val signedIn: () -> Session?,
-    /** What this device knows for a query, or null when there is no account. */
     private val loadOffline: suspend (LibraryQuery) -> OfflineLibraryResult? = { null },
-    /** A hint that the network may be back; the next request decides. */
     online: Flow<Boolean> = emptyFlow(),
     private val loadPage: suspend (ServerAddress, LibraryQuery, String?) -> LibraryPage,
 ) : ViewModel() {
@@ -216,11 +204,6 @@ class LibraryViewModel(
         reload(debounceMs = SEARCH_DEBOUNCE_MS)
     }
 
-    /**
-     * Starts again from the first page. Any page still loading for the old query is
-     * ignored. While offline, the device's titles for the new query show at once and
-     * the server is still asked, so coming back online replaces them.
-     */
     fun reload(debounceMs: Long = 0) {
         val server = signedIn()?.server ?: return
         request?.cancel()
@@ -240,18 +223,15 @@ class LibraryViewModel(
                 }
             } catch (error: ApiException) {
                 if (generation != this@LibraryViewModel.generation) return@launch
-                // Only a lost connection may fall back. Certificates, sign-in and server errors stay visible.
                 if (error.isPlainOffline && showOffline(generation, query, error, stillTrying = false)) return@launch
                 mutableState.update { it.copy(loading = false, error = error, items = emptyList(), nextCursor = null, offline = null) }
             }
         }
     }
 
-    /** Shows this device's titles for [query]. False when there is nothing local to show. */
     private suspend fun showOffline(generation: Int, query: LibraryQuery, reason: ApiException, stillTrying: Boolean): Boolean {
         val local = loadOffline(query) ?: return false
         if (generation != this.generation) return true
-        // Nothing seen yet: the plain error explains more than an empty list would.
         if (local.coverage.titles == 0 && local.items.isEmpty()) return false
         mutableState.update {
             it.copy(
@@ -271,7 +251,6 @@ class LibraryViewModel(
         val cursor = current.nextCursor ?: return
         if (current.loading || current.loadingMore || current.offline != null) return
         val generation = this.generation
-        // The cursor is bound to the query that produced it.
         val query = current.libraryQuery
         mutableState.update { it.copy(loadingMore = true, pageFailed = false) }
         request = viewModelScope.launch {

@@ -99,7 +99,6 @@ class EpubCacheTest {
 
     @Test
     fun `an interrupted download resumes with a range tied to the ETag`() = runTest {
-        // First attempt: the server drops the connection after half the body.
         val half = bytes.length / 2
         web.enqueue(
             MockResponse.Builder()

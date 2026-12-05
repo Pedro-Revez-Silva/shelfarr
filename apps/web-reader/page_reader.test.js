@@ -15,7 +15,6 @@ function png(width, height) {
   return bytes
 }
 
-// A minimal ZIP (local records only matter here) and its reading order.
 function comic(pages, { tamper } = {}) {
   const parts = []
   const items = []
@@ -48,7 +47,6 @@ function comic(pages, { tamper } = {}) {
   return { bytes, items, asset }
 }
 
-// Serves single byte ranges like the server and the offline worker.
 function rangeServer(bytes, { etag = `"${"a".repeat(64)}"`, status } = {}) {
   const calls = []
   const fetcher = async (url, options) => {
@@ -106,7 +104,6 @@ test("a failed page is not reading and a successful retry of that page is", asyn
   expect(changes.at(-1).activity).toBe(false)
 })
 
-// A page element just real enough for PageReader.draw.
 function fakeElement() {
   const element = { style: { setProperty() {}, getPropertyValue: () => "" }, dataset: {}, childNodes: [], clientWidth: 360, clientHeight: 640,
     classList: { toggle() {} }, setAttribute() {}, replaceChildren(...nodes) { element.childNodes = nodes } }
@@ -123,7 +120,6 @@ test("a turn whose drawing a refit replaces is still reported as reading when th
     reader.element = fakeElement()
     reader.stage = fakeElement()
     reader.page = fakeElement()
-    // Each render waits until the test lets it finish; aborted ones reject.
     const renders = []
     reader.source = {
       count: 3,
@@ -142,7 +138,6 @@ test("a turn whose drawing a refit replaces is still reported as reading when th
     await opened
     expect(changes.at(-1)).toEqual({ position: 1, activity: false, shown: true })
 
-    // Turn to page 2; while it draws, a resize refits (redraws) the page.
     const turned = reader.next()
     await settle()
     const refit = reader.draw()
@@ -155,7 +150,6 @@ test("a turn whose drawing a refit replaces is still reported as reading when th
     expect(changes.at(-1)).toEqual({ position: 2, activity: true, shown: true })
     expect(changes.filter(change => change.activity)).toHaveLength(1)
 
-    // A refit alone is never reading activity.
     const count = changes.length
     const alone = reader.draw()
     await settle()
@@ -208,7 +202,6 @@ test("a page is range-read, inflated within its size and verified", async () => 
   expect(page.height).toBe(40)
   expect(page.blob.type).toBe("image/png")
   expect(calls.every(range => /^bytes=\d+-\d+$/.test(range))).toBe(true)
-  // Never more than one page's worth of the archive per request.
   for (const range of calls) {
     const [, start, end] = /^bytes=(\d+)-(\d+)$/.exec(range).map(Number)
     expect(end - start).toBeLessThan(30 + 64 + LIMITS.localHeaderSlack + 200)

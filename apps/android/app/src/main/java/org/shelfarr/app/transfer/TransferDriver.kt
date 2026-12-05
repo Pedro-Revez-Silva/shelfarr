@@ -11,26 +11,16 @@ import org.shelfarr.app.core.DownloadProblem
 import org.shelfarr.app.core.DownloadRecord
 import org.shelfarr.app.core.DownloadState
 
-/** The part of an account's services an OS host needs. */
 interface TransferAccount {
     val accountKey: String
     val downloads: DownloadManager
 }
 
-/** Limits how often a host asks the OS to try again after transient failures. */
 interface RetryBudget {
-    /** Spends one retry; false once the budget is used up. */
     fun consume(): Boolean
     fun reset()
 }
 
-/**
- * What an OS host does while it holds the process: it starts the signed-in account's
- * queue and reports progress until nothing is left to transfer. It never transfers
- * anything itself, so a job and a service can both hold the process without racing
- * the same files. When the account changes, it follows the new account; when nobody
- * is signed in, it stops and leaves stopped downloads for that account's return.
- */
 class TransferDriver(
     private val accounts: StateFlow<TransferAccount?>,
     private val budget: RetryBudget?,
@@ -38,11 +28,6 @@ class TransferDriver(
 ) {
     private enum class Outcome { CHANGED, IDLE }
 
-    /**
-     * Returns true when the OS should run the host again later, because a download
-     * stopped for a reason that may pass (connection, server error) and the retry
-     * budget allows it.
-     */
     suspend fun drive(
         publish: suspend (TransferAccount, Collection<DownloadRecord>) -> Unit,
         finished: suspend (TransferAccount, finished: List<DownloadRecord>, stopped: List<DownloadRecord>) -> Unit = { _, _, _ -> },
@@ -52,7 +37,6 @@ class TransferDriver(
             val downloads = account.downloads
             downloads.start()
             val before = downloads.records.value
-            // The OS only starts a host once its network constraint is met: retry what the connection stopped.
             downloads.resumeTransient()
             downloads.resumeQueued()
             val outcome = coroutineScope {

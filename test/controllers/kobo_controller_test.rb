@@ -365,7 +365,6 @@ class KoboControllerTest < ActionDispatch::IntegrationTest
     assert_equal [], response.parsed_body
     assert_equal "store-next", Kobo::SyncCursor.new(@device, authorization: kobo_headers.fetch("Authorization")).read(response.headers["x-kobo-synctoken"]).store
 
-    # Switching back to Shelfarr-only keeps the local position: no replay.
     @device.update!(store_coexistence: false)
     get "#{@base}/v1/library/sync", headers: { "X-Kobo-Synctoken" => combined }
     assert_equal [], response.parsed_body
@@ -458,8 +457,6 @@ class KoboControllerTest < ActionDispatch::IntegrationTest
     assert_equal "kobo.4.2", delivery.reload.reading_state.dig("CurrentBookmark", "Location", "Value")
   end
 
-  # The Kobo side of the reverse path: a place saved through the consumer API,
-  # then the stock protocol requests a reader makes after it.
   def receive_shelfarr_places!
     prepare_kobo_kepub
     @device.update!(share_progress: true, receive_progress: true)

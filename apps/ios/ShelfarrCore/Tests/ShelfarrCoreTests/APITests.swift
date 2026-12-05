@@ -222,7 +222,6 @@ final class APITests: XCTestCase {
         XCTAssertEqual(transport.requests.count, 2)
         XCTAssertEqual(box.rejected, ["new"])
 
-        // No handover: a refusal is reported at once and never replayed.
         transport.beforeResponse = nil
         transport.enqueue(401)
         _ = try? await client.me(server: server)

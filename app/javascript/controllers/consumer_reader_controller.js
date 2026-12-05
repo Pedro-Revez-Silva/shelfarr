@@ -29,7 +29,7 @@ export default class extends Controller {
     this.active = true
     if (!this.publication.assets.length) return
     let preferences = {}
-    try { preferences = JSON.parse(localStorage.getItem("shelfarr.reader.preferences.v1") || "{}") || {} } catch (_) { /* storage unavailable */ }
+    try { preferences = JSON.parse(localStorage.getItem("shelfarr.reader.preferences.v1") || "{}") || {} } catch (_) {}
     this.fontSize = Number.isFinite(preferences.fontSize) && preferences.fontSize >= 80 && preferences.fontSize <= 180 ? preferences.fontSize : 105
     this.playbackRate = Number.isFinite(preferences.playbackRate) && preferences.playbackRate >= 0.5 && preferences.playbackRate <= 3 ? preferences.playbackRate : 1
     this.readerReflow = Promise.resolve()
@@ -53,7 +53,6 @@ export default class extends Controller {
     document.addEventListener("visibilitychange", this.visibilityHandler)
     window.addEventListener("pagehide", this.pageHandler)
 
-    // A checkpoint still waiting in this browser can be newer than the server.
     const restored = this.sync.restorePlace(server)
     const place = restored?.progress
     this.savedPlace = place || null
@@ -69,8 +68,6 @@ export default class extends Controller {
     else this.openAudio(false)
   }
 
-  // Without a saved place, open the format that suits the publication: comics
-  // as pages, other books as text when there is an EPUB.
   preferredAsset() {
     if (this.publication.book_type !== "ebook") return 0
     const order = this.publication.content_kind === "graphic" ? ["cbz", "pdf", "epub"] : ["epub", "pdf", "cbz"]
@@ -101,7 +98,7 @@ export default class extends Controller {
     if ("mediaSession" in navigator) {
       navigator.mediaSession.metadata = null
       for (const action of ["play", "pause", "seekbackward", "seekforward", "previoustrack", "nexttrack"]) {
-        try { navigator.mediaSession.setActionHandler(action, null) } catch (_) { /* unsupported browser action */ }
+        try { navigator.mediaSession.setActionHandler(action, null) } catch (_) {}
       }
     }
     document.removeEventListener("visibilitychange", this.visibilityHandler)
@@ -116,9 +113,6 @@ export default class extends Controller {
     return url.href
   }
 
-  // Progress -----------------------------------------------------------------
-
-  // Every genuine checkpoint goes to this browser's outbox first.
   recordPlace(place, observedAt) {
     this.sessionMoved = true
     this.remotePending = null
@@ -126,7 +120,6 @@ export default class extends Controller {
     this.sync.record(place, observedAt)
   }
 
-  // Leaving or hiding the page saves the current place at once.
   leave() {
     if (!this.sync) return
     if (this.hasAudioTarget && this.audioReady) this.checkpoints.settle(this.audioTarget.currentTime, this.currentAsset.id)
@@ -137,9 +130,6 @@ export default class extends Controller {
 
   showSyncStatus(kind, detail) {
     if (!this.active) return
-    // The offline shell has no form token until it confirms the account back
-    // online, and then syncs by itself; a refused write meanwhile is not a
-    // reason to reload.
     if (kind === "reload" && this.publication.offline?.opened && !document.querySelector('meta[name="csrf-token"]')?.content) kind = "offline"
     const [message, retry, notice] = kind === "message" ? [detail, false, true] : STATUS[kind] || STATUS.offline
     const text = kind === "rejected" && detail ? `${message} ${detail}` : message
@@ -166,9 +156,6 @@ export default class extends Controller {
     this.conflictTarget.hidden = false
   }
 
-  // A later place from another device. Move there only at a safe point: now
-  // if this visit has not moved yet, otherwise when the reader asks or the
-  // listener resumes playback.
   remoteArrived(remote) {
     if (!this.active || !remote || !this.publication.assets.some(asset => asset.id === remote.asset_id)) return
     const playing = (this.hasAudioTarget && !this.audioTarget.paused) || Boolean(this.readAlong?.session.playing)
@@ -196,8 +183,6 @@ export default class extends Controller {
     if (this.publication.book_type === "ebook") {
       const index = this.publication.assets.findIndex(asset => asset.id === progress.asset_id)
       if (index < 0) return
-      // A place in another format of this book opens that format; one
-      // format's place is never applied to another.
       if (index !== this.assetIndex) return this.switchAsset(index, progress)
       if (!this.readerReady) { this.deferredPlace = progress; return }
       if (this.pageReader) {
@@ -221,9 +206,6 @@ export default class extends Controller {
     } else this.initialProgress = progress
   }
 
-  // The offline shell reconnected and fetched the account's saved place. Treat
-  // it like a later place from another device, unless this browser already
-  // holds that version or a newer local place.
   serverProgressRefreshed(progress) {
     if (!this.active || !this.sync || !progress || !Number.isInteger(progress.version)) return
     const known = Math.max(this.publication.progress?.version || 0, this.sync.serverVersion || 0)
@@ -238,15 +220,12 @@ export default class extends Controller {
   useServerProgress() { this.sync.useRemote(); window.location.reload() }
   keepLocalProgress() { this.conflictTarget.hidden = true; this.sync.keepLocal() }
 
-  // Reading formats ------------------------------------------------------------
-
   openReading() {
     this.renderEditions()
     this.pageMode(this.pageFormat)
     return this.pageFormat ? this.openPages() : this.openEbook()
   }
 
-  // Text and page readers share the overlay; each shows only its own tools.
   pageMode(on) {
     if (this.hasTextFrameTarget) this.textFrameTarget.hidden = on
     if (this.hasPagesTarget) this.pagesTarget.hidden = !on
@@ -258,8 +237,6 @@ export default class extends Controller {
 
   get readingSurface() { return this.pageFormat && this.hasPagesTarget ? this.pagesTarget : this.viewportTarget }
 
-  // Several formats of one book: choose one. The saved place belongs to one
-  // file; another format opens at its beginning until a page is turned there.
   renderEditions() {
     if (!this.hasEditionTarget) return
     const assets = this.publication.assets
@@ -302,8 +279,6 @@ export default class extends Controller {
     return this.openReading()
   }
 
-  // PDF and CBZ ------------------------------------------------------------------
-
   async openPages() {
     const asset = this.currentAsset
     this.locationTarget.textContent = "Opening…"
@@ -326,8 +301,6 @@ export default class extends Controller {
       this.pageSliderTarget.max = String(count)
       this.pageNumberTarget.max = String(count)
       this.pageTotalTarget.textContent = `of ${count}`
-      // Restoring is display only: an unusable saved place is kept, not
-      // replaced by an invented page-one activity.
       const restored = this.pageModule.restoredPage(asset.format, this.initialProgress?.locator, count, reader.items())
       await reader.show(restored.position)
       if (!this.active || this.pageReader !== reader) return
@@ -345,7 +318,6 @@ export default class extends Controller {
 
   pagePosition(reader, position, count, activity, shown) {
     if (!this.active || reader !== this.pageReader) return
-    // A page that now shows replaces an earlier page's error.
     if (shown && this.hasErrorTarget) this.errorTarget.hidden = true
     const label = `Page ${position} of ${count}`
     this.locationTarget.textContent = label
@@ -381,15 +353,10 @@ export default class extends Controller {
   zoomFit() { this.movePage(reader => reader.fit().then(() => this.zoomShown(reader)), "Couldn't fit this page.") }
   zoomShown(reader) { if (this.active && reader === this.pageReader) this.zoomLabelTarget.textContent = reader.zoomed ? `${Math.round(reader.zoom * 100)}%` : "Fit" }
 
-  // Ebook --------------------------------------------------------------------
-
   async openEbook() {
     const asset = this.currentAsset
     const summary = asset.read_along
     this.renderReadAlongInfo(summary)
-    // A read-along EPUB is read entry by entry from the server (or this
-    // browser's download), so its narration never enters the text engine and
-    // the web limit applies to the text, styles and images alone.
     const streamed = summary?.status === "available" && Number.isFinite(summary.text_bytes) && summary.text_bytes <= WEB_EBOOK_LIMIT
     try {
       if (!streamed && this.currentAsset.size_bytes > WEB_EBOOK_LIMIT) throw new Error("This ebook is larger than the web preview's 32 MiB limit. Use the native reader or download the file.")
@@ -411,14 +378,8 @@ export default class extends Controller {
       const { ePub, DOMPurify } = await engine
       if (!this.active || this.currentAsset !== asset) return
       this.book = ePub(undefined, { replacements: "blobUrl" })
-      // EPUB.js has already replaced each picture in the book with a blob: URL
-      // it made from the book's own file. DOMPurify drops every blob: URL, so
-      // image-only books (manga, comics as EPUB) opened to empty pages. Keep
-      // exactly those URLs, and only as the source of an image.
       const sanitize = (html, section) => places.sanitizeSection(DOMPurify, html, { images: places.ownBookImages(this.book, window.location.origin), base: this.sectionBase(section.href) })
       if (streamed) {
-        // Narration, overlays and video are played (or ignored) by the
-        // reader; EPUB.js would otherwise load every one into memory.
         const unpack = this.book.unpack.bind(this.book)
         this.book.unpack = packaging => {
           for (const [id, item] of Object.entries(packaging.manifest || {})) {
@@ -428,8 +389,6 @@ export default class extends Controller {
         }
         await this.book.open(this.streamBase, "directory")
       } else await this.book.open(buffer)
-      // Sanitize the final serialized result, after EPUB.js's resource hooks.
-      // Its hooks receive the original string and can overwrite earlier edits.
       for (const section of this.book.spine.spineItems) {
         const render = section.render.bind(section)
         section.render = async (...args) => {
@@ -477,8 +436,6 @@ export default class extends Controller {
     }
   }
 
-  // Archive paths ("OEBPS/chapter.xhtml") are what saved places and the
-  // read-along manifest use, whichever way the book was opened.
   zipHref(href) {
     const resolved = this.book.resolve(href)
     if (!this.streamBase) return resolved.replace(/^\/+/, "")
@@ -488,7 +445,6 @@ export default class extends Controller {
     try { return decodeURIComponent(url.pathname.slice(base.pathname.length)) } catch (_) { return "" }
   }
 
-  // The EPUB.js target for an archive path.
   bookTarget(href) {
     const clean = String(href).replace(/^\/+/, "")
     const absolute = this.streamBase ? new URL(clean.split("/").map(encodeURIComponent).join("/"), this.streamBase).pathname : `/${clean}`
@@ -503,8 +459,6 @@ export default class extends Controller {
     return places.fragmentOf(locator)
   }
 
-  // Show a saved place: its CFI, else its element (read-along places name
-  // the element heard), else its section.
   async showLocator(locator) {
     if (locator?.locations?.cfi) return this.showPlace(locator.locations.cfi)
     const target = locator?.href ? this.bookTarget(locator.href) : undefined
@@ -516,7 +470,6 @@ export default class extends Controller {
     if (contents) await this.showPlace(this.elementCfi(contents, element))
   }
 
-  // The loaded document (EPUB.js contents) for an archive path, if shown.
   contentsFor(href) {
     return this.rendition?.getContents().find(contents => {
       const section = this.book.spine.get(contents.sectionIndex)
@@ -524,25 +477,16 @@ export default class extends Controller {
     }) || null
   }
 
-  // A CFI for the start of an element's text. EPUB.js positions a collapsed
-  // text range cleanly; an element CFI makes it log range errors.
   elementCfi(contents, element) {
     return places.elementCfi(contents, element)
   }
 
-  // Sanitized documents prefix IDs ("user-content-"); look up both.
   elementFor(href, fragment) {
     const document = this.contentsFor(href)?.document
     if (!document) return null
     return document.getElementById(`user-content-${fragment}`) || document.getElementById(fragment)
   }
 
-  // EPUB.js 0.3.93 measures a target after the theme and text size reach a
-  // newly rendered section, but clamps the page offset to the frame width it
-  // measured before they did. The frame grows a moment later and nothing moves
-  // back, so a place deep in a long chapter opened pages early. Size the frame
-  // to its laid-out text once fonts settle, then position again within the
-  // section, which is now shown at its final width.
   async showPlace(target) {
     await this.rendition.display(target)
     if (target && this.active) {
@@ -552,29 +496,15 @@ export default class extends Controller {
     if (this.active) this.anchorAt(target)
   }
 
-  // The reading anchor is the exact place being read: a restored CFI, the
-  // start of a page the reader turned to, or the element narration followed.
-  // Layout changes show it again and never replace it with the start of the
-  // page they produced. That start lies before the place, so re-anchoring on it
-  // let each change drift earlier until the saved text left the page.
   anchorAt(target) {
     const cfi = typeof target === "string" && target.startsWith("epubcfi(") ? target : this.pageCfi()
     if (cfi) this.readingAnchor = cfi
   }
 
-  // EPUB.js names a page by the first text on it. A page of pictures (manga,
-  // comics and picture books converted to EPUB) has none, so every picture
-  // page of a section got the section's first name: only the first turn was
-  // saved, and reopening went back to the first page. A page whose name is
-  // not text on that page is named by its first picture instead.
   pageCfi(location = this.rendition?.currentLocation()) {
     return places.pageCfi(this.rendition, this.viewportTarget, location)
   }
 
-  // EPUB.js's name for a page is a point in a text node: a collapsed range,
-  // with no text of its own. It names text on the page when the first
-  // non-blank character from that point is drawn there. A point in blank
-  // space, in an element, or in text on another page does not.
   textOnPage(range, onPage) {
     return places.textOnPage(range, onPage)
   }
@@ -583,14 +513,6 @@ export default class extends Controller {
     return this.readingAnchor || this.rendition.location?.start?.cfi || this.rendition.currentLocation()?.start?.cfi
   }
 
-  // While the text follows narration, the place being read is the text being
-  // heard. Following turns a page only when the heard cue changes, so a cue
-  // already in view is not the reading anchor yet; a layout change must show
-  // that cue itself, or it can land on a later page and stay unseen while it
-  // sounds. Browsing (suspended), Follow off, a pause or the gap between cues
-  // keep the reading anchor. Display only: never a reading observation.
-  // EPUB.js clears its views before it reports a resize, so the cue's place is
-  // the CFI kept when it was highlighted, not a lookup in the cleared page.
   heardAnchor() {
     const readAlong = this.readAlong
     if (!readAlong?.follow || readAlong.suspended || !readAlong.session.playing) return null
@@ -598,10 +520,6 @@ export default class extends Controller {
     return cue >= 0 && readAlong.heardPlace?.cue === cue ? readAlong.heardPlace.cfi : null
   }
 
-  // A window or orientation change re-renders the section the same way. EPUB.js
-  // queues its own display of the place right after this event; settle after
-  // it. The anchor is kept through a burst of resizes; the heard cue is read
-  // when the layout runs, after any follow queued before it.
   reflowed() {
     if (!this.readerReady) return
     const cfi = this.layoutAnchor()
@@ -616,14 +534,10 @@ export default class extends Controller {
     return places.settleFrames(this.rendition)
   }
 
-  // Keyboard, tap and swipe inside the sandboxed book frame. Side taps turn
-  // pages, the middle reveals controls, and selecting text does neither.
   bookInput(contents) {
     const doc = contents.document
     const frame = contents.window.frameElement
     doc.addEventListener("keydown", event => this.readerKey(event))
-    // EPUB.js installs onclick handlers for internal links. Keep its URL
-    // resolution, but wait for any layout correction before following one.
     for (const link of doc.querySelectorAll("a[href]")) {
       const follow = link.onclick
       if (!follow) continue
@@ -668,7 +582,6 @@ export default class extends Controller {
     }, { passive: true })
   }
 
-  // Taps in the page margins, outside the text column.
   marginTap(event) {
     if (this.viewportTarget.contains(event.target)) return
     if (!this.controlsTarget.hidden) return this.hideControls()
@@ -679,10 +592,6 @@ export default class extends Controller {
     else this.showControls()
   }
 
-  // Reading keys work wherever this page has focus. A freshly opened page
-  // keeps focus on its body, outside the reader, until something is clicked;
-  // listening only on the reader ignored every key until then. Keys from the
-  // book frames come through bookInput: their documents never bubble here.
   documentKey(event) {
     const target = event.target
     if (target !== document.body && target !== document.documentElement && !this.element.contains(target)) return
@@ -691,7 +600,6 @@ export default class extends Controller {
 
   readerKey(event) {
     if (!this.hasControlsTarget) return
-    // Leave browser and system shortcuts (Alt+Left is Back) and text entry alone.
     if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return
     if (event.key === "Escape") {
       event.preventDefault()
@@ -711,7 +619,6 @@ export default class extends Controller {
     if (event.key === "ArrowLeft" || event.key === "PageUp") { event.preventDefault(); this.previousPage() }
   }
 
-  // Controls overlay the text, so revealing them never reflows the book.
   showControls() {
     if (!this.hasControlsTarget || !this.controlsTarget.hidden) return
     this.controlsTarget.hidden = false
@@ -738,15 +645,12 @@ export default class extends Controller {
     this.locationTarget.textContent = `${start.displayed.page} / ${start.displayed.total} · chapter ${start.index + 1}`
     const option = [...this.chaptersTarget.options].find(option => option.value.split("#")[0] === start.href)
     if (option) for (const menu of this.chapterMenus) menu.value = option.value
-    // Only the reader's own moves are activity; restoring or reflowing is not.
     if (!this.readerReady) return
     const cfi = this.pageCfi(location)
     if (!this.userMoved) { this.lastEbookCfi = cfi; return }
     this.readingAnchor = cfi
     if (cfi === this.lastEbookCfi) return
     this.lastEbookCfi = cfi
-    // While narration plays, the place heard is the activity; turning pages
-    // meanwhile is browsing and leaves it alone.
     if (this.readAlong?.session.playing) return
     if (this.readAlong) this.readAlong.readSinceHeard = true
     this.recordPlace({ asset_id: this.currentAsset.id, locator: { href: this.zipHref(start.href), type: "application/xhtml+xml", locations: { progression: fraction, totalProgression: total, cfi } } })
@@ -779,9 +683,6 @@ export default class extends Controller {
     }
   }
 
-  // Automatic reflows stay silent until the next deliberate navigation. The
-  // engine's reportLocation promise resolves before its animation-frame report;
-  // take a fresh baseline so a trailing report cannot become reading activity.
   async moveEbook(move, message) {
     try {
       let reflow
@@ -789,8 +690,6 @@ export default class extends Controller {
       if (!this.active || !this.readerReady) return
       this.lastEbookCfi = this.pageCfi()
       this.userMoved = true
-      // Moving away while narration plays pauses page-follow until the
-      // reader returns to the narration.
       if (this.readAlong?.session.playing) this.suspendFollow()
       await move()
     } catch (_) { if (this.active) this.showError(message) }
@@ -830,13 +729,9 @@ export default class extends Controller {
     this.readerReflow = reflow
   }
   savePreferences() {
-    try { localStorage.setItem("shelfarr.reader.preferences.v1", JSON.stringify({ fontSize: this.fontSize, playbackRate: this.playbackRate })) } catch (_) { /* keep preferences for this visit */ }
+    try { localStorage.setItem("shelfarr.reader.preferences.v1", JSON.stringify({ fontSize: this.fontSize, playbackRate: this.playbackRate })) } catch (_) {}
   }
 
-  // Read-along ---------------------------------------------------------------
-
-  // What the reading controls say about narration for this edition. Plain
-  // EPUBs with no related audiobook say nothing.
   renderReadAlongInfo(summary) {
     if (!this.hasReadAlongTarget) return
     const audiobook = summary?.audiobook
@@ -888,7 +783,7 @@ export default class extends Controller {
     })
     this.readAlong = { module, prepared, session, checkpoints, pairedSync, paired, assetId: asset.id, follow: true, suspended: false,
       readSinceHeard: false, highlighted: null, followChain: Promise.resolve() }
-    try { this.readAlong.follow = localStorage.getItem("shelfarr.reader.readAlongFollow.v1") !== "off" } catch (_) { /* default on */ }
+    try { this.readAlong.follow = localStorage.getItem("shelfarr.reader.readAlongFollow.v1") !== "off" } catch (_) {}
     if (this.hasReadAlongFollowTarget) this.readAlongFollowTarget.checked = this.readAlong.follow
     this.rendition.hooks.content.register(contents => this.readAlongContent(contents))
     this.readAlongNoteTarget.textContent = [prepared.source === "imported" ? `Narrated by “${paired?.title || "the audiobook"}”, aligned to this edition.` : "Narration from this book.",
@@ -897,7 +792,7 @@ export default class extends Controller {
     if ("mediaSession" in navigator) {
       navigator.mediaSession.metadata = new MediaMetadata({ title: this.publication.title, artist: this.publication.author || "", album: "Read along" })
       for (const [action, handler] of Object.entries({ play: () => this.readAlongToggle(true), pause: () => session.pause(), seekbackward: () => session.skip(-15), seekforward: () => session.skip(30) })) {
-        try { navigator.mediaSession.setActionHandler(action, handler) } catch (_) { /* unsupported browser action */ }
+        try { navigator.mediaSession.setActionHandler(action, handler) } catch (_) {}
       }
     }
   }
@@ -913,16 +808,11 @@ export default class extends Controller {
     if (this.hasReadAlongPillTarget) this.readAlongPillTarget.hidden = true
   }
 
-  // After the text shows a saved or remote place, put the narration there
-  // too, without playing or recording. A read-along place names its exact
-  // audio offset; a reading place names an element or nothing.
   async readAlongRestored(locator, observedAt = null) {
     const readAlong = this.readAlong
     if (!readAlong || readAlong.session.playing) return
     const { module, prepared } = readAlong
     let place = locator ? module.placeFromLocator(prepared, locator) : null
-    // A separate audiobook may have been heard further since (on its own
-    // player or another device). Offer it; never write it as reading.
     const timeOf = restored => Date.parse(restored?.observedAt ?? restored?.progress?.observed_at ?? "")
     const audiobookPlace = readAlong.pairedSync?.restorePlace(readAlong.paired?.progress)
     const audiobook = audiobookPlace?.progress
@@ -940,7 +830,6 @@ export default class extends Controller {
     readAlong.readSinceHeard = !locator?.locations?.readAlong
   }
 
-  // "Go to the audiobook's place": show and prepare it (still not activity).
   async useAudiobookPlace() {
     const readAlong = this.readAlong
     const place = readAlong?.offer
@@ -958,9 +847,6 @@ export default class extends Controller {
     if (this.hasReadAlongOfferTarget) this.readAlongOfferTarget.hidden = true
   }
 
-  // A checkpoint of narration actually heard: the ebook place is the
-  // reached cue's element with the exact audio offset, and a separate
-  // audiobook's place is that file and second, both at the same time.
   recordHeard({ asset_id: key, position_seconds: seconds }) {
     const readAlong = this.readAlong
     if (!readAlong || !this.active) return
@@ -996,13 +882,11 @@ export default class extends Controller {
     this.readAlongReturnTarget.hidden = !this.readAlong.suspended
     if (playing) {
       this.readAlong.pillAfterPause = true
-      // Choosing to play here answers the audiobook-place offer.
       this.dismissAudiobookPlace()
     }
     if (state === "finished") this.readAlong.finished = true
   }
 
-  // The Play/Pause buttons (Stimulus passes the click event, not a flag).
   playPause() { return this.readAlongToggle() }
 
   async readAlongToggle(forcePlay = false) {
@@ -1014,13 +898,8 @@ export default class extends Controller {
     if (readAlong.resuming) return
     readAlong.resuming = true
     try {
-      // A genuine resume is the safe point for an accepted remote place,
-      // even after this visit has listened. Text and narration must both be
-      // restored before playback; a second Play cannot bypass that work.
       if (this.remotePending && await this.goToRemote() === false) return
       if (!this.active || !this.readerReady || this.readAlong !== readAlong) return
-      // After reading on (or with no narration place yet), start with the
-      // narration of the page in view; otherwise resume where it paused.
       if (readAlong.readSinceHeard || session.track < 0 || readAlong.finished) {
         readAlong.finished = false
         const cue = this.visibleCue()
@@ -1039,7 +918,7 @@ export default class extends Controller {
     const readAlong = this.readAlong
     if (!readAlong) return
     readAlong.follow = this.readAlongFollowTarget.checked
-    try { localStorage.setItem("shelfarr.reader.readAlongFollow.v1", readAlong.follow ? "on" : "off") } catch (_) { /* this visit only */ }
+    try { localStorage.setItem("shelfarr.reader.readAlongFollow.v1", readAlong.follow ? "on" : "off") } catch (_) {}
     if (readAlong.follow && readAlong.session.playing) { readAlong.suspended = false; this.followCue(readAlong.session.cue, { force: true }) }
     this.readAlongReturnTarget.hidden = !readAlong.suspended
   }
@@ -1069,7 +948,6 @@ export default class extends Controller {
     this.followCue(cue, { force: true })
   }
 
-  // The cue being heard changed (-1 between cues: nothing is highlighted).
   readAlongCue(cue, { reached } = {}) {
     const readAlong = this.readAlong
     if (!readAlong || !this.active) return
@@ -1089,19 +967,15 @@ export default class extends Controller {
     if (!element) return
     element.classList.add(READ_ALONG_ACTIVE)
     readAlong.highlighted = element
-    // Where this cue's text starts, for layout changes while it sounds.
     const contents = this.contentsFor(href)
     if (contents && readAlong.heardPlace?.cue !== cue) readAlong.heardPlace = { cue, cfi: this.elementCfi(contents, element) }
   }
 
-  // A newly shown document gets the current highlight back.
   readAlongContent() {
     const readAlong = this.readAlong
     if (readAlong && Number.isInteger(readAlong.highlightedCue)) this.highlight(readAlong.highlightedCue)
   }
 
-  // Turn to the page with the heard cue, only when it isn't in view. These
-  // moves are display only: they never become reading activity.
   followCue(cue, { force = false } = {}) {
     const readAlong = this.readAlong
     if (!readAlong || cue < 0) return Promise.resolve()
@@ -1140,8 +1014,6 @@ export default class extends Controller {
     return x >= bounds.left - 2 && x < bounds.right - 2 && y >= bounds.top - 2 && y < bounds.bottom - 2
   }
 
-  // The first cue starting on the page in view, else the cue whose text the
-  // page continues, else the next narrated cue after this section.
   visibleCue() {
     const readAlong = this.readAlong
     const { prepared, module } = readAlong
@@ -1171,8 +1043,6 @@ export default class extends Controller {
     return -1
   }
 
-  // Audio --------------------------------------------------------------------
-
   openAudio(autoplay) {
     this.audioReady = false
     this.switching = true
@@ -1186,7 +1056,7 @@ export default class extends Controller {
     if ("mediaSession" in navigator) {
       navigator.mediaSession.metadata = new MediaMetadata({ title: this.publication.title, artist: this.publication.author || "", album: this.currentAsset.filename })
       for (const [action, handler] of Object.entries({ play: () => this.playAudio(), pause: () => this.audioTarget.pause(), seekbackward: () => this.backwardAudio(), seekforward: () => this.forwardAudio(), previoustrack: () => this.chooseAudioTrack(Math.max(0, this.assetIndex - 1)), nexttrack: () => this.skipTrack() })) {
-        try { navigator.mediaSession.setActionHandler(action, handler) } catch (_) { /* unsupported browser action */ }
+        try { navigator.mediaSession.setActionHandler(action, handler) } catch (_) {}
       }
     }
   }
@@ -1204,7 +1074,6 @@ export default class extends Controller {
     if (this.playWhenReady) this.playAudio({ resume: false })
   }
 
-  // timeupdate: the display follows every update; storage only every few seconds.
   audioPosition() {
     if (!this.active || !this.audioReady) return
     this.renderAudioPosition()
@@ -1226,8 +1095,6 @@ export default class extends Controller {
     this.sync.flush()
   }
 
-  // A genuine resume (Play after a pause or after opening a saved place)
-  // rewinds five seconds once; choosing a track or a natural transition does not.
   async playAudio({ resume = true } = {}) {
     const audio = this.audioTarget
     try {
@@ -1274,7 +1141,6 @@ export default class extends Controller {
   skipTrack() { if (this.assetIndex + 1 < this.publication.assets.length) this.chooseAudioTrack(this.assetIndex + 1) }
   nextTrack() {
     if (this.assetIndex + 1 >= this.publication.assets.length) return this.audioPaused()
-    // A natural transition keeps playing from the start of the next track.
     this.assetIndex += 1
     this.initialProgress = null
     this.checkpoints.continued(this.currentAsset.id)

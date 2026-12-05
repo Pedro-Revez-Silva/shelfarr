@@ -20,13 +20,10 @@ import org.shelfarr.app.ui.MainActivity
 import org.shelfarr.app.ui.downloads.downloadCopy
 import org.shelfarr.app.ui.formatBytes
 
-/** What the progress notification says, worked out from the download records alone. */
 data class TransferSummary(
     val title: String,
     val text: String,
-    /** Null when the server didn't state every size, so no honest bar exists. */
     val fraction: Float?,
-    /** The downloads a Cancel action stops, oldest first. */
     val activeIds: List<String>,
     val bytesDone: Long,
     val bytesTotal: Long?,
@@ -45,7 +42,6 @@ fun transferSummary(records: Collection<DownloadRecord>): TransferSummary? {
     return TransferSummary(title, text, fraction, active.map { it.publicationId }, done, total)
 }
 
-/** The outcome worth telling someone who left the app, or null when there is nothing to say. */
 fun transferResult(finished: List<DownloadRecord>, stopped: List<DownloadRecord>): Pair<String, String>? = when {
     stopped.size == 1 && finished.isEmpty() -> downloadCopy(stopped.single()).let { "“${stopped.single().publication.title}”: ${it.title}" to it.detail }
     stopped.isNotEmpty() -> "${stopped.size + finished.size} downloads finished or stopped" to "${stopped.size} need attention. Open Downloads to see why."
@@ -54,11 +50,6 @@ fun transferResult(finished: List<DownloadRecord>, stopped: List<DownloadRecord>
     else -> null
 }
 
-/**
- * The single downloads channel and its notifications. Posting is skipped, never
- * forced, when the person has turned notifications off: downloads still run, and the
- * system's Task Manager still lists the user-initiated transfer.
- */
 class TransferNotifications(private val context: Context) {
     private val manager = NotificationManagerCompat.from(context)
 
@@ -70,7 +61,6 @@ class TransferNotifications(private val context: Context) {
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
 
-    /** True when a posted notification would actually be shown. */
     val canPost: Boolean
         get() = manager.areNotificationsEnabled() &&
             (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
@@ -116,7 +106,6 @@ class TransferNotifications(private val context: Context) {
         try {
             manager.notify(id, notification)
         } catch (error: SecurityException) {
-            // Permission was withdrawn between the check and the post.
             Log.w(TAG, "Notification permission withdrawn", error)
         }
     }

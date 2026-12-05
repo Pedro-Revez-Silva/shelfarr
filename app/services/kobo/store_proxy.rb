@@ -3,11 +3,6 @@
 require "net/http"
 
 module Kobo
-  # Passes a physical reader's own Store request to Kobo. This is a protocol
-  # relay, never a configurable fetcher: the only reachable origin is the stock
-  # Store API, paths are validated, redirects are refused, and environment
-  # proxies, cookies and Shelfarr credentials are never used. The reader's own
-  # Authorization header is forwarded for this request only and never stored.
   class StoreProxy
     HOST = "storeapi.kobo.com"
     ORIGIN = "https://#{HOST}".freeze
@@ -36,7 +31,6 @@ module Kobo
     def call(method:, path:, query: "", headers: {}, body: nil, sync_token: nil)
       validate!(method, path, query.to_s, body)
       outgoing = forwarded(headers)
-      # Shelfarr's combined cursor never reaches Kobo; only Kobo's own part does.
       outgoing["x-kobo-synctoken"] = sync_token if sync_token
       outgoing["accept-encoding"] = "identity"
       target = query.present? ? "#{path}?#{query}" : path

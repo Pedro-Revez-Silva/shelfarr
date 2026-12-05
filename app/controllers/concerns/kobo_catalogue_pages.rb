@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-# Pagination and the "can be sent" filter shared by the owner's and a
-# recipient's view of one Kobo account catalogue.
 module KoboCataloguePages
   PAGE_SIZE = 50
 

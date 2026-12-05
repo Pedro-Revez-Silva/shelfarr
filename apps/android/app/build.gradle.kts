@@ -9,16 +9,12 @@ plugins {
     alias(libs.plugins.roborazzi)
 }
 
-// Comma-separated hosts that a debug build may reach over plain HTTP, on top of
-// the emulator and loopback defaults. Release builds never permit cleartext.
 val devHttpHosts: List<String> = (findProperty("shelfarrDevHttpHosts") as String?)
     .orEmpty()
     .split(',')
     .map(String::trim)
     .filter(String::isNotEmpty)
 
-// Build-time version. Direct-distribution updates only move forward, so each published
-// build must use a larger shelfarrVersionCode than the one before it.
 val shelfarrVersionCode: Int = (findProperty("shelfarrVersionCode") as String? ?: "2").trim().let { value ->
     val code = requireNotNull(value.toIntOrNull()) { "shelfarrVersionCode must be a whole number, not '$value'" }
     require(code in 1..2_100_000_000) { "shelfarrVersionCode must be between 1 and 2100000000, not $code" }
@@ -30,10 +26,6 @@ val shelfarrVersionName: String = (findProperty("shelfarrVersionName") as String
     }
 }
 
-// The publisher feed fixed at build time. Since update discovery, it is only a fallback
-// for Shelfarr servers that don't announce a feed of their own. Empty (the default)
-// means no fallback. Debug and release builds read separate properties, so a
-// development feed can't reach a release.
 fun updateFeedUrl(property: String): String {
     val value = (findProperty(property) as String?).orEmpty().trim()
     if (value.isEmpty()) return ""
@@ -56,8 +48,6 @@ fun updateFeedUrl(property: String): String {
 val debugUpdateFeedUrl = updateFeedUrl("shelfarrUpdateFeedUrl")
 val releaseUpdateFeedUrl = updateFeedUrl("shelfarrReleaseUpdateFeedUrl")
 
-// Whether the app asks the connected Shelfarr server for its update feed (default on).
-// With this off and no build-time feed, the updater and its install permission are left out.
 val serverUpdates: Boolean = when (val value = (findProperty("shelfarrServerUpdates") as String?)?.trim()) {
     null, "", "true" -> true
     "false" -> false
@@ -109,10 +99,8 @@ android {
         isCoreLibraryDesugaringEnabled = true
     }
 
-    // One copy of the brand fonts, shared with the iOS project.
     sourceSets["main"].assets.directories.add("../../design/assets")
 
-    // The install permission and status receiver exist only in builds that can update themselves.
     if (serverUpdates || debugUpdateFeedUrl.isNotEmpty()) sourceSets["debug"].manifest.srcFile("src/updater/AndroidManifest.xml")
     if (serverUpdates || releaseUpdateFeedUrl.isNotEmpty()) sourceSets["release"].manifest.srcFile("src/updater/AndroidManifest.xml")
 
@@ -122,7 +110,6 @@ android {
             isReturnDefaultValues = true
             all {
                 it.maxHeapSize = "2g"
-                // Robolectric's native graphics loads fonts through file descriptors.
                 it.jvmArgs("--add-opens=java.base/java.io=ALL-UNNAMED")
             }
         }
@@ -136,7 +123,6 @@ android {
         abortOnError = true
         warningsAsErrors = false
         checkDependencies = false
-        // Dependency freshness is managed deliberately in gradle/libs.versions.toml.
         disable += setOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion")
     }
 }
@@ -148,8 +134,6 @@ kotlin {
     }
 }
 
-// Debug-only network security config. It names individual development hosts, so
-// no build ever carries a blanket cleartext permission.
 abstract class GenerateDevNetworkConfig : DefaultTask() {
     @get:Input
     abstract val hosts: ListProperty<String>

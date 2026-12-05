@@ -8,8 +8,6 @@ Rails.application.config.filter_parameters += [
   # OAuth callback and device sign-in values. Matched exactly so unrelated
   # keys that merely contain "code" (an ISBN code, a language code) still log.
   /\A(?:code|device_code|user_code|code_verifier)\z/i,
-  # Consumer transfer grants travel in the query string. Exact, so OAuth
-  # `grant_type` and other keys that merely contain "grant" still log.
   /\Agrant\z/i,
   "client.url", "provider.url", "companion.url", /\Aprovider(?:\[|%5B)url(?:\]|%5D)\z/i
 ]

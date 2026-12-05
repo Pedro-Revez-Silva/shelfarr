@@ -62,7 +62,6 @@ class PageLocatorsTest {
         assertEquals(Invalid("page 100001"), PageLocators.restorePdf(locator("document.pdf", "application/pdf", 100_001), 200_000))
         assertEquals(Invalid("a place this PDF can't show"), PageLocators.restorePdf(locator("document.pdf", "application/pdf", 2.5), 10))
         assertEquals(Invalid("a place this PDF can't show"), PageLocators.restorePdf(locator("document.pdf", "application/pdf", "2"), 10))
-        // An EPUB place is never applied to a PDF.
         assertEquals(Invalid("page 2"), PageLocators.restorePdf(locator("OEBPS/c2.xhtml", "application/xhtml+xml", 2), 10))
         assertEquals(Invalid("page 2"), PageLocators.restorePdf(locator("document.pdf", "image/png", 2), 10))
     }

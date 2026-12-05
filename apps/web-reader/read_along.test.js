@@ -8,7 +8,6 @@ const ORIGIN = "https://reader.example"
 const ASSET = "a".repeat(64)
 const GENERATION = "b".repeat(64)
 
-// Two files: cues 0-2 on the first (with a gap before cue 2), cue 3 on the second.
 function manifest(overrides = {}) {
   return {
     version: 1, generation: GENERATION, source: "media_overlay", ebook_asset_id: ASSET, package_path: "OEBPS/content.opf",
@@ -67,10 +66,8 @@ test("a heard place names the reached element and the exact audio offset, and re
   const locator = locatorFor(prepared, 0, 4500, { cfi: "epubcfi(/6/2!/4/2)", totalProgression: 0.25 })
   expect(locator.locations.fragments).toEqual(["p2"])
   expect(placeFromLocator(prepared, locator)).toEqual({ track: 0, ms: 4500, cue: 1, exact: true })
-  // Another generation's offset is not trusted; its element still is.
   const stale = { ...locator, locations: { ...locator.locations, readAlong: { generation: "e".repeat(64), audio: 0, offset_ms: 4500 } } }
   expect(placeFromLocator(prepared, stale)).toEqual({ track: 0, ms: 2000, cue: 1, exact: false })
-  // An offset that disagrees with the element is not trusted either.
   const moved = { ...locator, href: "OEBPS/two.xhtml", locations: { fragments: ["p3"], readAlong: locator.locations.readAlong } }
   expect(placeFromLocator(prepared, moved)).toEqual({ track: 0, ms: 5000, cue: 2, exact: false })
   expect(placeFromLocator(prepared, { href: "OEBPS/one.xhtml", locations: { cfi: "epubcfi(/6/2)" } })).toBeNull()
@@ -116,7 +113,6 @@ test("restoring a place plays and records nothing; a resume rewinds five seconds
   expect(saved).toEqual([])
   await value.resume()
   expect(audio.currentTime).toBe(10)
-  // Pausing and playing again inside the replayed span neither records nor rewinds again.
   tick(1000); audio.advance(1); audio.pause()
   expect(saved).toEqual([])
   await value.resume()
@@ -124,7 +120,6 @@ test("restoring a place plays and records nothing; a resume rewinds five seconds
   tick(1000); audio.advance(1); audio.pause(); await value.resume()
   expect(audio.currentTime).toBe(12)
   expect(saved).toEqual([])
-  // Past the original place, listening is recorded again, within five seconds.
   for (let second = 0; second < 6; second++) { tick(1000); audio.advance(1) }
   expect(saved.length).toBe(1)
   expect(saved[0]).toEqual({ asset_id: trackKey(0), position_seconds: 16 })
@@ -163,7 +158,6 @@ test("retrying failed narration keeps the requested place and its replay floor",
   await value.resume()
   expect(audio.currentTime).toBe(10)
   expect(saved).toEqual([])
-  // Failure within the replayed span must not lower the original 15s floor.
   audio.currentTime = 11
   audio.emit("error")
   await value.resume()
@@ -190,11 +184,9 @@ test("an audio error immediately saves the last point actually heard", async () 
 test("playing saves at most every five seconds of activity, and pause saves at once", async () => {
   const { value, audio, saved, tick } = session()
   await value.prepare(0, 0)
-  // Starting exactly at the restored place is nothing new to save.
   await value.playFrom(0)
   expect(saved).toEqual([])
   for (let step = 0; step < 20; step++) { tick(500); audio.advance(0.5) }
-  // Ten seconds of listening: checkpoints no more than five seconds apart.
   const positions = saved.map(place => place.position_seconds)
   for (let index = 1; index < positions.length; index++) expect(positions[index] - positions[index - 1]).toBeLessThanOrEqual(5)
   expect(10 - positions.at(-1)).toBeLessThanOrEqual(5)
@@ -231,9 +223,7 @@ test("a read-along download is the manifest and its listed files, never the whol
   const complete = readAlongAsset(files)
   expect(assetUrls(complete)).toEqual([`${location.origin}/read/1/assets/a/read_along`, ...files.map(file => `${location.origin}${file.url}`)])
   expect(bytesOf({ assets: [complete] })).toBe(400_001_000)
-  // A new alignment for the same file is a new edition.
   expect(editionOf({ assets: [complete] })).not.toBe(editionOf({ assets: [{ ...complete, read_along: { ...complete.read_along, generation: "c".repeat(64) } }] }))
-  // A summary over the web text limit falls back to the whole EPUB.
   const large = { ...pending, read_along: { ...pending.read_along, text_bytes: 64 * 1024 * 1024 } }
   expect(streamedReadAlong(large)).toBe(false)
   expect(assetUrls(large)).toEqual([`${location.origin}/read/1/assets/a`])

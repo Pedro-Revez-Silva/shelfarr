@@ -36,11 +36,6 @@ import org.robolectric.annotation.GraphicsMode
 import org.shelfarr.app.ui.theme.AppearanceMode
 import org.shelfarr.app.ui.theme.ShelfarrTheme
 
-/**
- * Drives the real signed-in shell (tab bar, destination layout and NavHost transitions) through
- * Library → details → system Back → Home, frame by frame. Each destination is a solid
- * colour so the rendered pixels show whether two screens are ever blended together.
- */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], application = Application::class, qualifiers = "w393dp-h852dp-xxhdpi")
@@ -80,7 +75,6 @@ class MainShellTransitionTest {
         Box(Modifier.fillMaxSize().background(colours[route] ?: Color.Gray).testTag(route)) { content() }
     }
 
-    /** One rendered frame: each visible destination's height, and the screen's centre pixel. */
     private data class Frame(val heights: Map<String, Int>, val centre: Int)
 
     private fun frame(): Frame {
@@ -91,7 +85,6 @@ class MainShellTransitionTest {
         return Frame(heights, bitmap.getPixel(bitmap.width / 2, bitmap.height / 2))
     }
 
-    /** Runs [action] with the clock paused and records every frame until the transition settles. */
     private fun transition(action: () -> Unit): List<Frame> {
         compose.waitForIdle()
         compose.mainClock.autoAdvance = false
@@ -107,7 +100,6 @@ class MainShellTransitionTest {
         return frames
     }
 
-    /** Channels that stand out from a neutral background; two means two screens are blended. */
     private fun tintedChannels(pixel: Int): Int {
         val channels = listOf((pixel shr 16) and 0xFF, (pixel shr 8) and 0xFF, pixel and 0xFF)
         val floor = channels.min()

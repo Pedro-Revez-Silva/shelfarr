@@ -14,7 +14,6 @@ struct PrimaryButtonStyle: ButtonStyle {
     }
 }
 
-/// A quiet centred message for empty and failed screens.
 struct MessageState: View {
     let title: String
     let message: String
@@ -39,7 +38,6 @@ struct MessageState: View {
     }
 }
 
-/// Reading progress as a thin rule, the only "data" a cover ever carries.
 struct ProgressRule: View {
     let fraction: Double
 
@@ -61,7 +59,6 @@ struct ErrorCopy {
     var retryable = true
 }
 
-/// Plain-language wording for every failure a screen can show.
 func errorCopy(_ error: Error, host: String?) -> ErrorCopy {
     let server = host ?? "your server"
     switch error as? APIError {
@@ -99,8 +96,6 @@ func formatDuration(_ seconds: Double) -> String {
         : String(format: "%d:%02d", minutes, rest)
 }
 
-/// A saved place in words: a page for PDFs and comics, a percentage for other books, a
-/// timestamp for audio.
 func describePlace(locator: JSONValue?, seconds: Double?) -> String {
     if let type = locator?["type"]?.stringValue, type == ReaderFormat.pdfMediaType || type.hasPrefix("image/"),
        let page = locator?["locations"]?["position"]?.doubleValue {
@@ -114,7 +109,6 @@ func describePlace(locator: JSONValue?, seconds: Double?) -> String {
 }
 
 extension ShelfarrCore.Publication {
-    /// Short status, e.g. `42%` or `Track 3 · 12:20`.
     var progressLabel: String? {
         guard let saved = progress else { return nil }
         if let total = saved.totalProgression { return "\(Int((total * 100).rounded()))%" }
@@ -126,7 +120,6 @@ extension ShelfarrCore.Publication {
         return formatDuration(seconds)
     }
 
-    /// 0–1 through the publication, when that can honestly be worked out.
     var progressFraction: Double? {
         guard let saved = progress else { return nil }
         if let total = saved.totalProgression { return total }
@@ -138,7 +131,6 @@ extension ShelfarrCore.Publication {
     }
 
     var primaryActionLabel: String {
-        // Finished stays finished: opening it again doesn't promise a restart.
         if status == .finished { return bookType == .ebook ? "Open book" : "Play audiobook" }
         let resuming = progress?.isUsable == true
         switch bookType {
@@ -159,7 +151,6 @@ extension ReadingStatus {
 }
 
 extension APIError {
-    /// No connection at all, as opposed to an untrusted certificate. Only this may fall back to local copies.
     var isPlainOffline: Bool {
         if case let .offline(certificate) = self { return !certificate }
         return false

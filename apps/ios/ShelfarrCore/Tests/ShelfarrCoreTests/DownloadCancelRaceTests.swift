@@ -5,8 +5,6 @@ import FoundationNetworking
 @testable import ShelfarrCore
 import XCTest
 
-/// Cancel and Remove wait while the executor stops their transfers. A request for the
-/// same download that arrives meanwhile starts it again; it is never swallowed.
 final class DownloadCancelRaceTests: DownloadTestCase {
     private var router = TransferRouter()
     private lazy var system = FakeSystem(router: router)
@@ -31,7 +29,6 @@ final class DownloadCancelRaceTests: DownloadTestCase {
 
         let cancelling = Task { await downloads.cancel("book") }
         try await until("the cancel waiting on the executor") { await gate.arrived == 1 }
-        // The user taps Download again while the old transfer is being stopped.
         await downloads.enqueue(book)
         await gate.release()
         await cancelling.value
@@ -86,7 +83,6 @@ final class DownloadCancelRaceTests: DownloadTestCase {
         try await until("the book's transfer") { !bookJobs().isEmpty }
         let stopping = Task { await downloads.cancel("book") }
         try await until("the cancel waiting on the executor") { await gate.arrived == 1 }
-        // The app ends here: the entry says cancelled, the transfer is still with the system.
         try FileManager.default.createDirectory(at: bookFolder, withIntermediateDirectories: true)
         try Data("left".utf8).write(to: bookFolder.appendingPathComponent("0.epub.part"))
 
@@ -102,7 +98,6 @@ final class DownloadCancelRaceTests: DownloadTestCase {
         XCTAssertTrue(bookJobs().isEmpty, "the transfer it left with the system is cancelled")
         XCTAssertFalse(FileManager.default.fileExists(atPath: bookFolder.path), "and what it wrote is deleted")
 
-        // Let the abandoned process's held cancel finish, then close it.
         await gate.release()
         await stopping.value
         await downloads.close()

@@ -3,30 +3,10 @@
 require "zip"
 
 module Kobo
-  # Writes a Kobo edition (KEPUB) of one DRM-free library EPUB.
   #
-  # Kobo opens a plain .epub with its Adobe engine and a .kepub.epub with its
-  # own engine (kobolabs/epub-spec). Only the Kobo engine names a reading place
-  # by chapter resource and a <span class="koboSpan" id="kobo.P.S"> sentence
-  # marker that exists in the file. This writes those markers into a separate
-  # delivery copy; the library file is only read.
   #
-  # The markup follows kepubify (pgaskin/kepubify, kepub/kobo.go at 79f99c9):
-  # every sentence of body text gets a span, a paragraph counter advances at
-  # p, ol, ul, table, h1-h6 and img (which is wrapped in its own span), and the
-  # body content is wrapped in div#book-columns > div#book-inner with Kobo's
-  # style tweak in the head. Unlike kepubify, nothing else changes: no text is
-  # removed or rewritten, so each chapter's body text is character-for-character
-  # the original's. A place found in the original chapter is therefore the same
-  # character offset in the copy (see SpanIndex#locate with original:).
   #
-  # Only spine XHTML documents are rewritten. Every other entry (navigation,
-  # NCX, package, styles, images, fonts) is copied with its original compressed
-  # bytes, so paths, EPUB 2/3 navigation and assets stay exactly as they were.
-  # The output is deterministic for the same source bytes.
   #
-  # Anything that cannot be converted safely raises Unsupported with a reason:
-  # the delivery then stays a plain EPUB, exactly as before.
   class KepubConverter
     VERSION = "shelfarr-kepub-1"
     XHTML = "http://www.w3.org/1999/xhtml"
@@ -35,11 +15,7 @@ module Kobo
     MAX_CHAPTER_BYTES = SpanIndex::MAX_BYTES
     MAX_INFLATED_BYTES = 512.megabytes
     MAX_NAME_BYTES = 1024
-    # Strict XML without network, DTD loading or entity substitution: the tree
-    # written back is exactly the one read, and entities stay references.
     PARSE = Nokogiri::XML::ParseOptions::NONET | Nokogiri::XML::ParseOptions::STRICT
-    # kepubify's sentence rule: punctuation, an optional closing quote or
-    # ellipsis, then ASCII whitespace ends a sentence.
     SENTENCE = /.*?[.!?]['"“”’…]?[\t\n\f\r ]+/m
     PARAGRAPHS = %w[p ol ul table h1 h2 h3 h4 h5 h6].to_set.freeze
     QUIET = %w[script style pre audio video svg math].to_set.freeze
@@ -60,11 +36,8 @@ module Kobo
       end
     end
 
-    # The copy would exceed the output limit the caller allowed.
     class LimitExceeded < StandardError; end
 
-    # Bound actual ZIP bytes, including raw entries and the central directory.
-    # Expanded chapter XML can be much larger than its compressed output.
     class LimitedOutput
       extend Forwardable
       def_delegators :@io, :binmode, :rewind, :seek, :tell, :pos, :pos=, :flush, :close
@@ -104,10 +77,6 @@ module Kobo
     end
 
     class << self
-      # Proof that a written copy is the conversion of this source: the same
-      # entries, a valid unencrypted EPUB, and for every rewritten chapter the
-      # same body text as the original with unique, real Kobo spans. Returns
-      # the number of spans.
       def verify(source, copy, chapters:)
         KoboPublication.validate_file(copy)
         source_names = archive(source) { |zip| zip.entries.reject(&:directory?).map(&:name) - [ "mimetype" ] }
@@ -141,13 +110,10 @@ module Kobo
       end
     end
 
-    # source: a pinned, already validated library EPUB descriptor.
     def initialize(source)
       @source = source
     end
 
-    # Writes the copy to io (an empty, seekable file) without exceeding limit
-    # bytes. Returns the rewritten chapters (decoded ZIP paths) and span count.
     def write(io, limit:)
       bounded = nil
       order = KoboPublication.new(nil).reading_order(@source).fetch("items")
@@ -160,8 +126,6 @@ module Kobo
         targets = chapters.to_set
         bounded = LimitedOutput.new(io, limit)
         Zip::OutputStream.write_buffer(bounded) do |out|
-          # Known sizes keep every local header free of a ZIP64 placeholder;
-          # the mimetype entry stays first, stored and without extra fields.
           out.put_next_entry(Zip::Entry.new("", "mimetype", compression_method: Zip::Entry::STORED, size: MIMETYPE.bytesize,
             time: Zip::DOSTime.new(1980, 1, 1)))
           out << MIMETYPE
@@ -175,8 +139,6 @@ module Kobo
               spans += count
             else
               raw = entry.dup
-              # Sizes are written into the copied local header, so a source
-              # data descriptor (bit 3) would no longer follow the data.
               raw.gp_flags &= ~0x08
               out.copy_raw_entry(raw)
             end
@@ -194,8 +156,6 @@ module Kobo
 
     private
 
-    # No entry may be encrypted, a symlink, a duplicate (checked when opened),
-    # outside the archive root, or part of an inflation beyond the bound.
     def check_entries(zip)
       inflated = 0
       zip.entries.each do |entry|
@@ -224,7 +184,6 @@ module Kobo
       data
     end
 
-    # One chapter's markup with Kobo spans. Returns [bytes, span count].
     def convert(data)
       document = Nokogiri::XML(data, nil, nil, PARSE)
       subset = document.internal_subset
@@ -253,7 +212,6 @@ module Kobo
       raise Unsupported, "not_well_formed"
     end
 
-    # Document order, without recursion, recorded before any change.
     def add_spans(body)
       events = []
       stack = body.children.reverse.map { |child| [ child, false, false ] }
@@ -294,9 +252,6 @@ module Kobo
       end
     end
 
-    # A sentence gets a span unless it is only whitespace outside a p. The
-    # text node is replaced through a placeholder, so libxml cannot merge new
-    # text into the node being removed.
     def text(node, in_p)
       content = node.content
       pieces = content.scan(SENTENCE)
@@ -347,8 +302,6 @@ module Kobo
       head.add_child(style)
     end
 
-    # An empty non-void element is written with an end tag, as kepubify's
-    # polyglot output does, so an HTML parser reads the same tree.
     def close_empty_elements
       @document.xpath("//*[not(node())]").each do |node|
         node.add_child(Nokogiri::XML::Text.new("", @document)) if html?(node) && !VOID.include?(node.name)

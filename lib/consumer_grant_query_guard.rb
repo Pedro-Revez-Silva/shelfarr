@@ -2,8 +2,6 @@
 
 require_relative "consumer_grant_log_filter"
 
-# Rails query-parser exceptions can contain the original credential. Reject
-# malformed sensitive queries before request/exception logging sees that error.
 class ConsumerGrantQueryGuard
   TRANSFER_PATH = %r{(?:\A|/)api/consumer/v1/library/[^/]+/assets/[^/]+/transfer\z}
 

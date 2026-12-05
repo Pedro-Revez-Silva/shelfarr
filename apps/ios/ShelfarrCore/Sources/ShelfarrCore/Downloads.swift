@@ -7,45 +7,29 @@ public enum DownloadState: String, Codable, Sendable {
     case queued, downloading, ready, failed, cancelled
 }
 
-/// Why a download stopped. Each needs different words and a different fix.
 public enum DownloadProblem: String, Codable, Sendable {
-    /// No connection. Retried when the app returns to the foreground.
     case offline
-    /// The system stopped the transfer: the app was force-quit, or iOS withdrew its
-    /// background time. Retried when the app returns to the foreground.
     case interrupted
-    /// The server's certificate could not be trusted. Never retried silently.
     case certificate
-    /// The sign-in ended. Resumes after signing in to the same account again.
     case signIn
     case forbidden
     case notFound
     case server
     case redirect
-    /// The file on the server changed under the pinned edition. Nothing was overwritten.
     case changed
-    /// The server sent something that isn't the expected file.
     case invalid
-    /// Not enough space, or the device refused the write.
     case storage
-    /// Files that were complete are no longer on the device.
     case missing
-    /// The publication has no file this app can download and open.
     case unsupported
 }
 
-/// One pinned asset of a managed download.
 public struct DownloadedFile: Codable, Equatable, Sendable {
     public let assetId: String
-    /// Local file name inside the publication's folder.
     public let name: String
     public let sizeBytes: Int64
-    /// The strong validator every range of this file is requested against.
     public var etag: String?
     public var complete: Bool
-    /// Bytes on disk, kept current in memory; recomputed from disk on load.
     public var bytesDone: Int64
-    /// The length the server stated, when the publication didn't.
     public var length: Int64?
 
     public init(assetId: String, name: String, sizeBytes: Int64, etag: String? = nil, complete: Bool = false, bytesDone: Int64 = 0, length: Int64? = nil) {
@@ -58,7 +42,6 @@ public struct DownloadedFile: Codable, Equatable, Sendable {
         self.length = length
     }
 
-    /// The length this file must have on disk, when anyone stated one.
     public var expectedBytes: Int64? {
         if sizeBytes > 0 { return sizeBytes }
         return length.flatMap { $0 > 0 ? $0 : nil }
@@ -69,8 +52,6 @@ public struct DownloadedFile: Codable, Equatable, Sendable {
     }
 }
 
-/// A publication kept on this device by the user's choice. It pins one edition: the
-/// exact asset ids it started with, and is only `ready` once every file is complete.
 public struct DownloadRecord: Codable, Equatable, Sendable, Identifiable {
     public let publicationId: String
     public var publication: Publication
@@ -78,9 +59,6 @@ public struct DownloadRecord: Codable, Equatable, Sendable, Identifiable {
     public var state: DownloadState
     public var problem: DownloadProblem?
     public var updatedAt: Date
-    /// The reader format a book's download holds (`ReaderFormat.rawValue`). Nil for
-    /// audiobooks and for book downloads made before formats existed; those are worked
-    /// out from the pinned file, so an EPUB downloaded then stays valid.
     public var format: String?
 
     public var id: String { publicationId }
@@ -97,7 +75,6 @@ public struct DownloadRecord: Codable, Equatable, Sendable, Identifiable {
 
     public var pinnedAssetIds: [String] { files.map(\.assetId) }
 
-    /// The format of a book's download; nil for an audiobook.
     public var readerFormat: ReaderFormat? {
         guard publication.bookType == .ebook else { return nil }
         if let format, let known = ReaderFormat(rawValue: format) { return known }
@@ -105,7 +82,6 @@ public struct DownloadRecord: Codable, Equatable, Sendable, Identifiable {
         return pinned?.readerFormat ?? .epub
     }
 
-    /// Nil when the server didn't state every size, so no honest total exists.
     public var bytesTotal: Int64? {
         files.contains { $0.sizeBytes <= 0 } ? nil : files.reduce(0) { $0 + $1.sizeBytes }
     }
@@ -122,33 +98,21 @@ public struct DownloadRecord: Codable, Equatable, Sendable, Identifiable {
     public var isReady: Bool { state == .ready }
     public var isActive: Bool { state == .queued || state == .downloading }
 
-    /// True when `current` is the same edition of this download's format. A server that
-    /// starts listing another format of the same book doesn't make it stale.
     public func matches(_ current: Publication) -> Bool {
         current.downloadableAssets(format: readerFormat).map(\.id) == pinnedAssetIds
     }
 }
 
-/// One request handed to an executor: a byte range of one pinned file. It is written to
-/// the manifest before the transfer starts, so a relaunched app knows what every system
-/// task is for, and which credential it was sent with.
 public struct TransferTicket: Codable, Equatable, Sendable {
     public let id: String
     public let publicationId: String
     public let assetId: String
-    /// First byte requested.
     public let start: Int64
-    /// Last byte requested, inclusive. Nil asks for the whole file without a range.
     public let end: Int64?
-    /// The strong ETag sent as `If-Range`, or required of a whole-file response.
     public let validator: String?
-    /// A fingerprint of the token the request carried, or that minted its grant. Never the token itself.
     public let credential: String
-    /// True when the request carries an asset grant and runs in the background executor;
-    /// otherwise it carries the bearer and runs in the foreground one.
     public let background: Bool?
     public let createdAt: Date
-    /// Set once the response body is staged and waiting to be appended, in order.
     public var staged: Int64?
 }
 
@@ -159,17 +123,9 @@ private struct LeftServer: Error {}
 private struct GrantRejected: Error {}
 private struct MissingFiles: Error {}
 
-/// Where a download manager's transfers run.
 public struct DownloadExecutors: Sendable {
-    /// Runs in this process with the bearer token. Its transport must refuse redirects
-    /// that leave the server, as `URLSessionTransport` does.
     public let foreground: DownloadExecutor
-    /// Outlives the process, such as a system background session. It only ever gets
-    /// requests authorized by an asset grant, never the bearer token, because it follows
-    /// redirects on its own and keeps requests outside the Keychain.
     public let background: DownloadExecutor?
-    /// Mints the grant for one asset with the bearer token. A 404 means the server has no
-    /// grants, and that account's transfers stay in the foreground.
     public let mintGrant: (@Sendable (_ publicationId: String, _ assetId: String) async throws -> TransferGrant)?
 
     public init(foreground: DownloadExecutor, background: DownloadExecutor? = nil, mintGrant: (@Sendable (String, String) async throws -> TransferGrant)? = nil) {
@@ -181,26 +137,11 @@ public struct DownloadExecutors: Sendable {
     var all: [DownloadExecutor] { [foreground] + (background.map { [$0] } ?? []) }
 }
 
-/// Managed downloads for one account: durable files in Application Support, never the
-/// evictable caches directory.
-///
-/// This actor alone owns the account's download files and its manifest. Every transfer
-/// is a persisted ticket: a byte range of one pinned file, requested with `If-Range`
-/// against the file's strong validator. When the server issues asset grants, tickets run
-/// in the background executor (in the app, a system background session, so they continue
-/// while the app is suspended or after the system ends it) with a grant and no bearer.
-/// Otherwise they run in the foreground executor with this account's bearer, only while
-/// the app runs. Bodies arrive through a `TransferRouter`, are staged, and are appended
-/// strictly in order, so the bytes on disk are always a verified prefix of one edition.
-///
-/// `close()` stops every transfer before the caller deletes `root`.
 public actor DownloadManager: TransferSink {
     public typealias Observer = @Sendable ([String: DownloadRecord]) -> Void
 
     private let root: URL
     private let account: String
-    /// The tag of the token this account's requests use now. It changes only when a
-    /// replacement token for the same sign-in is handed over in place.
     private let currentCredential: @Sendable () -> String
     private var credential: String { currentCredential() }
     private let transport: HTTPTransport
@@ -213,9 +154,7 @@ public actor DownloadManager: TransferSink {
     private let chunkSize: Int64
     private let maxTicketsPerLane: Int
     private let usableSpace: @Sendable () -> Int64?
-    /// Told the tag of the credential the server refused, only when it was the current one.
     private let onUnauthorized: @Sendable (_ refusedCredential: String) -> Void
-    /// Decides a refusal of the current token: it may be waiting for a replacement.
     private let resolveRefusal: @Sendable (_ refusedCredential: String) async -> RefusalResolution
     private let files = FileManager.default
 
@@ -227,18 +166,12 @@ public actor DownloadManager: TransferSink {
     private var observers: [UUID: Observer] = [:]
     private var loaded = false
     private var closed = false
-    /// Publications with transfers in flight or being planned; at most `maxConcurrent`.
     private var lanes: Set<String> = []
     private var waiting: [String] = []
     private var preparing: [String: Task<Void, Never>] = [:]
-    /// Bumped whenever a lane is stopped, so planning that was in flight gives up.
     private var epochs: [String: Int] = [:]
-    /// Bumped by every request, cancel and removal, so a cancel or removal still stopping
-    /// transfers knows when a newer request owns the download's folder.
     private var revisions: [String: Int] = [:]
-    /// Set once the server answered that it has no asset grants.
     private var grantsUnsupported = false
-    /// Grant rejections per publication since it last made progress.
     private var grantRejections: [String: Int] = [:]
 
     private static let part = ".part"
@@ -269,17 +202,6 @@ public actor DownloadManager: TransferSink {
         )
     }
 
-    /// For a sign-in whose token can be replaced in place. `currentCredential` is the
-    /// `credentialTag` of the token `authorize` and `executors.mintGrant` use at that
-    /// moment; it must change no later than they do. Transfers already sent with the
-    /// earlier token keep running, and if that token is refused they are planned again
-    /// with the new one rather than signing the account out. `onUnauthorized` gets the
-    /// tag that was refused, so the caller can tell it from a token handed over since.
-    ///
-    /// `resolveRefusal`, when given, decides a refusal of the current token instead
-    /// (`SignInBinding.resolveRefusal`): while a replacement is being confirmed the
-    /// download waits for it and is planned again with it, and only `.ended` fails it as
-    /// signed out. It reports `.ended` refusals itself; `onUnauthorized` is then unused.
     public init(
         root: URL,
         account: String,
@@ -317,7 +239,6 @@ public actor DownloadManager: TransferSink {
         }
     }
 
-    /// A stable fingerprint of a token, so a ticket can name the credential it used.
     public static func credentialTag(_ token: String) -> String {
         String(SHA256.hexDigest(Data("shelfarr-download\n\(token)".utf8)).prefix(16))
     }
@@ -325,13 +246,9 @@ public actor DownloadManager: TransferSink {
     private var manifest: URL { root.appendingPathComponent("manifest.json") }
     private nonisolated var staging: URL { root.appendingPathComponent("staging", isDirectory: true) }
 
-    /// Starts receiving this account's transfer events. Call before the executor can
-    /// deliver any, then `start()`.
     public nonisolated func connect() {
         router.register(account: account, staging: staging, sink: self)
     }
-
-    // MARK: Reading
 
     public func observe(_ observer: @escaping Observer) -> UUID {
         load()
@@ -353,31 +270,26 @@ public actor DownloadManager: TransferSink {
         return records[publicationId]
     }
 
-    /// Tickets in the manifest; for tests and diagnostics.
     public var pendingTickets: [TransferTicket] {
         load()
         return tickets.values.sorted { ($0.publicationId, $0.assetId, $0.start) < ($1.publicationId, $1.assetId, $1.start) }
     }
 
-    /// A finished download, or nil. Partial downloads are never offered for reading.
     public func ready(_ publicationId: String) -> DownloadRecord? {
         record(publicationId).flatMap { $0.isReady ? $0 : nil }
     }
 
-    /// The verified page order kept beside a ready comic download.
     public func readingOrder(_ record: DownloadRecord, assetId: String) -> ReadingOrder? {
         guard record.isReady, let pinned = record.files.first(where: { $0.assetId == assetId && $0.complete }) else { return nil }
         return Self.storedOrder(orderFile(record.publicationId, pinned), assetId: assetId)
     }
 
-    /// The verified local file for one pinned asset of a ready download.
     public func fileURL(_ record: DownloadRecord, assetId: String) -> URL? {
         guard record.isReady, let pinned = record.files.first(where: { $0.assetId == assetId && $0.complete }) else { return nil }
         let url = folder(record.publicationId).appendingPathComponent(pinned.name)
         return files.fileExists(atPath: url.path) ? url : nil
     }
 
-    /// Local files for every pinned asset, or nil unless the whole download is ready.
     public func fileURLs(_ record: DownloadRecord) -> [String: URL]? {
         var found: [String: URL] = [:]
         for file in record.files {
@@ -387,10 +299,6 @@ public actor DownloadManager: TransferSink {
         return found.isEmpty ? nil : found
     }
 
-    // MARK: Actions
-
-    /// Loads the manifest, reconciles it with the transfers the executor still holds,
-    /// and resumes unfinished work.
     public func start() async {
         load()
         guard !closed else { return }
@@ -403,12 +311,6 @@ public actor DownloadManager: TransferSink {
         }
     }
 
-    /// Queues `publication`. The transfer fetches the current edition first, so a
-    /// download never pins details that were already stale on screen.
-    ///
-    /// A book's download holds one `format`. Without one it keeps the format it already
-    /// has, else the suggested one (`FormatDecision.suggestedOrder`). Choosing another
-    /// format replaces it.
     public func enqueue(_ publication: Publication, format: ReaderFormat? = nil) {
         guard !closed else { return }
         load()
@@ -442,13 +344,11 @@ public actor DownloadManager: TransferSink {
         schedule(publication.id)
     }
 
-    /// Retries a failed or cancelled download with the details and format it already has.
     public func retry(_ publicationId: String) {
         guard let record = record(publicationId) else { return }
         enqueue(record.publication, format: record.readerFormat)
     }
 
-    /// Resumes downloads that stopped for a reason that may have passed, such as the connection.
     public func retryInterrupted() {
         load()
         for record in records.values where record.state == .failed && record.problem.map(Self.transient.contains) == true {
@@ -456,11 +356,6 @@ public actor DownloadManager: TransferSink {
         }
     }
 
-    /// Stops the transfers and deletes what they wrote. The entry stays, marked cancelled.
-    ///
-    /// The entry is marked first, so a request for the download that arrives while the
-    /// transfers are being stopped starts it again instead of being lost; the files are
-    /// then left to that request.
     public func cancel(_ publicationId: String) async {
         load()
         revisions[publicationId, default: 0] += 1
@@ -477,9 +372,6 @@ public actor DownloadManager: TransferSink {
         pump()
     }
 
-    /// `cancel`, only while the download is unfinished (queued, downloading or failed) and
-    /// `allowed()` agrees at that moment, so a download that has just finished keeps its
-    /// files. Returns whether it was cancelled.
     @discardableResult
     public func cancelUnfinished(_ publicationId: String, if allowed: @Sendable () -> Bool) async -> Bool {
         load()
@@ -488,8 +380,6 @@ public actor DownloadManager: TransferSink {
         return true
     }
 
-    /// Stops any transfer and deletes the download and its entry. As with `cancel`, the
-    /// entry goes first, so a request arriving meanwhile starts a new download.
     public func remove(_ publicationId: String) async {
         load()
         revisions[publicationId, default: 0] += 1
@@ -506,7 +396,6 @@ public actor DownloadManager: TransferSink {
         pump()
     }
 
-    /// Stops every transfer and all further writes. The caller may then delete `root`.
     public func close() async {
         guard !closed else { return }
         closed = true
@@ -524,7 +413,6 @@ public actor DownloadManager: TransferSink {
         observers.removeAll()
     }
 
-    /// Revokes, cancels and forgets every ticket of a publication, staged ones included.
     private func stop(_ publicationId: String) async {
         epochs[publicationId, default: 0] += 1
         waiting.removeAll { $0 == publicationId }
@@ -535,7 +423,6 @@ public actor DownloadManager: TransferSink {
         await planning?.value
     }
 
-    /// Cancels in-flight transfers in whichever executor runs them. Their tickets are already revoked.
     private func cancelTransfers(_ stopped: [TransferTicket]) async {
         let inFlight = stopped.filter { $0.staged == nil }
         guard !inFlight.isEmpty else { return }
@@ -550,7 +437,6 @@ public actor DownloadManager: TransferSink {
         Task { await self.cancelTransfers(stopped) }
     }
 
-    /// Forgets a publication's tickets, deleting staged bodies, and returns them for cancelling.
     @discardableResult
     private func discardTickets(_ publicationId: String, keepStaged: Bool = false) -> [TransferTicket] {
         let found = tickets.values.filter { $0.publicationId == publicationId && !(keepStaged && $0.staged != nil) }
@@ -562,8 +448,6 @@ public actor DownloadManager: TransferSink {
         }
         return found
     }
-
-    // MARK: Queue
 
     private func schedule(_ publicationId: String) {
         guard !closed, !lanes.contains(publicationId), !waiting.contains(publicationId) else { return }
@@ -606,15 +490,12 @@ public actor DownloadManager: TransferSink {
         tickets.values.filter { $0.publicationId == publicationId && (assetId == nil || $0.assetId == assetId) }
     }
 
-    /// Re-pins against the server and hands the executor every range not yet on the
-    /// device or in flight. A relaunched app whose ranges are all in flight does nothing.
     private func prepare(_ publicationId: String, _ epoch: Int) async {
         guard var record = records[publicationId],
               record.isActive || (record.state == .failed && record.problem == .signIn)
         else { return release(publicationId) }
         do {
             if !needsPlanning(record) {
-                // Everything is on the device or in flight, as after a relaunch: no network needed.
                 if record.state != .downloading || record.problem != nil {
                     record.state = .downloading
                     record.problem = nil
@@ -625,7 +506,6 @@ public actor DownloadManager: TransferSink {
                 }
                 return try completeIfReady(publicationId)
             }
-            // Re-pin against the server's current edition before moving any bytes.
             let current = try await fetchPublication(publicationId)
             guard self.current(publicationId, epoch) else { return }
             record = records[publicationId] ?? record
@@ -633,7 +513,6 @@ public actor DownloadManager: TransferSink {
                 await cancelTransfers(discardTickets(publicationId))
                 guard self.current(publicationId, epoch) else { return }
                 try? files.removeItem(at: folder(publicationId))
-                // A new edition keeps this download's format while it still has one.
                 record.files = pin(current.downloadableAssets(format: record.readerFormat))
             }
             if record.files.isEmpty { throw Unsupported() }
@@ -663,7 +542,6 @@ public actor DownloadManager: TransferSink {
         }
     }
 
-    /// True when some byte of an unfinished file is neither on disk nor requested.
     private func needsPlanning(_ record: DownloadRecord) -> Bool {
         for file in record.files where !file.complete {
             let pending = ticketsFor(record.publicationId, file.assetId)
@@ -674,8 +552,6 @@ public actor DownloadManager: TransferSink {
                 cursor = max(cursor, (ticket.end ?? length - 1) + 1)
             }
             if cursor < length { return true }
-            // Every byte is here but the file was never finished (a comic whose page order
-            // went missing): finishing it needs the server.
             if pending.isEmpty { return true }
         }
         return false
@@ -691,14 +567,10 @@ public actor DownloadManager: TransferSink {
             throw StorageFailure()
         }
         if asset.readerFormat == .cbz {
-            // The page order is durable before any byte moves: the comic is only ever
-            // ready with both.
             try await ensureReadingOrder(publicationId, asset, pinned, epoch)
             guard current(publicationId, epoch) else { throw CancellationError() }
         }
 
-        // The foreground transport refuses redirects that leave the server; a system
-        // background session would follow them. Checking first keeps the token here.
         let head = try await preflight(url)
         guard current(publicationId, epoch) else { throw CancellationError() }
         guard let file = records[publicationId]?.files.first(where: { $0.assetId == asset.id }), !file.complete else { return }
@@ -715,7 +587,6 @@ public actor DownloadManager: TransferSink {
             throw EditionChanged()
         }
         if holdsBytes, stored == nil {
-            // Bytes without a validator can't be proven to be this edition.
             await cancelTransfers(discardFile(publicationId, asset.id))
             guard current(publicationId, epoch) else { throw CancellationError() }
             existing = []
@@ -731,7 +602,6 @@ public actor DownloadManager: TransferSink {
             try finishFile(publicationId, asset)
             return
         }
-        // The grant, if any, is minted before anything is planned: its URL is the request.
         let target = try await transferURL(publicationId, asset, contentURL: url)
         guard current(publicationId, epoch) else { throw CancellationError() }
         let background = target.background
@@ -759,7 +629,6 @@ public actor DownloadManager: TransferSink {
         }
         guard !planned.isEmpty else { return }
 
-        // The mapping is durable before any transfer exists.
         for ticket in planned { tickets[ticket.id] = ticket }
         guard persist() else {
             for ticket in planned { tickets[ticket.id] = nil }
@@ -769,7 +638,6 @@ public actor DownloadManager: TransferSink {
             var request: URLRequest
             let executor: DownloadExecutor
             if background, let runner = executors.background {
-                // No bearer: the grant in the URL is the only credential this request holds.
                 request = URLRequest(url: target.url)
                 executor = runner
             } else {
@@ -793,8 +661,6 @@ public actor DownloadManager: TransferSink {
         }
     }
 
-    /// Fetches, checks and stores a comic's reading order beside its file, unless a valid
-    /// one for this exact generation is already there.
     private func ensureReadingOrder(_ publicationId: String, _ asset: Asset, _ file: DownloadedFile, _ epoch: Int) async throws {
         let target = orderFile(publicationId, file)
         if Self.storedOrder(target, assetId: asset.id) != nil { return }
@@ -814,7 +680,6 @@ public actor DownloadManager: TransferSink {
         }
     }
 
-    /// GETs a reading order with the bearer, bounded to `ReadingOrder.maxBytes`.
     private func fetchReadingOrder(_ url: URL, scratch: URL, replayed: Bool = false) async throws -> Data {
         let sent = credential
         var request = authorize(url)
@@ -843,7 +708,6 @@ public actor DownloadManager: TransferSink {
                 throw APIError.unauthorized
             }
         case 410:
-            // This file generation is gone from the server: a new edition.
             throw EditionChanged()
         default:
             throw Self.failure(response.statusCode)
@@ -864,8 +728,6 @@ public actor DownloadManager: TransferSink {
         )
     }
 
-    /// The URL a file's tickets request: a grant URL for the background executor, or the
-    /// asset's own URL for the foreground one when the server issues no grants.
     private func transferURL(_ publicationId: String, _ asset: Asset, contentURL: URL) async throws -> (url: URL, background: Bool) {
         guard let mint = executors.mintGrant, !grantsUnsupported else { return (contentURL, false) }
         let grant: TransferGrant
@@ -873,15 +735,12 @@ public actor DownloadManager: TransferSink {
         do {
             grant = try await mint(publicationId, asset.id)
         } catch APIError.notFound {
-            // The asset answered the preflight, so a 404 here means no grant endpoint.
             grantsUnsupported = true
             return (contentURL, false)
         } catch APIError.unauthorized {
-            // The bound client has already waited for any replacement of `minting`.
             onUnauthorized(minting)
             throw APIError.unauthorized
         }
-        // A grant is only ever sent to this server, inside its subpath.
         guard let url = server.resolve(grant.url), server.contains(url) else { throw APIError.protocolError }
         return (url, true)
     }
@@ -892,7 +751,6 @@ public actor DownloadManager: TransferSink {
     }
 
     private func preflight(_ url: URL, replayed: Bool = false) async throws -> Preflight? {
-        // Read before `authorize`, so the tag is never newer than the token sent.
         let sent = credential
         var request = authorize(url)
         request.httpMethod = "HEAD"
@@ -910,7 +768,6 @@ public actor DownloadManager: TransferSink {
             if sent != credential, !replayed { return try await preflight(url, replayed: true) }
             switch await resolveRefusal(sent) {
             case .replay where !replayed && credential != sent:
-                // Handed over to a replacement meanwhile: once more with it, never a loop.
                 return try await preflight(url, replayed: true)
             case .unconfirmed:
                 try Task.checkCancellation()
@@ -922,8 +779,6 @@ public actor DownloadManager: TransferSink {
             throw Self.failure(response.statusCode)
         }
     }
-
-    // MARK: Events
 
     public func progress(ticket: String, received: Int64) {
         guard let found = tickets[ticket], found.staged == nil else { return }
@@ -972,7 +827,6 @@ public actor DownloadManager: TransferSink {
         var keep = false
         defer { if !keep, let body { try? files.removeItem(at: body) } }
         tickets[ticket.id] = nil
-        // A background session follows redirects on its own. Bytes from elsewhere are never used.
         if let finalURL, !server.contains(finalURL) { throw LeftServer() }
         guard let record = records[ticket.publicationId], let file = record.files.first(where: { $0.assetId == ticket.assetId }) else {
             persist()
@@ -983,7 +837,6 @@ public actor DownloadManager: TransferSink {
         case 200:
             guard let body else { throw storageFailed ? StorageFailure() : APIError.protocolError }
             if let validator = ticket.validator, tag != validator { throw EditionChanged() }
-            // The whole file, whatever was requested: it replaces every partial byte.
             cancelLater(discardFile(ticket.publicationId, ticket.assetId))
             let part = partial(ticket.publicationId, file)
             try? files.removeItem(at: part)
@@ -1022,9 +875,6 @@ public actor DownloadManager: TransferSink {
             try assemble(ticket.publicationId, ticket.assetId)
         case 401:
             if ticket.background == true {
-                // Retire this whole in-flight window before retrying. Its ranges
-                // share one grant; their late 401s are one rejection, not several.
-                // Valid staged bytes remain available for ordered assembly.
                 epochs[ticket.publicationId, default: 0] += 1
                 preparing.removeValue(forKey: ticket.publicationId)?.cancel()
                 cancelLater(discardTickets(ticket.publicationId, keepStaged: true))
@@ -1035,8 +885,6 @@ public actor DownloadManager: TransferSink {
             }
             persist()
             if ticket.credential == credential {
-                // The token in use was refused. It may be waiting for its replacement; the
-                // download stays as it is until that is answered.
                 settleRefusal(ticket.publicationId, refused: ticket.credential)
                 return
             }
@@ -1048,7 +896,6 @@ public actor DownloadManager: TransferSink {
         }
     }
 
-    /// Appends staged ranges that continue the partial file, in order.
     private func assemble(_ publicationId: String, _ assetId: String) throws {
         guard let file = records[publicationId]?.files.first(where: { $0.assetId == assetId }) else { return }
         let part = partial(publicationId, file)
@@ -1103,7 +950,6 @@ public actor DownloadManager: TransferSink {
             throw APIError.protocolError
         }
         if asset.readerFormat == .cbz {
-            // Ready only with its page order stored and matching the archive's own directory.
             guard let order = Self.storedOrder(orderFile(publicationId, file), assetId: asset.id) else { throw MissingFiles() }
             do {
                 try ComicArchive.open(part, order: order).close()
@@ -1131,7 +977,6 @@ public actor DownloadManager: TransferSink {
         try completeIfReady(publicationId)
     }
 
-    /// Marks a download ready once every pinned file is complete, or plans what's left.
     private func completeIfReady(_ publicationId: String) throws {
         guard var record = records[publicationId], record.isActive else { return }
         if !record.files.isEmpty, record.files.allSatisfy(\.complete) {
@@ -1146,8 +991,6 @@ public actor DownloadManager: TransferSink {
         }
     }
 
-    /// Waits, off the actor's queue, for the answer to a refusal of the current token, then
-    /// plans again with its replacement or fails the download as the answer says.
     private func settleRefusal(_ publicationId: String, refused tag: String) {
         let epoch = epochs[publicationId, default: 0]
         let resolve = resolveRefusal
@@ -1166,7 +1009,6 @@ public actor DownloadManager: TransferSink {
         }
     }
 
-    /// Plans again for ranges that are no longer covered, such as after a window filled.
     private func replan(_ publicationId: String) {
         guard !closed, records[publicationId]?.isActive == true else { return }
         if lanes.contains(publicationId) {
@@ -1194,7 +1036,6 @@ public actor DownloadManager: TransferSink {
         release(publicationId)
     }
 
-    /// Forgets one file's tickets and partial bytes; returns them for cancelling.
     private func discardFile(_ publicationId: String, _ assetId: String) -> [TransferTicket] {
         let found = ticketsFor(publicationId, assetId)
         router.revoke(found.map(\.id))
@@ -1222,11 +1063,6 @@ public actor DownloadManager: TransferSink {
         updateFile(publicationId, assetId) { $0.bytesDone = bytes }
     }
 
-    // MARK: Reconciling
-
-    /// Matches the manifest's tickets against the executor's live transfers: lost
-    /// tickets are dropped so their ranges are planned again, and transfers that no
-    /// ticket owns, or that carry a credential this account no longer uses, are cancelled.
     private func reconcileWithExecutor() async {
         var held: [(DownloadExecutor, [TransferTag])] = []
         for executor in executors.all {
@@ -1242,7 +1078,6 @@ public actor DownloadManager: TransferSink {
                 tickets[ticket.id] = nil
                 changed = true
             } else if ticket.credential != credential {
-                // Sent with, or minted by, a token this account no longer uses.
                 tickets[ticket.id] = nil
                 stale.insert(ticket.id)
                 changed = true
@@ -1250,7 +1085,6 @@ public actor DownloadManager: TransferSink {
         }
         let cancel = held.map { executor, tags in (executor, tags.filter { tickets[$0.ticket] == nil || stale.contains($0.ticket) }) }
         router.revoke(cancel.flatMap { $0.1.map(\.ticket) })
-        // Bodies that no ticket waits for were left by a process that stopped mid-way.
         let waitingFor = Set(tickets.values.filter { $0.staged != nil }.map(\.id))
         if let leftovers = try? files.contentsOfDirectory(at: staging, includingPropertiesForKeys: nil) {
             for file in leftovers where !waitingFor.contains(file.deletingPathExtension().lastPathComponent) {
@@ -1266,8 +1100,6 @@ public actor DownloadManager: TransferSink {
         for (executor, tags) in cancel where !tags.isEmpty { await executor.cancel(tags) }
     }
 
-    // MARK: Storage
-
     private struct Manifest: Codable {
         var version: Int
         var records: [String: DownloadRecord]
@@ -1281,13 +1113,11 @@ public actor DownloadManager: TransferSink {
         let stored: [String: DownloadRecord]
         if let current = try? JSONDecoder().decode(Manifest.self, from: data) {
             stored = current.records
-            // A cancelled entry's tickets are from a cancel cut short: dropped, so their transfers are cancelled.
             tickets = current.tickets.filter { entry in
                 guard let record = current.records[entry.value.publicationId], record.state != .cancelled else { return false }
                 return record.files.contains { $0.assetId == entry.value.assetId }
             }
         } else if let first = try? JSONDecoder().decode([String: DownloadRecord].self, from: data) {
-            // The first manifest held only records, and transfers ran in-process.
             stored = first
         } else {
             return
@@ -1295,7 +1125,6 @@ public actor DownloadManager: TransferSink {
         for (id, ticket) in tickets where ticket.staged != nil && !files.fileExists(atPath: stagedBody(id).path) {
             tickets[id] = nil
         }
-        // A cancelled entry holds no files: anything in its folder was left by a cancel the app didn't finish.
         for record in stored.values where record.state == .cancelled {
             try? files.removeItem(at: folder(record.publicationId))
         }
@@ -1312,7 +1141,6 @@ public actor DownloadManager: TransferSink {
         }
     }
 
-    /// Recomputes sizes from disk and refuses to call missing or short files ready.
     private func reconcile(_ record: DownloadRecord) -> DownloadRecord {
         var record = record
         let directory = folder(record.publicationId)
@@ -1322,8 +1150,6 @@ public actor DownloadManager: TransferSink {
             let finalSize = Self.size(of: final)
             let comic = record.publication.assets.first { $0.id == file.assetId }?.readerFormat == .cbz
             if file.complete, comic, Self.storedOrder(orderFile(record.publicationId, file), assetId: file.assetId) == nil {
-                // A comic without its page order can't be read. Its bytes stay as the partial
-                // file, so trying again fetches only the order.
                 file.complete = false
                 try? files.removeItem(at: partial(record.publicationId, file))
                 try? files.moveItem(at: final, to: partial(record.publicationId, file))
@@ -1355,7 +1181,6 @@ public actor DownloadManager: TransferSink {
         guard !closed else { return false }
         records[record.publicationId] = record
         guard persist() else {
-            // Keep the error visible even when the disk cannot persist the failure itself.
             var failed = record
             failed.state = .failed
             failed.problem = .storage
@@ -1401,7 +1226,6 @@ public actor DownloadManager: TransferSink {
         folder(publicationId).appendingPathComponent(file.name + ".order.json")
     }
 
-    /// A stored reading order, when it is there, readable and for exactly `assetId`.
     static func storedOrder(_ file: URL, assetId: String) -> ReadingOrder? {
         guard let data = try? Data(contentsOf: file) else { return nil }
         return try? ReadingOrder.decode(data, assetId: assetId)
@@ -1432,7 +1256,6 @@ public actor DownloadManager: TransferSink {
         return try? handle.read(upToCount: 2)
     }
 
-    /// Appends `source` from `offset` onward to `target`, creating it if needed.
     private static func append(_ source: URL, from offset: Int64, to target: URL) throws {
         let manager = FileManager.default
         if !manager.fileExists(atPath: target.path) {

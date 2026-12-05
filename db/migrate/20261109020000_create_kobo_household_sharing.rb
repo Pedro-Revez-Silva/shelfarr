@@ -1,11 +1,5 @@
-# Owner-controlled household sharing of Kobo account catalogues, a private
-# owner/edition-bound cache of DRM-free purchases, and delivery of a cached
-# file to a recipient's own stock Kobo. Nothing enters the shared Book table.
 class CreateKoboHouseholdSharing < ActiveRecord::Migration[8.1]
   def change
-    # Delivery rights recorded from catalogue metadata. Download URLs are
-    # signed and short-lived: they are fetched again when a file is prepared
-    # and never stored. A NULL check time means the row predates this check.
     change_table :kobo_account_books, bulk: true do |t|
       t.string :rights
       t.string :download_format

@@ -1,42 +1,10 @@
 #!/usr/bin/env bash
-# Runs the iOS app on a simulator against a local fixture server and drives it with
-# XCUITest: library and search, details, a rendered EPUB, downloads through the system
-# background session, a local audiobook, reopening everything offline, the activity
-# time sent with progress, a silent reader reopen and the audiobook resume rewind; and
-# PDFs and CBZ comics (FormatsSmokeTests): rendered pages, page turns, rotation and
-# reopening without writes, an impossible saved page kept, each format downloaded, the
-# choice of format, and a comic read offline that syncs on reconnecting; and read-along
-# (ReadAlongSmokeTests): the heard cue highlighted and followed, browsing and restoring
-# writing nothing, the resume rewind, coupled ebook and audiobook places, a later
-# audiobook place offered, narration downloaded and reopened offline, and a stale
-# alignment reading as usual. The fixture's own format and read-along checks
-# (RuntimeSmoke/test_formats_fixture.py, test_read_along_fixture.py) run first. One
-# fixture server serves the whole run; each test case resets it first (POST /reset on
-# the control port), so no case depends on what another left.
 #
-# Needs macOS, Xcode 16.4+, XcodeGen and python3.
 #
-#   apps/scripts/ios-runtime-smoke.sh [--device iphone|ipad|all] [xcodebuild args...]
 #
-# --device (or SHELFARR_SMOKE_DEVICE) picks the simulator family; the default is iphone,
-# and all runs iPhone then iPad. Each family uses the newest available simulator whose
-# iOS runtime the selected SDK supports, unless IOS_SIMULATOR_UDID (single family only)
-# names one. Extra arguments go to xcodebuild, e.g.
-#   apps/scripts/ios-runtime-smoke.sh --device ipad -only-testing:ShelfarrUITests/RuntimeSmokeTests
 #
-# A simulator this script had to boot is shut down again when it finishes; one that was
-# already booted (yours, or another run's) is left running.
 #
-# Results, per family (iphone or ipad):
-#   apps/ios/build/runtime-smoke/<family>/   RuntimeSmoke.xcresult, screenshots in
-#                                            attachments/, xcodebuild, fixture server and
-#                                            simulator logs, device.json
-#   apps/ios/test-results/runtime-smoke/<family>/summary.json
-# Fails unless, for every family run, at least one test ran and none failed.
 #
-# Families can run in parallel only with distinct SHELFARR_SMOKE_DERIVED_DATA paths;
-# their fixture ports already differ (iPhone 8765/8766, iPad 8775/8776, overridable with
-# SHELFARR_SMOKE_PORT and SHELFARR_SMOKE_CONTROL_PORT for a single family).
 set -euo pipefail
 script="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 cd "$(dirname "$0")/../ios"
@@ -53,7 +21,6 @@ case "$device" in
       echo "IOS_SIMULATOR_UDID names one simulator; use it with --device iphone or ipad" >&2
       exit 2
     fi
-    # One process per family: its own server, simulator ownership and strict errors.
     overall=0
     for family in iphone ipad; do
       env -u SHELFARR_SMOKE_PORT -u SHELFARR_SMOKE_CONTROL_PORT -u SHELFARR_SMOKE_DEVICE \
@@ -68,7 +35,6 @@ derived="${SHELFARR_SMOKE_DERIVED_DATA:-build}"
 xcodegen generate
 sdk_version="$(xcrun --sdk iphonesimulator --show-sdk-version)"
 
-# Prints the UDID of the newest available simulator of a family supported by the SDK.
 pick_simulator() {
   xcrun simctl list devices available --json | python3 -c '
 import json, re, sys
@@ -114,11 +80,8 @@ mkdir -p "$out" "$results"
 udid="${IOS_SIMULATOR_UDID:-}"
 [ -n "$udid" ] || udid="$(pick_simulator "$family")"
 
-# Boot only when needed, and remember whether this run did it: only then is the
-# simulator shut down afterwards. `simctl boot` fails for a device already booted.
 booted_here=0
 server_pid=""
-# Invoked indirectly by the EXIT trap below.
 # shellcheck disable=SC2329
 cleanup() {
   [ -z "$server_pid" ] || kill "$server_pid" 2>/dev/null || true
@@ -139,13 +102,11 @@ for runtime, devices in json.load(sys.stdin)["devices"].items():
                        "sdk": sdk, "booted_by_script": booted == "1"}, sys.stdout, indent=2)
 ' "$udid" "$family" "$sdk_version" "$booted_here" > "$out/device.json" || true
 
-# The fixture must serve the real format and locator shapes before the app is judged by it.
 if ! python3 -B RuntimeSmoke/test_formats_fixture.py > "$out/fixture-tests.log" 2>&1; then
   echo "The fixture's format tests failed:" >&2
   tail -n 40 "$out/fixture-tests.log" >&2
   exit 1
 fi
-# And its read-along books must match their known alignment (docs/native-read-along-ios.md).
 if ! python3 -B RuntimeSmoke/test_read_along_fixture.py > "$out/read-along-fixture-tests.log" 2>&1; then
   echo "The fixture's read-along tests failed:" >&2
   tail -n 40 "$out/read-along-fixture-tests.log" >&2
@@ -154,9 +115,6 @@ fi
 
 python3 -B RuntimeSmoke/smoke_server.py --port "$port" --control-port "$control_port" > "$out/server.log" 2>&1 &
 server_pid=$!
-# Wait for the fixture server to answer, for as long as it is alive. Right after a cold
-# simulator boot a hosted runner can take well over ten seconds to start Python (the
-# iPad pass of the Xcode 26 lane died here with an empty server log).
 ready=0
 for _ in $(seq 1 300); do
   if curl -fsS "http://127.0.0.1:$control_port/stats" > /dev/null 2>&1; then ready=1; break; fi
@@ -174,9 +132,6 @@ if [ "$ready" -ne 1 ]; then
 fi
 
 status=0
-# The download daemon identifies its client through the code signature. Ad-hoc
-# signing works on the simulator without a developer account; an unsigned build
-# launches, but nsurlsessiond rejects it as having no bundle ID.
 TEST_RUNNER_SHELFARR_SMOKE_PORT="$port" \
 TEST_RUNNER_SHELFARR_SMOKE_CONTROL_PORT="$control_port" \
 xcodebuild test \
@@ -191,7 +146,6 @@ xcodebuild test \
   CODE_SIGN_STYLE=Manual \
   "$@" 2>&1 | tee "$out/xcodebuild.log" || status=$?
 
-# Diagnostics are kept whether or not the tests passed.
 curl -fsS "http://127.0.0.1:$control_port/stats" > "$out/server-stats.json" 2>/dev/null || true
 xcrun simctl spawn "$udid" log show --style compact --last 20m \
   --predicate 'process == "Shelfarr" OR process == "nsurlsessiond"' > "$out/device.log" 2>/dev/null || true
@@ -203,7 +157,6 @@ if [ -d "$out/RuntimeSmoke.xcresult" ]; then
 fi
 
 if [ "$status" -eq 0 ]; then
-  # A green build with no executed test is a failure, not a pass.
   python3 - "$summary" "$family" <<'PY' || status=1
 import json, sys
 try:

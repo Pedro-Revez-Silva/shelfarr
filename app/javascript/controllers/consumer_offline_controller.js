@@ -1,8 +1,5 @@
 import { Controller } from "@hotwired/stimulus"
 
-// The Download / Available offline control for one publication. It lives in
-// the ebook's reading controls and under the audiobook player, so the book
-// text itself stays the whole page.
 export default class extends Controller {
   static targets = ["state", "mark", "primary", "secondary", "progress", "note", "manage"]
   static values = { mode: String }
@@ -13,8 +10,6 @@ export default class extends Controller {
     const data = this.reader?.querySelector("script[data-consumer-reader-target=publication]")
     try { this.publication = JSON.parse(data?.textContent || "null") } catch (_) { this.publication = null }
     if (!this.publication?.progress_scope?.account) return
-    // A place may be confirmed before this browser's first download (or while
-    // its offline module loads). Keep it in the snapshot offered to Download.
     this.progressHandler = event => {
       const progress = event.detail
       if (!Number.isInteger(progress?.version) || (this.publication.progress?.version || 0) > progress.version) return
@@ -35,7 +30,6 @@ export default class extends Controller {
     this.deployment = offline.deploymentOf(base)
     this.downloadScope = offline.scopeOf(this.deployment, account)
     this.key = offline.recordKey(this.downloadScope, this.publication.id)
-    // A browser that never downloaded here has nothing to look up yet.
     if (!await offline.hasWorker(base)) return this.render(null)
     await this.watch()
     if (this.online) await offline.rememberProgress(this.key, this.publication.progress, this.publication.reading_status).catch(() => {})
@@ -70,8 +64,6 @@ export default class extends Controller {
     if (!this.active) return
     this.render(record, await this.offline.isRunning(this.key))
   }
-
-  // Rendering -------------------------------------------------------------------
 
   render(record, running = false) {
     const offline = this.offline
@@ -147,12 +139,9 @@ export default class extends Controller {
     this.element.dataset.offlineState = "unavailable"
   }
 
-  // Actions -----------------------------------------------------------------------
-
   async primary() {
     if (!this.offline || !this.online) return
     this.primaryTarget.disabled = true
-    // Asked only after a deliberate download; the browser decides.
     const persistence = this.offline.requestPersistence()
     try {
       const maxAgeDays = Number(document.body.dataset.consumerOfflinePresenceMaxAgeDaysValue)

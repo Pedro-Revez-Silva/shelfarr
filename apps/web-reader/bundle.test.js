@@ -1,5 +1,3 @@
-// The checked-in PDF engine, worker and resources must be exactly what the
-// pinned packages build. CI also rebuilds and diffs the EPUB engine.
 import { expect, test } from "bun:test"
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises"
 import { join, relative } from "node:path"

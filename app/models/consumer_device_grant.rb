@@ -7,24 +7,17 @@ class ConsumerDeviceGrant < ApplicationRecord
   LIFETIME = 10.minutes
   TOKEN_LIFETIME = 30.days
   CODE_ALPHABET = "BCDFGHJKLMNPQRSTVWXYZ23456789"
-  # Every app connection may read the library and save the reader's place.
   SCOPES = %w[library:read progress:write].freeze
-  # Requesting is opt-in, approved as one clearly described permission. None of
-  # these scopes is privileged: requests stay the approving account's own.
   REQUEST_SCOPES = %w[search:read requests:read requests:write].freeze
 
   class InvalidScope < StandardError; end
 
   validates :client_name, presence: true, length: { maximum: 80 }
 
-  # `scope` is the space-separated OAuth-style list a client asked for. It may
-  # name only the base pair and the whole requesting bundle. `replaces` is the
-  # app's current credential when it is asking to add requesting to itself.
   def self.issue!(client_name:, scope: nil, replaces: nil)
     scopes = requested_scopes(scope)
     device_code = SecureRandom.hex(32)
     user_code = Array.new(8) { CODE_ALPHABET[SecureRandom.random_number(CODE_ALPHABET.size)] }.join
-    # Retain recent consumed rows for polling results; expire abandoned grants.
     where("expires_at < ?", 1.day.ago).delete_all
     grant = create!(client_name: client_name, device_code_digest: digest(device_code),
       user_code_digest: digest(user_code), expires_at: LIFETIME.from_now,
@@ -81,8 +74,6 @@ class ConsumerDeviceGrant < ApplicationRecord
     replaces_api_token_id.present?
   end
 
-  # An upgrade adds permission to one existing connection, so only the account
-  # that connection belongs to may approve or decline it.
   def decidable_by?(actor)
     return false if actor.nil? || actor.deleted?
     return true unless upgrade?
@@ -103,8 +94,6 @@ class ConsumerDeviceGrant < ApplicationRecord
     end
   end
 
-  # Return errors from inside the transaction rather than raising: throttling
-  # and last-poll timestamps must commit even for a pending/slow response.
   def exchange!
     with_lock do
       now = Time.current
@@ -119,7 +108,6 @@ class ConsumerDeviceGrant < ApplicationRecord
         update!(last_polled_at: now)
         { error: "authorization_pending" }
       elsif upgrade? && (replaces_api_token&.user_id != user_id || !replaces_api_token&.usable?)
-        # Defence in depth: approval already refuses this.
         update!(consumed_at: now)
         { error: "access_denied" }
       else

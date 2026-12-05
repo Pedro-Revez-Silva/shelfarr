@@ -49,7 +49,6 @@ final class ActivityTimeTests: XCTestCase {
         XCTAssertEqual(ActivityTime.next(baseTime, after: baseTime - 1), baseTime)
         XCTAssertEqual(ActivityTime.next(baseTime, after: baseTime), baseTime + 1)
         XCTAssertEqual(ActivityTime.next(baseTime, after: baseTime + 2000), baseTime + 2001)
-        // A previous time far ahead was a wrong clock; it does not drag new reading with it.
         XCTAssertEqual(ActivityTime.next(baseTime, after: baseTime + 3_600_000), baseTime)
     }
 }
@@ -100,8 +99,6 @@ final class ListeningCheckpointsTests: XCTestCase {
         XCTAssertTrue(rules.isActivity(at(60.5)))
     }
 
-    /// The hosted iPad read-along run: the place saved was 927 ms into a file, so the
-    /// replay was only 0–927 ms. Inside it nothing is activity; 1417 ms is new listening.
     func testAReplayClampedToTheTrackStartIsOnlyAsLongAsThePlaceSaved() {
         var rules = ListeningCheckpoints()
         XCTAssertEqual(rules.open(at(0.927, "c2"), firstTrack: "c1"), 0, "less than five seconds in: replayed from the start")
@@ -123,10 +120,6 @@ final class ListeningCheckpointsTests: XCTestCase {
         XCTAssertNil(rules.resumed(at: at(0, "t2")), "nothing earlier in this track")
     }
 
-    /// The hosted iPhone resume smoke (Xcode 26): paused at 35.327 s after skipping forward,
-    /// replayed from 30.327, but the next pause came 45 s later, after track 1 ended and
-    /// track 2 had played to 15.008 s. Only the replay holds the saved place; the next
-    /// track is listening, whatever its seconds.
     func testAReplayThatRunsIntoTheNextTrackIsListening() {
         var rules = ListeningCheckpoints()
         _ = rules.open(nil, firstTrack: "track-1")
@@ -163,7 +156,6 @@ final class ListeningCheckpointsTests: XCTestCase {
         XCTAssertFalse(rules.isActivity(at(300)))
     }
 
-    /// Ticks every half second, some late, over ten minutes of playback.
     func testCheckpointsTrailPlaybackByAtMostFiveSeconds() {
         var rules = ListeningCheckpoints()
         _ = rules.open(nil, firstTrack: "t1")

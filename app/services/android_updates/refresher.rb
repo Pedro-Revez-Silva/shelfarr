@@ -3,13 +3,7 @@
 require "digest"
 
 module AndroidUpdates
-  # Brings the server's Android cache up to date: reads the publisher catalog,
-  # picks the highest compatible version code for each enabled channel, then
-  # downloads, verifies and promotes it. Runs from a background job or the
-  # operator's rake task, never from a web request.
   #
-  # Anything that goes wrong (network, catalog, checksum, disk) leaves the
-  # last promoted build in place and is recorded as a short category.
   class Refresher
     Outcome = Data.define(:status, :channels) do
       def ok?
@@ -19,7 +13,6 @@ module AndroidUpdates
 
     class IntegrityError < StandardError; end
 
-    # Avoids repeated downloads when a server restarts or the job reruns.
     MIN_INTERVAL = 5.minutes
     TIMESTAMP = /\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\z/
 
@@ -63,7 +56,6 @@ module AndroidUpdates
       checked_at > now - MIN_INTERVAL && checked_at <= now
     end
 
-    # Returns [catalog, nil] or [nil, error category].
     def load_catalog
       catalog = Catalog.parse(@fetcher.catalog(@configuration.catalog_uri), policy: @policy)
       if catalog.skipped.positive?
@@ -78,7 +70,6 @@ module AndroidUpdates
 
     def refresh_channel(channel, catalog)
       current = @store.promotion(channel).current
-      # A build this server can no longer serve does not hold the channel back.
       current = nil unless current&.compatible?
       candidates = catalog.for_channel(channel, @configuration.package_for(channel)).select(&:compatible?)
       return { result: "kept", error: "version_conflict" } if conflicting?(candidates)
@@ -87,7 +78,6 @@ module AndroidUpdates
       return { result: "kept", error: "no_compatible_release" } unless best
 
       if current && best.version_code < current.version_code
-        # The publisher withdrew a build or the catalog is stale: never step back.
         return { result: "kept", version_code: current.version_code, note: "catalog_older" }
       end
       if current && best.version_code == current.version_code

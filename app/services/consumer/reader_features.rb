@@ -1,13 +1,6 @@
 # frozen_string_literal: true
 
-# Optional reader features a consumer client understands, from the additive
-# v1 capability header `X-Shelfarr-Reader-Features: read-along`.
 #
-# Features are not formats: they add fields that installed clients have never
-# seen, so they appear only when declared. A missing header keeps every
-# existing projection unchanged. Unknown names are ignored, so a newer client
-# still works with a server that doesn't offer one of its features; malformed
-# values are refused.
 module Consumer::ReaderFeatures
   class Invalid < StandardError; end
 

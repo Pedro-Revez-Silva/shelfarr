@@ -30,30 +30,24 @@ class API::Consumer::V1::LibraryController < API::Consumer::V1::BaseController
     serve_consumer_asset(consumer_book, params[:asset_id])
   end
 
-  # The CBZ page order of this exact asset generation, from its ZIP directory.
   def reading_order
     render json: consumer_reading_order(consumer_book, params[:asset_id])
   rescue Consumer::LibraryAssets::Unavailable
     render json: { error: "asset_unavailable" }, status: :gone
   end
 
-  # The read-along manifest for this exact EPUB generation (docs/read-along.md).
   def read_along
     render_read_along_manifest(consumer_book, params[:asset_id], routes: :api)
   end
 
-  # One EPUB entry the manifest lists: text, styles, images, fonts or narration.
   def read_along_resource
     serve_read_along_resource(consumer_book, params[:asset_id], params[:path])
   end
 
-  # An audiobook file an imported alignment is bound to.
   def read_along_audio
     serve_read_along_audio(consumer_book, params[:asset_id], params[:audio_asset_id])
   end
 
-  # Mints a grant that fetches only this asset generation, with GET or HEAD,
-  # from a transfer that must not hold the bearer.
   def transfer_grant
     book = consumer_book
     asset, file = Consumer::LibraryAssets.new(book, formats: Consumer::ReaderFormats::SUPPORTED).open(params[:asset_id])

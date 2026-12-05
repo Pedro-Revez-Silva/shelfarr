@@ -3,9 +3,6 @@
 module ConsumerMediaResponse
   private
 
-  # A navigation to a PDF or CBZ downloads it instead of rendering it in this
-  # origin; readers fetch the bytes. The policy also denies the document any
-  # script, plugin, form or subresource if a browser renders it anyway.
   DOCUMENT_POLICY = "default-src 'none'; sandbox; frame-ancestors 'none'; form-action 'none'; base-uri 'none'"
 
   def serve_consumer_asset(book, asset_id)

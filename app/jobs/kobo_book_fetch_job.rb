@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-# Prepares one private DRM-free copy of a Kobo account purchase. The job
-# carries only row ids and a random request id, never credentials or URLs.
 class KoboBookFetchJob < ApplicationJob
   queue_as :default
 

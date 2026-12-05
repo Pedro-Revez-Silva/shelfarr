@@ -9,7 +9,6 @@ import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 
-/** Every answer that describes publications is asked for in the formats this app reads. */
 class ReaderFormatsHeaderTest {
     private val web = MockWebServer()
     private lateinit var server: ServerAddress
@@ -42,7 +41,6 @@ class ReaderFormatsHeaderTest {
         api.setReadingStatus(server, "b", ReadingStatus.FINISHED)
         repeat(5) { assertEquals("epub,pdf,cbz", web.takeRequest().headers[READER_FORMATS_HEADER]) }
 
-        // Calls that describe no publication are unchanged.
         respond("""{"id":"u"}""")
         api.me(server)
         assertNull(web.takeRequest().headers[READER_FORMATS_HEADER])

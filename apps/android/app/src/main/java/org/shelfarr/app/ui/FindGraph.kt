@@ -17,7 +17,6 @@ import org.shelfarr.app.ui.find.FindViewModel
 import org.shelfarr.app.ui.find.RequestScreen
 import org.shelfarr.app.ui.find.TitleScreen
 
-/** Opens approval pages and follows Find's own navigation. Used by the app and its UI tests. */
 @Composable
 internal fun FindNavigation(find: FindViewModel, navController: NavHostController, openBrowser: (String) -> Unit) {
     LaunchedEffect(find) { find.openBrowser.collect(openBrowser) }
@@ -26,7 +25,6 @@ internal fun FindNavigation(find: FindViewModel, navController: NavHostControlle
             when (destination) {
                 FindDestination.Title -> navController.navigate(FIND_TITLE) { launchSingleTop = true }
                 is FindDestination.Request -> navController.navigate("request/${Uri.encode(destination.id)}") {
-                    // A new request replaces its title page, so Back returns to Find.
                     popUpTo(FIND_TITLE) { inclusive = true }
                     launchSingleTop = true
                 }
@@ -35,7 +33,6 @@ internal fun FindNavigation(find: FindViewModel, navController: NavHostControlle
     }
 }
 
-/** Find → title → request, as destinations of the signed-in shell. */
 internal fun NavGraphBuilder.findScreens(
     find: FindViewModel,
     navController: NavHostController,

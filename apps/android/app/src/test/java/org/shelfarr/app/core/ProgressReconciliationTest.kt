@@ -14,11 +14,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * Two devices against a server that follows the activity-time contract. Each device
- * has its own store, clock and mutation ids; "restarting" one builds a new
- * [ProgressSync] over the same store.
- */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ProgressReconciliationTest {
     private fun at(seconds: Double, asset: String = "a") = SavedPosition(asset, positionSeconds = seconds)
@@ -27,16 +22,13 @@ class ProgressReconciliationTest {
         private val name: String,
         private val test: TestScope,
         private val server: ContractServer,
-        /** How far this device's clock is from the server's. */
         var skewMs: Long = 0,
     ) {
         val store = MemoryStore()
         private var ids = 0
 
-        /** No connection: requests never leave the device. */
         var offline = false
 
-        /** Requests that reach the server but fail before it applies them. */
         val failures = ArrayDeque<ApiException>()
 
         private val attempts = mutableListOf<ProgressUpdate>()
@@ -58,10 +50,8 @@ class ProgressReconciliationTest {
 
         val record: LocalProgress get() = store.records.getValue("p")
 
-        /** Every request that left this device, in order. */
         fun sent(): List<ProgressUpdate> = attempts.toList()
 
-        /** Moves to [position] at the device's current time, as a page turn or checkpoint would. */
         suspend fun reach(position: SavedPosition): Long = clock().also { live.update(position, it) }
     }
 
@@ -69,7 +59,6 @@ class ProgressReconciliationTest {
         val server = ContractServer(now = { TEST_EPOCH + test.currentTime })
     }
 
-    /** Both devices open the book synced at version 1, 10s in, reached at the start of the test. */
     private suspend fun TestScope.shared(world: World, vararg devices: Device) {
         val started = TEST_EPOCH + currentTime
         world.server.stored = Progress(
@@ -126,7 +115,6 @@ class ProgressReconciliationTest {
         advanceTimeBy(60_000)
         a.reach(at(500.0))
         advanceTimeBy(60_000)
-        // B is used later and deliberately goes back, nearer the start of the book.
         val bTime = b.reach(at(100.0))
         advanceTimeBy(60_000)
         runCurrent()
@@ -140,7 +128,6 @@ class ProgressReconciliationTest {
         val stored = world.server.stored!!
         assertEquals(100.0, stored.positionSeconds)
         assertEquals(ActivityTime.format(bTime), stored.observedAt)
-        // B's first write lost on version, then went again on top with its original time and a new id.
         val bWrites = b.sent()
         assertEquals(2, bWrites.map { it.clientMutationId }.distinct().size)
         assertTrue(bWrites.all { it.observedAt == ActivityTime.format(bTime) })
@@ -169,14 +156,12 @@ class ProgressReconciliationTest {
 
         assertEquals(100.0, world.server.stored!!.positionSeconds)
         assertEquals(2, world.server.stored!!.version)
-        // A's stale retry was refused and A adopted B's later place without writing again.
         val aWrites = a.sent()
         assertEquals(1, aWrites.map { it.clientMutationId }.distinct().size)
         assertEquals(at(100.0), a.record.position)
         assertEquals(bTime, a.record.observedAtEpochMs)
         assertFalse(a.record.hasUnsyncedChanges)
         assertEquals(SyncStatus.Saved, a.live.status.value)
-        // Opening A now resumes B's place.
         val book = Publication("p", "T", bookType = BookType.AUDIOBOOK, assets = listOf(Asset("a", format = "mp3", contentUrl = "/a")))
         assertEquals(
             ResumeDecision.Continue(at(100.0), 2, bTime),
@@ -204,7 +189,6 @@ class ProgressReconciliationTest {
             if (laterFirst) a.live.flush() else b.live.flush()
             runCurrent()
             assertEquals("laterFirst=$laterFirst", 50.0, world.server.stored!!.positionSeconds)
-            // A converges too: adopted at once, or resumed from the server when opened next.
             val book = Publication("p", "T", bookType = BookType.AUDIOBOOK, assets = listOf(Asset("a", format = "mp3", contentUrl = "/a")))
             val decision = ResumeDecision.decide(book, world.server.stored, a.live.snapshot(), now = a.clock())
             assertEquals("laterFirst=$laterFirst", at(50.0), (decision as ResumeDecision.Continue).position)
@@ -221,7 +205,6 @@ class ProgressReconciliationTest {
         a.live.flush()
         val firstAttempt = a.sent().first()
 
-        // B moves on in between, then A keeps listening behind its unanswered write.
         advanceTimeBy(10_000)
         b.reach(at(900.0))
         b.live.flush()
@@ -232,7 +215,6 @@ class ProgressReconciliationTest {
         val attempts = a.sent()
         assertEquals("the retry repeats the same request", firstAttempt, attempts[1])
         assertEquals(ActivityTime.format(first), attempts[1].observedAt)
-        // After the definite conflict the newest local place goes, keeping its own time.
         val rebased = attempts.last()
         assertEquals(30.0, rebased.positionSeconds)
         assertEquals(ActivityTime.format(newest), rebased.observedAt)
@@ -251,7 +233,6 @@ class ProgressReconciliationTest {
         a.live.flush()
         advanceTimeBy(10_000)
         a.reach(at(30.0))
-        // B is used after everything A queued.
         advanceTimeBy(10_000)
         val bTime = b.reach(at(5.0))
         b.live.flush()
@@ -290,7 +271,6 @@ class ProgressReconciliationTest {
         a.offline = true
         advanceTimeBy(3_000)
         val reached = a.reach(at(77.5))
-        // The process dies here: nothing else ran.
         val saved = a.store.records.getValue("p")
         assertEquals(at(77.5), saved.position)
         assertEquals(reached, saved.observedAtEpochMs)
@@ -362,7 +342,6 @@ class ProgressReconciliationTest {
     fun `a write queued by an older app version is retried as it was, and a conflict asks`() = runTest {
         val world = World(this)
         val a = Device("A", this, world.server)
-        // Saved before activity times existed: no observed time anywhere.
         val legacy = """{"p":{"publicationId":"p","position":{"assetId":"a","positionSeconds":33.0},"baseVersion":1,
             |"pending":{"position":{"assetId":"a","positionSeconds":33.0},"expectedVersion":1,"mutationId":"A-legacy"},
             |"updatedAtEpochMs":5}}""".trimMargin()
@@ -397,7 +376,6 @@ class ProgressReconciliationTest {
     fun `a server time too far ahead of this device asks instead of adopting`() = runTest {
         val (world, a, b) = both()
         shared(world, a, b)
-        // B's clock is four minutes fast (the server allows it); A's is four minutes slow.
         b.skewMs = 4 * 60_000
         a.skewMs = -4 * 60_000
         advanceTimeBy(10_000)
@@ -417,7 +395,6 @@ class ProgressReconciliationTest {
         advanceTimeBy(10_000)
         a.reach(at(30.0))
         a.live.flush()
-        // The server refused an "older" time; that time can't be trusted to adopt by.
         assertTrue(a.live.status.value is SyncStatus.Conflict)
         assertEquals(at(30.0), a.record.position)
     }
@@ -461,7 +438,6 @@ class ProgressReconciliationTest {
         a.live.flush()
         assertTrue(a.live.status.value is SyncStatus.Conflict)
 
-        // Someone else writes again, with a known time, before the choice reaches the server.
         var seenOnDisk: PendingMutation? = null
         val guarded = ProgressSync("p", a.store, { id, update ->
             if (update.resolveConflict == true) {

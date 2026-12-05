@@ -50,7 +50,6 @@ class UpdateManifestTest {
         assertEquals(41_000_000L, release.sizeBytes)
         assertEquals("Line one\nLine two", release.releaseNotes)
         assertEquals(26, release.minSdk)
-        // What a relaunch re-reads parses back to the same release.
         assertEquals(release, UpdateManifest.parse(release.toJson(), expected))
     }
 

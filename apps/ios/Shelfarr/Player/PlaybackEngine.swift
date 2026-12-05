@@ -15,55 +15,30 @@ enum PlaybackProblem {
     }
 }
 
-/// Narration a reader follows (read-along): its files in order and where its places go.
-/// The engine plays it with everything an audiobook gets (background audio, lock-screen
-/// and headset controls, interruptions, the sleep timer, checkpoint cadence and the
-/// resume rewind); only where checkpoints are written differs.
 struct ReadAlongProgram {
     struct Track {
-        /// The key `ListeningCheckpoints` knows this file by (`read-along:<audio index>`).
         let key: String
-        /// A verified file on this device, or else
         let local: URL?
-        /// an authenticated stream from the configured server.
         let remote: URL?
     }
 
     let title: String
     let author: String?
     let tracks: [Track]
-    /// The narrated file after a given one, or nil after the last.
     let next: (Int) -> Int?
 }
 
-/// Receives what the engine does with read-along narration.
 @MainActor
 protocol ReadAlongListener: AnyObject {
-    /// Listening actually happened at `seconds` of `track`, at `observedAt` (captured
-    /// before anything waits). Opened places and the replayed pre-roll are never reported.
-    /// `flush` for pause, seek, file change, errors, background and stop.
     func narration(heard track: Int, seconds: Double, observedAt: Int64, flush: Bool)
-    /// Send pending places without treating unchanged paused audio as new listening.
     func narrationNeedsFlush()
-    /// Let the reader consume a pending adopted place or a page read while paused.
-    /// False means the loaded audio can resume normally.
     func narrationResumeRequested() -> Bool
-    /// Pause was asked for; a Play the reader is still holding doesn't go ahead.
     func narrationPauseRequested()
-    /// About ten times a second while narration is loaded.
     func narration(at track: Int, seconds: Double, playing: Bool)
-    /// The last narrated file finished.
     func narrationEnded()
     func narrationFailed(_ problem: PlaybackProblem)
 }
 
-/// Plays a publication's ordered files with background audio and lock-screen controls.
-/// It holds no UI, so the position keeps saving while the app is in the background.
-///
-/// Listening is checkpointed locally at most every four seconds while playing, and at
-/// once on pause, stop, seeks, track changes, errors, switching books and backgrounding.
-/// A genuine resume (a saved place opened, or paused playback restarted) replays five
-/// seconds of the current track once; `ListeningCheckpoints` holds those rules.
 @MainActor
 final class PlaybackEngine: ObservableObject {
     @Published private(set) var publication: ShelfarrCore.Publication?
@@ -77,9 +52,7 @@ final class PlaybackEngine: ObservableObject {
     @Published private(set) var chapters: [AudioChapter] = []
     @Published private(set) var problem: PlaybackProblem?
     @Published private(set) var sleepEndsAt: Date?
-    /// Every track plays from a verified download on this device.
     @Published private(set) var fromDevice = false
-    /// A reader's narration is loaded instead of an audiobook.
     @Published private(set) var readAlongActive = false
 
     private let player = AVPlayer()
@@ -94,12 +67,9 @@ final class PlaybackEngine: ObservableObject {
     private var sleepTask: Task<Void, Never>?
     private var remoteConfigured = false
     private var checkpoints = ListeningCheckpoints()
-    /// Local writes run in the order they were made, each with the time it happened.
     private var lastWrite: Task<Void, Never>?
-    /// While a seek is under way the player may still report the old time; it is not playback.
     private var seeking = false
     private var seekGeneration = 0
-    // Read-along narration, when a reader is following one.
     private var program: ReadAlongProgram?
     private weak var listener: ReadAlongListener?
     private var fineObserver: Any?
@@ -157,7 +127,6 @@ final class PlaybackEngine: ObservableObject {
         })
     }
 
-    /// Queues a publication and starts it from `start`, or the beginning.
     func load(
         _ publication: ShelfarrCore.Publication,
         server: ServerAddress,
@@ -166,7 +135,6 @@ final class PlaybackEngine: ObservableObject {
         start: SavedPosition?,
         localFiles: [String: URL]? = nil
     ) {
-        // Switching books: the one playing until now keeps its last place.
         if self.publication != nil || program != nil { recordAndFlush() }
         endReadAlong()
         self.api = api
@@ -174,7 +142,6 @@ final class PlaybackEngine: ObservableObject {
         self.sync = sync
         self.publication = publication
         tracks = publication.audioAssets
-        // Downloaded files are used only when every track is on the device.
         let ordered = publication.audioAssets
         let local = localFiles.flatMap { files in ordered.allSatisfy { files[$0.id] != nil } ? files : nil }
         self.localFiles = local ?? [:]
@@ -184,8 +151,6 @@ final class PlaybackEngine: ObservableObject {
         configureRemoteCommands()
         let found = tracks.firstIndex { $0.id == start?.assetId }
         let saved = found == nil ? nil : start
-        // Opening a saved place is a resume: it starts a little earlier, and the saved
-        // place stays the checkpoint until playback passes it.
         let at = checkpoints.open(saved, firstTrack: tracks.first?.id ?? "")
         open(track: found ?? 0, at: at, play: true)
     }
@@ -196,14 +161,6 @@ final class PlaybackEngine: ObservableObject {
         try? session.setActive(true)
     }
 
-    // MARK: Read-along
-
-    /// Loads a reader's narration and plays it from `seconds` of `track`.
-    ///
-    /// - `.resume`: this device's saved place; it starts five seconds earlier and stays the
-    ///   checkpoint until playback passes it.
-    /// - `.adopted`: a place chosen from elsewhere, played from exactly there, not activity.
-    /// - `.deliberate`: the listener chose it (Play from this page); saved at once.
     enum ReadAlongStart { case resume, adopted, deliberate }
 
     func loadReadAlong(_ program: ReadAlongProgram, listener: ReadAlongListener, server: ServerAddress, api: ConsumerAPI, track: Int, seconds: Double, start: ReadAlongStart) {
@@ -238,8 +195,6 @@ final class PlaybackEngine: ObservableObject {
         if start == .deliberate { recordAndFlush(narrationActivity: true) }
     }
 
-    /// A deliberate move within the loaded narration (Play from this page, a chosen place):
-    /// no rewind, saved at once.
     func readAlongMove(track: Int, seconds: Double, play: Bool) {
         guard let program, program.tracks.indices.contains(track) else { return }
         checkpoints.movedDeliberately()
@@ -254,7 +209,6 @@ final class PlaybackEngine: ObservableObject {
         updateNowPlaying()
     }
 
-    /// Saves the narration's place and unloads it. The audio session stays as it was.
     func stopReadAlong() async {
         guard program != nil else { return }
         recordAndFlush()
@@ -279,7 +233,6 @@ final class PlaybackEngine: ObservableObject {
 
     private func installFineObserver() {
         guard fineObserver == nil else { return }
-        // The highlight follows the words more closely than the half-second checkpoint tick.
         fineObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.1, preferredTimescale: 600), queue: .main) { [weak self] time in
             MainActor.assumeIsolated {
                 guard let self, self.program != nil, time.isNumeric, !self.seeking else { return }
@@ -288,7 +241,6 @@ final class PlaybackEngine: ObservableObject {
         }
     }
 
-    /// True while `listener`'s narration is the one loaded.
     func isNarrating(for listener: ReadAlongListener) -> Bool {
         program != nil && self.listener === listener
     }
@@ -314,7 +266,6 @@ final class PlaybackEngine: ObservableObject {
             if let file = track.local {
                 asset = AVURLAsset(url: file)
             } else if let server, let api, let source = track.remote, server.contains(source) {
-                // The bearer goes only to the configured server, in a header, never in the URL.
                 let loader = AuthenticatedAudioLoader(source: source, api: api)
                 self.loader = loader
                 asset = AVURLAsset(url: loader.assetURL)
@@ -324,7 +275,6 @@ final class PlaybackEngine: ObservableObject {
                 return
             }
         } else if let file = localFiles[tracks[index].id] {
-            // A verified download plays straight from disk, with no credential involved.
             asset = AVURLAsset(url: file)
         } else {
             guard let server, let api, let source = server.resolve(tracks[index].contentUrl), server.contains(source) else {
@@ -373,7 +323,6 @@ final class PlaybackEngine: ObservableObject {
         if trackIndex == track, serverChapters(track).isEmpty { chapters = found }
     }
 
-    /// Seeks precisely, ignoring the player's reported time until it has arrived.
     private func exactSeek(to seconds: Double) {
         seeking = true
         seekGeneration += 1
@@ -402,7 +351,6 @@ final class PlaybackEngine: ObservableObject {
         isBuffering = status == .waitingToPlayAtSpecifiedRate
         updateNowPlaying()
         if wasPlaying, status == .paused {
-            // Paused by anyone (the app, lock screen, headset, sleep timer): the next play is a resume.
             checkpoints.paused()
             recordAndFlush(narrationActivity: true)
         }
@@ -426,7 +374,6 @@ final class PlaybackEngine: ObservableObject {
             return
         }
         if tracks.indices.contains(trackIndex + 1) {
-            // A natural move into the next track: no rewind, and a checkpoint at once.
             checkpoints.carriedOn()
             open(track: trackIndex + 1, at: 0, play: true)
             record()
@@ -438,7 +385,6 @@ final class PlaybackEngine: ObservableObject {
     private func interrupted(type: UInt?, options: UInt) {
         guard type == AVAudioSession.InterruptionType.ended.rawValue else { return }
         if AVAudioSession.InterruptionOptions(rawValue: options).contains(.shouldResume) {
-            // The system handing audio back is not the listener resuming.
             checkpoints.carriedOn()
             player.playImmediately(atRate: speed)
         }
@@ -464,7 +410,6 @@ final class PlaybackEngine: ObservableObject {
         }
     }
 
-    /// Plays again after a pause, a little earlier than where it stopped, once.
     private func resume() {
         guard !isPlaying, isLoaded else { return }
         if program != nil, listener?.narrationResumeRequested() == true { return }
@@ -477,7 +422,6 @@ final class PlaybackEngine: ObservableObject {
         player.playImmediately(atRate: speed)
     }
 
-    /// A deliberate move: no rewind, and a checkpoint at once.
     func seek(to seconds: Double) {
         let target = max(0, duration > 0 ? min(seconds, duration) : seconds)
         checkpoints.movedDeliberately()
@@ -500,7 +444,6 @@ final class PlaybackEngine: ObservableObject {
         seek(to: position + seconds)
     }
 
-    /// Plays after a pause (a resume, rewound once) or pauses; no-op when nothing is loaded.
     func play() {
         if !isPlaying { togglePlay() }
     }
@@ -528,7 +471,6 @@ final class PlaybackEngine: ObservableObject {
         updateNowPlaying()
     }
 
-    /// Pauses after `minutes`; nil or zero cancels.
     func setSleepTimer(minutes: Int?) {
         sleepTask?.cancel()
         sleepTask = nil
@@ -545,20 +487,16 @@ final class PlaybackEngine: ObservableObject {
         }
     }
 
-    /// Moves to a place chosen after a conflict. It is already saved, so arriving there is
-    /// not new activity, and it plays from exactly there.
     func jump(to saved: SavedPosition) {
         guard let index = tracks.firstIndex(where: { $0.id == saved.assetId }) else { return }
         checkpoints.hold(saved)
         open(track: index, at: saved.positionSeconds ?? 0, play: isPlaying)
     }
 
-    /// Saves the current place now, e.g. when the app goes to the background.
     func checkpointNow() {
         recordAndFlush()
     }
 
-    /// Saves the final position, then stops and forgets the queue.
     func stop() async {
         if program != nil { return await stopReadAlong() }
         let observedAt = ActivityTime.now()
@@ -590,19 +528,12 @@ final class PlaybackEngine: ObservableObject {
         return SavedPosition(assetId: trackKey(trackIndex), positionSeconds: position)
     }
 
-    /// Takes the player's own time before a checkpoint. `position` follows the half-second
-    /// observer, so a pause shortly after a track starts would otherwise save where the
-    /// track started: on a hosted iPad, narration paused at 0.439 s into its second file
-    /// saved 0 s, the same place as the file's start, so the pause wrote nothing.
-    /// A seek in flight keeps its target.
     private func catchUpPosition() {
         guard isLoaded, !seeking, player.currentItem != nil else { return }
         let time = player.currentTime()
         if time.isNumeric { position = time.seconds }
     }
 
-    /// Writes the current place locally, stamped now. The opened place and the replayed
-    /// pre-roll before it are not new listening and are skipped.
     private func record() {
         let observedAt = ActivityTime.now()
         catchUpPosition()
@@ -619,8 +550,6 @@ final class PlaybackEngine: ObservableObject {
         let observedAt = ActivityTime.now()
         catchUpPosition()
         if program != nil {
-            // Lifecycle flushes while paused send the outbox only. Pause edges,
-            // deliberate moves and natural file ends explicitly record their activity.
             guard narrationActivity ?? isPlaying,
                   let saved = currentPosition(), checkpoints.isActivity(saved) else {
                 listener?.narrationNeedsFlush()

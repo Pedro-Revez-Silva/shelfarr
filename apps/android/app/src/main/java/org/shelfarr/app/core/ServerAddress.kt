@@ -3,15 +3,8 @@ package org.shelfarr.app.core
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-/**
- * The configured Shelfarr server: an origin plus an optional subpath.
- *
- * This is also the credential boundary. A bearer token is only ever attached to
- * URLs for which [contains] returns true.
- */
 class ServerAddress private constructor(val baseUrl: HttpUrl) {
 
-    /** Normal form with no trailing slash, e.g. `https://example.org/shelfarr`. */
     val display: String = baseUrl.toString().trimEnd('/')
 
     val host: String get() = baseUrl.host
@@ -20,14 +13,12 @@ class ServerAddress private constructor(val baseUrl: HttpUrl) {
 
     val isCleartext: Boolean get() = !baseUrl.isHttps
 
-    /** Unique key for this server, independent of how the address was typed. */
     val identity: String get() = display
 
     fun api(path: String): HttpUrl = baseUrl.newBuilder()
         .encodedPath("$basePath/api/consumer/v1/${path.trimStart('/')}")
         .build()
 
-    /** True when [url] shares this server's scheme, host, port and subpath. */
     fun contains(url: HttpUrl): Boolean {
         if (url.scheme != baseUrl.scheme || url.host != baseUrl.host || url.port != baseUrl.port) {
             return false
@@ -37,12 +28,6 @@ class ServerAddress private constructor(val baseUrl: HttpUrl) {
         return path == basePath || path.startsWith("$basePath/")
     }
 
-    /**
-     * Resolves a URL from an API response.
-     *
-     * Absolute URLs are returned untouched, so callers must still check [contains].
-     * A server-relative path gains the configured subpath unless it already has it.
-     */
     fun resolve(reference: String): HttpUrl? {
         val value = reference.trim()
         if (value.isEmpty()) return null
@@ -74,10 +59,6 @@ class ServerAddress private constructor(val baseUrl: HttpUrl) {
         private val ABSOLUTE = Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:")
         private val SCHEME = Regex("^[a-zA-Z][a-zA-Z0-9+.-]*://")
 
-        /**
-         * Parses user input. HTTPS is assumed when no scheme is given. Plain HTTP
-         * needs [allowLocalHttp] and a host that is only reachable locally.
-         */
         fun parse(input: String, allowLocalHttp: Boolean = false): ParseResult {
             val value = input.trim()
             if (value.isEmpty()) return ParseResult.Empty
@@ -93,7 +74,6 @@ class ServerAddress private constructor(val baseUrl: HttpUrl) {
             return ParseResult.Valid(ServerAddress(normalise(url)))
         }
 
-        /** Restores an address that already passed [parse]. */
         fun restore(stored: String): ServerAddress? = stored.toHttpUrlOrNull()?.let { ServerAddress(normalise(it)) }
 
         private fun normalise(url: HttpUrl): HttpUrl {

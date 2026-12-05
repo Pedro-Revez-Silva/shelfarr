@@ -1,48 +1,4 @@
 #!/usr/bin/env python3
-"""A development stand-in for the Shelfarr consumer API.
-
-It follows the contract in docs/native-consumer.md closely enough to exercise a
-native client end to end: device authorization, a tiny library, byte ranges,
-ETags and versioned progress. It keeps everything in memory, has no real
-security and must never be exposed beyond a development machine.
-
-    python3 apps/scripts/mock_consumer_server.py --port 8099 --base /shelfarr
-
-Approve a pending device by opening its verification URL, or start with
---auto-approve. Use --conflict-after N to answer the Nth progress write with a
-conflict, to see how a client handles another device moving on; that place's
-activity time is unknown unless --conflict-observed older|newer sets it a minute
-either side of the conflicting write's observed_at. Progress follows the
-observed_at/resolve_conflict rules in docs/consumer-api.md. Use
---extra-books N to add N more small mock books, enough to page the library and
-to see Continue find a book beyond the first page.
-
-Requesting: tokens get the read/listen pair unless the app asks for the
-requesting bundle (an already connected app asks with its bearer and keeps its
-account). /discover searches a small fixture catalogue and /requests follows a
-request one stage per poll until a new fixture book appears in the library.
---grant-requesting gives every new token the requesting bundle,
---old-server behaves like a server without requesting or reader formats (no
-consumer_features or reader_formats, scope and X-Shelfarr-Reader-Formats ignored),
-and --request-outcome not_found|failed ends new requests there.
-Nothing is acquired or bought.
-
-Reader formats: clients that send X-Shelfarr-Reader-Formats (see
-docs/consumer-formats.md) also see three fixture books made of generated files: a
-six-page PDF, a ten-page CBZ comic (stored as a comic record, served as an ebook with
-content_kind "graphic") and a book with both an EPUB and a PDF. Clients that don't
-send the header see exactly the EPUB and audio library above. Comic reading orders are
-served at reading_order_url, and page places are checked as the server checks them.
-
-Read-along (docs/read-along.md): --read-along adds two narrated fixture books and the
-read-along routes. "The Narrated Garden" is an EPUB 3 with genuine SMIL Media Overlays and
-its WAV narration inside; "The Paired Lighthouse" is a plain EPUB with an imported
-alignment to its separate two-file audiobook. In both, cue N sounds a distinct pitch
-(330 + 110*N Hz) for 1.8 seconds, so what is heard can be matched with what is
-highlighted. Only details requested with X-Shelfarr-Reader-Features: read-along carry
-read_along summaries, and server.json then lists the feature; without the flag every
-response is exactly as before. --read-along-stale answers the imported alignment as stale.
-"""
 
 import argparse
 import hashlib
@@ -64,22 +20,18 @@ from urllib.parse import parse_qs, unquote, urlparse
 PREFIX = "/api/consumer/v1"
 BASE_SCOPES = ["library:read", "progress:write"]
 REQUEST_SCOPES = ["search:read", "requests:read", "requests:write"]
-# Fixture catalogue: (work_id, title, author, year, series). "work-in-library"
-# matches book-1, and "work-elsewhere" has an audiobook someone else requested.
 CATALOGUE = [
     ("mock:work-lighthouse", "The Lighthouse Keeper", "Mara Quill", 2019, "Coastline"),
     ("mock:work-in-library", "A Test Book", "Mock Author", 2021, None),
     ("mock:work-elsewhere", "Rivers Remember", "Tomas Vey", 2016, None),
     ("mock:work-orchard", "Orchard Hours", "Ines Calder", 2023, None),
 ]
-# One step per poll: (stage, download percent).
 STEPS = [("queued", None), ("searching", None), ("downloading", 30), ("downloading", 70), ("processing", None), ("available", None)]
 OBSERVED_AT = re.compile(
     r"(\d{4})-(\d{2})-(\d{2})T([01]\d|2[0-3]):([0-5]\d):([0-5]\d)(\.\d{1,9})?(Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)")
 
 
 def parse_observed_at(value):
-    """Return epoch seconds (millisecond precision) or None when unknown."""
     if value is None:
         return None
     match = OBSERVED_AT.fullmatch(value) if isinstance(value, str) else None
@@ -105,7 +57,6 @@ def format_time(seconds):
 
 
 def chronological(current, place, observed):
-    """A known later stored activity cannot be replaced by an earlier one."""
     stored = parse_stored(current.get("observed_at"))
     if stored is None or observed is None or observed > stored:
         return True
@@ -170,7 +121,6 @@ def build_epub():
     return buffer.getvalue()
 
 
-# Distinct page colours, so a test can tell from the pixels which page is on screen.
 PAGE_COLOURS = [(204, 64, 51), (51, 153, 77), (51, 89, 191), (230, 191, 38), (153, 64, 166),
                 (38, 166, 179), (230, 115, 38), (115, 115, 115), (191, 51, 115), (89, 140, 38)]
 READER_FORMATS = ("cbz", "epub", "pdf")
@@ -181,8 +131,6 @@ IMAGE_TYPES = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "w
 
 
 def build_pdf(pages=6):
-    """A small valid PDF: each page a full colour block with "Page N" in large type, and
-    on page 1 an external link that a reader must never follow."""
     objects = {1: b"<< /Type /Catalog /Pages 2 0 R >>",
                3: b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"}
     kids = []
@@ -217,7 +165,6 @@ def build_pdf(pages=6):
 
 
 def build_png(width, height, colour):
-    """A solid page with a dark band across the middle."""
     row = bytes([0]) + bytes(colour) * width
     band = bytes([0]) + bytes((24, 24, 24)) * width
     raw = b"".join(band if 0.45 * height <= y < 0.55 * height else row for y in range(height))
@@ -229,8 +176,6 @@ def build_png(width, height, colour):
 
 
 def build_cbz(pages=10):
-    """A comic of PNG pages named so natural order matters (p2 before p10), stored and
-    deflated alternately, with metadata entries that are not pages."""
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
         def add(name, data, method):
@@ -258,7 +203,6 @@ def natural_key(name):
 
 
 def reading_order(data):
-    """The page list the server derives from a CBZ's ZIP metadata."""
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         pages = []
         for info in archive.infolist():
@@ -275,7 +219,6 @@ def reading_order(data):
 
 
 def parse_reader_formats(value):
-    """The client's declared formats, normalized, or LEGACY_FORMATS without the header."""
     if value is None:
         return LEGACY_FORMATS
     names = [name.strip() for name in value.split(",")]
@@ -308,7 +251,6 @@ EPUB_AUDIO_TYPES = {"audio/mpeg", "audio/mp4", "audio/ogg", "audio/opus", "audio
 
 
 def build_cue_tones(cues, rate=16000):
-    """WAV narration where cue N sounds 330 + 110*N Hz for 1.8 s, then 0.2 s of silence."""
     frames = bytearray()
     for cue in cues:
         hertz = 330 + 110 * cue
@@ -325,15 +267,11 @@ def build_cue_tones(cues, rate=16000):
 
 
 def cue_sentence(cue, words=70):
-    """Paragraph text for cue N: long enough that a phone page holds about one."""
     word = READ_ALONG_WORDS[cue % len(READ_ALONG_WORDS)]
     return f"Cue {cue + 1} sounds the {word} tone. " + " ".join([word] * words) + "."
 
 
 def build_read_along_epub(title, identifier, overlay):
-    """An EPUB 3 with cues c0..c4 in chapter1.xhtml and c5..c7 in chapter2.xhtml. With
-    `overlay`, each chapter names a genuine SMIL Media Overlay over OEBPS/audio/narration.wav
-    (stored, as publishing tools write audio)."""
     docs = {"chapter1.xhtml": range(0, 5), "chapter2.xhtml": range(5, READ_ALONG_CUES)}
     manifest = '<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>'
     spine = ""
@@ -390,8 +328,6 @@ def build_read_along_epub(title, identifier, overlay):
 
 
 def epub_resources(data):
-    """What a streaming reader may load: container, package and manifest items except audio,
-    video and SMIL (as Consumer::ReadAlong#core lists them)."""
     with zipfile.ZipFile(io.BytesIO(data)) as book:
         sizes = {info.filename: info.file_size for info in book.infolist()}
         opf = book.read("OEBPS/content.opf").decode()
@@ -440,8 +376,6 @@ class State:
         for n in range(1, extra_books + 1):
             self.files[f"epub-x{n}"] = (f"mock-{n}.epub",) + epub[1:]
             self.books[f"book-x{n}"] = (f"Mock Book {n:03d}", "Mock Author", "ebook", [f"epub-x{n}"])
-        # Listed only to clients that declare PDF or CBZ, so the library an older app sees
-        # (and every count or page it expects) is unchanged.
         pdf, cbz = build_pdf(), build_cbz()
         self.files.update({
             "pdf-1": ("A Test PDF.pdf", "application/pdf", "pdf", pdf),
@@ -456,7 +390,6 @@ class State:
         })
         self.format_books = {"pdf-1", "comic-1", "multi-1"}
         self.orders = {"cbz-1": reading_order(cbz)}
-        # Read-along fixtures exist only with --read-along, so every other run is unchanged.
         self.read_along = read_along and not old_server
         self.read_along_stale = read_along_stale
         self.alignments = {}
@@ -474,13 +407,11 @@ class State:
                 "lighthouse-1": ("The Paired Lighthouse", "Mock Author", "ebook", ["epub-lighthouse"]),
                 "lighthouse-audio-1": ("The Paired Lighthouse", "Mock Narrator", "audiobook", ["lighthouse-1", "lighthouse-2"]),
             })
-            # An imported alignment: chapter text to the separate audiobook, cue N at 2N s of its file.
             self.alignments["epub-lighthouse"] = {"audiobook": "lighthouse-audio-1", "cues": [
                 [cue, "lighthouse-1" if cue < 4 else "lighthouse-2", (cue % 4) * 2000, (cue % 4) * 2000 + 1800]
                 for cue in range(READ_ALONG_CUES)]}
 
     def read_along_status(self, publication_id, asset_id):
-        """(status, source, manifest core or None, reason) for one EPUB asset, as Consumer::ReadAlong decides."""
         data = self.files[asset_id][3]
         if asset_id in self.alignments:
             if self.read_along_stale:
@@ -562,7 +493,6 @@ class State:
         }
 
     def advance(self, request_id):
-        """Moves an open request one stage on, as polling would observe it."""
         r = self.requests[request_id]
         if r["stage"] in ("available", "failed", "not_found"):
             return
@@ -616,7 +546,6 @@ class State:
         return asset
 
     def visible(self, publication_id, formats):
-        """Whether a client declaring `formats` sees this publication at all."""
         if publication_id not in self.format_books:
             return True
         return formats != LEGACY_FORMATS and bool(set(formats) & {"pdf", "cbz"})
@@ -635,7 +564,6 @@ class State:
             "title": title,
             "author": author,
             "description": "Development fixture served by mock_consumer_server.py.",
-            # A comic record is an ebook to every client; no new book_type reaches old apps.
             "book_type": "ebook" if kind == "comicbook" else kind,
             "cover_url": None,
             "assets": listed,
@@ -647,7 +575,6 @@ class State:
         return item
 
     def fixed_layout_error(self, publication_id, asset_id, locator):
-        """The server's page-place checks (ProgressWriter#validate_fixed_layout), or None."""
         if asset_id not in self.files or self.files[asset_id][2] not in ("pdf", "cbz"):
             return None
         if asset_id not in self.books[publication_id][3]:
@@ -715,9 +642,6 @@ class Handler(BaseHTTPRequestHandler):
         return json.loads(self.raw_body() or b"{}")
 
     def respond(self, code, payload=None, vary=False, headers=None):
-        # Every request body is read before answering, also when a handler doesn't need
-        # it (auth/revoke, refusals): on a keep-alive connection an unread body would be
-        # parsed as the start of the next request ("{}GET ...", 501).
         self.raw_body()
         data = b"" if payload is None else json.dumps(payload).encode()
         self.send_response(code)
@@ -732,7 +656,6 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(data)
 
     def reader_features(self):
-        """True when read-along is declared; None after answering 400 for a malformed declaration."""
         value = self.headers.get("X-Shelfarr-Reader-Features")
         if value is None or not self.state.read_along:
             return False
@@ -750,9 +673,7 @@ class Handler(BaseHTTPRequestHandler):
         return path
 
     def reader_formats(self):
-        """The declared formats; None after answering 400 for an invalid declaration."""
         if self.state.old_server:
-            # A server from before reader formats ignores the header.
             return LEGACY_FORMATS
         try:
             return parse_reader_formats(self.headers.get("X-Shelfarr-Reader-Formats"))
@@ -825,7 +746,6 @@ class Handler(BaseHTTPRequestHandler):
                     return self.respond(400, {"error": "authorization_pending"})
                 token = uuid.uuid4().hex
                 self.state.tokens[token] = device["scopes"]
-                # The replaced token stays valid; the real server retires it on first use.
                 self.state.devices.pop(self.body_device_code, None)
             self.respond(200, {
                 "access_token": token,
@@ -943,7 +863,6 @@ class Handler(BaseHTTPRequestHandler):
                 if formats is None:
                     return None
             if path == f"{PREFIX}/library":
-                # The cursor binds every filter, the sort and (beyond the default) the formats.
                 binding = {k: query.get(k) for k in ("type", "status", "sort", "q")}
                 if formats != LEGACY_FORMATS:
                     binding["formats"] = list(formats)
@@ -963,7 +882,6 @@ class Handler(BaseHTTPRequestHandler):
             if path == f"{PREFIX}/continue":
                 limit = max(1, min(int(query.get("limit", ["10"])[0]), 50))
                 items = [self.state.publication(self.base, p, formats) for p in self.state.books if self.state.visible(p, formats)]
-                # Only a place on a file this client can open is offered.
                 items = [i for i in items if i["id"] in self.state.activity and (
                     not i["progress"] or i["progress"]["asset_id"] in {a["id"] for a in i["assets"]})]
                 items.sort(key=lambda i: -self.state.activity[i["id"]])
@@ -975,7 +893,6 @@ class Handler(BaseHTTPRequestHandler):
                 features = self.reader_features()
                 if features is None:
                     return None
-                # Vary names the features header only when this server offers any.
                 vary = "features" if self.state.read_along else True
                 return self.respond(200, self.state.publication(self.base, match[1], formats, read_along=features), vary=vary)
         match = re.fullmatch(PREFIX + r"/assets/([^/]+)/content", path)
@@ -999,7 +916,6 @@ class Handler(BaseHTTPRequestHandler):
                     return self.respond(404, {"error": "not_found"})
                 if status not in ("unread", "in_progress", "finished"):
                     return self.respond(422, {"error": "invalid_status"})
-                # Explicit status wins over progress and keeps the saved place.
                 self.state.statuses[status_match[1]] = status
                 self.state.touch(status_match[1])
                 return self.respond(200, self.state.publication(self.base, status_match[1], formats), vary=True)
@@ -1036,8 +952,6 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(200 if same else 409, {"progress": current} if same else {"error": "progress_conflict", "progress": current})
             self.state.writes += 1
             if self.state.conflict_after and self.state.writes == self.state.conflict_after:
-                # Simulate another device. Its activity time is unknown unless
-                # --conflict-observed asks for one older or newer than this write.
                 version += 1
                 current = dict(current or update, version=version, client_mutation_id=str(uuid.uuid4()))
                 current.pop("expected_version", None)
@@ -1053,12 +967,10 @@ class Handler(BaseHTTPRequestHandler):
             saved = dict(place, version=version + 1, updated_at=format_time(time.time()),
                          client_mutation_id=update["client_mutation_id"])
             self.state.progress[match[1]] = saved
-            # Recent order follows the observed activity, never the upload time.
             self.state.touch(match[1], observed)
             self.respond(200, {"progress": saved})
 
     def serve_read_along(self, publication_id, asset_id, kind, rest):
-        """The manifest, one listed EPUB entry, or an imported alignment's audiobook file."""
         book = self.state.books.get(publication_id)
         if book is None:
             return self.respond(404, {"error": "not_found"})
@@ -1122,7 +1034,6 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", media_type)
         self.send_header("Accept-Ranges", "bytes")
         if attachment or media_type in ("application/pdf", "application/vnd.comicbook+zip"):
-            # As the server sends them: never rendered in place.
             self.send_header("Content-Disposition", "attachment")
             self.send_header("X-Content-Type-Options", "nosniff")
         if read_along:

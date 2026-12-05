@@ -2,8 +2,6 @@
 
 module Consumer::LibraryHelper
   PDF_RESOURCE_ROOT = Rails.root.join("vendor/javascript")
-  # PDF.js asks for these by kind and file name; the reader maps each name to
-  # its digested asset so they work offline and never leave this server.
   PDF_RESOURCE_KINDS = { "cmaps" => "cMapUrl", "standard_fonts" => "standardFontDataUrl", "wasm" => "wasmUrl" }.freeze
   PDF_RESOURCES = PDF_RESOURCE_KINDS.keys.to_h do |folder|
     names = Dir.children(PDF_RESOURCE_ROOT.join("pdfjs", folder)).select { |name| name.match?(/\.(bcmap|pfb|ttf|wasm)\z/) }.sort
@@ -11,7 +9,6 @@ module Consumer::LibraryHelper
   end.freeze
   PDF_WORKER = "pdfjs/pdf.worker.js"
 
-  # The worker and every resource it may need, as logical asset paths.
   def self.pdf_resource_paths
     [ PDF_WORKER, *PDF_RESOURCES.flat_map { |folder, names| names.map { |name| "pdfjs/#{folder}/#{name}" } } ]
   end

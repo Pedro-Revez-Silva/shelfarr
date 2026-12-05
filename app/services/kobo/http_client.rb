@@ -3,8 +3,6 @@
 require "net/http"
 
 module Kobo
-  # Only these two origins are reachable. No redirects, cookie jar, proxy from
-  # the environment, browser session, or caller-selected host is used.
   class HttpClient
     HOSTS = { auth: "auth.kobobooks.com", store: "storeapi.kobo.com" }.freeze
     USER_AGENT = "Mozilla/5.0 (Linux; U; Android 2.0; en-us;) AppleWebKit/538.1 (KHTML, like Gecko) Version/4.0 Mobile Safari/538.1 (Kobo Touch 0373/4.38.23171)"

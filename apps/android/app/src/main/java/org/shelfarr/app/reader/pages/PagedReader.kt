@@ -84,25 +84,13 @@ import org.shelfarr.app.reader.ReaderTheme
 import org.shelfarr.app.ui.components.QuietSlider
 import org.shelfarr.app.ui.components.ShelfarrIcons
 
-/** A request to show a page. Saving is decided once the pager settles there and the page is drawn. */
 data class PageCommand(val index: Int, val animate: Boolean)
 
-/** A saved place that this file can't show, waiting for the reader's choice. */
 data class InvalidPlace(val saved: String, val pageCount: Int)
 
 private const val MAX_ZOOM = 5f
 private const val DOUBLE_TAP_ZOOM = 2.5f
 
-/**
- * Full-page reading for PDFs and comics: one quiet page at a time. A tap in the middle
- * shows or hides the controls; taps near the edges, swipes, keys and the controls turn
- * pages. Pinch or double-tap zooms; while zoomed, dragging pans instead of turning.
- *
- * [onPageSettled] reports where the pager came to rest, drawn or not. [onPageShown]
- * reports a settled page once it is actually drawn, with the time it was first seen; a
- * neighbour drawn ahead of time is not shown until the reader settles on it, and a page
- * that fails to draw is never shown. A page that failed can be tried again.
- */
 @Composable
 fun PagedReader(
     title: String,
@@ -117,7 +105,6 @@ fun PagedReader(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
     onPageShown: (index: Int, observedAtEpochMs: Long) -> Unit = { _, _ -> },
-    /** Wall-clock milliseconds, read the moment a settled page is first seen. */
     clock: () -> Long = System::currentTimeMillis,
     commands: Flow<PageCommand> = emptyFlow(),
     notice: String? = null,
@@ -129,7 +116,6 @@ fun PagedReader(
     val settled by rememberUpdatedState(onPageSettled)
     val shown by rememberUpdatedState(onPageShown)
     val now by rememberUpdatedState(clock)
-    // Pages whose image is on screen now; a neighbour drawn ahead counts only once settled on.
     val drawn = remember { mutableStateMapOf<Int, Boolean>() }
     var zoomed by remember { mutableStateOf(false) }
     var goTo by remember { mutableStateOf(false) }
@@ -138,7 +124,6 @@ fun PagedReader(
     LaunchedEffect(pager) {
         snapshotFlow { pager.settledPage }.collectLatest { index ->
             settled(index)
-            // Wait for this page's image, however long it takes, unless the reader moves on.
             snapshotFlow { drawn[index] == true }.first { it }
             shown(index, now())
         }
@@ -245,7 +230,6 @@ fun PagedReader(
 
 enum class TapZone { PREVIOUS, MIDDLE, NEXT }
 
-/** Edge quarters turn pages; the middle half shows or hides the controls. */
 internal fun tapZone(x: Float, width: Int): TapZone = when {
     width <= 0 -> TapZone.MIDDLE
     x < width * 0.25f -> TapZone.PREVIOUS
@@ -253,7 +237,6 @@ internal fun tapZone(x: Float, width: Int): TapZone = when {
     else -> TapZone.MIDDLE
 }
 
-/** The largest translation that keeps a page scaled by [scale] covering its own box. */
 internal fun clampOffset(offset: Offset, scale: Float, size: IntSize): Offset {
     val maxX = (scale - 1f) * size.width / 2f
     val maxY = (scale - 1f) * size.height / 2f
@@ -345,7 +328,6 @@ private fun ZoomablePage(
         val density = LocalDensity.current
         val width = with(density) { maxWidth.roundToPx() }
         val height = with(density) { maxHeight.roundToPx() }
-        // A sharper copy while zoomed, still bounded by MAX_PAGE_PIXELS.
         val detail = when {
             scale > 3f -> 3
             scale > 1.4f -> 2
@@ -462,7 +444,6 @@ private fun PageBars(
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(theme.barColor).navigationBarsPadding()) {
             HorizontalDivider(color = theme.hairlineColor)
             Column(Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)) {
-                // The page number is also the way to jump to any page.
                 TextButton(
                     onClick = onGoTo,
                     modifier = Modifier

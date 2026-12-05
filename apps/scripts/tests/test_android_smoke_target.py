@@ -1,5 +1,3 @@
-"""Fixture instrumentation must refuse a personal phone before changing anything."""
-
 import json
 import os
 import shutil

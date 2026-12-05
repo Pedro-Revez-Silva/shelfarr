@@ -23,8 +23,6 @@ class Kobo::OutboundProgressTest < ActiveSupport::TestCase
     KoboSync.new(device.reload, endpoint: device.endpoint(token)).call(cursor)
   end
 
-  # A place saved through the production consumer write path, as the web,
-  # Android and iOS readers do.
   def read_in_shelfarr(href: "OEBPS/Text/ch2.xhtml", progression: 0.5, total: 0.5, at: 2.hours.ago, user: @user, **extra)
     current = user.consumer_progresses.find_by(book: @book)
     locator = { "href" => href, "type" => "application/xhtml+xml", "locations" => { "progression" => progression, "totalProgression" => total }.merge(extra) }
@@ -37,7 +35,6 @@ class Kobo::OutboundProgressTest < ActiveSupport::TestCase
       "Location" => { "Type" => "KoboSpan", "Source" => source, "Value" => span } }
   end
 
-  # The Kobo uploading its bookmark exactly as KoboController#state stores it.
   def kobo_uploads(bookmark, delivery = @delivery)
     delivery.reload
     delivery.update_columns(reading_state: (delivery.reading_state || {}).merge("CurrentBookmark" => bookmark))
@@ -98,7 +95,6 @@ class Kobo::OutboundProgressTest < ActiveSupport::TestCase
     assert_equal "kobo_place", @delivery.reload.progress_outbound["status"]
     assert_not Kobo::OutboundProgress.serve(@delivery, progress).last
 
-    # A repeated upload of the same Kobo place is an idempotent retry.
     assert_no_changes -> { progress.attributes } do
       kobo_uploads(kobo_bookmark(span: "kobo.1.2", source: "OEBPS/Text/ch3.xhtml", at: later))
       assert_empty sync(fourth.token).items
@@ -111,7 +107,6 @@ class Kobo::OutboundProgressTest < ActiveSupport::TestCase
     old_span = state_items(second).sole.dig("CurrentBookmark", "Location", "Value")
     newer = read_in_shelfarr(href: "OEBPS/Text/ch3.xhtml", progression: 0.2, total: 0.8, at: 1.hour.ago)
 
-    # The reader opens the book before its next sync and reports the old place with its own clock.
     assert_equal "echo", kobo_uploads(kobo_bookmark(span: old_span, at: 1.minute.ago))["status"]
     assert_equal newer.attributes, progress.attributes
     state = state_items(sync(second.token)).sole
@@ -303,8 +298,6 @@ class Kobo::OutboundProgressTest < ActiveSupport::TestCase
   end
 
   test "plain EPUB deliveries and private household copies keep normal syncing and get no place" do
-    # An .epub that already carries Kobo markup gets no prepared Kobo edition:
-    # Kobo reads a plain .epub with its other engine, so no place is sent.
     @book.update!(file_path: File.join(@root, "Book.epub"))
     write_epub(@book.file_path, package: KEPUB_PACKAGE, extra: { "OEBPS/Text/chapter 1.xhtml" => kepub_chapter(1),
       "OEBPS/Text/ch2.xhtml" => kepub_chapter(2), "OEBPS/Text/ch3.xhtml" => kepub_chapter(3) })
@@ -318,7 +311,6 @@ class Kobo::OutboundProgressTest < ActiveSupport::TestCase
     assert_empty sync(second.token).items
     assert_equal %w[unsupported kepub_unavailable already_kobo_markup], plain.reload.progress_outbound.values_at("status", "reason", "kepub_reason")
 
-    # A plain EPUB delivered before Kobo editions existed keeps its bytes.
     plain.update_columns(publication: plain.publication.except("kepub_unavailable"), progress_outbound: nil)
     Kobo::OutboundProgress.refresh(@device.reload, only: plain.reload)
     assert_equal %w[unsupported plain_epub], plain.reload.progress_outbound.values_at("status", "reason")

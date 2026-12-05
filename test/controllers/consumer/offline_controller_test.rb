@@ -23,7 +23,6 @@ class Consumer::OfflineControllerTest < ActionDispatch::IntegrationTest
     assert assets.any? { |path| path.match?(%r{\A/assets/Newsreader-Regular-\h+\.ttf\z}) }, assets.inspect
     assert assets.any? { |path| path.include?("consumer_reader_engine") }
     assert assets.any? { |path| path.include?("consumer_offline-") }
-    # The PDF renderer opens offline: its engine, worker, fonts, CMaps and decoders are precached.
     assert assets.any? { |path| path.include?("consumer_pdf_engine-") }
     assert assets.any? { |path| path.include?("consumer_page_reader-") }
     assert assets.any? { |path| path.match?(%r{\A/assets/pdfjs/pdf\.worker-\h+\.js\z}) }, assets.inspect

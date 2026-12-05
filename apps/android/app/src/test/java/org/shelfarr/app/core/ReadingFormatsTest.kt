@@ -49,9 +49,7 @@ class ReadingFormatsTest {
         assertTrue(book(cbz.copy(readingOrderUrl = null)).readingAssets.isEmpty())
         assertTrue(book(pdf.copy(sizeBytes = ReadingFormat.PDF.maxBytes + 1)).readingAssets.isEmpty())
         assertTrue(book(cbz.copy(sizeBytes = ReadingFormat.CBZ.maxBytes + 1)).readingAssets.isEmpty())
-        // Audio and unknown files never become reading formats.
         assertTrue(book(Asset("m", "a.mp3", "audio/mpeg", "mp3", 1, "/m")).readingAssets.isEmpty())
-        // Media type alone is enough when the format is blank.
         assertEquals(ReadingFormat.PDF, pdf.copy(format = "").readingFormat)
         assertEquals("epub,pdf,cbz", READER_FORMATS)
     }
@@ -62,7 +60,6 @@ class ReadingFormatsTest {
         assertEquals(FormatChoice.Use(pdf), FormatChoice.decide(mixed, SavedPosition("p", buildJsonObject { put("href", "document.pdf") })))
         assertEquals(FormatChoice.Use(cbz), FormatChoice.decide(mixed, null, downloadedAssetId = "z"))
         assertEquals(FormatChoice.Ask(listOf(epub, pdf, cbz)), FormatChoice.decide(mixed, null))
-        // A place on a file this edition no longer has doesn't pick anything.
         assertEquals(FormatChoice.Ask(listOf(epub, pdf, cbz)), FormatChoice.decide(mixed, SavedPosition("gone")))
         assertEquals(FormatChoice.Use(pdf), FormatChoice.decide(book(pdf), null))
         assertEquals(FormatChoice.None, FormatChoice.decide(book(), null))
@@ -92,7 +89,6 @@ class ReadingFormatsTest {
         val decision = ResumeDecision.decide(mixed, mixed.progress, null)
         assertTrue(decision is ResumeDecision.Continue)
         assertEquals("p", (decision as ResumeDecision.Continue).position.assetId)
-        // EPUB-only books decide exactly as before.
         val epubOnly = book(epub, progress = Progress("p", locator, version = 3))
         assertEquals(ResumeDecision.EditionChanged(3), ResumeDecision.decide(epubOnly, epubOnly.progress, null))
     }

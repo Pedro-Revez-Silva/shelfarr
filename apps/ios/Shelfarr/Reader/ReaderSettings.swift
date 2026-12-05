@@ -2,7 +2,6 @@ import Foundation
 import ShelfarrCore
 import SwiftUI
 
-/// Page colours. These apply to the book and its chrome, independent of the app theme.
 enum ReaderTheme: String, Codable, CaseIterable, Identifiable {
     case paper, sepia, night
 
@@ -52,7 +51,6 @@ struct ReaderSettings: Codable, Equatable {
     var scroll = false
 }
 
-/// Display preferences only, so UserDefaults is the right home.
 @MainActor
 final class ReaderSettingsStore: ObservableObject {
     @Published var settings: ReaderSettings {
@@ -71,17 +69,12 @@ final class ReaderSettingsStore: ObservableObject {
     }
 }
 
-/// Where `PageLayoutStore` keeps its choices, so a Debug UI test's clean device can
-/// forget them too.
 enum PageLayoutKeys {
     static let layout = "page_layout"
     static let direction = "page_direction_rtl"
     static let all = [layout, direction]
 }
 
-/// Page layout for PDFs and comics. Fit and spreads apply to every book; the reading
-/// direction is chosen per book (a manga reads right to left, most comics don't), and is
-/// never guessed from the language or the file. Display preferences only.
 @MainActor
 final class PageLayoutStore {
     private static let layoutKey = PageLayoutKeys.layout
@@ -105,7 +98,6 @@ final class PageLayoutStore {
         UserDefaults.standard.set(Array(books.suffix(Self.maxRemembered)), forKey: Self.directionKey)
     }
 
-    /// Forgets an account's per-book choices when it is disconnected.
     func forget(accountKey: String) {
         UserDefaults.standard.set(rightToLeft.filter { !$0.hasPrefix(accountKey + ":") }, forKey: Self.directionKey)
     }
@@ -114,7 +106,6 @@ final class PageLayoutStore {
         UserDefaults.standard.stringArray(forKey: Self.directionKey) ?? []
     }
 
-    /// The account and a digest of the publication id: no title or id is stored in the clear.
     private static func bookKey(_ accountKey: String, _ publicationId: String) -> String {
         accountKey + ":" + String(SHA256.hexDigest(Data(publicationId.utf8)).prefix(24))
     }

@@ -1,12 +1,5 @@
 # frozen_string_literal: true
 
-# One publication as consumer clients see it. Only the reading formats the
-# caller declared are serialized (EPUB by default). Comic records keep their
-# database type but are presented as `book_type: "ebook"`: installed readers
-# know only ebook and audiobook. Clients that declare formats also receive
-# `content_kind` ("book" or "graphic"). Callers that understand read-along
-# (the browser reader, or an API client declaring the feature) also receive an
-# EPUB asset's `read_along` summary; it never changes the asset itself.
 class Consumer::Publication
   def self.many(books, user:, routes:, reader_formats: Consumer::ReaderFormats::LEGACY, read_along: false, audio_timeline: false)
     ids = books.map(&:id)
@@ -60,7 +53,6 @@ class Consumer::Publication
     value.merge(page_count: asset.page_count, reading_order_url: @routes.api_consumer_v1_asset_reading_order_path(@book, asset.id))
   end
 
-  # The comic type and the graphic content kind must never disagree on the wire.
   def graphic?
     !@book.audiobook? && (@book.comicbook? || @book.content_graphic?)
   end

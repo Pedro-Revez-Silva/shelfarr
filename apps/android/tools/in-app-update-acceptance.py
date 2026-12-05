@@ -1,33 +1,5 @@
 #!/usr/bin/env python3
-"""Emulator-only acceptance of Shelfarr's real in-app Android update.
 
-An older published APK downloads a newer one from its fixed update feed, and the
-person's taps go through the app's Update card, Android's "Install unknown apps"
-switch and Android's installer confirmation. Nothing installs the new version
-with adb: the update is the app's own PackageInstaller session. The controller
-runs outside the device because the update kills the app and its instrumentation.
-
-Before and after, instrumentation seeds and verifies synthetic data:
-
-  * the seed test APK must be compiled against the OLD app's sources
-    (tools/upgrade-seed/UpgradeSeedTest.kt copied into them, as
-    upgrade-preservation.sh does); it signs in to a local fixture server that it
-    then closes, so the account stays offline;
-  * the verify test APK must be compiled against the NEW app's exact sources,
-    so its UpgradePreservationTest#verify calls only what the new app has.
-
-The feed is only read. The controller stops if the feed, the APK's bytes, the
-version Android's UI shows or the version Android installs differ from what was
-expected. It refuses anything that is not an emulator, and it needs a package
-that is not installed yet. Every UI decision is taken from a fresh accessibility
-snapshot (uiautomator XML) saved with a screenshot under --out.
-
-  ANDROID_ADB_SERVER_PORT=5190 apps/android/tools/in-app-update-acceptance.py \\
-    --serial emulator-5584 --old-apk Shelfarr-development-3.apk --old-version-code 3 \\
-    --seed-test-apk seed-3-test.apk --verify-test-apk verify-4-test.apk \\
-    --feed-url https://example.org/downloads/android-development.json \\
-    --expect-version-code 4 --expect-sha256 <64 hex> --out report-dir
-"""
 import argparse
 import hashlib
 import json
@@ -59,7 +31,6 @@ class Controller:
         self.step = 0
         self.result = {"result": "running", "package": PACKAGE, "physical_device_touched": False}
 
-    # -- bookkeeping -------------------------------------------------------
     def event(self, name, **fields):
         line = {"t": time.strftime("%H:%M:%S"), "event": name, **fields}
         with (self.out / "events.jsonl").open("a") as log:
@@ -70,7 +41,6 @@ class Controller:
         self.result.update(fields)
         (self.out / "result.json").write_text(json.dumps(self.result, indent=2) + "\n")
 
-    # -- adb ---------------------------------------------------------------
     def adb(self, *args, timeout=120, check=True, binary=False):
         done = subprocess.run(self.adb_base + list(args), capture_output=True, timeout=timeout)
         if check and done.returncode:
@@ -105,7 +75,6 @@ class Controller:
 
     def instrument(self, name, test, *extra, timeout=300):
         text = self.save(name, self.sh("am", "instrument", "-w", "-r", *extra, "-e", "class", test, RUNNER, timeout=timeout))
-        # am instrument exits 0 even when a test fails, crashes or is skipped.
         passed = re.search(r"^OK \(1 test\)$", text, re.M) and not re.search(
             r"FAILURES|INSTRUMENTATION_FAILED|Process crashed|INSTRUMENTATION_STATUS_CODE: -[234]", text
         )
@@ -118,7 +87,6 @@ class Controller:
         if "Success" not in text:
             raise Failure(f"Installing {apk} failed: {text}")
 
-    # -- the feed ----------------------------------------------------------
     def check_feed(self, stage):
         request = urllib.request.Request(self.args.feed_url, headers={"Cache-Control": "no-cache", "User-Agent": "shelfarr-acceptance"})
         with urllib.request.urlopen(request, timeout=30) as response:
@@ -138,7 +106,6 @@ class Controller:
         return feed
 
     def check_feed_apk(self, feed):
-        # Read-only: fetch the announced APK and compare it with the expected bytes.
         digest = hashlib.sha256()
         size = 0
         with urllib.request.urlopen(urllib.request.Request(feed["apk_url"], headers={"User-Agent": "shelfarr-acceptance"}), timeout=120) as response:
@@ -149,9 +116,7 @@ class Controller:
             raise Failure(f"The feed's APK is {digest.hexdigest()} ({size} bytes), not the expected one")
         self.event("feed_apk_as_expected", url=feed["apk_url"], sha256=digest.hexdigest(), size_bytes=size)
 
-    # -- the UI --------------------------------------------------------------
     def snapshot(self, label):
-        """A fresh accessibility tree and screenshot. Returns the tree's nodes."""
         self.step += 1
         stem = self.out / "ui" / f"{self.step:03d}-{label}"
         xml = None
@@ -192,7 +157,6 @@ class Controller:
         self.sh("input", "tap", str(x), str(y))
 
     def wait_for(self, label, condition, timeout, interval=2.0):
-        """Snapshots until condition(nodes) is truthy; the matching snapshot is kept."""
         deadline = time.monotonic() + timeout
         while True:
             nodes = self.snapshot(label)
@@ -201,7 +165,6 @@ class Controller:
                 return nodes, found
             if time.monotonic() > deadline:
                 raise Failure(f"Timed out waiting for {label}; last screen: {self.texts(nodes)[:40]}")
-            # Keep only the final snapshot of a wait, so each saved one marks a decision.
             stem = self.out / "ui" / f"{self.step:03d}-{label}"
             for suffix in (".png", ".xml"):
                 stem.with_suffix(suffix).unlink(missing_ok=True)
@@ -219,7 +182,6 @@ class Controller:
         raise Failure(f"Couldn't find {label} by scrolling")
 
     def next_prompt(self, nodes):
-        """What the screen asks for between "Install update" and Android's confirmation."""
         if any(n["package"] in INSTALLERS for n in nodes):
             return "installer", next((n for n in nodes if n["package"] in INSTALLERS and re.fullmatch(r"(?i)update", n["text"])), None)
         for kind, pattern, package in (
@@ -233,7 +195,6 @@ class Controller:
                 return kind, node
         return None
 
-    # -- the experiment -------------------------------------------------------
     def run(self):
         a = self.args
         if "1" not in (self.sh("getprop", "ro.kernel.qemu").strip(), self.sh("getprop", "ro.boot.qemu").strip()):
@@ -247,7 +208,6 @@ class Controller:
         self.check_feed_apk(feed)
         self.record(feed_preflight=feed)
 
-        # Animations off, so accessibility dumps settle; this emulator only.
         for key in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
             self.sh("settings", "put", "global", key, "0")
 
@@ -265,7 +225,6 @@ class Controller:
         _, tab = self.wait_for("library-opened", lambda n: self.find(n, r"^Settings$", PACKAGE), 60)
         self.tap(tab, "open Settings")
 
-        # The Update card is at the foot of Settings.
         card = r"^(Update available|Check for updates|Try again|Checking for updates…|Up to date.*)$"
         nodes, _ = self.scroll_to("update-card", lambda n: self.find(n, card, PACKAGE))
         if not self.find(nodes, r"^Update available$", PACKAGE):
@@ -293,7 +252,6 @@ class Controller:
             raise Failure(f"The download failed: {self.texts(nodes)}")
         self.tap(install, "install the update")
 
-        # Android asks once for "Install unknown apps", then shows its installer confirmation.
         granted = False
         confirmed = False
         deadline = time.monotonic() + 180
@@ -336,7 +294,6 @@ class Controller:
             time.sleep(3)
         self.record(permission_granted_through_ui=granted)
 
-        # The app and its process are replaced; wait for Android to finish.
         deadline = time.monotonic() + 180
         while True:
             info = self.package_info("package-during.txt")
@@ -360,7 +317,6 @@ class Controller:
             raise Failure(f"Android installed {sha}, not the expected APK")
         self.event("updated_in_place", **after, installed_apk_sha256=sha)
 
-        # Only the test package changes now; the app keeps the data the update kept.
         self.install(a.verify_test_apk, "-r", "-t")
         if self.package_info("package-after-verifier-install.txt") != after:
             raise Failure("Installing the verifier changed the app package")
@@ -370,7 +326,6 @@ class Controller:
         )
         self.record(verify_passed=True)
 
-        # The updated app, opened by a person: still signed in, Settings shows its state.
         self.sh("am", "start", "-W", "-n", ACTIVITY)
         _, tab = self.wait_for("updated-app-opened", lambda n: self.find(n, r"^Settings$", PACKAGE), 60)
         self.tap(tab, "open Settings in the updated app")

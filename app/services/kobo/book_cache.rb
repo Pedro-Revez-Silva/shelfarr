@@ -1,25 +1,8 @@
 # frozen_string_literal: true
 
 module Kobo
-  # Private, bounded cache of DRM-free copies of Kobo account purchases.
   #
-  # Layout: <root>/<account id>/<catalogue entry id>/<sha256>.epub, plus an
-  # <root>/.incoming directory for partial downloads. Directories are 0700 and
-  # files 0600. Paths derive only from database ids and the content digest, so
-  # nothing a provider sends can select a path. A download is written to a new
-  # exclusive temporary file, checked for its full declared size and validated
-  # as an unencrypted EPUB before an atomic rename promotes it. Failures never
-  # touch a copy that is already ready. Copies referenced by a delivery are
-  # pinned: they are never evicted while a reader may still fetch them.
   #
-  # Capacity: ready copies plus every in-flight reservation stay within
-  # max_total_bytes. A reservation is a <random>.lease file beside its
-  # <random>.part, flock-held by the worker from reservation until its partial
-  # bytes are gone. The kernel drops that lock when the worker dies, however it
-  # dies, so a lease nobody holds marks an abandoned attempt whatever its age,
-  # and a held lease keeps counting even after its row was timed out or
-  # deleted. Reservations, reclamation and promotion take one short
-  # cross-process lock, never held during network transfer.
   class BookCache
     MAX_TOTAL_BYTES = 4.gigabytes
     PER_USER_HOURLY = 20
@@ -47,8 +30,6 @@ module Kobo
         value&.positive? ? value : MAX_TOTAL_BYTES
       end
 
-      # Called from the web UI by the owner or a recipient. The fetch runs in a
-      # job; the returned row is the in-progress (or already running) attempt.
       def request!(book, viewer)
         HouseholdAccess.grant!(viewer, book.kobo_account)
         raise Failure, "not_eligible" unless book.deliverable?
@@ -69,7 +50,6 @@ module Kobo
         row
       end
 
-      # Opens a ready copy pinned to the device and inode recorded at promotion.
       def open(row)
         unless row&.ready? && row.storage_key.to_s.match?(KoboAccountBookFile::STORAGE_KEY)
           raise KoboPublication::Unavailable, "The shared copy is not ready"
@@ -149,7 +129,6 @@ module Kobo
       self.class.root
     end
 
-    # The requester must still hold access and the title must still qualify.
     def authorize!
       raise Failure, "access_revoked" unless @row.requested_by && HouseholdAccess.grant(@row.requested_by, @account)
       raise Failure, "not_eligible" unless @book.reload.deliverable?
@@ -180,16 +159,11 @@ module Kobo
       File.unlink(path) if path && @epub_version.nil? && File.exist?(path)
     end
 
-    # Promotion holds the capacity lock, so reclamation never sees a renamed
-    # file before its row commits, and two promotions of the same bytes cannot
-    # replace each other's file. A worker that dies between the rename and the
-    # commit leaves an unreferenced file the next reclamation removes.
     def promote(temporary, located)
       key = "#{@account.id}/#{@book.id}/#{@result.sha256}.epub"
       with_capacity_lock do
         final = private_directory(root.join(@account.id.to_s, @book.id.to_s)).join("#{@result.sha256}.epub")
         if File.exist?(final)
-          # The same bytes are already cached: keep that file and drop ours.
           raise Failure, "incomplete" unless File.lstat(final).file? && File.size(final) == @result.bytes
 
           File.unlink(temporary)
@@ -215,17 +189,12 @@ module Kobo
       @row
     end
 
-    # Older ready copies of this title that no delivery references are
-    # superseded, as are earlier failures.
     def prune
       @book.kobo_account_book_files.where(status: %w[ready failed]).where.not(id: @row.id)
         .where.not(id: KoboDelivery.where.not(kobo_account_book_file_id: nil).select(:kobo_account_book_file_id))
         .find_each(&:destroy!)
     end
 
-    # Reserve before writing bytes: every increase in ready + in-flight bytes
-    # passes here, after abandoned attempts are reclaimed. The lease is taken
-    # inside the lock, before any partial byte exists.
     def reserve_capacity!(needed)
       with_capacity_lock do
         @row.reload
@@ -254,14 +223,11 @@ module Kobo
       @lease = File.open(@lease_path, File::RDWR | File::CREAT | File::EXCL | File::NOFOLLOW, 0o600)
       raise Failure, "storage_full" unless @lease.flock(File::LOCK_EX | File::LOCK_NB)
 
-      # Only ids, a random request id and a byte count: never a URL or secret.
       @lease.write(JSON.generate("row" => @row.id, "request" => @row.request_id, "bytes" => needed))
       @lease.flush
       @temporary_path = incoming.join("#{name}#{PART}")
     end
 
-    # The partial goes first: a reservation is released only once its bytes
-    # are gone, so a crash in between leaves a lease that is reclaimed later.
     def release_lease
       File.unlink(@temporary_path) if @temporary_path && File.exist?(@temporary_path)
       File.unlink(@lease_path) if @lease_path && File.exist?(@lease_path)
@@ -279,8 +245,6 @@ module Kobo
       return if used_bytes + needed <= maximum
 
       pinned = KoboDelivery.where.not(kobo_account_book_file_id: nil).select(:kobo_account_book_file_id)
-      # Every in-progress replacement keeps its previous valid copy, including
-      # against another title's concurrent eviction and before it is delivered.
       replacing = KoboAccountBookFile.where(status: "fetching").select(:kobo_account_book_id)
       KoboAccountBookFile.where(status: "ready").where.not(id: pinned).where.not(kobo_account_book_id: replacing)
         .order(Arel.sql("COALESCE(last_used_at, fetched_at) ASC"), :id).each do |candidate|
@@ -290,15 +254,10 @@ module Kobo
       raise Failure, "cache_full"
     end
 
-    # Identical ready copies share one on-disk file. In-flight bytes come from
-    # live leases, not row status, so they survive a timed-out or deleted row.
     def used_bytes
       KoboAccountBookFile.where(status: "ready").pluck(:storage_key, :size_bytes).to_h.values.sum(&:to_i) + @in_flight_bytes
     end
 
-    # Under the capacity lock: removes what dead workers left behind and
-    # returns the bytes live workers hold (their reservation, or their partial
-    # if larger). No new lease or promotion can start meanwhile.
     def reclaim_abandoned
       incoming = private_directory(root.join(INCOMING))
       held = Dir.children(incoming).sort.sum do |name|
@@ -306,8 +265,6 @@ module Kobo
 
         inspect_lease(incoming.join(name))
       end
-      # A partial whose lease is gone has no live writer: leases precede their
-      # partials and are released only after them.
       Dir.each_child(incoming) do |name|
         next unless name.match?(PART_NAME) && !File.exist?(incoming.join(name.delete_suffix(PART) + LEASE))
 
@@ -342,8 +299,6 @@ module Kobo
       {}
     end
 
-    # The worker is gone: drop its partial, then record the attempt as failed
-    # so its title no longer waits on it, then release the reservation.
     def abandon(details, partial, lease_path)
       unlink_regular(partial)
       if (id = Integer(details["row"], exception: false)) && details["request"].is_a?(String)
@@ -354,8 +309,6 @@ module Kobo
       Rails.logger.info("[Kobo] Reclaimed an abandoned copy attempt")
     end
 
-    # Final files no row names, such as one renamed into place by a worker
-    # that died before recording it.
     def reclaim_unreferenced_copies
       referenced = KoboAccountBookFile.where.not(storage_key: nil).distinct.pluck(:storage_key).to_set
       stored_keys.each { |key| self.class.remove(key) unless referenced.include?(key) }
@@ -371,12 +324,10 @@ module Kobo
       end
     end
 
-    # Numeric account or title directories, never following a symlink.
     def id_directories(path)
       entries(path).select { |name| name.match?(/\A\d{1,19}\z/) && File.directory?(path.join(name)) && !File.symlink?(path.join(name)) }
     end
 
-    # Dir.glob returns nothing for a directory removed meanwhile.
     def entries(path)
       Dir.glob("*", base: path.to_s)
     end

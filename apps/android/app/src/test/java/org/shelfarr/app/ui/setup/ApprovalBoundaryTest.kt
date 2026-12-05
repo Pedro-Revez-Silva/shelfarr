@@ -7,7 +7,6 @@ import org.shelfarr.app.core.DeviceGrant
 import org.shelfarr.app.core.PendingAuthorization
 import org.shelfarr.app.core.ServerAddress
 
-/** A sign-in started from a link may only send the browser to the linked server's own pages. */
 class ApprovalBoundaryTest {
     private val server = (ServerAddress.parse("https://books.example.org/shelfarr") as ServerAddress.ParseResult.Valid).address
 

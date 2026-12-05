@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Core tests and a simulator build of the iOS app. Needs macOS, Xcode 16.4+ and
-# XcodeGen (see docs/native-consumer.md).
 set -euo pipefail
 cd "$(dirname "$0")/../ios"
 

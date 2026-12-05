@@ -1,14 +1,6 @@
 # frozen_string_literal: true
 
-# Compare-and-set progress with an optional device activity time.
 #
-# expected_version guards against lost updates, and a client mutation UUID
-# makes an uncertain retry idempotent. observed_at is when the reader actually
-# reached the place; it is never inferred from the upload time. A checkpoint
-# observed before the stored one cannot replace it even when its version
-# matches, so late uploads from an offline device cannot rewind a newer place.
-# Equal times with different places need a choice. resolve_conflict records an
-# explicit "keep this device" choice and bypasses only that chronological guard.
 class Consumer::ProgressWriter
   class Invalid < StandardError; end
   class Conflict < StandardError
@@ -29,12 +21,8 @@ class Consumer::ProgressWriter
   FIXED_LOCATOR_KEYS = %w[href type title locations text].freeze
   FIXED_LOCATION_KEYS = %w[position progression totalProgression fragments].freeze
   MAX_PAGES = 100_000
-  # A read-along place may say exactly where in the narration it was heard:
-  # the manifest generation, its audio index and the offset in milliseconds.
   READ_ALONG_KEYS = %w[generation audio offset_ms].freeze
 
-  # Strong parameters drop nested or array values silently. An optional field
-  # that was sent but dropped must be refused, not read as "not supplied".
   def self.attributes(params)
     values = params.permit(*FIELDS, locator: {}).to_h
     OPTIONAL.each { |key| values[key] = UNUSABLE if params.key?(key) && !values.key?(key) }
@@ -48,7 +36,6 @@ class Consumer::ProgressWriter
 
   def call(attributes)
     values, resolve = validate(attributes)
-    # Filesystem inspection stays outside the write transaction.
     asset = Consumer::LibraryAssets.new(@book, formats: Consumer::ReaderFormats::SUPPORTED).find(values[:asset_id])
     raise Invalid, "This asset is no longer available; refresh the publication" unless asset
 
@@ -83,9 +70,6 @@ class Consumer::ProgressWriter
       progress.observed_at == values[:observed_at]
   end
 
-  # Unknown activity times (old rows and old clients) keep the version-only
-  # flow. A known stored time is only replaced by a later observation, or an
-  # equal one for the same place.
   def chronological?(progress, values)
     return true if progress.observed_at.nil? || values[:observed_at].nil?
     return true if values[:observed_at] > progress.observed_at
@@ -119,11 +103,8 @@ class Consumer::ProgressWriter
     end
   end
 
-  # ISO-8601 with an explicit zone, stored as UTC milliseconds. A time more than
-  # five minutes ahead of the server is refused rather than trusted or clamped.
   def observed_at(value)
     return nil if value.nil?
-    # Time.iso8601 rolls 30 February into March; check the calendar date first.
     match = TIMESTAMP.match(value) if value.is_a?(String)
     raise Invalid, "observed_at must be an ISO-8601 time with a time zone" unless match && Date.valid_date?(*match.captures.map(&:to_i))
 
@@ -133,10 +114,6 @@ class Consumer::ProgressWriter
     time.utc.floor(3)
   end
 
-  # PDF and CBZ places name a page. A PDF has one resource, "document.pdf";
-  # the page is checked only against the bound here, since the server never
-  # parses PDF pages. A CBZ page must be item N of this exact generation's
-  # reading order. A text position (such as an EPUB CFI) is never accepted.
   def validate_fixed_layout(asset, locator)
     return unless FIXED_LAYOUT.include?(asset.format)
 

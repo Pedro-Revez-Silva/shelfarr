@@ -35,10 +35,6 @@ import org.shelfarr.app.core.UnreadableFile
 import org.shelfarr.app.core.validate
 import org.shelfarr.app.reader.ReaderTheme
 
-/**
- * The pager only reports where it settled; the view model writes a page only when that
- * differs from the page already shown. These tests pin what the pager reports.
- */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], application = Application::class, qualifiers = "w393dp-h852dp-xxhdpi")
@@ -170,7 +166,6 @@ class PagedReaderTest {
             assertTrue("the second page's band is drawn", near(PageFixtures.color(1), full.getPixel(300, 40)))
             assertTrue("the first page's band is drawn", near(PageFixtures.color(0), small.getPixel(small.width / 2, 5)))
         }
-        // A page whose bytes aren't the image type the page list claims is refused visibly.
         val lying = ComicFixtures.zip(listOf(ComicFixtures.Entry("01.png", PageFixtures.jpeg(0))))
         val lyingFile = File(folder.root, "l.cbz").apply { writeBytes(lying.bytes) }
         ComicPages(ComicArchive.open(lyingFile, ComicFixtures.order("l", lying.items).validate(ComicFixtures.asset("l", lying)), lyingFile.length())).use { pages ->

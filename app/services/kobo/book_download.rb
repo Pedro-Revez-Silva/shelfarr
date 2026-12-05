@@ -3,13 +3,7 @@
 require "net/http"
 
 module Kobo
-  # Streams one signed Kobo download into an open file.
   #
-  # The first request must go to Kobo's fixed HTTPS download host; it may
-  # redirect only to Kobo's fixed HTTPS file host. No Authorization header,
-  # cookie, environment proxy or caller-chosen host is ever used, so neither
-  # account credentials nor Shelfarr secrets reach the download servers. The
-  # signed URL is not logged and error messages carry only a category.
   class BookDownload
     START_HOST = DownloadRights::DOWNLOAD_HOST
     REDIRECT_HOSTS = %w[storedownloads.kobo.com getbook.kobo.com].freeze
@@ -31,9 +25,6 @@ module Kobo
       @clock = clock
     end
 
-    # Writes the body to +io+ and returns its size and SHA-256 digest. The
-    # declared size (from Kobo's metadata or the response) must be known and
-    # must match exactly, so a truncated transfer is never reported as complete.
     def call(url, io:, expected_size: nil)
       uri = parse(url)
       raise Error, "untrusted_host" unless uri.host == START_HOST
@@ -67,7 +58,6 @@ module Kobo
 
     def fetch(uri, io:, expected_size:, deadline:)
       request = Net::HTTP::Get.new(uri.request_uri, { "User-Agent" => USER_AGENT, "Accept" => "*/*", "Accept-Encoding" => "identity" })
-      # Net::HTTP.new(host, port, nil) disables any environment proxy.
       http = Net::HTTP.new(uri.host, 443, nil)
       http.use_ssl = true
       http.verify_mode = OpenSSL::SSL::VERIFY_PEER

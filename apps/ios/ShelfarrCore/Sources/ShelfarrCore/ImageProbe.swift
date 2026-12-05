@@ -1,14 +1,10 @@
 import Foundation
 
-/// The type and pixel size an image's header declares, read before any decoder is
-/// given the bytes, so an oversized page is refused before memory is allocated for it.
 public struct ImageProbe: Equatable, Sendable {
     public let mediaType: String
     public let width: Int
     public let height: Int
 
-    /// Each side at most 30,000 pixels and 40 megapixels in all: about 160 MB decoded,
-    /// before the reader scales it down to the screen.
     public static let maxSide = 30_000
     public static let maxPixels = 40_000_000
 
@@ -24,7 +20,6 @@ public struct ImageProbe: Equatable, Sendable {
         width > 0 && height > 0 && width <= maxSide && height <= maxSide && width * height <= maxPixels
     }
 
-    /// Nil when the bytes are not a JPEG, PNG or WebP with a readable size.
     public static func probe(_ data: Data) -> ImageProbe? {
         data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> ImageProbe? in
             let bytes = raw.bindMemory(to: UInt8.self)
@@ -51,12 +46,11 @@ public struct ImageProbe: Equatable, Sendable {
         while index + 4 <= b.count {
             guard b[index] == 0xFF else { return nil }
             let marker = b[index + 1]
-            if marker == 0xFF { index += 1; continue } // fill byte
-            if marker == 0x01 || (0xD0 ... 0xD7).contains(marker) { index += 2; continue } // no length
-            if marker == 0xD9 || marker == 0xDA { return nil } // image data before any frame header
+            if marker == 0xFF { index += 1; continue }
+            if marker == 0x01 || (0xD0 ... 0xD7).contains(marker) { index += 2; continue }
+            if marker == 0xD9 || marker == 0xDA { return nil }
             let length = be16(b, index + 2)
             guard length >= 2 else { return nil }
-            // Start of frame: every SOFn except DHT (C4), JPG (C8) and DAC (CC).
             if (0xC0 ... 0xCF).contains(marker), ![0xC4, 0xC8, 0xCC].contains(marker) {
                 guard index + 9 <= b.count, length >= 7 else { return nil }
                 return ImageProbe(mediaType: "image/jpeg", width: be16(b, index + 7), height: be16(b, index + 5))
@@ -71,7 +65,6 @@ public struct ImageProbe: Equatable, Sendable {
         let chunk = String(decoding: b[12 ..< 16], as: UTF8.self)
         switch chunk {
         case "VP8 ":
-            // Key frame start code, then 14-bit width and height.
             guard b[23] == 0x9D, b[24] == 0x01, b[25] == 0x2A else { return nil }
             return ImageProbe(mediaType: "image/webp", width: le16(b, 26) & 0x3FFF, height: le16(b, 28) & 0x3FFF)
         case "VP8L":

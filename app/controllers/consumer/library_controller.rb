@@ -31,7 +31,6 @@ class Consumer::LibraryController < ApplicationController
     @book = find_book
     return render_read_shell if read_in_web_app?
 
-    # Binds this browser's progress outbox and downloads to the account and deployment subpath.
     @publication = web_publication(@book, Consumer::Publication.new(@book, user: Current.user, routes: self, reader_formats: web_reader_formats, read_along: true).representation)
   end
 
@@ -39,14 +38,12 @@ class Consumer::LibraryController < ApplicationController
     serve_consumer_asset(find_book, params[:asset_id])
   end
 
-  # The CBZ page order of this exact asset generation, for the page reader.
   def reading_order
     render json: consumer_reading_order(find_book, params[:asset_id])
   rescue Consumer::LibraryAssets::Unavailable
     render json: { error: "asset_unavailable" }, status: :gone
   end
 
-  # The read-along manifest for this exact EPUB generation (docs/read-along.md).
   def read_along
     render_read_along_manifest(find_book, params[:asset_id], routes: :web)
   end
@@ -92,8 +89,6 @@ class Consumer::LibraryController < ApplicationController
     query.reject { |_, value| value.blank? }
   end
 
-  # A reader tab may outlive its cookie session after another tab switches users.
-  # Its durable outbox belongs to the account that rendered that reader.
   def verify_reader_account
     return if request.headers["X-Shelfarr-Account"] == Current.user.id.to_s
 

@@ -1,20 +1,12 @@
 # frozen_string_literal: true
 
-# Validated read-along cues from either source. A cue names an element of
-# one text document and an interval of one audio resource:
 #
-#   [text_index, fragment, audio_index, begin_ms, end_ms]
 #
-# end_ms is nil only when the source says "to the end of the audio" (an EPUB
-# clip without clipEnd); such a cue must be the last one on its audio. Within
-# one audio resource cues may not overlap. Nothing is interpolated: a cue
-# exists only because the source names both its text and its interval.
 class Consumer::ReadAlong::CueList
   class Invalid < StandardError; end
 
   MAX_CUES = 200_000
   MAX_TRACKS = 2_000
-  # Rounded clip values in real overlays can touch; real overlap cannot.
   OVERLAP_TOLERANCE_MS = 5
 
   attr_reader :texts, :cues
@@ -38,8 +30,6 @@ class Consumer::ReadAlong::CueList
     @cues << [ text, fragment, audio, begin_ms, end_ms ]
   end
 
-  # Per audio resource, intervals sorted by start must not overlap, and an
-  # open-ended cue must be the last.
   def check!(audio_count)
     unless audio_count.is_a?(Integer) && audio_count.between?(1, MAX_TRACKS)
       raise Invalid, "This alignment must have between 1 and #{MAX_TRACKS} audio tracks"

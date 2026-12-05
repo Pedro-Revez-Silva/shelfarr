@@ -1,6 +1,5 @@
 import Foundation
 
-/// A place in one specific asset: a Readium locator or a time within an audio file.
 public struct SavedPosition: Codable, Equatable, Sendable {
     public let assetId: String
     public let locator: JSONValue?
@@ -17,15 +16,11 @@ public struct SavedPosition: Codable, Equatable, Sendable {
     }
 }
 
-/// A progress write that may already have reached the server. Immutable once made:
-/// a retry repeats the same body, activity time, resolve flag and mutation id.
 public struct PendingMutation: Codable, Equatable, Sendable {
     public let position: SavedPosition
     public let expectedVersion: Int
     public let mutationId: String
-    /// When `position` was observed, epoch ms. Nil for writes queued before activity times existed.
     public let observedAt: Int64?
-    /// An explicit "Keep this device" choice. Automatic rebasing never sets it.
     public let resolveConflict: Bool
 
     public init(position: SavedPosition, expectedVersion: Int, mutationId: String, observedAt: Int64? = nil, resolveConflict: Bool = false) {
@@ -49,7 +44,6 @@ public struct PendingMutation: Codable, Equatable, Sendable {
         resolveConflict = try container.decodeIfPresent(Bool.self, forKey: .resolveConflict) ?? false
     }
 
-    /// The request body. Identical on every attempt.
     public var update: ProgressUpdate {
         ProgressUpdate(
             assetId: position.assetId,
@@ -63,26 +57,16 @@ public struct PendingMutation: Codable, Equatable, Sendable {
     }
 }
 
-/// This device's knowledge of one publication's position.
-///
-/// Records written before activity times existed decode with `observedAt` nil: unknown,
-/// so they keep the explicit-choice flow rather than borrowing a time.
 public struct LocalProgress: Codable, Equatable, Sendable {
     public var publicationId: String
     public var position: SavedPosition?
-    /// The server version this position was built on.
     public var baseVersion: Int
-    /// True when `position` holds something the server has not been sent yet.
     public var dirty: Bool
     public var pending: PendingMutation?
     public var conflict: ReadingProgress?
     public var touched: Bool
-    /// When `position` was reached, here or on the device it was adopted from. Nil when unknown.
     public var observedAt: Int64?
-    /// The assets this edition's positions may name, so a background sync can tell an unmappable place.
     public var assetIds: [String]?
-    /// The server refused this place (a replaced file, a wrong clock). It is kept here,
-    /// still unsynced, but not resent until the publication is opened again.
     public var rejected: Bool
 
     public init(publicationId: String, position: SavedPosition? = nil, baseVersion: Int = 0, dirty: Bool = false, pending: PendingMutation? = nil, conflict: ReadingProgress? = nil, touched: Bool = false, observedAt: Int64? = nil, assetIds: [String]? = nil, rejected: Bool = false) {
@@ -118,25 +102,20 @@ public struct LocalProgress: Codable, Equatable, Sendable {
 
     public var hasUnsyncedChanges: Bool { dirty || pending != nil }
 
-    /// Whether background syncing should send this record now.
     public var isSendable: Bool { hasUnsyncedChanges && conflict == nil && !rejected }
 }
 
 public enum ProgressStoreError: Error, Equatable, Sendable {
-    /// The saved places exist but could not be read (for example while the device is locked).
     case unreadable
-    /// The place could not be written.
     case unwritable
 }
 
 public protocol ProgressStore: Sendable {
     func get(_ publicationId: String) async throws -> LocalProgress?
-    /// Throws when the place could not be written.
     func put(_ record: LocalProgress) async throws
     func unsynced() async throws -> [LocalProgress]
 }
 
-/// One small JSON file per account, replaced atomically on each write.
 public actor FileProgressStore: ProgressStore {
     private let file: URL
     private var records: [String: LocalProgress]?
@@ -145,8 +124,6 @@ public actor FileProgressStore: ProgressStore {
         self.file = file
     }
 
-    /// A read failure throws and caches nothing, so a later write can't replace records
-    /// it never read. An unreadable file is set aside rather than overwritten.
     private func loaded() throws -> [String: LocalProgress] {
         if let records { return records }
         guard FileManager.default.fileExists(atPath: file.path) else {
@@ -188,14 +165,10 @@ public actor FileProgressStore: ProgressStore {
     }
 }
 
-/// Where a publication should open, decided before anything is shown.
 public enum ResumeDecision: Equatable, Sendable {
     case beginning
-    /// Open at the place. `observedAt` is when it was reached, if known.
     case resume(SavedPosition, baseVersion: Int, observedAt: Int64?)
-    /// The two places can't be ordered by when they were reached. The reader decides.
     case choose(local: SavedPosition, server: ReadingProgress)
-    /// The saved place belongs to a file this publication no longer has.
     case editionChanged(staleVersion: Int)
 
     public static func decide(publication: Publication, server: ReadingProgress?, local: LocalProgress?, offline: Bool = false, now: Int64 = ActivityTime.now()) -> ResumeDecision {
@@ -204,7 +177,6 @@ public enum ResumeDecision: Equatable, Sendable {
         let usableServer = server.flatMap { $0.version > 0 && $0.isUsable && assets.contains($0.assetId) ? $0 : nil }
         let serverTime = server?.observedAtMillis
 
-        // Our queued write already reached the server; only the answer was lost.
         let acknowledged = local?.pending.map { $0.mutationId == server?.clientMutationId } ?? false
         let localBase = acknowledged ? serverVersion : local?.baseVersion ?? 0
         let unsynced = local.map { $0.dirty || ($0.pending != nil && !acknowledged) } ?? false
@@ -216,7 +188,6 @@ public enum ResumeDecision: Equatable, Sendable {
             if position == SavedPosition(usableServer) {
                 return .resume(position, baseVersion: serverVersion, observedAt: local.observedAt ?? serverTime)
             }
-            // The server refused this place before: never settle it automatically.
             if local.rejected { return .choose(local: position, server: usableServer) }
             return byActivityTime(position, local.observedAt, usableServer, now: now)
         }
@@ -226,12 +197,10 @@ public enum ResumeDecision: Equatable, Sendable {
         return .beginning
     }
 
-    /// The later real activity wins, wherever it is in the book. Uncertain times ask.
     private static func byActivityTime(_ local: SavedPosition, _ localTime: Int64?, _ server: ReadingProgress, now: Int64) -> ResumeDecision {
         let mine = localTime.flatMap { ActivityTime.isPlausible($0, now: now) ? $0 : nil }
         let theirs = server.observedAtMillis.flatMap { ActivityTime.isPlausible($0, now: now) ? $0 : nil }
         guard let mine, let theirs, mine != theirs else { return .choose(local: local, server: server) }
-        // Built again on the server's version when the session begins.
         if mine > theirs { return .resume(local, baseVersion: server.version, observedAt: mine) }
         return .resume(SavedPosition(server), baseVersion: server.version, observedAt: theirs)
     }
@@ -241,14 +210,10 @@ public enum SyncStatus: Equatable, Sendable {
     case idle
     case pending
     case saved
-    /// Saved on this device; the server will get it once reachable.
     case waitingForServer
-    /// The devices can't be ordered by time. Nothing more is sent until the reader chooses.
     case conflict(local: SavedPosition?, server: ReadingProgress)
     case needsSignIn
-    /// The server refused this position, e.g. the asset was replaced. It is still kept on this device.
     case rejected
-    /// This device could not write its place. It is held in memory and still sent to the server.
     case storageFailed
 }
 
@@ -258,22 +223,11 @@ public struct SyncTiming: Sendable {
     public var firstRetry: Duration = .seconds(5)
     public var maxRetry: Duration = .seconds(300)
     public var maxRetries = 8
-    /// Rebases in one send before backing off, in case another device keeps writing.
     public var maxRebases = 4
 
     public init() {}
 }
 
-/// Keeps one publication's position safe locally and in step with the server.
-///
-/// Every position lands on disk first, with the time it was reached. Sends are
-/// debounced, serial and idempotent: a write keeps its body, activity time and mutation
-/// id until the server has given a definite answer, while newer positions wait behind
-/// it. A definite conflict is settled by activity time when both sides have a
-/// trustworthy one; otherwise the reader chooses.
-///
-/// Nothing here moves a live reader or player. Adopting another device's later place
-/// only changes the saved record, which the next open resumes from.
 public actor ProgressSync {
     public typealias Remote = @Sendable (String, ProgressUpdate) async throws -> ReadingProgress
 
@@ -293,7 +247,6 @@ public actor ProgressSync {
     private var sendAgain = false
     private var stopped = false
     private var storageFailed = false
-    /// The last place the open session reported or started from; repeating it is not new activity.
     private var reported: SavedPosition?
     private var requestTask: Task<ReadingProgress, Error>?
     private var sendWaiters: [CheckedContinuation<Void, Never>] = []
@@ -354,7 +307,6 @@ public actor ProgressSync {
         return value
     }
 
-    /// Writes locally. A failed write keeps the record in memory and is surfaced, never thrown.
     private func save(_ updated: LocalProgress) async {
         guard !stopped else { return }
         record = updated
@@ -381,21 +333,17 @@ public actor ProgressSync {
 
     public func snapshot() async -> LocalProgress { await current() }
 
-    /// Anchors this session after a `ResumeDecision`, before the first `update`. Restoring a
-    /// place is not activity: it keeps the time the place was reached, `observedAt`.
     public func begin(position: SavedPosition?, baseVersion: Int, observedAt: Int64? = nil, assets: [String]? = nil) async {
         guard !stopped else { return }
         let existing = await current()
         reported = position
         let samePlace = existing.position == position
         let base = samePlace ? max(existing.baseVersion, baseVersion) : baseVersion
-        // A pending write is only still valid for this place and on this same version.
         let pending = samePlace ? existing.pending.flatMap { $0.expectedVersion == base ? $0 : nil } : nil
         var updated = existing
         updated.position = position
         updated.baseVersion = base
         updated.pending = pending
-        // A dropped write that held this place still has to reach the server, rebased.
         updated.dirty = samePlace && (existing.dirty || (existing.pending != nil && pending == nil))
         updated.conflict = nil
         updated.observedAt = samePlace ? existing.observedAt ?? observedAt : observedAt
@@ -410,18 +358,11 @@ public actor ProgressSync {
         }
     }
 
-    /// Records a place the reader or listener actually reached at `observedAt`, the
-    /// wall-clock time captured when it happened (before any waiting). Cheap enough to
-    /// call on every page turn or checkpoint.
     public func update(_ position: SavedPosition, observedAt: Int64) async {
         guard await record(position, observedAt: observedAt) else { return }
         sendSoon()
     }
 
-    /// The local half of `update`: writes the place to disk with its activity time and
-    /// sends nothing. Returns true when the place is new and may be sent; follow it with
-    /// `sendSoon()`. Two places observed together (an ebook and its paired audiobook)
-    /// are both written this way before either is scheduled.
     @discardableResult
     public func record(_ position: SavedPosition, observedAt: Int64) async -> Bool {
         guard !stopped else { return false }
@@ -439,7 +380,6 @@ public actor ProgressSync {
         return existing.conflict == nil && !existing.rejected
     }
 
-    /// Schedules the debounced send of what `record` wrote.
     public func sendSoon() {
         guard !stopped else { return }
         publish(.pending)
@@ -450,8 +390,6 @@ public actor ProgressSync {
         schedule(after: max(.zero, min(timing.debounce, remaining)))
     }
 
-    /// Sends everything outstanding now, and returns once that attempt (or one already
-    /// under way) has finished. Call on pause, stop and background.
     public func flush() async {
         guard !stopped else { return }
         timer?.cancel()
@@ -459,15 +397,11 @@ public actor ProgressSync {
         await send()
     }
 
-    /// Starts an immediate send without making a producer's local-write queue wait
-    /// for the network. Use after a lifecycle checkpoint; teardown can still await
-    /// `flush()` once all local writes have drained.
     public func requestFlush() {
         guard !stopped else { return }
         schedule(after: .zero)
     }
 
-    /// Ends account work without discarding its durable unsent position.
     public func stop() async {
         stopped = true
         timer?.cancel()
@@ -475,12 +409,9 @@ public actor ProgressSync {
         requestTask?.cancel()
         sendAgain = false
         observers.removeAll()
-        // Drain writes already queued before sign-out removes the directory.
         _ = try? await store.get(publicationId)
     }
 
-    /// Keeps this device's place over the other device's. This is a new, explicit choice:
-    /// it gets its own activity time and the resolve flag, on disk before it is sent.
     public func keepLocal() async {
         let chosenAt = now()
         var existing = await current()
@@ -496,7 +427,6 @@ public actor ProgressSync {
         await flush()
     }
 
-    /// Adopts the other device's place and forgets the unsent local one.
     public func useServer() async -> SavedPosition? {
         let existing = await current()
         guard let server = existing.conflict else { return nil }
@@ -507,8 +437,6 @@ public actor ProgressSync {
         return position
     }
 
-    /// Resolves a choice raised before opening, when no write has conflicted yet. The
-    /// choice is on disk when this returns; keeping this device's place is sent soon after.
     public func chooseAtOpen(position: SavedPosition, server: ReadingProgress, keepLocal: Bool) async {
         let chosenAt = now()
         var existing = await current()
@@ -554,8 +482,6 @@ public actor ProgressSync {
 
     private func send() async {
         guard !stopped else { return }
-        // Actor reentrancy: an in-flight send picks up any later request itself, and the
-        // caller waits for it, so a flush on pause or background has really been tried.
         if sending {
             sendAgain = true
             await withCheckedContinuation { sendWaiters.append($0) }
@@ -585,7 +511,6 @@ public actor ProgressSync {
                 } catch let APIError.progressConflict(server) {
                     guard !stopped else { return }
                     if let server, server.clientMutationId == mutation.mutationId {
-                        // Our earlier attempt landed and only the response was lost.
                         await accept(mutation, server)
                         continue
                     }
@@ -604,7 +529,6 @@ public actor ProgressSync {
                 } catch let error as APIError {
                     guard !stopped else { return }
                     switch error {
-                    // An unreadable answer (a captive portal, a proxy) may or may not have landed: retry it as it is.
                     case .offline, .server, .protocolError, .redirectBlocked:
                         waitAndRetry()
                     default:
@@ -637,19 +561,11 @@ public actor ProgressSync {
         return created
     }
 
-    /// Settles a definite conflict. Returns true when there is something new to send.
-    ///
-    /// The newest local observation, including places queued behind `mutation`, is
-    /// compared with the server's canonical checkpoint. The later real activity wins
-    /// wherever it is in the book. Equal, unknown or implausible times, and places this
-    /// edition can't map, are left to the reader.
     private func reconcile(_ mutation: PendingMutation, _ server: ReadingProgress?) async -> Bool {
         var existing = await current()
-        // Something else (a new session, a choice) replaced this write meanwhile.
         guard existing.pending?.mutationId == mutation.mutationId else { return true }
         let local = existing.position ?? mutation.position
         guard let server, server.isUsable else {
-            // Nothing usable to compare with: this device holds the only place.
             await rebase(existing, local, server?.version ?? 0)
             return true
         }
@@ -657,8 +573,6 @@ public actor ProgressSync {
             let clock = now()
             let mine = existing.observedAt.flatMap { ActivityTime.isPlausible($0, now: clock) ? $0 : nil }
             let theirs = server.observedAtMillis.flatMap { ActivityTime.isPlausible($0, now: clock) ? $0 : nil }
-            // The same position can have newer activity. Keep that observation on
-            // the server so an intermediate offline device cannot displace it.
             if let mine, let theirs, mine > theirs {
                 await rebase(existing, local, server.version)
             } else if let theirs, mine == nil || theirs >= mine! {
@@ -687,13 +601,11 @@ public actor ProgressSync {
             await rebase(existing, local, server.version)
             return true
         }
-        // The other device was used later. Its place becomes the saved one.
         await save(adopted(existing, server))
         publish(.saved)
         return false
     }
 
-    /// Resends the newest local place on top of `version`: a new id, the original activity time.
     private func rebase(_ existing: LocalProgress, _ local: SavedPosition, _ version: Int) async {
         var updated = existing
         updated.position = local
@@ -706,7 +618,6 @@ public actor ProgressSync {
     private func accept(_ mutation: PendingMutation, _ saved: ReadingProgress) async {
         retries = 0
         var existing = await current()
-        // An answer to a write a newer session already replaced changes nothing.
         guard existing.pending?.mutationId == mutation.mutationId else { return }
         existing.baseVersion = saved.version
         existing.pending = nil
@@ -717,7 +628,6 @@ public actor ProgressSync {
     private func reject(_ mutation: PendingMutation) async {
         var existing = await current()
         guard existing.pending?.mutationId == mutation.mutationId else { return }
-        // Keep the place: it is still where this device was, and still unsynced.
         existing.pending = nil
         existing.dirty = true
         existing.rejected = true
@@ -735,7 +645,6 @@ public actor ProgressSync {
     }
 }
 
-/// Live `ProgressSync` instances for one account.
 public final class ProgressRegistry: @unchecked Sendable {
     private let store: ProgressStore
     private let remote: ProgressSync.Remote
@@ -757,7 +666,6 @@ public final class ProgressRegistry: @unchecked Sendable {
         }
     }
 
-    /// Retries whatever earlier sessions could not deliver. A store that can't be read retries nothing.
     public func flushAll() async {
         guard !lock.withLock({ stopped }) else { return }
         let outstanding = (try? await store.unsynced()) ?? []

@@ -48,17 +48,12 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import org.shelfarr.app.ui.components.ShelfarrIcons
 
-/** "1×", "1.25×": narration speeds as the controls name them. */
 internal fun speedLabel(speed: Float): String {
     val rounded = Math.round(speed * 100) / 100f
     val text = if (rounded == rounded.toInt().toFloat()) rounded.toInt().toString() else rounded.toString().trimEnd('0')
     return "$text×"
 }
 
-/**
- * Narration inside the reading controls: play and skip, speed, page-follow, and what the
- * narration covers. A book whose narration can't be used says why here, and only here.
- */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun NarrationPanel(ui: ReadAlongUi, theme: ReaderTheme, actions: NarrationActions, modifier: Modifier = Modifier) {
@@ -103,10 +98,6 @@ internal fun NarrationPanel(ui: ReadAlongUi, theme: ReaderTheme, actions: Narrat
     }
 }
 
-/**
- * With the controls hidden, once narration has been used: Pause or Play, and "Back to the
- * narration" after browsing away from it. Nothing else is added to the page.
- */
 @Composable
 internal fun NarrationPill(ui: ReadAlongUi.Ready, theme: ReaderTheme, actions: NarrationActions, modifier: Modifier = Modifier) {
     Surface(
@@ -146,11 +137,6 @@ internal fun NarrationPill(ui: ReadAlongUi.Ready, theme: ReaderTheme, actions: N
     }
 }
 
-/**
- * The bottom of the page while the reading controls are hidden: the quiet folio, and above
- * it, only once narration has been used or a later audiobook place is offered, the pill or
- * the offer. They stack, so large text never makes them overlap.
- */
 @Composable
 internal fun PageFoot(folio: String, readAlong: ReadAlongUi, theme: ReaderTheme, actions: NarrationActions, modifier: Modifier = Modifier) {
     val ready = readAlong as? ReadAlongUi.Ready
@@ -165,7 +151,6 @@ internal fun PageFoot(folio: String, readAlong: ReadAlongUi, theme: ReaderTheme,
     }
 }
 
-/** A later place heard in the paired audiobook, offered; nothing changes unless the reader goes there. */
 @Composable
 internal fun OfferCard(offer: AudiobookOffer, theme: ReaderTheme, actions: NarrationActions, modifier: Modifier = Modifier) {
     Surface(
@@ -230,7 +215,6 @@ private fun RoundIcon(icon: ImageVector, label: String, description: String, the
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, null, tint = tint, modifier = Modifier.size(28.dp))
-        // Drawn inside the icon, so it keeps the icon's size; the button's name carries it for TalkBack.
         Text(
             label,
             style = MaterialTheme.typography.labelSmall.copy(fontSize = with(LocalDensity.current) { 10.dp.toSp() }),

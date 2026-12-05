@@ -68,7 +68,6 @@ class UpdateSourceTest {
     @Test
     fun `a relative redirect is judged on its text before it is resolved`() {
         val base = "https://shelfarr.alguidar.org/downloads/shelfarr-3.apk".toHttpUrl()
-        // Resolution tidies "../" away; the text check must already have refused it.
         val sneaky = "../downloads/shelfarr-3.apk"
         assertEquals("/downloads/shelfarr-3.apk", base.resolve(sneaky)!!.encodedPath)
         assertFalse(source.allowsArtifact(sneaky, base.resolve(sneaky)!!))

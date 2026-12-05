@@ -1,8 +1,5 @@
 import { Controller } from "@hotwired/stimulus"
 
-// This browser's downloads for one account: their state, size and storage,
-// with Open, Resume, Update, Cancel and Remove. Rendered from local records
-// only; while online, the library confirms newer editions and saved places.
 export default class extends Controller {
   static targets = ["unsupported", "storage", "usage", "persistence", "list", "empty", "footer", "others", "removeOthers", "removeAll"]
   static values = { base: String, account: String, mode: String }
@@ -16,7 +13,6 @@ export default class extends Controller {
       ? "Offline downloads need a secure (HTTPS) connection to this server. Ask the server's administrator to enable HTTPS." : this.offline.MESSAGES.unsupported)
     this.deployment = this.offline.deploymentOf(this.baseValue)
     if (!await this.offline.hasWorker(this.baseValue)) return this.showEmpty()
-    // Offline, the account is the one this browser last confirmed.
     let account = this.accountValue
     if (!account && !this.online) {
       const active = await this.offline.activeAccount(this.baseValue).catch(() => null)
@@ -49,7 +45,7 @@ export default class extends Controller {
       const url = `${this.baseValue}/read/offline/publications`
       await this.offline.refresh(records, url, this.account)
       if (this.active) await this.render()
-    } catch (_) { /* the local list stays as it is */ }
+    } catch (_) {}
   }
 
   scheduleRender() {

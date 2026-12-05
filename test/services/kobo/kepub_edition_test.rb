@@ -3,8 +3,6 @@
 require "test_helper"
 require_relative "../../test_helpers/kobo_test_helper"
 
-# A plain library EPUB delivered to a stock Kobo as a Kobo edition (KEPUB)
-# prepared from it, with reading places shared both ways for that edition.
 class Kobo::KepubEditionTest < ActiveSupport::TestCase
   include KoboTestHelper
 
@@ -114,8 +112,6 @@ class Kobo::KepubEditionTest < ActiveSupport::TestCase
     delivery.update!(last_download_at: 1.day.ago)
     revision, file_revision = delivery.reload.values_at(:revision_id, :file_sync_revision)
     read_at = 2.hours.ago.utc.floor(3)
-    # The web reader's CFI for paragraph 3's text after <em> ("se|ntence!"),
-    # in the original tree: /4 is <body>, /8 its fourth element child.
     cfi = "epubcfi(/6/4!/4/8[c2p3]/3:4)"
     saved = read_in_shelfarr(at: read_at, progression: 0.9, cfi: cfi)
 
@@ -131,8 +127,6 @@ class Kobo::KepubEditionTest < ActiveSupport::TestCase
     assert_equal [ revision, file_revision ], delivery.values_at(:revision_id, :file_sync_revision), "nothing is downloaded again"
     assert_equal saved.attributes, progress.attributes
 
-    # Negative control: the same CFI resolved against the copy's own tree
-    # (whose body is now wrapped) names a different place.
     copy_chapter = Kobo::SpanIndex.new(zip_entries(StringIO.new(delivered_bytes(delivery))).fetch("OEBPS/Text/ch2.xhtml"))
     assert_not_equal "kobo.4.4", copy_chapter.locate(saved.locator, spine_index: 1).span
     assert_library_file_untouched
@@ -320,8 +314,6 @@ class Kobo::KepubEditionTest < ActiveSupport::TestCase
     assert_equal [ "unsupported", "kepub_unavailable", "not_well_formed" ], delivery.reload.progress_outbound.values_at("status", "reason", "kepub_reason")
   end
 
-  # A converter that drops a character of text, to prove a copy is checked
-  # against its source before anything can use it.
   class LossyConverter < Kobo::KepubConverter
     private
 

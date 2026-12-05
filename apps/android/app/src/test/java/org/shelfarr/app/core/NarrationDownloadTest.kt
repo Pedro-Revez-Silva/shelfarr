@@ -33,11 +33,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-/**
- * Read-along narration kept with a downloaded book, over real HTTP and files. The book is
- * readable as soon as its own file is complete; narration is offered offline only when its
- * manifest and every file are present for one generation.
- */
 class NarrationDownloadTest {
     @get:Rule val folder = TemporaryFolder()
     private val web = MockWebServer()
@@ -83,7 +78,6 @@ class NarrationDownloadTest {
         web.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 requests += request
-                // Only this account's credential, on every request.
                 if (request.headers["Authorization"] != "Bearer secret") return MockResponse.Builder().code(401).build()
                 val route = routes[request.target.substringBefore('?')] ?: return MockResponse.Builder().code(404).build()
                 return route(request)
@@ -147,13 +141,10 @@ class NarrationDownloadTest {
         val local = requireNotNull(downloads.narrationFor(record))
         assertEquals(ReadAlongFixtures.GENERATION, local.generation)
         assertArrayEquals(ReadAlongFixtures.narration, local.tracks.single().readBytes())
-        // The stored manifest is the server's and still checks out against this edition.
         val manifest = local.manifest.inputStream().use { ReadAlong.read(it, ReadAlongFixtures.EPUB_ID, ReadAlongFixtures.GENERATION, server) }
         assertEquals(8, manifest.cueCount)
-        // No narration bytes were fetched twice: the audio came from the EPUB on this device.
         assertFalse(requests.any { it.target.contains("/read_along/resources/") })
         assertEquals(record.files.single().sizeBytes + ReadAlongFixtures.narration.size, record.bytesDone)
-        // A missing file after a restart is never offered, and the book still reads offline.
         local.tracks.single().delete()
         val restarted = manager()
         val reloaded = restarted.record("garden-1")!!
@@ -175,7 +166,6 @@ class NarrationDownloadTest {
         assertNull(downloads.narrationFor(failed))
         assertNotNull(downloads.fileFor(failed, "epub-lighthouse"))
         assertTrue(failed.narration!!.tracks[0].complete)
-        // Retrying resumes: the complete first file is not fetched again.
         routes["/files/lh-2"] = { bytes(track2, "\"lh2\"") }
         val before = requests.count { it.target == "/files/lh-1" }
         runBlocking { downloads.retry("lighthouse-1") }
@@ -210,7 +200,6 @@ class NarrationDownloadTest {
         routes[GARDEN_MANIFEST] = { MockResponse.Builder().code(500).build() }
         runBlocking { downloads.enqueue(garden(), narration = true) }
         val failed = downloads.await("garden-1") { it.narrationStopProblem != null }
-        // The update failed; the complete earlier narration is untouched and still offered.
         assertEquals(ReadAlongFixtures.GENERATION, downloads.narrationFor(failed)!!.generation)
         assertEquals(oldFiles, narrationFiles("garden-1"))
 
@@ -219,11 +208,9 @@ class NarrationDownloadTest {
         val updated = downloads.await("garden-1") { it.narration?.generation == gardenGeneration && it.narration?.isReady == true }
         assertNull(updated.narrationUpdate)
         assertEquals(gardenGeneration, downloads.narrationFor(updated)!!.generation)
-        // The old files are deleted immediately after the complete replacement is recorded.
         runBlocking { withTimeout(5_000) { while (narrationFiles("garden-1").any { it in oldFiles }) delay(20) } }
     }
 
-    /** Holds the manifest request open until [release], counting down [started] when it arrives. */
     private fun holdManifest(path: String, body: () -> String): Pair<CountDownLatch, CountDownLatch> {
         val started = CountDownLatch(1)
         val release = CountDownLatch(1)
@@ -241,7 +228,6 @@ class NarrationDownloadTest {
         val downloads = manager()
         runBlocking { downloads.enqueue(lighthouse(), narration = true) }
         assertTrue(started.await(10, TimeUnit.SECONDS))
-        // Suspended in the manifest fetch: no narration work is recorded yet.
         assertNull(downloads.record("lighthouse-1")!!.narrationWork)
         runBlocking { downloads.removeNarration("lighthouse-1") }
         release.countDown()
@@ -434,7 +420,6 @@ class NarrationDownloadTest {
         runBlocking { downloads.enqueue(garden(), narration = true) }
         downloads.await("garden-1") { it.narration?.isReady == true }
 
-        // The edition disappears between the details screen and the refresh.
         publications = publications + ("garden-1" to garden().copy(assets = emptyList()))
         runBlocking { downloads.enqueue(garden(), narration = true) }
         val failed = downloads.await("garden-1") { !it.isActive }

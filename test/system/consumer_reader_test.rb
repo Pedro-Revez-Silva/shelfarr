@@ -68,7 +68,6 @@ class ConsumerReaderTest < ApplicationSystemTestCase
     visit consumer_publication_path(@ebook)
     assert_selector ".consumer-ebook iframe", wait: 20
     within_frame(find(".consumer-ebook iframe")) { click_link "Keep reading" }
-    # The next section replaces the book frame; enter the new one.
     assert_selector "[data-consumer-reader-target=location]", text: "chapter 2", visible: :all, wait: 10
     within_frame(find(".consumer-ebook iframe")) { assert_text "The next part of the story." }
     version = wait_for_progress(@ebook).version
@@ -104,8 +103,6 @@ class ConsumerReaderTest < ApplicationSystemTestCase
     wait_until("the initial reader page is ready") { reader_place&.dig(:inside) }
     reveal_reading_controls
     click_button "Next →"
-    # Font reflow intentionally records no activity. Let this navigation save
-    # before changing the layout, rather than racing its location report.
     wait_for_progress(@ebook)
     initial_total = find("[data-consumer-reader-target=location]").text[/\/ (\d+)/, 1].to_i
     3.times { find("button[aria-label='Larger text']").click }
@@ -251,8 +248,6 @@ class ConsumerReaderTest < ApplicationSystemTestCase
     assert_current_path consumer_library_path
   end
 
-  # Keys go wherever the browser has focus, as a person's keyboard does; no
-  # element is focused or targeted first.
   test "keyboard turns an opened desktop book wherever focus is, once per press, leaving shortcuts and controls alone" do
     File.unlink(@epub_path)
     write_consumer_epub(@epub_path, chapter: "Keys turn these pages. " * 900)
@@ -264,7 +259,6 @@ class ConsumerReaderTest < ApplicationSystemTestCase
     assert page.evaluate_script("document.activeElement === document.body"), "a freshly opened page keeps focus on its body"
     assert_empty users(:one).consumer_progresses, "opening is not reading"
 
-    # Nothing has been clicked: the body has focus.
     turned = Time.current
     press_key :arrow_right
     assert_reader_page 2
@@ -280,9 +274,6 @@ class ConsumerReaderTest < ApplicationSystemTestCase
     assert_reader_page 1
     assert_equal 0, wait_until_saved_here.locator.dig("locations", "progression"), "turning back is saved too"
 
-    # Browser and system shortcuts are not page turns. (Alt+Left is Back and
-    # would leave the page, so only Alt+Right is pressed.) The next plain press
-    # then moves exactly one page from where they left it.
     path = current_path
     [ [ :control, :arrow_right ], [ :control, :arrow_left ], [ :meta, :arrow_right ], [ :meta, :arrow_left ], [ :alt, :arrow_right ] ].each do |modifier, key|
       page.driver.browser.action.key_down(modifier).send_keys(key).key_up(modifier).perform
@@ -292,7 +283,6 @@ class ConsumerReaderTest < ApplicationSystemTestCase
     assert_reader_page 2
     saved = wait_until_saved_here
 
-    # Keys in the reader's own controls keep their native meaning.
     within("[data-consumer-reader-target=desktopNav]") { click_button "Reading controls" }
     assert_selector "[data-consumer-reader-target=controls]", visible: true
     tab_to "[data-consumer-reader-target=chapters]"
@@ -305,8 +295,6 @@ class ConsumerReaderTest < ApplicationSystemTestCase
     wait_until("the status menu moves natively") { find("select[name=status]").value != status }
     wait_for_reader_layout
     assert_reader_page 2
-    # Escape still closes the controls from a menu and returns focus to the
-    # reading surface, where arrows turn again.
     press_key :escape
     assert_no_selector "[data-consumer-reader-target=controls]", visible: true
     assert page.evaluate_script("document.activeElement.matches('[data-consumer-reader-target=viewport]')")
@@ -316,8 +304,6 @@ class ConsumerReaderTest < ApplicationSystemTestCase
     press_key :arrow_right
     assert_reader_page 3
 
-    # Inside the sandboxed book frame its own listener turns the page; the frame's
-    # keys never reach the page as well, so each press is still one page.
     view = find("[data-consumer-reader-target=viewport]")
     view.click(x: (view.native.size.width * 0.35).to_i, y: 0)
     assert_reader_page 4
@@ -332,8 +318,6 @@ class ConsumerReaderTest < ApplicationSystemTestCase
     assert_equal 0, outbox_size
   end
 
-  # Manga and comics are often converted to reflowable EPUBs whose pages are
-  # pictures. Their pictures must actually be painted, not just be present.
   test "an image-only EPUB such as a manga volume shows its pictures on pages that turn, save and reopen" do
     File.binwrite(@epub_path, image_only_epub(pages: 12))
     page.current_window.resize_to(1280, 900)
@@ -354,8 +338,6 @@ class ConsumerReaderTest < ApplicationSystemTestCase
       assert_shows_picture "Image #{number}", fixed_layout_page_color(number)
     end
     capture("image-epub-page-desktop.png")
-    # Every picture page is a place of its own: turning within the section
-    # saves the new page, not the section's first one again.
     fifth = wait_for_new_place(first)
     press_key :arrow_left
     assert_reader_page 4
@@ -363,13 +345,10 @@ class ConsumerReaderTest < ApplicationSystemTestCase
     saved = wait_for_new_place(fifth)
     assert_equal "index.html", saved.locator["href"]
     assert_equal 3.0 / 12, saved.locator.dig("locations", "progression")
-    # Resizing the open book keeps the picture being read.
     page.current_window.resize_to(390, 844)
     wait_for_reader_layout
     assert_shows_picture "Image 4", fixed_layout_page_color(4)
 
-    # Reopening shows the same picture, on a desktop and on a phone, and
-    # writes nothing.
     [ [ 1280, 900 ], [ 390, 844 ] ].each do |width, height|
       page.current_window.resize_to(width, height)
       visit consumer_publication_path(@ebook)
@@ -381,9 +360,6 @@ class ConsumerReaderTest < ApplicationSystemTestCase
     assert_equal 0, outbox_size
   end
 
-  # The Android and iOS readers (Readium) save a place as a fraction of the
-  # chapter, with no CFI; a Kobo place can arrive the same way. In a chapter of
-  # pictures that fraction is the picture to show.
   test "a place saved by another app in a chapter of pictures reopens on that picture" do
     File.binwrite(@epub_path, image_only_epub(pages: 12))
     native = { "href" => "index.html", "type" => "application/xhtml+xml", "locations" => { "progression" => 0.5, "position" => 3, "totalProgression" => 0.75 } }
@@ -399,8 +375,6 @@ class ConsumerReaderTest < ApplicationSystemTestCase
       "showing another app's place is not reading"
   end
 
-  # A picture beside text does not rename the page: its place stays the text
-  # EPUB.js names, through saving, reopening and resizing.
   test "a page of text with a picture keeps its text place" do
     File.unlink(@epub_path)
     write_consumer_epub(@epub_path, chapter: ("Words around a picture. " * 300) + '<img src="one.png" alt="A generated picture"/>' + (" More words follow it." * 300))
@@ -471,7 +445,6 @@ class ConsumerReaderTest < ApplicationSystemTestCase
     write_consumer_epub(@epub_path, chapter: "Offline pages still count. " * 900)
     visit consumer_publication_path(@ebook)
     assert_selector ".consumer-ebook iframe", wait: 20
-    # HTTP LAN browsers lack randomUUID, while retaining getRandomValues.
     page.execute_script("Object.defineProperty(crypto, 'randomUUID', { value: undefined, configurable: true })")
     go_offline
     find("[data-consumer-reader-target=viewport]").send_keys(:arrow_right)
@@ -520,7 +493,6 @@ class ConsumerReaderTest < ApplicationSystemTestCase
     earlier = reader_place[:start]
     wait_until("the earlier page is acknowledged") { saved_cfi == earlier && outbox_size.zero? }
 
-    # The next page stays only in this browser's outbox.
     go_offline
     find("[data-consumer-reader-target=viewport]").send_keys(:arrow_right)
     assert_selector "[data-consumer-reader-target=notice]", text: "Saved on this device. It will sync when you're back online.", wait: 12
@@ -539,7 +511,6 @@ class ConsumerReaderTest < ApplicationSystemTestCase
     assert_in_delta turned.to_f, saved.observed_at.to_f, 15
     assert_place_on_screen(target, marker, "#{total - 1} / #{total} · chapter 2", offset: offset)
 
-    # Reopening an acknowledged place is not a new checkpoint.
     visit consumer_publication_path(@ebook)
     assert_place_on_screen(target, marker, "#{total - 1} / #{total} · chapter 2", offset: offset)
     after = users(:one).consumer_progresses.find_by!(book: @ebook)
@@ -547,8 +518,6 @@ class ConsumerReaderTest < ApplicationSystemTestCase
       after.attributes.slice("version", "observed_at", "updated_at", "client_mutation_id", "locator")
     assert_equal 0, outbox_size
 
-    # After genuine reading, layout changes must not be mistaken for another
-    # page turn, including the engine's intermediate, incorrectly clamped page.
     find("[data-consumer-reader-target=viewport]").send_keys(:arrow_left)
     wait_until("the backward turn is saved") { saved_cfi != target && outbox_size.zero? }
     target = saved_cfi
@@ -579,9 +548,6 @@ class ConsumerReaderTest < ApplicationSystemTestCase
     assert reader_place(target)[:inside]
     assert_silent_layout(saved)
 
-    # Each layout starts its page before the saved text. Several in a row (a
-    # phone turned both ways, with a text size change between) must keep the
-    # saved place itself, not the start of the page the last layout produced.
     find("[data-consumer-reader-target=hide]").click
     { [ 390, 844 ] => "Larger text", [ 844, 390 ] => "Smaller text" }.each do |(width, height), button|
       before_turn = location_text
@@ -599,7 +565,6 @@ class ConsumerReaderTest < ApplicationSystemTestCase
       capture("consumer-reading-reflowed-#{width}x#{height}.png")
     end
 
-    # Suppression ends with the next deliberate turn.
     find("[data-consumer-reader-target=viewport]").send_keys(:arrow_right)
     assert_operator wait_for_progress(@ebook, version: saved.version + 1).version, :>, saved.version
   end
@@ -617,13 +582,11 @@ class ConsumerReaderTest < ApplicationSystemTestCase
     sleep 1
     saved = users(:one).consumer_progresses.find_by!(book: @audiobook)
     assert_equal [ 1, 7.0, observed ], [ saved.version, saved.position_seconds, saved.observed_at ]
-    # Pausing again inside the replay must not subtract another five seconds.
     replay = page.evaluate_script("document.querySelector('audio').currentTime")
     find("button[aria-label='Play audiobook']").click
     assert_in_delta replay, page.evaluate_script("document.querySelector('audio').currentTime"), 0.6
     find("button[aria-label='Pause audiobook']").click
     assert_equal [ 1, 7.0, observed ], [ saved.reload.version, saved.position_seconds, saved.observed_at ]
-    # A deliberate seek while paused is saved and the next play starts there.
     page.execute_script("const seek = document.querySelector('#consumer-seek'); seek.value = 25; seek.dispatchEvent(new Event('input')); seek.dispatchEvent(new Event('change'))")
     assert_operator wait_for_progress(@audiobook, version: 2).observed_at, :>, observed
     position = page.evaluate_script("document.querySelector('audio').currentTime")
@@ -676,12 +639,10 @@ class ConsumerReaderTest < ApplicationSystemTestCase
     JS
   end
 
-  # A key press delivered to whatever has focus, like a physical keyboard.
   def press_key(key)
     page.driver.browser.action.send_keys(key).perform
   end
 
-  # Moves focus with Tab, as a keyboard user does, until the control has it.
   def tab_to(selector, limit: 30)
     limit.times do
       return if page.evaluate_script("document.activeElement.matches(arguments[0])", selector)
@@ -691,8 +652,6 @@ class ConsumerReaderTest < ApplicationSystemTestCase
     flunk "Tab never reached #{selector}"
   end
 
-  # The page shown once every queued turn and layout has run, so a press that
-  # turned twice cannot pass as one turn.
   def assert_reader_page(number)
     assert_selector "[data-consumer-reader-target=location]", text: %r{\A#{number} / \d+}, visible: :all, wait: 10
     wait_for_reader_layout
@@ -708,15 +667,12 @@ class ConsumerReaderTest < ApplicationSystemTestCase
     JS
   end
 
-  # The account holds exactly the place on screen.
   def wait_until_saved_here
     cfi = current_reader_cfi
     wait_until("the account has the place on screen", detail: -> { "; saved #{saved_cfi.inspect}, shown #{cfi.inspect}" }) { saved_cfi == cfi }
     users(:one).consumer_progresses.find_by!(book: @ebook)
   end
 
-  # Exactly one picture is on screen in the book, and the screen shows its
-  # pixels there: it was decoded and painted, not left as a broken image.
   def assert_shows_picture(label, color)
     picture = nil
     wait_until("#{label} is painted in the book", detail: -> { "; on screen #{picture.inspect}" }) do
@@ -741,8 +697,6 @@ class ConsumerReaderTest < ApplicationSystemTestCase
     end
   end
 
-  # The account's place once it differs from an earlier one and nothing waits
-  # in this browser's outbox.
   def wait_for_new_place(earlier)
     progress = nil
     wait_until("a new place is saved", detail: -> { "; still #{progress&.locator.inspect}" }) do
@@ -757,7 +711,6 @@ class ConsumerReaderTest < ApplicationSystemTestCase
     ChunkyPNG::Color.to_truecolor_bytes(image[x.floor, y.floor])
   end
 
-  # Where a CFI's actual Range is drawn, not just which CFI the reader reports.
   def reader_place(cfi = nil)
     page.evaluate_script(<<~JS, cfi)&.symbolize_keys
       (() => {
@@ -794,8 +747,6 @@ class ConsumerReaderTest < ApplicationSystemTestCase
   end
 
   def wait_for_reader_layout
-    # EPUB.js queues reportLocation's RAF without awaiting it. Drain its queue
-    # and that report before inspecting saved state; no fixed layout delay.
     page.evaluate_async_script(<<~JS)
       const done = arguments[arguments.length - 1]
       const element = document.querySelector("[data-controller~='consumer-reader']")
@@ -834,7 +785,6 @@ class ConsumerReaderTest < ApplicationSystemTestCase
     find("[data-consumer-reader-target=location]", visible: :all).text(:all)
   end
 
-  # Click inside the sandboxed book frame at a fraction of the reading width.
   def tap_reader(fraction)
     page.execute_script(<<~JS, fraction)
       const viewport = document.querySelector("[data-consumer-reader-target=viewport]").getBoundingClientRect()
@@ -848,7 +798,6 @@ class ConsumerReaderTest < ApplicationSystemTestCase
     sleep 0.4
   end
 
-  # Progress writes fail like a dropped connection; everything else still loads.
   def go_offline
     page.execute_script(<<~JS)
       window.realFetch = window.fetch

@@ -192,7 +192,6 @@ class Kobo::BookCacheTest < ActiveSupport::TestCase
       Kobo::BookCache.new(first, downloader: slow).call
       assert_equal [ "failed", "cache_full" ], [ seen[:retry].reload.status, seen[:retry].error ]
       assert_equal synthetic_epub.bytesize, seen[:partial]
-      # Its row was superseded meanwhile, so the late result is discarded.
       assert_equal [ "failed", "timed_out" ], [ first.reload.status, first.error ]
       assert_empty Dir.glob(File.join(@kobo_cache, "**/*.epub"))
       assert_empty Dir.children(File.join(@kobo_cache, ".incoming"))
@@ -200,7 +199,6 @@ class Kobo::BookCacheTest < ActiveSupport::TestCase
       Kobo::BookCache.new(row).call
       assert_equal "ready", row.reload.status, row.error
     end
-    # The reservation records only ids, a random request id and a byte count.
     assert_equal [ %w[bytes request row] ], seen[:leases].map { |text| JSON.parse(text).keys.sort }
     assert_no_match(/signature|token|kobo\.com/, seen[:leases].join)
   end
@@ -258,7 +256,6 @@ class Kobo::BookCacheTest < ActiveSupport::TestCase
 
     other = @account.kobo_account_books.create!(entitlement_id: "22222222-2222-3333-4444-555555555555", title: "Second",
       ownership_type: "purchased", rights: "drm_free", rights_checked_at: Time.current)
-    # The pinned copy plus the live partial (larger than its reservation) leave no room.
     with_env("KOBO_ACCOUNT_CACHE_MAX_BYTES" => (synthetic_epub.bytesize * 2 + 399).to_s) do
       row = prepare_copy(other)
       assert_equal [ "failed", "cache_full" ], [ row.status, row.error ]

@@ -134,7 +134,6 @@ fun ShelfarrApp(
     connectRequest: MutableStateFlow<ServerAddress?> = remember { MutableStateFlow(null) },
 ) {
     val sessionState by container.sessions.session.collectAsStateWithLifecycle()
-    // Survives rotation; a link's explanation stays until the person dismisses it.
     var noticeTitle by rememberSaveable { mutableStateOf<String?>(null) }
     var noticeMessage by rememberSaveable { mutableStateOf<String?>(null) }
     val explain: (ConnectDecision.Explain) -> Unit = { decision ->
@@ -144,12 +143,10 @@ fun ShelfarrApp(
     Surface(Modifier.fillMaxSize()) {
         when (val state = sessionState) {
             is SessionState.SignedIn -> CompositionLocalProvider(LocalServer provides state.session.server) {
-                // Signed in, a link never connects anything: at most it explains.
                 ConnectLinkEffect(connectRequest, decide = { ConnectLinks.decide(it, state) }, onConnect = {}, onExplain = explain)
                 MainShell(container, state.session, requestedScreen)
             }
             else -> {
-                // A notification can't open another account's downloads through the sign-in screen.
                 LaunchedEffect(Unit) { requestedScreen.value = null }
                 SetupFlow(container, connectRequest, explain)
             }
@@ -165,10 +162,6 @@ fun ShelfarrApp(
     }
 }
 
-/**
- * Acts once on a `shelfarr://connect` link the activity received, cold or warm. The
- * request is consumed as soon as it is decided, so recreation can't repeat it.
- */
 @Composable
 internal fun ConnectLinkEffect(
     connectRequest: MutableStateFlow<ServerAddress?>,
@@ -198,10 +191,6 @@ internal fun ConnectLinkNotice(title: String, message: String, onDismiss: () -> 
     )
 }
 
-/**
- * Asks once, on the first download, whether progress may be shown as a notification.
- * The download starts either way; declining only hides the notification.
- */
 @Composable
 private fun rememberDownloadStarter(container: AppContainer, start: () -> Unit): () -> Unit {
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { start() }
@@ -219,7 +208,6 @@ private fun rememberDownloadStarter(container: AppContainer, start: () -> Unit):
     }
 }
 
-/** Android's per-app "Install unknown apps" switch, which a self-update needs once. */
 private fun Context.installPermissionIntent(): Intent =
     Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
 
@@ -308,7 +296,6 @@ private fun Context.openInBrowser(uri: String) {
     try {
         startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uri)).addCategory(Intent.CATEGORY_BROWSABLE))
     } catch (_: ActivityNotFoundException) {
-        // The screen already shows the address and code for use on another device.
     }
 }
 
@@ -326,8 +313,6 @@ internal fun RequestedScreenNavigation(navController: NavHostController, request
     val requested by requestedScreen.collectAsStateWithLifecycle()
     LaunchedEffect(navController, requested) {
         if (requested == AppScreen.DOWNLOADS) {
-            // A cold notification can arrive before NavHost has installed its
-            // graph; wait for the first installed entry.
             navController.currentBackStackEntryFlow.first()
             navController.navigate(DOWNLOADS) { launchSingleTop = true }
             requestedScreen.value = null
@@ -346,7 +331,6 @@ private fun MainShell(container: AppContainer, session: Session, requestedScreen
     fun open(publication: Publication) = navController.navigate("details/${Uri.encode(publication.id)}")
 
     fun start(publication: Publication, explicit: Boolean = true) {
-        // An explicit Read or Listen may mark an unread book in progress; it never blocks opening.
         if (explicit) container.currentAccount()?.markStarted(publication)
         if (publication.bookType == BookType.EBOOK) {
             context.startActivity(ReaderActivity.intent(context, publication.id))
@@ -386,7 +370,6 @@ private fun MainShell(container: AppContainer, session: Session, requestedScreen
         null
     }
 
-    // One Find model for the tab, the title page and the request page, scoped to the shell.
     val find: FindViewModel = viewModel { FindViewModel(container) }
     FindNavigation(find, navController, openBrowser = { context.openInBrowser(it) })
 
@@ -546,23 +529,13 @@ private fun MainShell(container: AppContainer, session: Session, requestedScreen
 
 private val TAB_ROUTES = TABS.map { it.route }.toSet()
 
-// Material fade-through: the outgoing screen fades out before the incoming one fades
-// in, so two screens are never drawn over each other. A held Back (an edge swipe, or a
-// held Back button on recent Android) seeks the same transition with the gesture;
-// Navigation's own default for it shrinks the outgoing screen over the incoming one.
 private val FadeThroughIn = fadeIn(tween(durationMillis = 210, delayMillis = 90, easing = LinearOutSlowInEasing))
 private val FadeThroughOut = fadeOut(tween(durationMillis = 90, easing = FastOutLinearInEasing))
 
-/**
- * Bottom space each destination keeps clear of the shell's bars. It depends on the
- * destination rather than the current route, so a screen still animating out keeps
- * its layout while the bars change for the screen coming in.
- */
 @Immutable
 private data class ShellBars(val systemBottom: Dp = 0.dp, val miniPlayer: Dp = 0.dp, val tabBar: Dp = 0.dp) {
     fun bottomPadding(route: String): Dp {
         val bars = (if (route != PLAYER) miniPlayer else 0.dp) + (if (route in TAB_ROUTES) tabBar else 0.dp)
-        // As in Scaffold: with no bar below it, a screen keeps clear of the system bar.
         return if (bars > 0.dp) bars else systemBottom
     }
 }
@@ -575,10 +548,6 @@ internal class ShellLaunch : ViewModel() {
     fun consumeInitialNavigation(): Boolean = initialNavigation.also { initialNavigation = false }
 }
 
-/**
- * The signed-in shell: tab bar, mini player and the destination graph. Kept apart
- * from [MainShell] so tests can drive real navigation without account fixtures.
- */
 @Composable
 internal fun MainShellLayout(
     navController: NavHostController,
@@ -634,10 +603,6 @@ internal fun MainShellLayout(
     }
 }
 
-/**
- * A shell destination, laid out above the bars that belong to it. It paints the screen's
- * background, so a screen is never seen through the gaps of another during a transition.
- */
 internal fun NavGraphBuilder.screen(
     route: String,
     arguments: List<NamedNavArgument> = emptyList(),

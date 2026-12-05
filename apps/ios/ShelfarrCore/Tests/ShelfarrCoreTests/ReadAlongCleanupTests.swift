@@ -2,8 +2,6 @@ import Foundation
 @testable import ShelfarrCore
 import XCTest
 
-/// Cleanup is delayed until after the replacement preparation has finished, rather
-/// than only while its task is still in the coordinator's running set.
 final class ReadAlongCleanupTests: ReadAlongPreparationTestCase {
     func testDelayedCancelKeepsTheNewPendingManifestAndItsCompanion() async throws {
         await downloads.start()
@@ -61,8 +59,6 @@ final class ReadAlongCleanupTests: ReadAlongPreparationTestCase {
         await preparations.resumeReleases(downloads: downloads)
         let interrupted = try XCTUnwrap(preparations.interruptedCleanup("12"))
 
-        // Reconcile captured its old cancelled entry, then this request finishes
-        // preparing before that asynchronous cleanup reaches the library.
         await downloads.enqueue(ebook)
         await request(ebook, fetched: imported())!.value
         XCTAssertFalse(preparations.isPreparing("12"))
@@ -80,7 +76,6 @@ final class ReadAlongCleanupTests: ReadAlongPreparationTestCase {
         await downloads.enqueue(ebook)
         try await finishBook(ebook, path: "/files/ebook", etag: "\"book\"")
 
-        // Automatic preparation does not call userRequested (unlike Download/Retry).
         let owner = preparations!, library = library!, downloads = downloads!
         let fetched = overlay()
         let outcome = Shared<ReadAlongPreparations.Outcome?>(nil)

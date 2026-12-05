@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-# Keeps the server's copy of the Shelfarr Android builds current. Scheduled
-# from config/recurring.yml and once at boot while nothing is cached yet.
 class AndroidUpdateRefreshJob < ApplicationJob
   queue_as :default
 

@@ -1,14 +1,6 @@
 import ShelfarrCore
 import SwiftUI
 
-/*
- * Find is its own tab, not part of Library search: Library is what you have, Find is
- * asking for something new. Each step is a full page with large targets and text
- * that wraps at every Dynamic Type size, and nothing is requested on a stray tap:
- * a title opens a page where the format is chosen and the request is one button.
- */
-
-/// The signed-in account seen through `FindBackend`.
 @MainActor
 final class AppFindBackend: FindBackend {
     private let app: AppModel
@@ -72,7 +64,6 @@ enum FindRoute: Hashable {
     case details(String)
 }
 
-/// Publishes `FindFlow` and the requesting permission for SwiftUI.
 @MainActor
 final class FindModel: ObservableObject {
     let flow: FindFlow
@@ -86,7 +77,6 @@ final class FindModel: ObservableObject {
         flow.onChange = { [weak self] in self?.revision += 1 }
         flow.onShowRequest = { [weak self] id in
             guard let self else { return }
-            // A new request replaces its title page, so Back returns to Find.
             if self.path.last == .title { self.path.removeLast() }
             self.path.append(.request(id))
         }
@@ -116,7 +106,6 @@ struct FindTab: View {
     let open: (ShelfarrCore.Publication) -> Void
 
     init(app: AppModel, open: @escaping (ShelfarrCore.Publication) -> Void) {
-        // Built once for the tab's lifetime.
         _model = StateObject(wrappedValue: FindModel(app: app))
         self.open = open
     }
@@ -183,7 +172,6 @@ struct FindView: View {
         .toolbar(.hidden, for: .navigationBar)
         .task { await model.flow.onShown() }
         .task(id: model.flow.find.requests.contains { $0.stage.isOpen }) {
-            // While Find is visible, keep open requests current at a gentle pace.
             while !Task.isCancelled, model.flow.find.requests.contains(where: { $0.stage.isOpen }) {
                 try? await Task.sleep(nanoseconds: 15_000_000_000)
                 await model.flow.loadRequests()
@@ -352,7 +340,6 @@ private struct RequestRow: View {
     }
 }
 
-/// A search result, where the format is chosen and the request made.
 struct FindTitleView: View {
     @ObservedObject var model: FindModel
 
@@ -458,7 +445,6 @@ private struct FormatRow: View {
     }
 }
 
-/// Follows one request to the moment it can be opened.
 struct RequestTrackView: View {
     @EnvironmentObject private var app: AppModel
     @ObservedObject var model: FindModel

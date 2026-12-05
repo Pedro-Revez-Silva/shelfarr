@@ -2,10 +2,6 @@ package org.shelfarr.app.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-/**
- * Mirror of `apps/design/tokens.json`. `apps/scripts/check-design-tokens.py`
- * fails the build when these values drift from that file.
- */
 object LightTokens {
     val background = Color(0xFFFBF7F0)
     val surface = Color(0xFFFFFDF9)
@@ -32,7 +28,6 @@ object DarkTokens {
     val danger = Color(0xFFF2A3A3)
 }
 
-/** Backgrounds for generated covers, chosen by [coverSwatchIndex]. */
 val CoverSwatches = listOf(
     Color(0xFF6E2A20),
     Color(0xFF3F4A30),
@@ -44,7 +39,6 @@ val CoverSwatches = listOf(
 
 val CoverInk = Color(0xFFF7EFE2)
 
-/** FNV-1a over UTF-8, so a book gets the same generated cover on every client. */
 fun coverSwatchIndex(id: String): Int {
     var hash = 0x811C9DC5.toInt()
     for (byte in id.encodeToByteArray()) {

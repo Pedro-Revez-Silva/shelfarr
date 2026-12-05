@@ -13,13 +13,9 @@ private final class HandoverSecrets: SecretStore, @unchecked Sendable {
     func delete(_ name: String) { _ = lock.withLock { values.removeValue(forKey: name) } }
 }
 
-/// The manager against a transfer daemon that outlives it, as iOS's background
-/// session does: relaunch, reconciliation, ordering and the account boundary.
 final class BackgroundTransferTests: DownloadTestCase {
     private var router = TransferRouter()
-    /// The system background session: grant-authorized requests only.
     private lazy var system = FakeSystem(router: router)
-    /// The in-app foreground transport, used without grants.
     private lazy var app = FakeSystem(router: router)
     private let grants = Grants()
 
@@ -29,7 +25,6 @@ final class BackgroundTransferTests: DownloadTestCase {
         return manager(folder, token: token, executors: executors, router: router, max: max, chunk: chunk, onUnauthorized: onUnauthorized)
     }
 
-    /// A new process: a new router and manager over the same disk and daemon.
     private func relaunch(_ folder: String = "acct", token: String = "secret", max: Int = 2, chunk: Int64 = 32 << 20, onUnauthorized: @escaping @Sendable () -> Void = {}) -> DownloadManager {
         router = TransferRouter()
         system.router = router
@@ -72,7 +67,6 @@ final class BackgroundTransferTests: DownloadTestCase {
         XCTAssertFalse(system.submitted.contains { $0.tag.description.contains("secret") }, "a task description never carries the token")
         XCTAssertTrue(app.submitted.isEmpty)
 
-        // The process ends without closing; the daemon keeps the transfers.
         let submittedBefore = system.submitted.count
         let second = relaunch(chunk: 4_000)
         await second.start()
@@ -145,7 +139,6 @@ final class BackgroundTransferTests: DownloadTestCase {
         await first.enqueue(book)
         try await submissions(2)
         let lost = system.live[0]
-        // The daemon forgot one transfer, and holds one no ticket owns.
         system.forget(lost.tag)
         let orphan = TransferTag(account: "acct", ticket: "orphan-1")
         system.adopt(orphan, url: URL(string: "https://example.org/files/e1")!)
@@ -166,7 +159,6 @@ final class BackgroundTransferTests: DownloadTestCase {
         try await submissions(2)
         let old = system.live
 
-        // Signed in again with a new token: the daemon still holds the old requests.
         let rejected = Counter()
         let second = relaunch(token: "new-token", chunk: 2_100, onUnauthorized: { rejected.note() })
         await second.start()
@@ -174,7 +166,6 @@ final class BackgroundTransferTests: DownloadTestCase {
         try await submissions(2)
         XCTAssertEqual(grants.count, 2, "the replacements use a grant minted by the new token")
 
-        // The session's own token is refused while planning: that one signs it out.
         await second.cancel("book")
         grants.mode = .signedOut
         await second.enqueue(book)
@@ -183,9 +174,6 @@ final class BackgroundTransferTests: DownloadTestCase {
         XCTAssertEqual(rejected.value, 1, "only a rejection of this session's own token signs it out")
     }
 
-    /// Requesting added in place: the same account's token is replaced while transfers run.
-    /// They are kept; one refused because its grant came from the old token is planned
-    /// again with the new one; only a refusal of the token in use signs out.
     func testATokenHandedOverInPlaceKeepsTransfersAndOnlyItsOwnRefusalSignsOut() async throws {
         let sessions = SessionManager(store: HandoverSecrets())
         let before = Session(server: server, user: Me(id: "u1"), accessToken: "old-token")
@@ -238,9 +226,6 @@ final class BackgroundTransferTests: DownloadTestCase {
         XCTAssertFalse(binding.isLive)
     }
 
-    /// A foreground transfer refused while a replacement token is being confirmed (the
-    /// server retired the old token when the replacement was first used) waits for the
-    /// answer and is planned again with the replacement; it is never failed as signed out.
     func testATransferRefusedBeforeTheReplacementIsConfirmedContinuesWithIt() async throws {
         for confirmed in [true, false] {
             let sessions = SessionManager(store: HandoverSecrets())
@@ -330,7 +315,6 @@ final class BackgroundTransferTests: DownloadTestCase {
         await serve(system.live[0])
         _ = try await wait(downloads, "book", [.ready])
 
-        // A server that keeps refusing its own grants stops instead of looping.
         await downloads.remove("book")
         await downloads.enqueue(book)
         for _ in 0 ..< 3 {
@@ -385,7 +369,6 @@ final class BackgroundTransferTests: DownloadTestCase {
         try await submissions(2)
         let old = system.live
         let rejected = Counter()
-        // A new process, whose events for the old transfers arrive before it reconciles.
         let second = relaunch(token: "new-token", chunk: 2_100, onUnauthorized: { rejected.note() })
         system.respond(old[0], status: 401, body: nil)
         await idle(router)
@@ -403,7 +386,6 @@ final class BackgroundTransferTests: DownloadTestCase {
         await bob.enqueue(audiobook)
         try await submissions(3)
 
-        // Alice signs out; the daemon still finishes her transfer afterwards.
         system.onSubmit = nil
         await alice.close()
         try FileManager.default.removeItem(at: root.appendingPathComponent("alice"))
@@ -413,7 +395,6 @@ final class BackgroundTransferTests: DownloadTestCase {
         let bobsBook = await bob.record("book")
         XCTAssertNil(bobsBook, "it never reaches another account")
 
-        // Bob removes his download; its late bodies are not written either.
         let bobJobs = system.live.filter { $0.tag.account == "bob" }
         await bob.remove("audio")
         for job in bobJobs { system.serve(job, track1, etag: "\"t1\"") }

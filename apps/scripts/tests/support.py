@@ -1,5 +1,3 @@
-"""Shared fixtures: the scripts under test, a stub Android SDK and a stub gh."""
-
 import hashlib
 import importlib.util
 import json
@@ -59,7 +57,6 @@ def catalog(*entries) -> dict:
 
 
 class ScratchCase(unittest.TestCase):
-    """A fresh directory per test, under TMPDIR."""
 
     def setUp(self):
         self._scratch = tempfile.TemporaryDirectory(prefix="android-publish-test-")
@@ -84,7 +81,6 @@ class ScratchCase(unittest.TestCase):
 
 
 def make_sdk(root: Path) -> Path:
-    """build-tools/36.0.0 with apksigner and aapt2 that print fixture files."""
     tools = root / "sdk" / "build-tools" / "36.0.0"
     tools.mkdir(parents=True)
     for name, variable in (("apksigner", "STUB_APKSIGNER"), ("aapt2", "STUB_AAPT2")):
@@ -95,7 +91,6 @@ def make_sdk(root: Path) -> Path:
             exit "${{{variable}_EXIT:-0}}"
             """))
         script.chmod(0o755)
-    # An older build-tools must not be preferred.
     old = root / "sdk" / "build-tools" / "9.0.0"
     old.mkdir(parents=True)
     for name in ("apksigner", "aapt2"):
@@ -254,7 +249,6 @@ sys.exit(2)
 
 
 class FakeGitHub:
-    """A stateful stand-in for the parts of gh the publisher uses."""
 
     def __init__(self, root: Path, repo: str = REPO):
         self.root = root

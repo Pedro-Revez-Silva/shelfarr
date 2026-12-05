@@ -2,23 +2,13 @@
 
 require "digest"
 
-# Read-along manifests and the bytes they name, for the browser reader and the
-# consumer API. Every response is for one exact EPUB asset generation of an
-# authorized publication:
 #
-#   manifest  the validated alignment (see Consumer::ReadAlong), with URLs
-#   resource  one entry of that EPUB the manifest lists (text, styles, images,
-#             fonts, or narration audio), served as an attachment with single
-#             byte ranges; nothing outside the package's own manifest is served
-#   audio     one audiobook file an imported alignment is bound to, served
-#             under the ebook's path only while that alignment is current
 module ConsumerReadAlongResponse
   RESOURCE_POLICY = "default-src 'none'; sandbox; frame-ancestors 'none'; form-action 'none'; base-uri 'none'"
   ERRORS = { "unaligned" => :not_found, "stale" => :conflict, "invalid" => :unprocessable_entity }.freeze
 
   private
 
-  # route_names: :web or :api
   def render_read_along_manifest(book, asset_id, routes:)
     status = read_along_status(book, asset_id)
     headers["Cache-Control"] = "private, no-store"

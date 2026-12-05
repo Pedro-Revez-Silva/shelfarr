@@ -52,7 +52,6 @@ import org.shelfarr.app.ui.downloads.DownloadPanel
 import org.shelfarr.app.ui.theme.AppearanceMode
 import org.shelfarr.app.ui.theme.ShelfarrTheme
 
-/** Rendered read-along screens, light, night and with large text, on a phone. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], application = Application::class, qualifiers = "w393dp-h852dp-xxhdpi")
@@ -84,7 +83,6 @@ class ReadAlongScreenshotTest {
         compose.onRoot().captureRoboImage("build/screenshots/read-along/$name.png")
     }
 
-    /** A page of book text, as the WebView would show it behind the chrome. */
     @Composable
     private fun Page(theme: ReaderTheme) {
         Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 28.dp, vertical = 72.dp)) {
@@ -113,7 +111,6 @@ class ReadAlongScreenshotTest {
         }
     }
 
-    /** The page with the controls hidden: only what read-along adds to it. */
     private fun page(name: String, ui: ReadAlongUi.Ready, theme: ReaderTheme = ReaderTheme.PAPER) = shot(name, theme) {
         Box(Modifier.fillMaxSize().background(theme.pageColor)) {
             Page(theme)

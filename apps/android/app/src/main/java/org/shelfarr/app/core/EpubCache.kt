@@ -18,25 +18,13 @@ import okhttp3.Response
 
 data class CachedEpub(
     val file: File,
-    /** True when the copy could not be checked against the server just now. */
     val unverified: Boolean,
-    /** CBZ only: the generation's verified reading order, kept beside the copy for offline reopening. */
     val order: ReadingOrder? = null,
 )
 
 @Serializable
 private data class EntryInfo(val etag: String? = null, val sizeBytes: Long = 0)
 
-/**
- * A working copy of reading files (EPUB, PDF and CBZ) so the readers can open them from
- * disk. It lives in the cache directory: the OS may evict it, so this is not an offline
- * library, and online page streaming here is never reported as a download.
- *
- * Files are scoped by account and asset id. The server's ETag decides when a copy
- * is stale, and the token is only ever sent as a header by the HTTP stack. EPUB copies
- * keep the names earlier versions used. A CBZ copy is usable only with its verified
- * reading order beside it.
- */
 class EpubCache(
     private val root: File,
     private val client: OkHttpClient,
@@ -74,13 +62,11 @@ class EpubCache(
                 val response = try {
                     call(check)
                 } catch (error: ApiException.Offline) {
-                    // An untrusted certificate is not "offline": surface it.
                     if (error.certificate) throw error
                     onProgress(1f)
                     return@withContext CachedEpub(book, unverified = true, order = storedOrder(format, directory, book, asset))
                 }
                 response.use {
-                    // Servers may ignore If-None-Match, so a 200 with the same tag is unchanged too.
                     val sameTag = info.etag != null && it.header("ETag") == info.etag
                     val sameSize = info.etag == null && info.sizeBytes == asset.sizeBytes
                     if (it.code == 304 || (it.isSuccessful && (sameTag || sameSize))) {
@@ -110,10 +96,6 @@ class EpubCache(
         }
     }
 
-    /**
-     * Online: the generation's order, fetched, checked against the copy's own ZIP directory
-     * and saved beside it. A lost connection falls back to the saved order.
-     */
     private suspend fun currentOrder(format: ReadingFormat, server: ServerAddress, directory: File, book: File, asset: Asset): ReadingOrder? {
         if (format != ReadingFormat.CBZ) return null
         val order = try {
@@ -193,7 +175,6 @@ class EpubCache(
         append: Boolean,
         expected: Long,
         onProgress: (Float?) -> Unit,
-        /** PDF and CBZ only: stop at once rather than fill the disk past the announced size. */
         limit: Long? = null,
     ) {
         val context = kotlin.coroutines.coroutineContext
@@ -245,7 +226,6 @@ class EpubCache(
         else -> ApiException.Protocol()
     }
 
-    /** Removes everything held for one account. */
     suspend fun clear(accountKey: String) = mutex.withLock {
         withContext(Dispatchers.IO) { File(root, accountKey).deleteRecursively() }
         Unit

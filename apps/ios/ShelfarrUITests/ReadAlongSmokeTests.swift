@@ -2,15 +2,6 @@ import Network
 import UIKit
 import XCTest
 
-/// Read-along on a simulator against `RuntimeSmoke/smoke_server.py`, whose books have
-/// known alignment (`read_along_fixture.py`): every cue is a two-second tone, then 600 ms
-/// of silence. Chapter 1's cues p1…p6 start at 0, 2.6, 5.2, 7.8, 10.4 and 13 s of its
-/// narration, and p4 starts pages after p3.
-///
-/// What is checked comes from the fixture server's record of every progress write and,
-/// in Debug UI-test builds, the reader's `read-along-trace` (cue ids, offsets and flags of
-/// the synthetic fixture only). Where the simulator never starts audio, the steps that
-/// need narration to advance are skipped visibly, never passed.
 final class ReadAlongSmokeTests: XCTestCase {
     private var port: UInt16 = 0
     private var controlPort: UInt16 = 0
@@ -30,8 +21,6 @@ final class ReadAlongSmokeTests: XCTestCase {
         self.port = port
         self.controlPort = controlPort
         try setOnline(true)
-        // The fixture as the server started (see `FormatsSmokeTests.freshFixture`), after
-        // the previous case's app has stopped sending.
         XCUIApplication().terminate()
         _ = try request(controlPort, "POST", "/reset")
         let grant = try json(request(port, "POST", "/api/consumer/v1/auth/device", body: ["client_name": "Shelfarr iOS read-along smoke"]))
@@ -66,13 +55,6 @@ final class ReadAlongSmokeTests: XCTestCase {
         try startNarration(app)
 
         try step("The heard cue is highlighted, gaps show nothing, and pages follow only out-of-view cues") {
-            // A cue lasts two seconds, about as long as reaching this point takes on a
-            // hosted simulator, so the order comes from the controller's record of every
-            // highlight change since Play (Debug UI tests only), not from sampling.
-            // The page is left alone until p3: a highlight changes on the main thread,
-            // and on the hosted iPhone (iOS 18.5) the app's main thread stayed busy for
-            // 2.1 s right after the tap that hid the controls, across p1's 600 ms silence,
-            // so that silence never reached the screen.
             XCTAssertTrue(waitFor(timeout: 15) { self.shown(app).count >= 5 }, "p1, its silence, p2, its silence, p3: \(traceLine(app))")
             let heard = Array(shown(app).prefix(5))
             XCTAssertEqual(heard.map { $0.cue }, ["p1", "-", "p2", "-", "p3"], "p1 is heard first, and each silence highlights nothing: \(traceLine(app))")
@@ -103,20 +85,12 @@ final class ReadAlongSmokeTests: XCTestCase {
         var paused = 0
         var pausedAudio = 0
         try step("Pausing saves the element heard and its exact offset at once") {
-            // Paused at least 3.5 s into its file, so the replay below (five seconds,
-            // clamped to the start of the file) is long enough to pause inside, and at
-            // least 2.5 s before the file's end, so listening on stays in it. On the hosted
-            // iPad (Xcode 26) this pause landed at q1 927 ms: the replay was then only
-            // 0–927 ms, the second tap paused at 1417 ms, and that listening past the saved
-            // place was rightly saved.
             XCTAssertTrue(waitFor(timeout: 20) {
                 guard let heard = self.place(self.trace(app)["heard"]), heard.audio < Self.narrationMs.count else { return false }
                 return (3500 ... Self.narrationMs[heard.audio] - 2500).contains(heard.ms)
             }, "narration reached a place with room to replay and to listen on: \(traceLine(app))")
             app.buttons["read-along-pill"].tap()
             XCTAssertTrue(waitFor(timeout: 10) { self.trace(app)["playing"] == "0" })
-            // The pause's own checkpoint, not an earlier one already on the server: no more
-            // are made while paused, so the last one recorded is the pause's.
             let heard = try XCTUnwrap(place(trace(app)["heard"]), traceLine(app))
             let saved = try XCTUnwrap(place(trace(app)["saved"]), traceLine(app))
             XCTAssertEqual(saved.audio, heard.audio, "saved in the file paused in: \(traceLine(app))")
@@ -155,8 +129,6 @@ final class ReadAlongSmokeTests: XCTestCase {
             showChrome(app, true)
             app.buttons["read-along-play"].tap()
             XCTAssertTrue(waitFor(timeout: 10) { self.trace(app)["playing"] == "1" })
-            // The first ticks played come from five seconds before the saved place, clamped
-            // to the start of its file (ListeningCheckpoints.rewind).
             let resumeAt = max(0, paused - 5000)
             XCTAssertTrue(waitFor(timeout: 5) {
                 guard let heard = self.place(self.trace(app)["heard"]), heard.audio == pausedAudio else { return false }
@@ -175,7 +147,6 @@ final class ReadAlongSmokeTests: XCTestCase {
 
         try step("Listening on past the saved place saves the new place with its own time") {
             let before = try progressWrites(book)
-            // A pause inside the replay continues it: no second rewind.
             app.buttons["read-along-play"].tap()
             XCTAssertTrue(waitFor(timeout: 10) { self.trace(app)["playing"] == "1" })
             XCTAssertTrue(waitFor(timeout: 10) {
@@ -200,8 +171,6 @@ final class ReadAlongSmokeTests: XCTestCase {
         }
     }
 
-    /// Each fixture chapter's narration file: its cues of two seconds, each followed by
-    /// 600 ms of silence (read_along_fixture.py). Chapter 1 has six cues, chapter 2 three.
     private static let narrationMs = [6 * 2600, 3 * 2600]
 
     func testPagesReadAfterPausingSurviveBackgroundingAndClosingNarration() throws {
@@ -217,8 +186,6 @@ final class ReadAlongSmokeTests: XCTestCase {
         XCTAssertTrue(waitFor { (try? self.progressWrites(book))?.lastReadAlong != nil }, "pause saved the heard place")
 
         showChrome(app, false)
-        // On iPad hiding the controls hides the status bar. Only the safe area changes,
-        // not the page: it must not make the next turn an anchor.
         XCTAssertFalse(restoreTrace(app).contains { $0.hasPrefix("layout") }, "showing and hiding the controls is not a layout: \(restoreTrace(app).joined(separator: "\n"))")
         app.webViews.firstMatch.swipeLeft()
         XCTAssertTrue(waitFor { ((try? self.progressWrites(book))?.reading ?? 0) > 0 }, "a turn while paused saved a reading place: \(restoreTrace(app).joined(separator: "\n"))")
@@ -246,7 +213,6 @@ final class ReadAlongSmokeTests: XCTestCase {
     }
 
     func testAnImportedPairSavesBothPlacesAndOffersALaterAudiobookPlace() throws {
-        // The audiobook was heard on its own player five seconds ago, into the second chapter.
         _ = try request(controlPort, "POST", "/audio-place", body: ["publication": "paired-audio", "asset": "track-p2", "seconds": "3.0", "ago": "5"])
         let app = launch(reset: true)
         try openDetails(app, search: "Paired Fixture", "paired-1")
@@ -316,8 +282,6 @@ final class ReadAlongSmokeTests: XCTestCase {
             showChrome(offline, true)
             offline.buttons["read-along-play"].tap()
             if waitFor(timeout: 15, { self.trace(offline)["playing"] == "1" }) {
-                // The first highlight since Play, from the controller's record: by the time
-                // playing is seen, the live cue can already be past p1 (hosted iPhone).
                 XCTAssertTrue(waitFor(timeout: 15) { self.shown(offline).first?.cue == "p1" }, "the local narration's first cue is highlighted: \(traceLine(offline))")
                 offline.buttons["read-along-play"].tap()
             } else {
@@ -349,8 +313,6 @@ final class ReadAlongSmokeTests: XCTestCase {
         }
     }
 
-    // MARK: Steps
-
     private func startNarration(_ app: XCUIApplication) throws {
         showChrome(app, true)
         XCTAssertTrue(app.buttons["read-along-play"].waitForExistence(timeout: wait), "the narration controls are in the reading overlay")
@@ -370,7 +332,6 @@ final class ReadAlongSmokeTests: XCTestCase {
         item(app, id).tap()
     }
 
-    /// Shows or hides the reading controls with a tap in the middle of the page.
     private func showChrome(_ app: XCUIApplication, _ visible: Bool) {
         let close = app.buttons["Close book"]
         for _ in 0 ..< 3 where close.exists != visible {
@@ -385,13 +346,10 @@ final class ReadAlongSmokeTests: XCTestCase {
         app.buttons["Close book"].tap()
     }
 
-    /// The fixture's chapter 1 cue at `ms`: the last one started (gaps belong to it).
     private func expectedFragment(audio: Int, ms: Int) -> String {
         let index = min(ms / 2600, audio == 0 ? 5 : 2)
         return audio == 0 ? "p\(index + 1)" : "q\(index + 1)"
     }
-
-    // MARK: Trace
 
     private func traceLine(_ app: XCUIApplication) -> String {
         let element = app.descendants(matching: .any)["read-along-trace"].firstMatch
@@ -407,10 +365,8 @@ final class ReadAlongSmokeTests: XCTestCase {
         return fields
     }
 
-    /// The highlight changes since narration last began, oldest first (`shown=` in the trace).
     private struct Shown {
         let cue: String
-        /// Pages followed to when this highlight began.
         let follows: Int
     }
 
@@ -427,7 +383,6 @@ final class ReadAlongSmokeTests: XCTestCase {
         trace(app)["heard"]?.split(separator: ":").last.flatMap { Int($0) }
     }
 
-    /// An "audio:ms" trace field.
     private func place(_ field: String?) -> (audio: Int, ms: Int)? {
         guard let parts = field?.split(separator: ":"), parts.count == 2, let audio = Int(parts[0]), let ms = Int(parts[1]) else { return nil }
         return (audio, ms)
@@ -437,8 +392,6 @@ final class ReadAlongSmokeTests: XCTestCase {
         let element = app.descendants(matching: .any)["reader-restore-trace"].firstMatch
         return element.exists ? element.label.components(separatedBy: "\n") : []
     }
-
-    // MARK: App
 
     private func launch(reset: Bool) -> XCUIApplication {
         let app = XCUIApplication()
@@ -485,8 +438,6 @@ final class ReadAlongSmokeTests: XCTestCase {
         download.tap()
     }
 
-    /// As `RuntimeSmokeTests.search`: iPhone hides the field above the list, iPad may
-    /// collapse it into a Search bar button.
     private func search(_ app: XCUIApplication, _ query: String) {
         let field = app.searchFields.firstMatch
         if !field.waitForExistence(timeout: 5) {
@@ -534,15 +485,12 @@ final class ReadAlongSmokeTests: XCTestCase {
         try XCTContext.runActivity(named: name) { _ in try body() }
     }
 
-    // MARK: Fixture server
-
     private enum SmokeError: Error { case unconfigured, timeout, http(Int), malformed }
 
     private struct ProgressWrites {
         let count: Int
         let resolving: Int
         let withoutObservedAt: Int
-        /// Places with a locator and `readAlong` (heard), or without it (read).
         let heard: Int
         let reading: Int
         let lastObservedAt: String?
@@ -574,7 +522,6 @@ final class ReadAlongSmokeTests: XCTestCase {
         _ = try request(controlPort, "POST", online ? "/online" : "/offline")
     }
 
-    /// Plain HTTP/1.1 over a TCP connection, as `RuntimeSmokeTests.request`.
     private func request(_ port: UInt16, _ method: String, _ path: String, body: [String: String]? = nil, bearer: String? = nil) throws -> Data {
         let payload = try body.map { try JSONSerialization.data(withJSONObject: $0) } ?? Data()
         var head = "\(method) \(path) HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nConnection: close\r\nContent-Length: \(payload.count)\r\n"

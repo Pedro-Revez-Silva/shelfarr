@@ -2,8 +2,6 @@ import ShelfarrCore
 import SwiftUI
 import UIKit
 
-/// Fetches covers through the API client, so a token only reaches the configured
-/// server. Anything that fails simply leaves the generated cover showing.
 @MainActor
 final class CoverLoader: ObservableObject {
     private static let cache = NSCache<NSURL, UIImage>()
@@ -28,8 +26,6 @@ final class CoverLoader: ObservableObject {
     }
 }
 
-/// A publication's jacket. Audiobooks are square and every cover sits on the same
-/// baseline, the way things stand on a shelf.
 struct BookCover: View {
     @EnvironmentObject private var model: AppModel
     @StateObject private var loader = CoverLoader()
@@ -57,7 +53,6 @@ struct BookCover: View {
     }
 }
 
-/// A cover set in type on a muted cloth colour. The colour follows the id, on every client.
 struct GeneratedCover: View {
     let publication: ShelfarrCore.Publication
 
@@ -88,7 +83,6 @@ struct GeneratedCover: View {
     }
 }
 
-/// One book on a shelf: jacket on the baseline, then title and author.
 struct ShelfItem: View {
     let publication: ShelfarrCore.Publication
     var square = false

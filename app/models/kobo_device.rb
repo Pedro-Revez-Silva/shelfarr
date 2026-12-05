@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 class KoboDevice < ApplicationRecord
-  # The stock Store endpoint, shown so a lost configuration backup can be
-  # restored. Shelfarr cannot read the reader's own configuration file.
   STORE_ENDPOINT = Kobo::StoreProxy::ORIGIN
   STORE_STATUSES = %w[ok unavailable rejected authorization].freeze
 
@@ -15,7 +13,6 @@ class KoboDevice < ApplicationRecord
   validates :token_digest, presence: true, uniqueness: true
   validates :store_status, inclusion: { in: STORE_STATUSES }, allow_nil: true
   validate :valid_base_url
-  # The reader's own Kobo sign-in passes through Shelfarr in this mode.
   validate :coexistence_requires_https
 
   normalizes :name, with: ->(value) { value.strip }
@@ -53,16 +50,10 @@ class KoboDevice < ApplicationRecord
     "#{base_url}/kobo/#{token}"
   end
 
-  # The counter is advanced in the same transaction as publication. A sync
-  # cursor never skips a delivery committed later with an earlier timestamp.
   def send_book!(book)
     publish!({ book: book }, KoboPublication.new(book).snapshot)
   end
 
-  # Queues a household member's (or the owner's own) private DRM-free copy.
-  # Its entitlement ID is a new random UUID, so it can never collide with a
-  # Store entitlement or a library delivery on this reader. The caller has
-  # already checked the grant; it is checked again whenever the reader asks.
   def send_account_book!(cached, share:)
     book = cached.kobo_account_book
     raise KoboPublication::Unavailable, "This copy is not ready" unless cached.ready?
@@ -86,9 +77,6 @@ class KoboDevice < ApplicationRecord
 
   private
 
-  # A sync while receiving is off may advance past a withheld state revision.
-  # Re-evaluate on the next opt-in so that cursor can receive the current place.
-  # Keep the actual handoff history: an old adoption echo is still not reading.
   def invalidate_outbound_places
     kobo_deliveries.where.not(progress_outbound: nil).find_each do |delivery|
       delivery.update_columns(progress_outbound: delivery.progress_outbound.except("key"))
@@ -101,9 +89,6 @@ class KoboDevice < ApplicationRecord
       save!
       delivery = kobo_deliveries.find_or_initialize_by(identity)
       delivery.entitlement_id ||= SecureRandom.uuid
-      # A different source generation, or different bytes for the same source
-      # (a plain EPUB first sent before Kobo editions, sent again as one), is a
-      # different file on the reader.
       changed = self.class.delivered_edition(delivery.publication) != self.class.delivered_edition(publication)
       if changed
         delivery.progress_generation_ambiguous = true if delivery.persisted? && delivery.last_download_at.present?

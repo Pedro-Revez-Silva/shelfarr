@@ -16,7 +16,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-/** Real files: the offline library must be honest about what it covers and never mix stale data in. */
 class LibraryCacheTest {
     @get:Rule val folder = TemporaryFolder()
     private val scopes = mutableListOf<CoroutineScope>()
@@ -84,12 +83,10 @@ class LibraryCacheTest {
         val recent = LibraryQuery()
         library.recordPage(recent, null, LibraryPage(listOf(title("c", "Circe"), title("a", "Anathem")), nextCursor = "p2"), observedAt = 100)
         library.recordPage(recent, "p2", LibraryPage(listOf(title("b", "beloved"))), observedAt = 101)
-        // Seen only through a filtered search: it has no server rank, so it comes after ranked titles.
         library.recordPage(LibraryQuery(text = "z"), null, LibraryPage(listOf(title("z", "Zami"))), observedAt = 150)
         assertEquals(listOf("c", "a", "b", "z"), library.query(recent).items.map { it.id })
         assertEquals(listOf("a", "b", "c", "z"), library.query(LibraryQuery(sort = LibrarySort.TITLE)).items.map { it.id })
 
-        // A newer first page outranks the older pass.
         library.recordPage(recent, null, LibraryPage(listOf(title("n", "New")), nextCursor = "q2"), observedAt = 200)
         assertEquals(listOf("n", "c", "a", "b", "z"), library.query(recent).items.map { it.id })
     }
@@ -101,7 +98,6 @@ class LibraryCacheTest {
         library.remember(title("kept-download"), observedAt = 50)
         library.recordPage(LibraryQuery(), null, LibraryPage(listOf(title("a")), nextCursor = "p2"), observedAt = 100)
         assertFalse(library.coverage.value.isComplete)
-        // A filtered listing that ends says nothing about the whole library.
         library.recordPage(LibraryQuery(filter = LibraryFilter.EBOOK), null, LibraryPage(listOf(title("a"))), observedAt = 110)
         assertFalse(library.coverage.value.isComplete)
 
@@ -155,7 +151,6 @@ class LibraryCacheTest {
         assertEquals(listOf("a", "b"), second.query(LibraryQuery()).items.map { it.id })
         assertEquals(100L, second.coverage.value.completeAsOfEpochMs)
 
-        // Sign-out: close, wipe, and a late write must not recreate the account folder.
         second.close()
         file.parentFile!!.deleteRecursively()
         second.remember(title("late"), observedAt = 200)

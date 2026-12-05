@@ -30,7 +30,6 @@ private class MapSecureStore : SecureStore {
     }
 }
 
-/** The opt-in requesting permission, against a real HTTP fixture of the server contract. */
 class RequestingAccessTest {
     private val fixture = RequestFixtureApi().start()
     private val store = MapSecureStore()
@@ -84,7 +83,6 @@ class RequestingAccessTest {
         assertTrue(before.accessToken in fixture.revoked)
         assertNull(sessions.pendingUpgrade(before.accountKey, System.currentTimeMillis()))
         assertEquals("kept", store.read("unrelated-setting"))
-        // A restart restores the upgraded connection.
         assertTrue(SessionManager(store).signedIn!!.canRequest)
     }
 
@@ -99,12 +97,6 @@ class RequestingAccessTest {
         assertTrue(fixture.revoked.isEmpty())
     }
 
-    /**
-     * The remaining-time refresh runs beside the token poll. A refresh that checked
-     * "still approving" just before the approval ended (a thread descheduled on a busy
-     * machine) must not write "approving" back over the outcome. The clock holds that tick
-     * at exactly that point, between its check and its write, until the outcome is set.
-     */
     @Test
     fun `a countdown tick caught mid-update never revives an approval that has ended`() = runBlocking {
         val testThread = Thread.currentThread()
@@ -124,7 +116,6 @@ class RequestingAccessTest {
         gated.start(before)
         assertTrue("the countdown never ticked", held.await(5, TimeUnit.SECONDS))
         val ended = withTimeout(10_000) { gated.state.first { it is RequestAccess.NotAllowed } }
-        // The held tick has now resumed; the outcome must still stand.
         withTimeout(2_000) { while (held.count > 0) delay(10) }
         delay(300)
         assertEquals(ended, gated.state.value)

@@ -16,11 +16,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 
-/**
- * The updater's own HTTP stack. It has no interceptors, cookies or cache and is never
- * given the Shelfarr server's credential, so nothing the account holds can reach the
- * publisher. OkHttp's redirects are off; [UpdateFetcher] checks each hop itself.
- */
 fun buildUpdateHttpClient(): OkHttpClient = OkHttpClient.Builder()
     .connectTimeout(15, TimeUnit.SECONDS)
     .readTimeout(30, TimeUnit.SECONDS)
@@ -30,12 +25,10 @@ fun buildUpdateHttpClient(): OkHttpClient = OkHttpClient.Builder()
     .retryOnConnectionFailure(true)
     .build()
 
-/** Fetches the feed and APK from the trusted [source] only. */
 class UpdateFetcher(
     private val client: OkHttpClient,
     private val source: UpdateSource,
 ) {
-    /** The feed body, at most [UpdateManifest.MAX_FEED_BYTES]. */
     suspend fun fetchFeed(): String = guardedGet(
         client = client,
         raw = source.feed.toString(),
@@ -47,11 +40,6 @@ class UpdateFetcher(
         },
     ) { response -> boundedText(response, UpdateManifest.MAX_FEED_BYTES, ::tooLargeFeed) }
 
-    /**
-     * Streams [release]'s APK into [destination], refusing more bytes than announced
-     * and checking length and SHA-256 before returning. On any failure, cancellation
-     * included, [destination] is deleted.
-     */
     suspend fun download(release: UpdateRelease, destination: File, onProgress: (Long) -> Unit) {
         var complete = false
         try {
@@ -61,7 +49,6 @@ class UpdateFetcher(
                 url = release.apkUrl,
                 allowed = source::allowsArtifact,
                 headers = {
-                    // Byte-for-byte: a transparently decompressed body couldn't be checked against the feed.
                     header("Accept-Encoding", "identity")
                     header("Accept", "application/vnd.android.package-archive, application/octet-stream")
                 },
@@ -72,7 +59,6 @@ class UpdateFetcher(
         }
     }
 
-    /** Runs on an IO thread; a cancelled download closes its call, which ends this read. */
     private fun save(response: Response, release: UpdateRelease, destination: File, onProgress: (Long) -> Unit) {
         val body = response.body
         if (body.contentLength() > release.sizeBytes) {
@@ -135,11 +121,6 @@ private sealed interface Hop<out T> {
     data class Redirect(val location: String) : Hop<Nothing>
 }
 
-/**
- * GETs [url] with [client], following up to [MAX_UPDATE_REDIRECTS] redirects, each of
- * which [allowed] must accept before anything is sent to it, then hands the 200
- * response to [read]. Other statuses throw [UpdateProblem.SERVER] with the status.
- */
 internal suspend fun <T> guardedGet(
     client: OkHttpClient,
     raw: String,
@@ -186,7 +167,6 @@ internal suspend fun <T> guardedGet(
     throw UpdateException(UpdateProblem.UNTRUSTED_LOCATION, "The update server redirected too many times")
 }
 
-/** Runs blocking [work] on an IO thread; cancelling the caller cancels [call], unblocking it. */
 private suspend fun <T> cancellable(call: Call, work: () -> T): T = coroutineScope {
     val running = async(Dispatchers.IO) { work() }
     try {
@@ -201,8 +181,6 @@ internal fun untrusted() =
     UpdateException(UpdateProblem.UNTRUSTED_LOCATION, "The update server pointed somewhere this app doesn't trust")
 
 internal fun offline(error: IOException, message: String = "Couldn't reach the update server"): UpdateException {
-    // OkHttp reports the first route's failure and keeps later ones as suppressed: a
-    // refused IPv6 address can hide the IPv4 address's certificate failure.
     fun Throwable.chain(): Sequence<Throwable> =
         generateSequence(this) { it.cause }.flatMap { sequenceOf(it) + it.suppressed.asSequence().flatMap { s -> s.chain() } }
     val untrusted = error.chain().any { it is SSLException }
@@ -213,7 +191,6 @@ internal fun offline(error: IOException, message: String = "Couldn't reach the u
     )
 }
 
-/** Reads at most [limit] bytes of [response]'s body as UTF-8; [tooLarge] when it is longer. */
 internal fun boundedText(response: Response, limit: Long, tooLarge: () -> Nothing): String {
     val body = response.body
     if (body.contentLength() > limit) tooLarge()
@@ -224,7 +201,6 @@ internal fun boundedText(response: Response, limit: Long, tooLarge: () -> Nothin
 
 internal fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
 
-/** Lowercase hex SHA-256 of [file]. */
 internal fun sha256Of(file: File): String {
     val digest = MessageDigest.getInstance("SHA-256")
     file.inputStream().use { input ->

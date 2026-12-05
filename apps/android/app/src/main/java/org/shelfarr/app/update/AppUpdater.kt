@@ -18,20 +18,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.shelfarr.app.core.ServerAddress
 
-/** Where the in-app updater is. Every state but [Disabled] and [Idle] concerns one [release]. */
 sealed interface UpdateState {
     val release: UpdateRelease? get() = null
 
-    /** This build has no update feed and doesn't ask servers for one. */
     data object Disabled : UpdateState
 
-    /** Nothing to offer. [lastCheckedAtMs] is null until the first successful check. */
     data class Idle(
         val lastCheckedAtMs: Long? = null,
         val checking: Boolean = false,
-        /** Why the last check the person asked for failed, or why the newest release can't be offered. */
         val problem: String? = null,
-        /** A one-off outcome, such as having just updated. */
         val notice: String? = null,
     ) : UpdateState
 
@@ -39,13 +34,10 @@ sealed interface UpdateState {
 
     data class Downloading(override val release: UpdateRelease, val bytesDone: Long = 0) : UpdateState
 
-    /** Downloaded and verified; installing waits for the person. */
     data class Ready(override val release: UpdateRelease, val notice: String? = null) : UpdateState
 
-    /** Android needs the person to allow this app to install apps. */
     data class NeedsPermission(override val release: UpdateRelease) : UpdateState
 
-    /** Handed to Android. [canShowPrompt] when its confirmation can be shown again. */
     data class Installing(
         override val release: UpdateRelease,
         val awaitingConfirmation: Boolean = false,
@@ -53,65 +45,32 @@ sealed interface UpdateState {
     ) : UpdateState
 }
 
-/** Whether there is an update the person might act on, for a quiet badge. */
 val UpdateState.hasUpdate: Boolean get() = release != null
 
 enum class InstallRequest {
     STARTED,
 
-    /** Audio is playing. Ask the person; call again with `pausePlayback = true` to pause first. */
     PLAYBACK_ACTIVE,
 
-    /** The person must allow installs first; see [UpdateState.NeedsPermission]. */
     NEEDS_PERMISSION,
 
-    /** Nothing ready to install, or an installation is already under way. */
     IGNORED,
 }
 
-/** Android's confirmation screen for [sessionId], to be started from a visible activity. */
 data class PendingConfirmation(val sessionId: Int, val intent: Intent)
 
-/** Lets the updater see and pause audio. Called on the main thread. */
 interface PlaybackGuard {
     val isPlaying: Boolean
     fun pause()
 }
 
-/** The feed updates come from right now, and the server context it was chosen for. */
 data class UpdateBinding(
     val source: UpdateSource,
-    /** The [ServerAddress.identity] this was chosen for; null when no server was connected. */
     val context: String?,
-    /** The consumer API generations the server said it speaks; null when it didn't say. */
     val serverApiVersions: Set<Int>?,
 )
 
-/**
- * Finds, downloads and installs newer builds of this app.
- *
- * The connected Shelfarr server comes first: it is asked, without any credential,
- * which feed it offers for this build's channel ([ServerDiscovery]). A server from
- * before discovery (404 or 410), or no server at all, falls back to the feed fixed
- * when the app was built, if any. A server that can't be reached or answers
- * something unusable never moves updates to another publisher: the feed chosen
- * earlier for that same server is used again, or the check fails.
- *
- * What is offered, downloaded or being verified belongs to the feed it came from
- * ([UpdateBinding]); a new server, or a new feed for it, discards it.
- *
- * Checks happen at most every [autoCheckIntervalMs] while the app is in use, or when
- * asked. Downloads start because the person asked, or, if they turned on [autoDownload],
- * after a successful check. Installing only ever starts because the person asked. A
- * download must match the feed's size and SHA-256, and be this app — same package,
- * same signing certificates — at exactly the announced, strictly newer version.
- * Those checks are repeated just before Android's installer takes the file; Android
- * then verifies the signature itself and asks the person to confirm.
- *
- * Public methods are meant for the main thread; work runs on [scope].
- */
 class AppUpdater(
-    /** The feed fixed at build time, for servers that predate discovery; null if none. */
     private val builtIn: UpdateSource?,
     private val channel: String,
     private val fetcherFor: (UpdateSource) -> UpdateFetcher,
@@ -120,16 +79,12 @@ class AppUpdater(
     private val directory: File,
     private val playback: PlaybackGuard,
     private val scope: CoroutineScope,
-    /** Saves listening and reading places; runs before Android may replace this process. */
     private val beforeInstall: suspend () -> Unit = {},
     private val clock: () -> Long = System::currentTimeMillis,
     private val sdkInt: Int = android.os.Build.VERSION.SDK_INT,
     private val autoCheckIntervalMs: Long = AUTO_CHECK_INTERVAL_MS,
-    /** Null leaves servers out: only [builtIn] is ever used. */
     private val discovery: ServerDiscovery? = null,
-    /** The Shelfarr server to ask, signed in or last signed in to; null when there is none. */
     private val server: () -> ServerAddress? = { null },
-    /** Whether a successful check may start downloading a new release on its own. */
     private val autoDownload: () -> Boolean = { false },
 ) {
     private val packageName: String by lazy { inspector.installed().packageName }
@@ -142,7 +97,6 @@ class AppUpdater(
 
     private val pendingConfirmation = MutableStateFlow<PendingConfirmation?>(null)
 
-    /** Android's confirmation, waiting for a visible activity to show it. */
     val confirmation: StateFlow<PendingConfirmation?> = pendingConfirmation.asStateFlow()
 
     private val lock = Any()
@@ -156,17 +110,14 @@ class AppUpdater(
     private var lastAttemptAtMs: Long? = null
     private var lastCheckedAtMs: Long? = null
 
-    /** The feed the current state belongs to. Guarded by [lock]. */
     private var binding: UpdateBinding? = null
 
-    /** Which feed the current state belongs to, for display and tests. */
     val currentBinding: UpdateBinding? get() = synchronized(lock) { binding }
 
     private fun expectation(source: UpdateSource) = FeedExpectation(source, channel, packageName)
 
     private fun context(): String? = server()?.identity
 
-    /** Restores what an earlier process left: a verified download, an open session, a finished update. */
     fun start(): Job? {
         if (!enabled) return null
         return synchronized(lock) {
@@ -177,7 +128,6 @@ class AppUpdater(
         }
     }
 
-    /** The binding an earlier process saved. State from before discovery belongs to the built-in feed. */
     private fun savedBinding(saved: SavedUpdate): UpdateBinding? {
         if (saved.feedKind == null && saved.feedUrl == null) {
             return builtIn?.let { UpdateBinding(it, saved.feedServer, null) }
@@ -189,7 +139,6 @@ class AppUpdater(
         }
         val feed = saved.feedUrl ?: return null
         val source = UpdateSource.restore(kind, feed, saved.feedServer?.let(ServerAddress::restore)) ?: return null
-        // The built-in feed may only be the one this build has.
         if (kind == UpdateSource.Kind.BUILT_IN && source != builtIn) return null
         return UpdateBinding(source, saved.feedServer, saved.serverApiVersions?.toSet())
     }
@@ -210,7 +159,6 @@ class AppUpdater(
         val artifact = saved.artifact?.let { File(directory, it) }?.takeIf { it.parentFile == directory }
         val sessionOpen = saved.sessionId?.let(installer::isOpen) == true
         installer.abandonOthers(keep = saved.sessionId.takeIf { sessionOpen })
-        // Only state chosen for the server in use now carries on.
         val current = savedBinding != null && savedBinding.context == context()
         synchronized(lock) {
             lastAttemptAtMs = saved.lastAttemptAtMs.takeIf { current }
@@ -225,7 +173,6 @@ class AppUpdater(
                         notice = if (updated) "Updated to ${installed.versionName ?: "the new version"}" else null,
                     )
                 }
-                // Android is installing it already: leave that alone, whichever server is in use.
                 sessionOpen -> {
                     binding = savedBinding
                     activeSession = saved.sessionId
@@ -245,7 +192,6 @@ class AppUpdater(
         }
     }
 
-    /** A check when one is due. Call as the app comes to the foreground. */
     fun onForeground() {
         if (!enabled) return
         scope.launch {
@@ -255,11 +201,6 @@ class AppUpdater(
         }
     }
 
-    /**
-     * The signed-in server changed, or the app signed out. Whatever was offered or
-     * downloading for the previous one is dropped and the new one is asked, unless
-     * Android is installing an update already.
-     */
     fun onServerChanged() {
         if (!enabled) return
         scope.launch {
@@ -280,7 +221,6 @@ class AppUpdater(
         }
     }
 
-    /** Drops the state of the current feed. Holds [lock]. */
     private fun unbind() {
         checkJob?.cancel()
         checkJob = null
@@ -298,17 +238,12 @@ class AppUpdater(
         sweep()
     }
 
-    /**
-     * Due every [autoCheckIntervalMs] after the last successful check, but no sooner than
-     * [RETRY_INTERVAL_MS] after any attempt, so an offline launch doesn't wait a whole interval.
-     */
     private fun isCheckDue(): Boolean = synchronized(lock) {
         val now = clock()
         fun elapsed(since: Long?, interval: Long) = since == null || now < since || now - since >= interval
         elapsed(lastCheckedAtMs, autoCheckIntervalMs) && elapsed(lastAttemptAtMs, minOf(RETRY_INTERVAL_MS, autoCheckIntervalMs))
     }
 
-    /** Checks now, because the person asked. */
     fun checkNow() {
         if (!enabled) return
         scope.launch {
@@ -328,10 +263,6 @@ class AppUpdater(
         data class Failed(val message: String) : Outcome
     }
 
-    /**
-     * Which feed to check for [server]. Throws when the server couldn't say and no feed
-     * was chosen for it before; never falls back to another publisher on an error.
-     */
     private suspend fun choose(server: ServerAddress?, previous: UpdateBinding?): Choice {
         val context = server?.identity
         fun builtInOr(reason: String) = builtIn?.let { Choice.Bound(UpdateBinding(it, context, null)) } ?: Choice.Unavailable(reason)
@@ -382,7 +313,6 @@ class AppUpdater(
                 synchronized(lock) {
                     if (checkJob != coroutineContext[Job]) return@launch
                     checkJob = null
-                    // The account changed while this check ran: its answer is for the wrong server.
                     if (server()?.identity != asked?.identity) {
                         (mutableState.value as? UpdateState.Idle)?.let { mutableState.value = it.copy(checking = false) }
                         return@launch
@@ -390,7 +320,6 @@ class AppUpdater(
                     when (outcome) {
                         is Outcome.Offered -> {
                             val earlier = binding
-                            // A different feed, or the same feed chosen for another server: start afresh.
                             if (earlier != null && (earlier.source != outcome.binding.source || earlier.context != outcome.binding.context)) unbind()
                             if (outcome.binding != binding) {
                                 binding = outcome.binding
@@ -416,7 +345,6 @@ class AppUpdater(
         }
     }
 
-    /** Applies a freshly checked release from [bound]. Holds [lock]. */
     private fun offer(release: UpdateRelease, bound: UpdateBinding) {
         val now = clock()
         lastCheckedAtMs = now
@@ -432,7 +360,6 @@ class AppUpdater(
                 lastCheckedAtMs = now,
                 problem = "Version ${release.versionName} needs a newer Shelfarr server",
             )
-            // The same release: keep whatever progress has been made with it.
             current.release == release -> when (current) {
                 is UpdateState.Available -> current.copy(problem = null)
                 else -> current
@@ -447,7 +374,6 @@ class AppUpdater(
         }
     }
 
-    /** Holds [lock]. Automatic checks fail quietly; only an asked-for check reports. */
     private fun failed(message: String, manual: Boolean) {
         val current = mutableState.value
         if (current is UpdateState.Idle) {
@@ -455,14 +381,11 @@ class AppUpdater(
         }
     }
 
-    /** Downloads the available release, because the person asked or allowed it ([autoDownload]). */
     fun download() {
         synchronized(lock) {
             val current = mutableState.value as? UpdateState.Available ?: return
             if (downloadJob?.isActive == true) return
             val fetch = binding?.source?.let(fetcherFor) ?: return
-            // A foreground check may still be fetching a new offer. It must not
-            // replace or sweep the release the person has just chosen to download.
             checkJob?.cancel()
             checkJob = null
             val release = current.release
@@ -473,8 +396,6 @@ class AppUpdater(
                 return
             }
             mutableState.value = UpdateState.Downloading(release)
-            // Cancellation cannot interrupt PackageManager's archive inspection.
-            // Give each attempt its own file so its eventual cleanup cannot touch a retry.
             val partial = File(directory, "update-${release.versionCode}-${UUID.randomUUID()}.apk.part")
             downloadPartial = partial
             downloadJob = scope.launch(start = CoroutineStart.LAZY) { download(fetch, release, partial) }.also { it.start() }
@@ -529,11 +450,6 @@ class AppUpdater(
         }
     }
 
-    /**
-     * Hands the verified download to Android, because the person asked. Never
-     * interrupts audio on its own: with audio playing it returns
-     * [InstallRequest.PLAYBACK_ACTIVE] unless [pausePlayback] says the person agreed.
-     */
     fun install(pausePlayback: Boolean = false): InstallRequest {
         synchronized(lock) {
             val release = when (val current = mutableState.value) {
@@ -541,8 +457,6 @@ class AppUpdater(
                 is UpdateState.NeedsPermission -> current.release
                 else -> return InstallRequest.IGNORED
             }
-            // A committed Android session may finish after the server changed.
-            // Its old release must never become actionable for that new server.
             if (discardStaleOffer(release)) return InstallRequest.IGNORED
             if (installJob?.isActive == true) return InstallRequest.IGNORED
             if (playback.isPlaying) {
@@ -592,7 +506,6 @@ class AppUpdater(
                 val next = if (error.problem == UpdateProblem.INSTALL_FAILED || error.problem == UpdateProblem.STORAGE) {
                     UpdateState.Ready(release, notice = error.message)
                 } else {
-                    // The file is no longer the one that was verified: fetch it again.
                     file.delete()
                     UpdateState.Available(release, problem = "${error.message}. Download it again.")
                 }
@@ -601,10 +514,7 @@ class AppUpdater(
         }
     }
 
-    /** Android reported on a session; see [UpdateInstallReceiver]. */
     fun onInstallStatus(status: InstallStatus): Job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
-        // A status broadcast can be what starts this process. Its session must be
-        // restored before deciding whether the callback belongs to this installation.
         restoring?.join()
         acceptInstallStatus(status)
     }
@@ -636,7 +546,6 @@ class AppUpdater(
                 PackageInstaller.STATUS_FAILURE_INVALID,
                 PackageInstaller.STATUS_FAILURE_INCOMPATIBLE,
                 -> {
-                    // Android rejected this file itself; it won't install on a retry.
                     file.delete()
                     UpdateState.Available(release, problem = "Android couldn't install this update file")
                 }
@@ -649,12 +558,10 @@ class AppUpdater(
         }
     }
 
-    /** A visible activity has started [confirmation]'s screen. */
     fun confirmationShown(sessionId: Int) {
         pendingConfirmation.update { if (it?.sessionId == sessionId) null else it }
     }
 
-    /** Shows Android's confirmation again, if this process still has it. */
     fun showPromptAgain() {
         synchronized(lock) {
             if (mutableState.value !is UpdateState.Installing) return
@@ -662,7 +569,6 @@ class AppUpdater(
         }
     }
 
-    /** Gives up on the installation in progress; the verified download stays. */
     fun cancelInstall() {
         synchronized(lock) {
             val current = mutableState.value as? UpdateState.Installing ?: return
@@ -677,17 +583,12 @@ class AppUpdater(
         }
     }
 
-    /**
-     * Back from Android's "install unknown apps" setting. Continues the installation
-     * the person asked for if it was allowed; otherwise it keeps explaining.
-     */
     fun onPermissionReturned(): InstallRequest {
         synchronized(lock) {
             if (mutableState.value !is UpdateState.NeedsPermission) return InstallRequest.IGNORED
             if (!installer.canRequestInstalls()) return InstallRequest.NEEDS_PERMISSION
         }
         return install().also { result ->
-            // Allowed now, but audio started meanwhile: the person chooses again from Install.
             if (result == InstallRequest.PLAYBACK_ACTIVE) dismissPermission()
         }
     }
@@ -699,10 +600,6 @@ class AppUpdater(
         }
     }
 
-    /**
-     * Android sometimes drops a session without reporting, for example when its
-     * confirmation is dismissed on some versions. Notices that once the app is back.
-     */
     fun reconcileInstalling() {
         synchronized(lock) {
             val current = mutableState.value as? UpdateState.Installing ?: return
@@ -717,14 +614,12 @@ class AppUpdater(
         }
     }
 
-    /** An installer may have deferred a server change. Holds [lock]. */
     private fun settleInstallation(next: UpdateState) {
         if (discardStaleOffer(next.release)) return
         persist(next)
         mutableState.value = next
     }
 
-    /** Drops a previous server's offer and immediately asks the current one. Holds [lock]. */
     private fun discardStaleOffer(release: UpdateRelease?): Boolean {
         val bound = binding
         if (bound != null && bound.context == context() &&
@@ -735,7 +630,6 @@ class AppUpdater(
         return true
     }
 
-    /** The announced release's file, checked against the installed app. Throws if it isn't the update. */
     private fun verify(file: File, release: UpdateRelease) {
         val installed = inspector.installed()
         val candidate = inspector.archive(file)
@@ -757,7 +651,6 @@ class AppUpdater(
         }
     }
 
-    /** Saves which feed the state belongs to. Holds [lock] or runs before others can. */
     private fun persistBinding() {
         val bound = binding
         store.update { saved ->
@@ -770,7 +663,6 @@ class AppUpdater(
         }
     }
 
-    /** Saves what a relaunch needs for [state]. Holds [lock] or runs before others can. */
     private fun persist(state: UpdateState, checkedAtMs: Long? = null) {
         val release = state.release
         store.update { saved ->
@@ -787,7 +679,6 @@ class AppUpdater(
         }
     }
 
-    /** Deletes files no state refers to: abandoned partial downloads and superseded releases. Holds [lock]. */
     private fun sweep() {
         val release = mutableState.value.release
         val keep = setOfNotNull(

@@ -1,8 +1,6 @@
 import ShelfarrCore
 import SwiftUI
 
-/// The bottom bar for pages: previous and next in the reading direction, the page number
-/// (which opens Go to page) and a page slider that jumps when it is let go.
 struct PageScrubber: View {
     @ObservedObject var model: ReaderModel
     let theme: ReaderTheme
@@ -21,7 +19,6 @@ struct PageScrubber: View {
                     Spacer(minLength: 8)
                     trailing
                 }
-                // Large text: the page number on its own line.
                 VStack(spacing: 8) {
                     pageButton
                     HStack {
@@ -44,7 +41,6 @@ struct PageScrubber: View {
                     }
                 )
                 .tint(theme.accent)
-                // Mirrored for right-to-left books, so the slider moves the way pages do.
                 .environment(\.layoutDirection, model.layout.rightToLeft ? .rightToLeft : .leftToRight)
                 .accessibilityLabel("Page")
                 .accessibilityValue("Page \(shown) of \(model.pageCount)")
@@ -63,7 +59,6 @@ struct PageScrubber: View {
         .overlay(alignment: .top) { theme.hairline.frame(height: 1) }
     }
 
-    /// In a right-to-left book the next page is on the left.
     @ViewBuilder private var leading: some View {
         if model.layout.rightToLeft { next } else { previous }
     }
@@ -107,13 +102,10 @@ struct PageScrubber: View {
     }
 }
 
-/// Layout for pages: fit, reading direction, spreads and page colour. None of it is reading.
 struct PageLayoutSheet: View {
     @Binding var layout: PageLayout
     @Binding var theme: ReaderTheme
     let format: ReaderFormat?
-    /// Whether the reader is wide enough for spreads (iPad), decided by the reader: this
-    /// sheet's own size class is compact on iPad, which hid the choice there.
     let offersSpreads: Bool
     @Environment(\.dismiss) private var dismiss
 
@@ -193,8 +185,6 @@ private func byteCount(_ count: Int64) -> String {
     ByteCountFormatter.string(fromByteCount: count, countStyle: .file)
 }
 
-/// Several formats and nothing to go on: the reader chooses, and nothing is saved until
-/// a page is turned.
 struct FormatChoice: View {
     let options: [ReaderModel.FormatOption]
     let theme: ReaderTheme
@@ -248,7 +238,6 @@ struct FormatChoice: View {
     }
 }
 
-/// Offline, with the saved place in a format that isn't on this device.
 struct FormatUnavailable: View {
     let saved: ReaderFormat
     let alternatives: [ReaderFormat]
@@ -283,7 +272,6 @@ struct FormatUnavailable: View {
     }
 }
 
-/// A saved place this file can't show. It stays saved; looking is not reading.
 struct InvalidPlace: View {
     let format: ReaderFormat
     let pageCount: Int

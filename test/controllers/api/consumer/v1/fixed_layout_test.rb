@@ -48,8 +48,6 @@ class API::Consumer::V1::FixedLayoutTest < ActionDispatch::IntegrationTest
       assert_not item.key?("content_kind")
       assert item.fetch("assets").all? { |asset| %w[epub mp3].include?(asset.fetch("format")) }
     end
-    # The default cursor identity is unchanged: an explicit "epub" shares it,
-    # while a fixed-layout selection is a different listing.
     get "/api/consumer/v1/library", params: { limit: 1 }, headers: @headers
     legacy_cursor = response.parsed_body.fetch("next_cursor")
     get "/api/consumer/v1/library", params: { limit: 1, cursor: legacy_cursor }, headers: @headers.merge("X-Shelfarr-Reader-Formats" => "epub")
@@ -247,7 +245,6 @@ class API::Consumer::V1::FixedLayoutTest < ActionDispatch::IntegrationTest
     put url, params: base.merge(client_mutation_id: SecureRandom.uuid, locator: page.call(3)), headers: @headers, as: :json
     assert_response :success
     assert_equal "pages/003.png", response.parsed_body.fetch("progress").fetch("locator").fetch("href")
-    # A changed archive is a different edition: its old pages are not accepted.
     File.rename(@comic_path, "#{@comic_path}.old")
     File.binwrite(@comic_path, fixed_layout_zip(comic_pages(12, width: 8, height: 8)))
     put url, params: base.merge(client_mutation_id: SecureRandom.uuid, expected_version: 1, locator: page.call(4)), headers: @headers, as: :json
@@ -263,7 +260,6 @@ class API::Consumer::V1::FixedLayoutTest < ActionDispatch::IntegrationTest
     assert_response :success
     get "/api/consumer/v1/continue", headers: @headers.merge(FORMATS)
     assert_includes response.parsed_body.fetch("items").map { |item| item.fetch("id") }, @mixed.id.to_s
-    # An EPUB-only reader can't open the place, so it isn't offered there.
     get "/api/consumer/v1/continue", headers: @headers
     assert_not_includes response.parsed_body.fetch("items").map { |item| item.fetch("id") }, @mixed.id.to_s
     put "/api/consumer/v1/library/#{@comic.id}/reading_status", params: { status: "in_progress" }, headers: @headers.merge(FORMATS), as: :json

@@ -14,12 +14,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.shelfarr.app.ShelfarrApplication
 
-/**
- * Android 8–13 only: a `dataSync` foreground service started while the app is visible,
- * so a long download isn't cut into ten-minute job slices. It drives the same queue as
- * the job and stops itself when nothing is left. It is never restarted from the
- * background; the job covers that.
- */
 class DownloadForegroundService : Service() {
     private var job: Job? = null
 
@@ -38,7 +32,6 @@ class DownloadForegroundService : Service() {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0,
             )
         } catch (error: RuntimeException) {
-            // Not allowed now (for example started too late); the scheduled job still runs the queue.
             Log.w(TAG, "Could not enter the foreground", error)
             stopSelf(startId)
             return START_NOT_STICKY
@@ -60,7 +53,6 @@ class DownloadForegroundService : Service() {
         return START_NOT_STICKY
     }
 
-    /** Android 15+ would time out a long dataSync service; this service isn't used there, but stop cleanly anyway. */
     override fun onTimeout(startId: Int, fgsType: Int) {
         Log.w(TAG, "The download service timed out")
         job?.cancel()

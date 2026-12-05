@@ -1,5 +1,3 @@
-"""Read-only device collection must not be confused with behavioral acceptance."""
-
 import importlib.util
 import json
 from unittest import mock

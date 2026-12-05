@@ -6,7 +6,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.encodeToString
 
-/** The last-seen details of a book, so a working copy can reopen without a connection. */
 class AccountPublications(accountDirectory: File) {
     private val directory = File(accountDirectory, "publications")
 

@@ -1,14 +1,4 @@
 #!/usr/bin/env python3
-"""Checks the read-along fixture (read_along_fixture.py, served by smoke_server.py) over
-real HTTP before the simulator smoke relies on it: older clients see unchanged details,
-the Media Overlay book's SMIL and generated narration match its manifest exactly (a tone
-inside every cue, silence in every gap), resources and paired audio are served only as
-listed, stale alignments and malformed declarations are refused, and progress writes get
-the server's `locations.readAlong` check. Also the control port's `POST /reset`, which
-gives every UI test case the fixture as the server started.
-
-    python3 -B apps/ios/RuntimeSmoke/test_read_along_fixture.py
-"""
 
 import http.client
 import io
@@ -117,7 +107,6 @@ class ReadAlongFixtureTests(unittest.TestCase):
         self.assertEqual(manifest["cue_fields"], ["text", "fragment", "audio", "begin_ms", "end_ms"])
         epub = zipfile.ZipFile(io.BytesIO(mock.Handler.state.files["epub-n"][3]))
         self.assertEqual(epub.namelist()[0], "mimetype")
-        # The cues are what the SMIL says, in reading order.
         from_smil = []
         for text_index, text in enumerate(manifest["text"]):
             smil = text["href"].replace(".xhtml", ".smil")
@@ -129,11 +118,9 @@ class ReadAlongFixtureTests(unittest.TestCase):
         self.assertEqual(manifest["cues"], from_smil)
         texts = [cue[0] for cue in manifest["cues"]]
         self.assertEqual(texts, sorted(texts), "cues are in reading order")
-        # Every cue element exists in its document.
         for cue in manifest["cues"]:
             document = epub.read(manifest["text"][cue[0]]["href"]).decode()
             self.assertIn(f'id="{cue[1]}"', document)
-        # The narration is a tone inside every cue and silence between them.
         for index, track in enumerate(manifest["audio"]):
             self.assertEqual(track["kind"], "epub_resource")
             data = epub.read(track["href"])
@@ -148,7 +135,6 @@ class ReadAlongFixtureTests(unittest.TestCase):
             for (_, _, _, _, end), (_, _, _, begin, _) in zip(cues, cues[1:]):
                 self.assertEqual(max(abs(v) for v in samples[end * rate // 1000:begin * rate // 1000]), 0, "silence between cues")
             self.assertLessEqual(cues[-1][4], len(samples) * 1000 // rate)
-        # p4 follows a long paragraph, so it starts on a later page.
         chapter = epub.read("OEBPS/c1.xhtml").decode()
         self.assertGreater(chapter.index('id="p4"') - chapter.index('id="p3"'), 5000)
 
@@ -228,14 +214,10 @@ class ReadAlongFixtureTests(unittest.TestCase):
 
 
 class FreshFixtureTests(unittest.TestCase):
-    """`POST /reset` on the real control port: what one UI test case leaves behind (a
-    place another device saved, activity that reorders the library, progress writes, a
-    request that added a book, a stale alignment, counters) is gone for the next case."""
 
     def setUp(self):
         smoke_server.install_fixture(3)
         self.fixture = Fixture.__new__(Fixture)
-        # A fixed port, as in the smoke: going offline and back must reopen the same one.
         probe = socket.socket()
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
@@ -280,8 +262,6 @@ class FreshFixtureTests(unittest.TestCase):
     def test_a_reset_leaves_nothing_from_the_previous_case(self):
         fresh_order = self.recent_ids()
         self.assertEqual(fresh_order[-1], "multi-1", "with no activity the library is by title")
-        # What the format cases leave: a page place written by the app, another device's
-        # place that moves a book to the top, and a request that adds a book.
         status, _ = self.fixture.call("PUT", "/library/pdf-1/progress", {
             "asset_id": "pdf-1", "expected_version": 0, "client_mutation_id": str(uuid.uuid4()),
             "observed_at": mock.format_time(__import__("time").time()),
@@ -292,7 +272,6 @@ class FreshFixtureTests(unittest.TestCase):
         self.assertEqual(self.recent_ids()[:2], ["pdf-1", "multi-1"], "activity puts both before every untouched book")
         books = len(mock.Handler.state.books)
         mock.Handler.state.books["requested-1"] = ("A Request", "Someone", "ebook", ["epub-1"])
-        # What the read-along cases leave: a stale alignment, and the counters.
         self.assertEqual(self.control_call("POST", "/read-along/stale")[0], 200)
         stale = self.fixture.call("GET", "/library/paired-1", headers=dict(FORMATS, **FEATURES))[1]
         self.assertEqual(stale["assets"][0]["read_along"]["status"], "stale")
@@ -303,7 +282,6 @@ class FreshFixtureTests(unittest.TestCase):
         status, body = self.control_call("POST", "/reset")
         self.assertEqual((status, body), (200, {"reset": True}))
 
-        # Tokens belong to the old fixture: each case signs in after resetting.
         status, _ = self.fixture.call("GET", "/me")
         self.assertEqual(status, 401)
         self.sign_in()

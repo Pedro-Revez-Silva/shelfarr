@@ -35,8 +35,6 @@ module Kobo
       end
       return :pending if account.next_poll_at&.future?
 
-      # Optimistic locking claims this polling interval before making a network
-      # request. A late response cannot revive a disconnected connection.
       account.update!(next_poll_at: 1.minute.from_now)
       client = AccountClient.new(account)
       identity = client.poll_activation
@@ -77,8 +75,6 @@ module Kobo
       begin
         enqueued = KoboCatalogSyncJob.perform_later(account.id, request_id)
       rescue StandardError => error
-        # Queue adapters can raise several unrelated error types. Never include
-        # their message (or an inspected account) in logs or the response.
         Rails.logger.warn("[Kobo] Catalogue enqueue failed (#{error.class.name})")
         enqueued = false
       end

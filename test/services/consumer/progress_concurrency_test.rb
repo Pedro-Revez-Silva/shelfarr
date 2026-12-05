@@ -68,7 +68,6 @@ class Consumer::ProgressConcurrencyTest < ActiveSupport::TestCase
               writer.call(values)
               :saved
             rescue Consumer::ProgressWriter::Conflict => error
-              # The client step after a definite conflict: rebase only newer activity.
               next :adopted unless observed > Time.iso8601(error.progress.representation.fetch(:observed_at))
 
               writer.call(values.merge("expected_version" => error.progress.version, "client_mutation_id" => SecureRandom.uuid))

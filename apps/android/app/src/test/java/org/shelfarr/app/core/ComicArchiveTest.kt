@@ -133,7 +133,6 @@ class ComicArchiveTest {
         val plain = ComicFixtures.zip(pages)
         val stubbed = ComicFixtures.Built(ByteArray(64) { 0x4d } + plain.bytes, plain.items)
         refused("layout") { open(stubbed) }
-        // A prefix whose offsets were moved with it is a consistent archive and reads normally.
         val moved = ComicFixtures.zip(pages, prefix = ByteArray(64) { 0x4d })
         open(moved).use { assertArrayEquals(ComicFixtures.page("one"), it.pageBytes(0)) }
     }
@@ -148,7 +147,6 @@ class ComicArchiveTest {
             val other = ComicFixtures.zip(pages.map { if (it.name == "001.png") it.copy(name = "000.png") else it })
             open(built, other.items)
         }
-        // The local header names a different file than the directory.
         refused("headers disagree") { open(ComicFixtures.zip(pages.mapIndexed { i, e -> if (i == 0) e.copy(localName = "002.png") else e })) }
         refused("its size doesn't match") {
             ComicArchive.open(write(built), ComicFixtures.order("a1", built.items).validate(ComicFixtures.asset("a1", built)), built.bytes.size + 1L)
@@ -162,7 +160,6 @@ class ComicArchiveTest {
     @Test
     fun `damaged or oversized page data fails visibly, page by page`() {
         val original = ComicFixtures.zip(pages)
-        // Flip one byte inside the stored page: it opens, but that page fails its CRC.
         val stored = original.items[1]
         val damaged = original.bytes.copyOf().also { bytes ->
             val at = (stored.localHeaderOffset + 30 + "chapter 2/002.jpg".toByteArray().size + 5).toInt()
@@ -173,11 +170,9 @@ class ComicArchiveTest {
             refused("checksum") { archive.pageBytes(1) }
         }
 
-        // A page that inflates beyond its declared size is cut off, not trusted.
         val bomb = ComicFixtures.zip(listOf(Entry("001.png", ByteArray(1 shl 20), declaredSize = 1000)))
         open(bomb).use { archive -> refused("larger than its declared size") { archive.pageBytes(0) } }
 
-        // A declared size larger than the data is a truncated page.
         val short = ComicFixtures.zip(listOf(Entry("001.png", ComicFixtures.page("x"), declaredSize = 5_000)))
         open(short).use { archive -> refused("doesn't match its declared size") { archive.pageBytes(0) } }
     }

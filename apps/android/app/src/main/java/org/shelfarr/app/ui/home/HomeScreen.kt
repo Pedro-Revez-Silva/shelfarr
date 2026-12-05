@@ -243,7 +243,6 @@ private fun Shelf(
     }
 }
 
-/** One book on a shelf: jacket on the baseline, then title and author. */
 @Composable
 fun ShelfItem(publication: Publication, modifier: Modifier = Modifier, square: Boolean = false, onClick: () -> Unit) {
     Column(modifier.clickable(role = Role.Button, onClick = onClick)) {

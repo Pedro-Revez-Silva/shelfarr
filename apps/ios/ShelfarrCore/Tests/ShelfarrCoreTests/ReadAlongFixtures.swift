@@ -1,11 +1,6 @@
 import Foundation
 @testable import ShelfarrCore
 
-/// Read-along manifests as the server writes them (docs/read-along.md), with known cues.
-///
-/// The narrated fixture has two chapters. Chapter 1 (`OEBPS/c1.xhtml`, audio 0) has cues
-/// p1 0–2000, p2 2500–4500, p3 5000–7000 ms with silent gaps between them; chapter 2
-/// (`OEBPS/c2.xhtml`, audio 1) has q1 0–3000 and q2 3000 to the end of its file.
 enum ReadAlongFixture {
     static let server: ServerAddress = {
         guard case let .valid(address) = ServerAddress.parse("https://books.example.org/shelf") else { fatalError() }
@@ -79,7 +74,6 @@ enum ReadAlongFixture {
                          coverage: .init(complete: true, textSections: 2, alignedSections: 2), textBytes: 1000, audioBytes: 3000)
     }
 
-    /// A heard locator for `audio` at `ms`, as the app writes it.
     static func heard(_ manifest: ReadAlongManifest, audio: Int, ms: Int64) -> JSONValue {
         manifest.locator(heardAt: ms, audio: audio)!
     }
@@ -92,8 +86,6 @@ enum ReadAlongFixture {
         return url
     }
 
-    /// An EPUB whose narration files are a stored entry and a deflated entry (zlib's
-    /// output, so a real encoder's dynamic codes are streamed), sized as the manifest says.
     static func epub() -> (data: Data, one: Data, two: Data) {
         let one = DeflateVectors.noise(1000, seed: 7)
         let two = LongDeflate.text

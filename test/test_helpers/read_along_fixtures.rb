@@ -3,20 +3,9 @@
 require "zip"
 require "digest"
 
-# Genuine EPUB 3 Media Overlay publications and imported-alignment documents
-# for read-along tests.
 #
-# The narration is test/fixtures/files/read_along_tones.mp3: 16 seconds in
-# which cue N (zero-based) is a sine tone of 330 + 110·N Hz from 2N to 2N+1.8
-# seconds, followed by 0.2 seconds of silence. It was generated
-# deterministically with:
 #
-#   ffmpeg -f lavfi -i "aevalsrc='if(lt(mod(t\,2)\,1.8)\,0.5*sin(2*PI*(330+110*floor(t/2))*t)\,0)':s=22050:d=16" \
-#     -ac 1 -c:a libmp3lame -b:a 48k -fflags +bitexact -flags:a +bitexact -map_metadata -1 \
-#     -id3v2_version 0 -write_xing 1 read_along_tones.mp3
 #
-# so a test can prove that a highlighted cue's text and the served audio at
-# that cue's interval correspond (each cue sounds a different pitch).
 module ReadAlongFixtures
   TONES = Rails.root.join("test/fixtures/files/read_along_tones.mp3")
   CUE_COUNT = 8
@@ -30,13 +19,11 @@ module ReadAlongFixtures
     File.binread(TONES)
   end
 
-  # Paragraph text for cue N: long enough that a phone page holds about one.
   def cue_sentence(cue, words: 70)
     word = WORDS[cue % WORDS.size]
     "Cue #{cue + 1} sounds the #{word} tone. " + ([ word ] * words).join(" ") + "."
   end
 
-  # The default overlay: cues 0..4 in chapter one, 5..7 in chapter two.
   def default_read_along_cues(words: 70)
     (0...CUE_COUNT).map do |cue|
       { doc: cue < 5 ? "chapter1.xhtml" : "chapter2.xhtml", id: "c#{cue}", text: cue_sentence(cue, words: words),
@@ -44,9 +31,6 @@ module ReadAlongFixtures
     end
   end
 
-  # An EPUB 3 with a real Media Overlay. Options produce the variants tests
-  # need: an extra narrated-less section (partial coverage), deflated audio,
-  # broken overlays, or no overlay at all (for imported alignments).
   def write_read_along_epub(path, cues: default_read_along_cues, overlay: true, extra_section: false,
     audio_stored: true, smil_override: nil, audio_bytes: tone_bytes, extra_entries: {}, title: "The Narrated Garden")
     docs = cues.group_by { |cue| cue[:doc] }
@@ -85,8 +69,6 @@ module ReadAlongFixtures
       "OEBPS/style.css" => "p { margin: 0 0 1em; }"
     }.merge(entries).merge(extra_entries)
     FileUtils.rm_f(path)
-    # Publishing tools write plain ZIP32 EPUBs; rubyzip 3 adds ZIP64 records
-    # unless told otherwise, and read-along refuses ZIP64.
     zip64 = Zip.write_zip64_support
     Zip.write_zip64_support = false
     Zip::File.open(path, create: true) do |zip|
@@ -102,8 +84,6 @@ module ReadAlongFixtures
     Zip.write_zip64_support = zip64 unless zip64.nil?
   end
 
-  # A version 1 shelfarr-read-along document for an EPUB without an overlay
-  # and a separate single-file audiobook.
   def read_along_document(epub_path:, audio_path:, cues: default_read_along_cues, tool: "fixture aligner 1.0", overrides: {})
     {
       format: "shelfarr-read-along", version: 1, tool: tool,

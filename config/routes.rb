@@ -71,8 +71,6 @@ Rails.application.routes.draw do
     resources :shares, only: [ :create, :destroy ], controller: "kobo_account_shares"
   end
 
-  # Household sharing: catalogues other users explicitly shared with you, and
-  # private DRM-free copies sent to your own Kobo reader.
   resources :kobo_shared_libraries, only: [ :index, :show ], path: "kobo_shared"
   resources :kobo_account_books, only: [ :show ], path: "kobo_books" do
     member do
@@ -111,8 +109,6 @@ Rails.application.routes.draw do
     end
     post "v1/analytics/gettests", action: :optional_store_resource
     post "v1/analytics/event", action: :optional_store_resource
-    # Unknown firmware endpoints must not produce a RoutingError containing
-    # the unfiltered capability URL in its exception message.
     match "*unmatched", action: :unsupported, via: :all
     match "", action: :unsupported, via: :all
   end
@@ -177,8 +173,6 @@ Rails.application.routes.draw do
     end
   end
 
-  # Public Android downloads: a landing page, one feed per channel and the
-  # cached APK bytes. No account is needed and nothing is fetched upstream here.
   get "apps/android", to: "android_apps#show", as: :android_app, format: false
   get "apps/android/:channel", to: "android_app_files#feed", as: :android_app_feed,
     format: true, constraints: { channel: /release|development/, format: "json" }

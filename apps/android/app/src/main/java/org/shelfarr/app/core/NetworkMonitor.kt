@@ -9,10 +9,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/**
- * Whether the device has a network that claims internet access. It is only a hint for
- * when to try again: whether the server is reachable is decided by real requests.
- */
 class NetworkMonitor(context: Context) {
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
     private val state = MutableStateFlow(current())
@@ -30,12 +26,10 @@ class NetworkMonitor(context: Context) {
                 }
             })
         } catch (error: RuntimeException) {
-            // Too many callbacks or a missing permission: requests still decide, just without a nudge.
             Log.w("ShelfarrNetwork", "Could not watch connectivity", error)
         }
     }
 
-    /** Whether the active network is unmetered, such as Wi-Fi: a hint for optional downloads. */
     fun isUnmetered(): Boolean = try {
         connectivity.activeNetwork != null && !connectivity.isActiveNetworkMetered
     } catch (error: RuntimeException) {

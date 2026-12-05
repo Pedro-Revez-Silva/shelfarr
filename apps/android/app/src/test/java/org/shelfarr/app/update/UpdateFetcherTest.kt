@@ -176,7 +176,6 @@ class UpdateFetcherTest {
         val larger = apk + ByteArray(200_000)
         origin.enqueue(ok(larger))
         assertEquals(UpdateProblem.TOO_LARGE, failure { fetcher.download(release(), File(directory, "a.part")) {} }.problem)
-        // Without a length up front, the stream is cut at the announced size.
         origin.enqueue(MockResponse.Builder().code(200).chunkedBody(Buffer().write(larger), 8_192).build())
         assertEquals(UpdateProblem.TOO_LARGE, failure { fetcher.download(release(), File(directory, "b.part")) {} }.problem)
         assertEquals(0, directory.listFiles()!!.size)

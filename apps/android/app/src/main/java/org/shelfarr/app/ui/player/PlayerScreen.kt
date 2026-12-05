@@ -61,7 +61,6 @@ import org.shelfarr.app.ui.components.errorCopy
 import org.shelfarr.app.ui.formatDuration
 import org.shelfarr.app.ui.theme.ShelfarrTheme
 
-/** Actions the player exposes, so the screen can be drawn without a live service. */
 interface PlayerControls {
     fun togglePlay()
     fun seekTo(trackIndex: Int, positionMs: Long)
@@ -500,7 +499,6 @@ private fun SheetRow(title: String, trailing: String?, selected: Boolean, onClic
     }
 }
 
-/** The always-available strip above the tab bar while audio is loaded. */
 @Composable
 fun MiniPlayer(snapshot: PlaybackSnapshot, onOpen: () -> Unit, onToggle: () -> Unit, modifier: Modifier = Modifier) {
     val publication = snapshot.publication ?: return

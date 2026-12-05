@@ -9,7 +9,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The page on screen and the reading place are separate; only a page seen moves the place. */
 class PageProgressTest {
     private val recorded = mutableListOf<Pair<Int, Long>>()
 
@@ -44,7 +43,7 @@ class PageProgressTest {
         val pages = progress(pageCount = 5, start = 0)
         val commands = mutableListOf<PageCommand>()
         val collecting = launch { pages.commands.take(3).toList(commands) }
-        pages.onSettled(1) // drawn or not, the pager is here
+        pages.onSettled(1)
         pages.turn(1)
         pages.onSettled(2)
         pages.turn(-1)
@@ -65,7 +64,7 @@ class PageProgressTest {
         pages.onShown(3, 1)
         assertEquals(2, pages.page.value)
         assertTrue(recorded.isEmpty())
-        pages.turn(1) // already on the last page
+        pages.turn(1)
         pages.turn(-1)
         assertEquals(listOf(1), commands.map { it.index })
     }
@@ -82,7 +81,6 @@ class PageProgressTest {
         pages.onSettled(213)
         pages.onShown(213, 50)
         assertTrue("Arriving at the chosen place writes nothing", recorded.isEmpty())
-        // The reader then turns a page, which is reading.
         pages.onSettled(212)
         pages.onShown(212, 60)
         assertEquals(listOf(212 to 60L), recorded)

@@ -3,9 +3,6 @@
 require "uri"
 
 module AndroidUpdates
-  # One Android build, as listed by the publisher and as kept in the cache.
-  # Every field is checked the same way the app checks its feed, so the server
-  # never passes on something the phone would refuse.
   Release = Data.define(
     :channel, :package_name, :version_code, :version_name, :source_url,
     :size_bytes, :sha256, :min_sdk, :release_notes, :consumer_api_versions

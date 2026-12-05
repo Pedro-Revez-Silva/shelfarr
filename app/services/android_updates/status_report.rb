@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 module AndroidUpdates
-  # Plain-text status for operators (rake tasks). Contains no URLs beyond the
-  # catalog's origin.
   class StatusReport
     def initialize(configuration: Configuration.current, store: Store.new)
       @configuration = configuration

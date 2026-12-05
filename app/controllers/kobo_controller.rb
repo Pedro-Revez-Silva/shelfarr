@@ -1,20 +1,12 @@
 # frozen_string_literal: true
 
-# Stock Kobo's embedded browser is deliberately not subject to the web app's
-# modern-browser gate or cookie authentication. Every endpoint uses the device
-# capability, even when a request includes Kobo's own unrelated bearer token.
 #
-# With Store coexistence, Shelfarr answers for its own selections and passes
-# everything else to Kobo's Store API with the reader's own sign-in. The
-# reader's Kobo credentials are forwarded per request and never stored.
 class KoboController < ActionController::API
   include ActionController::DataStreaming
   include PinnedFileRanges
 
   before_action :authenticate_device
   MAX_BODY_BYTES = KoboBodyLimit::MAX_BYTES
-  # Resources Shelfarr must answer so its selections appear beside the Store's.
-  # Every other Store resource keeps Kobo's own URL, including sign-in.
   COEXISTENCE_RESOURCES = %w[library_sync library_metadata reading_state image_host image_url_template image_url_quality_template].freeze
   STORE_IMAGE = "https://cdn.kobo.com/book-images"
   STORE_RESOURCES = JSON.parse(Rails.root.join("config/kobo_store_resources.json").read).freeze
@@ -26,8 +18,6 @@ class KoboController < ActionController::API
     end
 
     response = store_request(path: "/v1/initialization")
-    # Kobo's own refusal (an expired or invalid sign-in) reaches the reader
-    # unchanged, so it keeps its cached resources and recovers as with Kobo.
     return render_store(response) if response.status.between?(400, 499)
 
     resources = (response.json["Resources"] if response.status == 200)
@@ -36,8 +26,6 @@ class KoboController < ActionController::API
     headers["x-kobo-apitoken"] = response.headers["x-kobo-apitoken"] if response.headers["x-kobo-apitoken"]
     render json: { Resources: resources.merge(local_resources.slice(*COEXISTENCE_RESOURCES)) }
   rescue Kobo::StoreProxy::Unavailable
-    # Local books still sync. Sign-in resources point at Shelfarr's relay,
-    # which never issues placeholder credentials in this mode.
     @device.update_columns(store_status: "unavailable", store_checked_at: Time.current)
     render json: { Resources: resource_directory }
   rescue Kobo::StoreProxy::InvalidRequest
@@ -76,7 +64,6 @@ class KoboController < ActionController::API
 
     ids = params[:entitlement_id].to_s.split(",")
     selected = @device.kobo_deliveries.where(entitlement_id: ids).index_by(&:entitlement_id)
-    # A shared book whose grant ended is answered by nobody: never the Store.
     ended = local_entitlement_ids(ids) - selected.keys
     ended |= selected.reject { |_, entry| entry.deliverable? }.keys
     selected.except!(*ended)
@@ -121,11 +108,6 @@ class KoboController < ActionController::API
     head :not_found
   end
 
-  # The Kobo state is saved for this physical reader as Kobo sent it. When the
-  # owner shares reading places, a supported place is also offered to shared
-  # progress; Kobo's own location values are never treated as app locators.
-  # When the reader receives Shelfarr places, GET answers with the owner's
-  # current Shelfarr place where it is newer and maps to a real Kobo span.
   def state
     selected = @device.kobo_deliveries.find_by(entitlement_id: params[:entitlement_id])
     return proxy_store if !selected && coexisting?
@@ -268,13 +250,10 @@ class KoboController < ActionController::API
     STORE_RESOURCES.merge(local_resources)
   end
 
-  # The path after this reader's capability prefix, which never reaches Kobo.
   def store_path
     request.path_info.delete_prefix("/kobo/#{params[:kobo_token]}")
   end
 
-  # Only the reader's own protocol headers are relayed; cookies, forwarding
-  # headers and Shelfarr's combined sync cursor are not.
   def device_headers
     request.headers.env.each_with_object({}) do |(key, value), result|
       if key.start_with?("HTTP_")
@@ -290,9 +269,6 @@ class KoboController < ActionController::API
   end
 
   def proxy_store
-    # Delivery deletion removes access, not knowledge that this UUID was
-    # issued locally. Never forward a later private bookmark to Kobo's Store,
-    # including batched IDs or methods handled by the unsupported-path relay.
     ids = store_path.match(%r{\A/v1/library/([^/]+)(?:/|\z)})&.[](1)&.split(",")
     return head(:not_found) if ids && local_entitlement_ids(ids).any?
 
@@ -309,15 +285,12 @@ class KoboController < ActionController::API
 
   def render_store(response)
     response.headers.except("content-type").each { |name, value| headers[name] = value }
-    # Kobo's bytes are served on Shelfarr's origin: never as active content.
     headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
     return head(response.status) if request.head? || response.body.empty?
 
     render body: response.body, status: response.status, content_type: response.headers.fetch("content-type")
   end
 
-  # Store covers are public images on Kobo's fixed image host. The reader gets
-  # a redirect, so no Store request or credential is relayed for images.
   def store_image
     return head(:not_found) unless coexisting?
     return head(:not_found) if local_entitlement_ids([ params[:entitlement_id] ]).any?

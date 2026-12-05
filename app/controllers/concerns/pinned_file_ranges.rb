@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-# Single-range delivery without handing a mutable pathname to Rack::Sendfile.
-# Suitable for EPUB retries and future audio/offline clients.
 module PinnedFileRanges
   private
 
@@ -13,7 +11,6 @@ module PinnedFileRanges
 
     range_header = request.headers["Range"]
     range_header = nil if request.headers["If-Range"].present? && request.headers["If-Range"] != etag
-    # Range only applies to GET; HEAD describes the complete representation.
     range = parse_byte_range(range_header, size) if request.get? && range_header.present?
     if range == :invalid
       headers["Content-Range"] = "bytes */#{size}"

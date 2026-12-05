@@ -1,24 +1,13 @@
 # frozen_string_literal: true
 
-# The authoritative page order of a CBZ (a ZIP of JPEG, PNG or WebP pages),
-# read from bounded ZIP metadata on an already-pinned descriptor.
 #
-# Nothing is inflated, extracted or reopened by pathname. The archive structure
-# is checked by Consumer::ZipDirectory: plain ZIP32 on one disk, an
-# unambiguous bounded directory, local headers that repeat it, no overlapping
-# entries, and no encryption, ZIP64, Unicode-path overrides, links, special
-# files, traversal or duplicate names.
 #
-# This proves the archive's structure, not that every image decodes: clients
-# still inflate within the announced size, check the CRC and bound decoded
-# dimensions.
 class Consumer::ComicArchive < Consumer::ZipDirectory
   MAX_METADATA_BYTES = 8.megabytes
   MAX_IMAGE_BYTES = 32.megabytes
   MAX_COMPRESSED_IMAGE_BYTES = MAX_IMAGE_BYTES + 64.kilobytes
   MAX_TOTAL_BYTES = 2.gigabytes
   IMAGE_TYPES = { "jpg" => "image/jpeg", "jpeg" => "image/jpeg", "png" => "image/png", "webp" => "image/webp" }.freeze
-  # Per-page response overhead besides the escaped name, for the metadata bound.
   ITEM_OVERHEAD = 220
 
   def self.pages(file)
@@ -62,7 +51,6 @@ class Consumer::ComicArchive < Consumer::ZipDirectory
 
   private
 
-  # Operating-system metadata (such as macOS "._" resource forks) is not a page.
   def hidden?(name)
     name.split("/").any? { |part| part.start_with?(".") || part == "__MACOSX" }
   end
@@ -71,8 +59,6 @@ class Consumer::ComicArchive < Consumer::ZipDirectory
     FilenameBytes.utf8(name.b.gsub(%r{[^A-Za-z0-9\-._~/]}n) { |byte| format("%%%02X", byte.ord) })
   end
 
-  # Natural order (page2 before page10), case-insensitive, with the exact
-  # name breaking ties so the order is deterministic.
   def natural_key(name)
     [ name.downcase.split(/(\d+)/).each_with_index.map { |part, index| index.odd? ? part.to_i : part }, name.b ]
   end

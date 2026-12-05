@@ -3,13 +3,9 @@
 require "test_helper"
 require_relative "../../test_helpers/kobo_household_test_helper"
 
-# Workers here really die: a forked process runs the production reservation,
-# download and promotion path and is killed with SIGKILL, so no Ruby ensure
-# block can clean up. Only synthetic EPUBs and stubbed Kobo hosts are used.
 class Kobo::BookCacheCrashTest < ActiveSupport::TestCase
   include ActiveJob::TestHelper
   include KoboHouseholdTestHelper
-  # The killed worker must see committed rows through its own SQLite connection.
   self.use_transactional_tests = false
 
   setup { setup_kobo_household }
@@ -104,7 +100,6 @@ class Kobo::BookCacheCrashTest < ActiveSupport::TestCase
       rights: "drm_free", download_size: synthetic_epub.bytesize, rights_checked_at: Time.current)
   end
 
-  # Writes and syncs every byte, then the worker dies before validating them.
   def kill_during_transfer(row)
     bytes = synthetic_epub
     writer = Object.new
@@ -119,8 +114,6 @@ class Kobo::BookCacheCrashTest < ActiveSupport::TestCase
     run_and_kill(row, downloader: writer)
   end
 
-  # The worker dies right after renaming its file into place, before its row
-  # records the copy.
   def kill_after_rename(row)
     run_and_kill(row) do
       File.singleton_class.prepend(Module.new do

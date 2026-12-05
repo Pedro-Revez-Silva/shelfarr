@@ -1,9 +1,5 @@
 # frozen_string_literal: true
 
-# A native app's own requests. Creation goes through RequestCreationService, so
-# duplicate checks, queueing, notifications and search policy are the same as
-# for the web and /api/v1. These endpoints never act for another account, even
-# when the approving user is an admin.
 class API::Consumer::V1::RequestsController < API::Consumer::V1::BaseController
   before_action -> { consumer_scope("requests:read") }, only: [ :index, :show ]
   before_action -> { consumer_scope("requests:write") }, only: [ :create, :destroy ]
@@ -25,9 +21,6 @@ class API::Consumer::V1::RequestsController < API::Consumer::V1::BaseController
     input = create_input
     return render json: { error: "invalid_request" }, status: :unprocessable_entity unless input
 
-    # A double tap arrives as two concurrent requests. Shelfarr runs one Puma
-    # process, so a per-account lock makes the second one see the first one's
-    # request; the network-bound metadata lookup must not hold SQLite's lock.
     self.class.creation_lock(Current.user.id).synchronize do
       next if render_existing(input)
 
@@ -80,9 +73,6 @@ class API::Consumer::V1::RequestsController < API::Consumer::V1::BaseController
     own_requests.includes(:book).find(id)
   end
 
-  # A repeated tap, or a title already on its way or on the shelf, is answered
-  # with what already exists rather than a second request. Returns whether it
-  # rendered.
   def render_existing(input)
     check = DuplicateDetectionService.check(work_id: input[:work_id], source_work_ids: input[:source_work_ids], book_type: input[:book_type])
     return false unless check.block?

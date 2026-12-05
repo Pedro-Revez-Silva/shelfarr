@@ -5,8 +5,6 @@ import FoundationNetworking
 @testable import ShelfarrCore
 import XCTest
 
-/// The real account downloads, with an optional hold just before a companion is queued
-/// (the suspension between a preparation's last check and the manager's enqueue).
 final class HeldDownloads: ReadAlongDownloads, @unchecked Sendable {
     let base: DownloadManager
     let beforeEnqueue: HoldPoint?
@@ -31,16 +29,11 @@ final class HeldDownloads: ReadAlongDownloads, @unchecked Sendable {
     }
 }
 
-/// The real download manager, read-along library and preparation coordinator for one
-/// account, over a fake server whose transfers stay in flight until served, and the
-/// app's request, cancel and remove hooks.
 class ReadAlongPreparationTestCase: DownloadTestCase {
     typealias F = ReadAlongFixture
 
     var router = TransferRouter()
-    /// Transfers stay in flight until the test serves them; like a system session, they outlive a relaunch.
     lazy var system = FakeSystem(router: router)
-    /// Holds the cancelling of audiobook transfers once closed (`hold()`).
     let cancelGate = HoldPoint(open: true)
     let bookData = ReadAlongFixture.epub().data
     let trackA = Data(repeating: 3, count: 1000)
@@ -69,8 +62,6 @@ class ReadAlongPreparationTestCase: DownloadTestCase {
         return manager(executors: DownloadExecutors(foreground: executor), router: router)
     }
 
-    /// A new process over the same disk: new router, manager, library and coordinator.
-    /// The old objects are abandoned, not closed, as when the system ends the app.
     func relaunch() async {
         router = TransferRouter()
         system.router = router
@@ -80,7 +71,6 @@ class ReadAlongPreparationTestCase: DownloadTestCase {
         preparations = ReadAlongPreparations(storage: companionsFile)
     }
 
-    /// Companion ownership as it is on disk now.
     func storedCompanions() -> [String: [String: Any]]? {
         guard let data = try? Data(contentsOf: companionsFile),
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
@@ -98,8 +88,6 @@ class ReadAlongPreparationTestCase: DownloadTestCase {
         library = ReadAlongLibrary(root: root.appendingPathComponent("acct/read-along"))
         preparations = ReadAlongPreparations(storage: companionsFile)
     }
-
-    // MARK: Fixtures
 
     func imported(_ publicationId: String = "12", ebookAssetId: String = F.ebookAssetId, generation: String = F.generation) -> ReadAlongPreparations.Fetched {
         var object = F.importedObject(generation: generation)
@@ -127,7 +115,6 @@ class ReadAlongPreparationTestCase: DownloadTestCase {
         system.live.filter { $0.request.url!.path == path }
     }
 
-    /// Serves a book's file so its download becomes ready.
     func finishBook(_ publication: Publication, path: String, etag: String) async throws {
         try await until("the book's transfer") { !liveJobs(path).isEmpty }
         for job in liveJobs(path) { system.serve(job, bookData, etag: etag) }
@@ -135,7 +122,6 @@ class ReadAlongPreparationTestCase: DownloadTestCase {
         _ = try await wait(downloads, publication.id, [.ready])
     }
 
-    /// The app's download request: `ReadAlongService.downloadRequested` then `start`.
     @discardableResult
     func request(
         _ publication: Publication,
@@ -178,7 +164,6 @@ class ReadAlongPreparationTestCase: DownloadTestCase {
         }
     }
 
-    /// The app's Cancel: `DownloadsModel.cancel` → `ReadAlongService.downloadCancelled`, then the manager.
     func cancel(_ publicationId: String) async {
         preparations.userStopped(publicationId)
         let cleanup = preparations.stopped(publicationId, removing: false, library: library, downloads: downloads)
@@ -186,7 +171,6 @@ class ReadAlongPreparationTestCase: DownloadTestCase {
         await cleanup.value
     }
 
-    /// The app's Remove: `DownloadsModel.remove` → `ReadAlongService.downloadRemoved`, then the manager.
     func remove(_ publicationId: String) async {
         preparations.userStopped(publicationId)
         let cleanup = preparations.stopped(publicationId, removing: true, library: library, downloads: downloads)
@@ -194,8 +178,6 @@ class ReadAlongPreparationTestCase: DownloadTestCase {
         await cleanup.value
     }
 
-    /// The preparation as it was before downloads owned it (PR 700 at 2196d84,
-    /// `ReadAlongService.prepare`), with only the account check.
     func legacyPrepare(_ fetched: ReadAlongPreparations.Fetched, manifestGate: HoldPoint) async throws {
         await manifestGate.wait()
         let stored = try await library.save(manifestData: fetched.data, manifest: fetched.manifest, publicationId: "12")
@@ -208,12 +190,7 @@ class ReadAlongPreparationTestCase: DownloadTestCase {
     }
 }
 
-/// Narration preparation owned by the download that started it: cancelling, removing,
-/// replacing or signing out stops it at every suspension, with the real download
-/// manager and read-along library, and each schedule held exactly where it matters.
 final class ReadAlongPreparationTests: ReadAlongPreparationTestCase {
-    // MARK: Cancel
-
     func testLegacyPreparationQueuesTheAudiobookAfterTheBookIsCancelledAndOrphansItsManifest() async throws {
         await downloads.start()
         await downloads.enqueue(ebook)
@@ -221,7 +198,6 @@ final class ReadAlongPreparationTests: ReadAlongPreparationTestCase {
         let legacy = Task { try await legacyPrepare(imported(), manifestGate: gate) }
         try await until("the manifest fetch") { await gate.arrived == 1 }
 
-        // Cancel as the app did: the manager alone.
         await downloads.cancel("12")
         await gate.release()
         try await legacy.value
@@ -284,7 +260,6 @@ final class ReadAlongPreparationTests: ReadAlongPreparationTestCase {
         let held = HeldDownloads(downloads, beforeEnqueue: gate)
         let outcome = Shared<ReadAlongPreparations.Outcome?>(nil)
         let task = try XCTUnwrap(request(ebook, fetched: imported(), via: held, outcome: outcome))
-        // Past its last check, on its way into the manager.
         try await until("the companion enqueue") { await gate.arrived == 1 }
 
         await cancel("12")
@@ -300,7 +275,6 @@ final class ReadAlongPreparationTests: ReadAlongPreparationTestCase {
     }
 
     func testCancellingAfterTheCompanionWasQueuedCancelsItAndKeepsTheUsableGeneration() async throws {
-        // A usable earlier generation, kept with this download.
         let earlier = imported(generation: F.otherGeneration)
         let kept = try await library.save(manifestData: earlier.data, manifest: earlier.manifest, publicationId: "12")
         try await library.promote(kept)
@@ -330,7 +304,6 @@ final class ReadAlongPreparationTests: ReadAlongPreparationTestCase {
         let task = try XCTUnwrap(request(ebook, fetched: imported(), audiobookGate: gate))
         try await until("the audiobook details") { await gate.arrived == 1 }
 
-        // While the preparation waits, the user downloads the audiobook themselves.
         preparations.userRequested("40")
         await downloads.enqueue(narration)
         await gate.release()
@@ -360,7 +333,6 @@ final class ReadAlongPreparationTests: ReadAlongPreparationTestCase {
         await downloads.enqueue(otherEbook)
         let first = try XCTUnwrap(request(ebook, fetched: imported()))
         await first.value
-        // The other edition is still between deciding to use the audiobook and having queued it.
         let gate = HoldPoint()
         let second = try XCTUnwrap(request(otherEbook, fetched: imported("13", ebookAssetId: otherAssetId), audiobookGate: gate))
         try await until("the second book's audiobook details") { await gate.arrived == 1 }
@@ -396,8 +368,6 @@ final class ReadAlongPreparationTests: ReadAlongPreparationTestCase {
         XCTAssertEqual(files?.count, 2)
     }
 
-    // MARK: Resume, update, remove, sign-out
-
     func testResumingAfterCancelLetsOnlyTheNewPreparationWrite() async throws {
         await downloads.start()
         await downloads.enqueue(ebook)
@@ -408,7 +378,6 @@ final class ReadAlongPreparationTests: ReadAlongPreparationTestCase {
         try await until("the first manifest fetch") { await oldGate.arrived == 1 }
 
         await cancel("12")
-        // Download again while the cancelled one's fetch is still out.
         await downloads.enqueue(ebook)
         let newOutcome = Shared<ReadAlongPreparations.Outcome?>(nil)
         let new = try XCTUnwrap(request(ebook, fetched: imported(), via: held, outcome: newOutcome))
@@ -435,7 +404,6 @@ final class ReadAlongPreparationTests: ReadAlongPreparationTestCase {
         try await until("the audiobook details") { await gate.arrived == 1 }
         XCTAssertEqual(generations(), [F.generation])
 
-        // Cancel, then download again before the cancel's cleanup reaches the library.
         preparations.userStopped("12")
         let cleanup = preparations.invalidate("12")
         await downloads.cancel("12")
@@ -465,7 +433,6 @@ final class ReadAlongPreparationTests: ReadAlongPreparationTestCase {
         let stale = try XCTUnwrap(request(ebook, fetched: imported(), manifestGate: gate, outcome: staleOutcome))
         try await until("the update's manifest fetch") { await gate.arrived == 1 }
 
-        // The server moved on again: the newer generation replaces the update in flight, and fails.
         let failedOutcome = Shared<ReadAlongPreparations.Outcome?>(nil)
         let failing = try XCTUnwrap(request(ebook, fetched: imported(generation: newer), failManifest: true, outcome: failedOutcome))
         await failing.value
@@ -561,7 +528,6 @@ final class ReadAlongPreparationTests: ReadAlongPreparationTestCase {
             try? await Task.sleep(nanoseconds: 30_000_000_000)
             cancelled.value = Task.isCancelled
         })
-        // Wait for it to be running before stopping it.
         await started.wait()
         preparations.invalidate("12")
         await task.value

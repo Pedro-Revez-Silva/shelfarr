@@ -1,25 +1,10 @@
-// Fixed-layout reading in the browser: PDF pages and CBZ comic pages.
 //
-// PDFs render with the self-hosted PDF.js engine: no scripting, forms, XFA or
-// annotation layer, and its worker, fonts, CMaps and WebAssembly come only from
-// Shelfarr's digested assets. Pages are canvases with a selectable text layer.
 //
-// CBZ pages are read one at a time with byte ranges, following the server's
-// reading order for this exact file generation. Each page's local ZIP header is
-// checked against that order, the data is inflated within its announced size,
-// its length and CRC-32 are verified, and its image dimensions are read from
-// the header and bounded before the browser decodes it. Nothing extracts the
-// whole archive. Range reads work offline through the reader's service worker.
 //
-// The page reader reports page changes with `activity: true` only when the
-// reader turns or chooses a page. Opening, restoring, zooming, resizing and
-// re-rendering are never reading activity.
 
 export const LIMITS = Object.freeze({
   pages: 100_000,
   pageBytes: 32 * 1024 * 1024,
-  // Enough for ordinary DEFLATE overhead, without accepting arbitrarily many
-  // empty blocks for a tiny decoded image.
   compressedPageBytes: 32 * 1024 * 1024 + 64 * 1024,
   imageSide: 16_384,
   imagePixels: 40_000_000,
@@ -34,8 +19,6 @@ export const IMAGE_TYPES = Object.freeze(["image/jpeg", "image/png", "image/webp
 export class PageError extends Error {
   constructor(message, kind = "page") { super(message); this.kind = kind }
 }
-
-// ZIP and images ---------------------------------------------------------------
 
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256)
@@ -55,7 +38,6 @@ export function crc32(bytes) {
 
 const isCount = (value, max = Number.MAX_SAFE_INTEGER) => Number.isSafeInteger(value) && value >= 0 && value <= max
 
-// The server's page order for one CBZ generation, checked before any page is read.
 export function validateReadingOrder(order, asset) {
   const items = order?.items
   if (!order || order.asset_id !== asset.id || order.format !== "cbz" || !Array.isArray(items) || !items.length || items.length > LIMITS.pages) {
@@ -74,7 +56,6 @@ export function validateReadingOrder(order, asset) {
   return items
 }
 
-// The ZIP entry name for an href (percent-encoded UTF-8 bytes).
 export function entryNameBytes(href) {
   const bytes = []
   for (let index = 0; index < href.length; index += 1) {
@@ -93,8 +74,6 @@ export function entryNameBytes(href) {
   return Uint8Array.from(bytes)
 }
 
-// Where an entry's data starts inside `bytes` (which begin at its local
-// header), after checking the header describes this same entry.
 export function localDataStart(bytes, item, name) {
   if (bytes.length < 30) throw new PageError("This page is incomplete.", "verify")
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
@@ -112,7 +91,6 @@ export function localDataStart(bytes, item, name) {
   return { start: 30 + nameLength + extraLength }
 }
 
-// Inflate raw deflate data into at most `size` bytes.
 export async function inflateRaw(data, size) {
   const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"))
   const reader = stream.getReader()
@@ -134,7 +112,6 @@ export async function inflateRaw(data, size) {
   return out
 }
 
-// Image type and dimensions from the file header, before anything decodes it.
 export function imageInfo(bytes) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   const ascii = (offset, length) => String.fromCharCode(...bytes.subarray(offset, offset + length))
@@ -184,7 +161,6 @@ export function checkImage(bytes) {
   return info
 }
 
-// Range-reads one page at a time from a CBZ asset and returns verified images.
 export class ComicPages {
   constructor({ url, asset, items, fetch: fetcher = globalThis.fetch.bind(globalThis), keep = 3 }) {
     this.url = url
@@ -261,7 +237,6 @@ export class ComicPages {
     return page
   }
 
-  // A verified image Blob for page `index`, with its decoded size.
   async page(index, signal) {
     if (this.cache.has(index)) {
       const hit = this.cache.get(index)
@@ -280,11 +255,6 @@ export class ComicPages {
   }
 }
 
-// PDF.js ---------------------------------------------------------------------------
-
-// PDF.js asks for its fonts, CMaps and WebAssembly by name. Shelfarr serves
-// them as digested assets, so names map to exact same-origin URLs from the
-// page's resource list; anything not on that list is refused.
 export function resourceFactory(resources, fetcher = globalThis.fetch.bind(globalThis)) {
   return class ShelfarrPdfResources {
     async fetch({ kind, filename }) {
@@ -354,7 +324,6 @@ class PdfSource {
     return { width: viewport.width, height: viewport.height, page }
   }
 
-  // Draw page `position` into `element` at `scale` CSS pixels per PDF point.
   async render(position, element, scale, signal) {
     const page = await this.document.getPage(position)
     const viewport = page.getViewport({ scale })
@@ -373,8 +342,6 @@ class PdfSource {
     element.style.setProperty("--total-scale-factor", String(scale))
     element.style.width = `${viewport.width}px`
     element.style.height = `${viewport.height}px`
-    // Annotation appearances are drawn as part of the page; no form fields,
-    // links or scripts become interactive.
     const task = page.render({ canvas, viewport,
       transform: pixels === 1 ? null : [pixels, 0, 0, pixels, 0, 0], annotationMode: this.engine.AnnotationMode.ENABLE })
     const cancel = () => task.cancel()
@@ -433,20 +400,15 @@ class ComicSource {
     element.style.width = `${image.width}px`
     element.style.height = `${image.height}px`
     element.replaceChildren(image)
-    // The element holds the decoded image; the URL is no longer needed.
     URL.revokeObjectURL(url)
     return { width: image.width, height: image.height }
   }
 
-  // Load the next page in the background so turning feels immediate.
   prefetch(position) { if (position >= 1 && position <= this.count) this.pages.page(position - 1).catch(() => {}) }
 
   destroy() { this.pages.cache.clear() }
 }
 
-// The paged reader -------------------------------------------------------------
-
-// Locator for a page. PDF: document.pdf with page=N. CBZ: item N of the order.
 export function pageLocator(format, position, count, item) {
   const totalProgression = count > 0 ? Math.min(1, Math.max(0, (position - 1) / count)) : 0
   if (format === "pdf") {
@@ -455,8 +417,6 @@ export function pageLocator(format, position, count, item) {
   return { href: item.href, type: item.media_type, locations: { position, totalProgression } }
 }
 
-// Where a saved place opens, without inventing one. Returns the display page
-// and whether the saved place could be honoured exactly.
 export function restoredPage(format, locator, count, items = []) {
   const position = locator?.locations?.position
   if (!locator || locator.locations?.cfi !== undefined) return { position: 1, exact: false }
@@ -470,9 +430,6 @@ export function restoredPage(format, locator, count, items = []) {
 }
 
 export class PageReader {
-  // element: the container; asset: the publication asset; onChange(position,
-  // count, { activity }) reports every displayed page; onTap(zone) handles
-  // taps ("previous", "next" or "middle"); onError(message).
   constructor({ element, asset, format, resources, orderURL, onChange, onTap, onError, label, fetch: fetcher, loadEngine }) {
     this.element = element
     this.asset = asset
@@ -515,8 +472,6 @@ export class PageReader {
 
   locator(position) { return pageLocator(this.format, position, this.count, this.source.item?.(position)) }
 
-  // Show a page. Only `activity: true` (the reader's own move) is reported as
-  // reading activity, and only when the page actually changes.
   async show(position, { activity = false } = {}) {
     if (!this.source || !this.active) return
     const target = Math.max(1, Math.min(this.count, Math.round(position)))
@@ -526,9 +481,6 @@ export class PageReader {
     if (changed && !this.preserveZoom) this.zoom = 1
     let drawing = this.draw()
     let shown = await drawing
-    // A refit or zoom of this page can replace this drawing before it
-    // finishes. The page then shows when the latest drawing does, and that is
-    // still this move: report it from that drawing instead of dropping it.
     while (shown !== true && this.active && this.position === target && this.latestDraw && this.latestDraw !== drawing) {
       drawing = this.latestDraw
       shown = await drawing
@@ -543,8 +495,6 @@ export class PageReader {
   previous() { if (this.position > 1) return this.show(this.position - 1, { activity: true }) }
   go(position) { return this.show(position, { activity: true }) }
 
-  // Fit the whole page in the visible area, times the zoom. Each drawing
-  // replaces any earlier one still in progress.
   draw() {
     const drawing = this.paint()
     this.latestDraw = drawing
@@ -560,7 +510,6 @@ export class PageReader {
     try {
       const { width, height } = await this.source.size(position)
       if (signal.aborted || !this.active) return
-      // Fit within the stage's content box (inside its safe-area padding).
       const style = getComputedStyle(this.stage)
       const available = {
         width: this.stage.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
@@ -583,7 +532,6 @@ export class PageReader {
       return true
     } catch (error) {
       if (signal.aborted || !this.active || error?.name === "RenderingCancelledException" || error?.name === "AbortError") return false
-      // Never leave the previous page on screen for this one.
       const message = error instanceof PageError ? error.message : "This page couldn't be shown."
       const notice = document.createElement("p")
       notice.className = "consumer-page__unavailable"
@@ -614,7 +562,6 @@ export class PageReader {
   zoomOut() { return this.setZoom(this.zoom / 1.5) }
   fit() { return this.setZoom(1) }
 
-  // A window or orientation change refits the page; it is not activity.
   resized() {
     clearTimeout(this.resizeTimer)
     this.resizeTimer = setTimeout(() => { if (this.active && this.position) this.draw() }, 120)
@@ -624,7 +571,6 @@ export class PageReader {
     this.observer = typeof ResizeObserver === "function" ? new ResizeObserver(() => this.resized()) : null
     this.observer?.observe(this.element)
     const stage = this.stage
-    // Taps: sides turn pages, the middle shows controls; selecting text does neither.
     stage.addEventListener("click", event => {
       if (this.swiped || this.pinched) { this.swiped = this.pinched = false; return }
       const selection = globalThis.getSelection?.()
@@ -633,7 +579,6 @@ export class PageReader {
       const zone = (event.clientX - bounds.left) / Math.max(1, bounds.width)
       this.onTap?.(zone < 0.3 ? "previous" : zone > 0.7 ? "next" : "middle")
     })
-    // Swipes turn pages at fit; zoomed pages pan instead. Two fingers pinch.
     stage.addEventListener("pointerdown", event => {
       this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY })
       if (this.pointers.size === 2) {

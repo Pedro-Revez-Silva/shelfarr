@@ -137,7 +137,6 @@ class AddTest(LocalCase):
         previous = catalog(entry(20, apis=(1, 2)), entry(15))
         self.assertRefused(self.add(previous, entry(19))[0], "larger than every published org.shelfarr.app build (highest 20)")
         self.assertRefused(self.add(previous, entry(12))[0], "highest 20")
-        # The development app is a separate package with its own codes.
         result, _ = self.add(previous, entry(3, channel="development"))
         self.assertEqual(result.returncode, 0, result.stderr)
 
@@ -153,7 +152,6 @@ class AddTest(LocalCase):
         _, written = self.add(previous, entry(13))
         self.assertEqual([r["version_code"] for r in written["releases"]], [13, 12, 4, 3])
 
-        # A generation-2 build starts its own line; generation-1 servers keep the old one.
         _, written = self.add(written, entry(20, apis=(2,)))
         _, written = self.add(written, entry(21, apis=(2,)))
         _, written = self.add(written, entry(22, apis=(2,)))
@@ -179,7 +177,6 @@ class AddTest(LocalCase):
     def test_refuses_to_grow_past_the_size_limits(self):
         previous = catalog(*[entry(code, version=f"2026.1.{code}", apis=(code,)) for code in range(1, 101)])
         self.assertRefused(self.add(previous, entry(101, apis=(101,)))[0], "more than 100")
-        # Long notes in four-byte characters reach 1 MiB before 100 releases.
         notes = "\U0001F4DA" * 4000
         releases = []
         while True:
@@ -404,12 +401,10 @@ class PromoteTest(GitHubCase):
         old = json.dumps(catalog(entry(10))).encode()
         self.github.add_release("android-catalog-v1", assets={"android-catalog.json": old})
         self.github.fail(r"PATCH .*releases/assets/\d+", times=1)
-        # The first rename (current to previous) fails: nothing has moved yet.
         self.assertRefused(self.promote(catalog(entry(11), entry(10)), "--previous-sha256", hashlib.sha256(old).hexdigest()), "HTTP 502")
         self.assertEqual(self.github.asset("android-catalog-v1", "android-catalog.json"), old)
         self.assertEqual(self.fetch()[0].returncode, 0)
 
-        # Now the second rename fails: the old catalog is kept as .previous, the new as .next.
         new = catalog(entry(11), entry(10))
         original = module.api_json
 
@@ -438,7 +433,6 @@ class PromoteTest(GitHubCase):
 
 
 class PublicationFlowTest(GitHubCase):
-    """The workflow's publish job, command by command, for a first and a second build."""
 
     def publish_build(self, code, version, create=False):
         apk = self.dir / f"{code}.apk"
@@ -471,7 +465,6 @@ class PublicationFlowTest(GitHubCase):
         self.assertEqual(json.loads(self.github.asset("android-catalog-v1", "android-catalog.previous.json")), catalog(first))
         tags = sorted(self.github.state()["releases"])
         self.assertEqual(tags, ["android-catalog-v1", "android-release-v2026.11.8.1", "android-release-v2026.11.8.2"])
-        # The APK releases were never touched again.
         uploads = [call[2] for call in self.github.calls() if call[:2] == ["release", "upload"]]
         self.assertEqual(uploads.count("android-release-v2026.11.8.1"), 1)
 

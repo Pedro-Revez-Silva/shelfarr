@@ -32,7 +32,6 @@ class Kobo::KepubConverterTest < ActiveSupport::TestCase
     assert_raises(Kobo::KepubConverter::Unsupported) { convert(path) }.reason
   end
 
-  # Rewrites bytes in both the local and central headers of a built ZIP.
   def patch(path, from, to)
     data = File.binread(path)
     assert_equal from.bytesize, to.bytesize
@@ -81,16 +80,14 @@ class Kobo::KepubConverterTest < ActiveSupport::TestCase
   test "chapter, span, inflation and output limits are enforced" do
     huge = "<html xmlns='http://www.w3.org/1999/xhtml'><body><p>#{'x' * (Kobo::KepubConverter::MAX_CHAPTER_BYTES + 1)}</p></body></html>"
     assert_equal "chapter_too_large", reason(epub(chapters: { CHAPTER => huge }))
-    # Small enough to read, but the added markers would pass the read limit.
     near = "<html xmlns='http://www.w3.org/1999/xhtml'><body><p>#{'Go. ' * 1_000_000}</p></body></html>"
     assert_includes %w[too_many_spans chapter_too_large], reason(epub(chapters: { CHAPTER => near }))
     many = "<html xmlns='http://www.w3.org/1999/xhtml'><body><p>#{'a. ' * (Kobo::SpanIndex::MAX_SPANS + 1)}</p></body></html>"
     assert_equal "too_many_spans", reason(epub(chapters: { CHAPTER => many }))
 
     bomb = epub(extra: { "OEBPS/Images/big.png" => "\0" * 1000 })
-    # Declare far more inflated bytes than the bound in the central directory.
     data = File.binread(bomb)
-    offset = data.rindex("PK\x01\x02".b) # the central header of the entry added last
+    offset = data.rindex("PK\x01\x02".b)
     data[offset + 24, 4] = [ Kobo::KepubConverter::MAX_INFLATED_BYTES + 1 ].pack("V")
     File.binwrite(bomb, data)
     assert_equal "too_large", reason(bomb)
@@ -106,7 +103,6 @@ class Kobo::KepubConverterTest < ActiveSupport::TestCase
     patch(duplicate, "OEBPS/Images/bbb.png", "OEBPS/Images/aaa.png")
     assert_equal "duplicate_entries", reason(duplicate)
 
-    # A Unix symlink entry: its central header's external attributes say so.
     symlink = epub(extra: { "OEBPS/Images/link.png" => "/etc/passwd" })
     data = File.binread(symlink)
     offset = data.rindex("PK\x01\x02".b)

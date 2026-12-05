@@ -3,46 +3,22 @@ import Foundation
 import FoundationNetworking
 #endif
 
-/// Read-along data kept on this device for one account: each book's manifest, bound to
-/// its generation, and for EPUB 3 Media Overlays the narration files copied out of the
-/// EPUB. An imported alignment's audio is the paired audiobook's own download, kept by
-/// `DownloadManager` like any other audiobook.
-///
-/// Layout, under `root`:
-///
-///     <publication hash>/current.json          the generation in use, written last
-///     <publication hash>/<generation>/manifest.json
-///     <publication hash>/<generation>/bundle.json
-///     <publication hash>/<generation>/audio-NNN.<ext>
-///
-/// A generation becomes current only once its manifest is stored and (for a media
-/// overlay) every narration file is copied and verified, so a failed or interrupted
-/// update leaves the previous ready data in use. Nothing is ever reported ready unless
-/// it is all on disk now: missing, short or unreadable files make the bundle incomplete
-/// and retryable. One instance serves the durable downloads (Application Support) and
-/// another the evictable reading cache (Caches); both live under the account and are
-/// deleted with it.
 public actor ReadAlongLibrary {
-    /// What is kept for one generation besides its manifest.
     public struct Bundle: Codable, Equatable, Sendable {
         public let publicationId: String
         public let ebookAssetId: String
         public let generation: String
         public let source: ReadAlongSource
-        /// Local narration file names for a media overlay, by audio index. Empty for an import.
         public var audioFiles: [String]
-        /// True once every media overlay narration file was copied and verified.
         public var audioComplete: Bool
         public var savedAt: Date
     }
 
-    /// A stored generation, parsed again from disk for exactly its edition.
     public struct Stored: Sendable, Equatable {
         public let bundle: Bundle
         public let manifest: ReadAlongManifest
         public let directory: URL
 
-        /// The verified local narration files of a media overlay, in audio order; nil until all are present.
         public var overlayAudio: [URL]? {
             guard manifest.source == .mediaOverlay, bundle.audioComplete, bundle.audioFiles.count == manifest.audio.count else { return nil }
             var found: [URL] = []
@@ -55,17 +31,11 @@ public actor ReadAlongLibrary {
         }
     }
 
-    /// Whether a book's narration can be used on this device right now.
     public enum Readiness: Sendable, Equatable {
-        /// The manifest and every audio file for one generation are here.
         case ready(Stored, audio: [URL])
-        /// Nothing was ever stored for this book.
         case none
-        /// The stored manifest is for another edition of the EPUB than the one here.
         case otherEdition
-        /// A media overlay's narration hasn't been copied out of the EPUB yet (or it was lost).
         case audioMissing(Stored)
-        /// The paired audiobook isn't downloaded (or not every file it needs is).
         case audiobookMissing(Stored)
     }
 
@@ -77,7 +47,6 @@ public actor ReadAlongLibrary {
         self.root = root
     }
 
-    /// Stops all further writes; the caller may then delete `root`.
     public func close() {
         closed = true
     }
@@ -90,16 +59,11 @@ public actor ReadAlongLibrary {
         folder(publicationId).appendingPathComponent(generation, isDirectory: true)
     }
 
-    // MARK: Reading
-
-    /// The current generation for `publicationId`, if it is stored, readable and for
-    /// `ebookAssetId`. Corrupt files read as absent.
     public func current(_ publicationId: String, ebookAssetId: String, server: ServerAddress) -> Stored? {
         guard let generation = currentGeneration(publicationId) else { return nil }
         return stored(publicationId, generation: generation, ebookAssetId: ebookAssetId, server: server)
     }
 
-    /// A stored generation, current or not.
     public func stored(_ publicationId: String, generation: String, ebookAssetId: String, server: ServerAddress) -> Stored? {
         guard ReadAlongManifest.isGeneration(generation) else { return nil }
         let directory = generationFolder(publicationId, generation)
@@ -112,8 +76,6 @@ public actor ReadAlongLibrary {
         return Stored(bundle: bundle, manifest: manifest, directory: directory)
     }
 
-    /// The most recently saved generation for this edition, current or still being
-    /// prepared (an update whose audio isn't complete yet).
     public func latest(_ publicationId: String, ebookAssetId: String, server: ServerAddress) -> Stored? {
         let names = ((try? files.contentsOfDirectory(atPath: folder(publicationId).path)) ?? []).filter(ReadAlongManifest.isGeneration)
         return names
@@ -121,7 +83,6 @@ public actor ReadAlongLibrary {
             .max { $0.bundle.savedAt < $1.bundle.savedAt }
     }
 
-    /// The generation in use, if any.
     public func currentGenerationName(_ publicationId: String) -> String? {
         currentGeneration(publicationId)
     }
@@ -134,18 +95,14 @@ public actor ReadAlongLibrary {
         return generation
     }
 
-    /// Readiness of the current generation against the EPUB on this device and, for an
-    /// imported alignment, the paired audiobook's local files by asset id.
     public func readiness(_ publicationId: String, ebookAssetId: String, server: ServerAddress, audiobookFiles: [String: URL]?) -> Readiness {
         guard let generation = currentGeneration(publicationId) else { return .none }
         guard let stored = stored(publicationId, generation: generation, ebookAssetId: ebookAssetId, server: server) else {
-            // Stored for an EPUB this device no longer holds, or unreadable.
             return files.fileExists(atPath: generationFolder(publicationId, generation).path) ? .otherEdition : .none
         }
         return Self.readiness(stored, audiobookFiles: audiobookFiles)
     }
 
-    /// Readiness of one stored generation against the paired audiobook's local files.
     public static func readiness(_ stored: Stored, audiobookFiles: [String: URL]?) -> Readiness {
         switch stored.manifest.source {
         case .mediaOverlay:
@@ -163,28 +120,17 @@ public actor ReadAlongLibrary {
         }
     }
 
-    // MARK: Writing
-
     public enum Failure: Error, Equatable, Sendable {
         case closed
         case storage
-        /// A narration file couldn't be copied out of the EPUB (missing, damaged, too large).
         case audio(String)
     }
 
-    /// Stores a fetched manifest for its generation. It becomes current at once when
-    /// nothing else is usable for this edition and it needs no copied audio; otherwise
-    /// `prepareAudio` (media overlay) or `promote` makes it current once it is complete.
-    /// Returns the stored generation.
     @discardableResult
     public func save(manifestData data: Data, manifest: ReadAlongManifest, publicationId: String) throws -> Stored {
-        // Always stored: the check below never refuses.
         try save(manifestData: data, manifest: manifest, publicationId: publicationId, while: { true })!
     }
 
-    /// `save`, only while `valid()` holds when the write starts. It is checked inside this
-    /// actor, so whatever invalidates it (a cancelled download) and then cleans up here is
-    /// ordered after a write that already passed. Nil when it no longer held.
     public func save(manifestData data: Data, manifest: ReadAlongManifest, publicationId: String, while valid: @Sendable () -> Bool) throws -> Stored? {
         guard !closed else { throw Failure.closed }
         guard valid() else { return nil }
@@ -197,7 +143,6 @@ public actor ReadAlongLibrary {
             try files.createDirectory(at: directory, withIntermediateDirectories: true)
             excludeFromBackup(root)
             try data.write(to: directory.appendingPathComponent("manifest.json"), options: .atomic)
-            // A bundle that already has verified audio for this generation keeps it.
             if let existing = try? Data(contentsOf: directory.appendingPathComponent("bundle.json")),
                let previous = try? JSONDecoder().decode(Bundle.self, from: existing), previous.ebookAssetId == bundle.ebookAssetId, previous.audioComplete {
                 return Stored(bundle: previous, manifest: manifest, directory: directory)
@@ -209,16 +154,10 @@ public actor ReadAlongLibrary {
         return Stored(bundle: bundle, manifest: manifest, directory: directory)
     }
 
-    /// Copies a media overlay's narration out of `epub` (which must be the manifest's EPUB
-    /// generation), streaming each entry and checking its size and CRC-32, then makes the
-    /// generation current. A failure leaves the previous current generation in place.
     public func prepareAudio(_ stored: Stored, epub: URL) throws -> Stored {
         try prepareAudio(stored, epub: epub, while: { true })!
     }
 
-    /// `prepareAudio`, stopping without promoting as soon as `valid()` no longer holds
-    /// (checked before each file and before the generation becomes current). Nil then; the
-    /// files already copied stay in that generation's folder, which is not current.
     public func prepareAudio(_ stored: Stored, epub: URL, while valid: @Sendable () -> Bool) throws -> Stored? {
         guard !closed else { throw Failure.closed }
         guard stored.manifest.source == .mediaOverlay else { return stored }
@@ -270,12 +209,10 @@ public actor ReadAlongLibrary {
         return try promote(complete, while: valid) ? complete : nil
     }
 
-    /// Makes `stored` the generation in use, then deletes every other generation of the book.
     public func promote(_ stored: Stored) throws {
         _ = try promote(stored, while: { true })
     }
 
-    /// `promote`, only while `valid()` holds when it starts. False when it no longer held.
     @discardableResult
     public func promote(_ stored: Stored, while valid: @Sendable () -> Bool) throws -> Bool {
         guard !closed else { throw Failure.closed }
@@ -293,14 +230,11 @@ public actor ReadAlongLibrary {
         return true
     }
 
-    /// Deletes everything kept for one book, when `valid()` holds at that moment.
     public func remove(_ publicationId: String, while valid: @Sendable () -> Bool = { true }) {
         guard valid() else { return }
         try? files.removeItem(at: folder(publicationId))
     }
 
-    /// Deletes a book's generations that never became current (an update or first
-    /// download that was stopped), keeping the one in use, when `valid()` holds at that moment.
     public func discardPending(_ publicationId: String, while valid: @Sendable () -> Bool = { true }) {
         guard valid() else { return }
         let book = folder(publicationId)
@@ -314,7 +248,6 @@ public actor ReadAlongLibrary {
         }
     }
 
-    /// Keeps at most `limit` books, dropping the least recently saved (for the reading cache).
     public func trim(keeping limit: Int, except publicationId: String? = nil) {
         let books = ((try? files.contentsOfDirectory(at: root, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [])
             .filter { publicationId == nil || $0.lastPathComponent != folder(publicationId!).lastPathComponent }
@@ -341,18 +274,13 @@ public actor ReadAlongLibrary {
         return (try? handle.seekToEnd()).map(Int64.init)
     }
 
-    /// A short safe extension for a copied file, so AVFoundation recognises it.
     static func fileExtension(_ href: String) -> String {
         let ext = (href as NSString).pathExtension.lowercased()
         return (1 ... 5).contains(ext.count) && ext.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) } ? ext : "audio"
     }
 }
 
-/// Fetches a read-along manifest with the bearer, inside the configured server, bounded
-/// to `ReadAlongManifest.maxBytes`, and maps the server's statuses.
 public enum ReadAlongFetch {
-    /// GETs `summary.manifestUrl` and checks it for exactly this edition and generation.
-    /// Throws `ReadAlongError` for the contract's refusals, `APIError` for transport ones.
     public static func manifest(
         _ summary: ReadAlongSummary,
         ebookAssetId: String,

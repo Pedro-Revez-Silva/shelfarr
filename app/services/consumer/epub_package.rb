@@ -2,23 +2,13 @@
 
 require "zlib"
 
-# A bounded view of one EPUB generation on an already-pinned descriptor: its
-# container, package document (OPF), manifest and spine, and the bytes of the
-# manifest's own resources.
 #
-# The archive structure is checked by Consumer::ZipDirectory. XML is parsed
-# without network access, DTD loading or entity substitution, and documents
-# that declare entities are refused outright. Every path is resolved inside
-# the archive: absolute URLs, remote resources, "..", and anything that is
-# not a manifest item (or the container and package documents themselves)
-# cannot be read through this class.
 class Consumer::EpubPackage
   class Invalid < StandardError; end
 
   CONTAINER = "META-INF/container.xml"
   MAX_XML_BYTES = 4.megabytes
   MAX_TEXT_BYTES = 16.megabytes
-  # Non-audio resources a reader loads into memory (text, styles, images, fonts).
   MAX_RESOURCE_BYTES = 32.megabytes
   MAX_AUDIO_BYTES = 2.gigabytes
   MAX_ITEMS = 5_000
@@ -26,7 +16,6 @@ class Consumer::EpubPackage
   AUDIO_TYPES = %w[audio/mpeg audio/mp4 audio/ogg audio/opus audio/aac audio/wav audio/x-wav audio/wave audio/flac].freeze
   TEXT_TYPES = %w[application/xhtml+xml text/html].freeze
   SMIL_TYPE = "application/smil+xml"
-  # Scripted content is never served, even to a reader that sandboxes it.
   REFUSED_TYPES = %w[application/javascript text/javascript application/ecmascript text/ecmascript].freeze
   OPF_NS = "http://www.idpf.org/2007/opf"
   CONTAINER_NS = "urn:oasis:names:tc:opendocument:xmlns:container"
@@ -62,7 +51,6 @@ class Consumer::EpubPackage
       raise Invalid, "A manifest item is incomplete" if id.empty? || href.empty? || media_type.empty? || @items.key?(id)
 
       path = resolve(href, from: @package_path)
-      # Remote resources are not part of this generation and are never fetched.
       next if path.nil?
 
       entry = @entries[path]
@@ -92,7 +80,6 @@ class Consumer::EpubPackage
     @entries[path]
   end
 
-  # Text documents in reading order, each once.
   def spine_items
     @spine.filter_map { |ref| @items[ref.idref] }.select { |item| TEXT_TYPES.include?(item.media_type) }.uniq(&:path)
   end
@@ -102,8 +89,6 @@ class Consumer::EpubPackage
     spine_items.select { |item| linear.include?(item.id) }
   end
 
-  # Whether this path may be served to a reader: the container, the package
-  # document, or a present manifest item that isn't script.
   def servable?(path)
     return true if path == CONTAINER || path == @package_path
 
@@ -137,14 +122,10 @@ class Consumer::EpubPackage
     raise Invalid, error.message
   end
 
-  # Strict, network-free XML. Entity declarations (internal or external)
-  # are refused before parsing; DTDs are neither loaded nor validated.
   def xml(path, limit:, strict: true)
     self.class.parse_xml(read(path, limit: limit), strict: strict)
   end
 
-  # UTF-16 and UTF-32 documents (which contain NUL bytes) are refused so the
-  # entity check above cannot be bypassed by an interleaved encoding.
   def self.parse_xml(bytes, strict: true)
     raw = bytes.b
     raise Invalid, "This book's XML isn't UTF-8" if raw.include?("\x00".b)
@@ -157,9 +138,6 @@ class Consumer::EpubPackage
     raise Invalid, "This book contains XML that isn't well formed"
   end
 
-  # A relative IRI reference from one archive document to another, as an
-  # archive path (and fragment). nil for absolute or remote references;
-  # Invalid for references that leave the archive or are malformed.
   def resolve(reference, from:, fragment: false)
     raise Invalid, "A reference is too long" if reference.bytesize > MAX_HREF_BYTES
 

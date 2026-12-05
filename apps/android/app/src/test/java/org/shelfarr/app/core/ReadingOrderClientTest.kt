@@ -10,7 +10,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
-/** The reading order obeys the same origin, subpath, redirect and size rules as every other call. */
 class ReadingOrderClientTest {
     private val web = MockWebServer()
     private lateinit var server: ServerAddress

@@ -1,6 +1,5 @@
 import Foundation
 
-/// The scopes that together let an app find and request titles for its own account.
 public enum RequestScopes {
     public static let base = ["library:read", "progress:write"]
     public static let requesting = ["search:read", "requests:read", "requests:write"]
@@ -12,11 +11,8 @@ public enum RequestScopes {
     }
 }
 
-/// Public facts from `/server.json`. Older servers omit `consumer_features`.
 public struct ServerFacts: Decodable, Equatable, Sendable {
     public let consumerFeatures: [String]
-    /// Formats the server can serve, from servers that know about reader formats. It says
-    /// nothing about what this app renders.
     public let readerFormats: [String]?
 
     enum CodingKeys: String, CodingKey {
@@ -33,7 +29,6 @@ public struct ServerFacts: Decodable, Equatable, Sendable {
     public var offersRequesting: Bool { consumerFeatures.contains("requests") }
 }
 
-/// Where a request is. Unknown future stages decode as `.unknown`.
 public enum RequestStage: String, Codable, Sendable {
     case queued, searching
     case notFound = "not_found"
@@ -44,7 +39,6 @@ public enum RequestStage: String, Codable, Sendable {
         self = RequestStage(rawValue: (try? decoder.singleValueContainer().decode(String.self)) ?? "") ?? .unknown
     }
 
-    /// Still on its way: worth following.
     public var isOpen: Bool { [.queued, .searching, .notFound, .awaitingPurchase, .downloading, .processing].contains(self) }
 }
 
@@ -100,7 +94,6 @@ public struct RequestItem: Codable, Equatable, Identifiable, Sendable {
 
     public var isReady: Bool { stage == .available && publicationId != nil }
 
-    /// A stand-in so the shared cover drawing can render it.
     public var coverPublication: Publication {
         Publication(id: "request:\(id)", title: title, author: author, bookType: bookType, coverUrl: coverUrl)
     }
@@ -137,7 +130,6 @@ public struct FormatOption: Codable, Equatable, Sendable {
         case publicationId = "publication_id"
     }
 
-    /// One line under a format's name on the title page.
     public var summary: String {
         switch state {
         case .requestable: return bookType == .ebook ? "Read it in the app" : "Listen in the app"
@@ -188,7 +180,6 @@ public struct DiscoverItem: Codable, Equatable, Identifiable, Sendable {
 
     public func format(_ type: BookType) -> FormatOption? { formats.first { $0.bookType == type } }
 
-    /// "Ebook or audiobook", or each format's state in reading order when they differ.
     public var formatsLine: String {
         let options = [BookType.ebook, .audiobook].compactMap(format)
         if options.count == 2, options.allSatisfy({ $0.state == .requestable }) { return "Ebook or audiobook" }
@@ -238,17 +229,14 @@ public struct NewRequest: Encodable, Equatable, Sendable {
     }
 }
 
-/// What asking for a title produced. Only `.created` made something new.
 public enum RequestOutcome: Equatable, Sendable {
     case created(RequestItem)
-    /// This account had already asked; nothing new was made.
     case existing(RequestItem)
     case inLibrary(publicationId: String?, message: String?)
     case requestedBySomeone(message: String?)
     case refused(message: String?)
 }
 
-/// A request's state in plain words: a short headline and one sentence of detail.
 public struct StageCopy: Equatable, Sendable {
     public let headline: String
     public let detail: String
@@ -275,7 +263,6 @@ public extension RequestItem {
         }
     }
 
-    /// How far along the tracker's steps it is; -1 once stopped.
     var stepReached: Int {
         switch stage {
         case .queued, .unknown: return 0
@@ -295,7 +282,6 @@ public extension BookType {
     var word: String { self == .ebook ? "ebook" : "audiobook" }
 }
 
-/// Plain words for a failed request call.
 public func requestFailureMessage(_ error: Error) -> String {
     switch error as? APIError {
     case .offline(certificate: false): return "You're offline. Requesting needs a connection to your server."

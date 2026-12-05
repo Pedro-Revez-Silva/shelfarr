@@ -61,11 +61,6 @@ import org.shelfarr.app.core.ReadAlongSummary
 import org.shelfarr.app.core.ServerAddress
 import org.shelfarr.app.core.Session
 
-/**
- * Read-along on a device: the real Activity, Readium navigator and WebView, the Media3
- * service and its notification, real HTTP and real files. Narration is generated tones,
- * cue N at 330 + 110N Hz from 2N s to 2N + 1.8 s, so what plays is the cue highlighted.
- */
 @RunWith(AndroidJUnit4::class)
 class ReadAlongSmokeTest {
     private val app = ApplicationProvider.getApplicationContext<ShelfarrApplication>()
@@ -158,9 +153,7 @@ class ReadAlongSmokeTest {
         ActivityScenario.launch<ReaderActivity>(ReaderActivity.intent(app, "garden")).use { scenario ->
             awaitText(scenario, "Cue 1 sounds")
             await("read-along ready") { model(scenario).readAlongUi.value is ReadAlongUi.Ready }
-            // Plain reading adds nothing to the page until narration is played.
             assertFalse((model(scenario).readAlongUi.value as ReadAlongUi.Ready).started)
-            // Readium has laid out the opening page, not only repeated where it was asked to open.
             await("the opening page laid out") { shown(scenario).locations.position != null }
             scenario.onActivity { it.narrationActions.toggle() }
             await("narration playing in the shared service") {
@@ -168,17 +161,13 @@ class ReadAlongSmokeTest {
                 snapshot.isPlaying && snapshot.narration?.publicationId == "garden"
             }
             assertFalse("playing from the opening page is not browsing", (model(scenario).readAlongUi.value as ReadAlongUi.Ready).browsing)
-            // The cue being heard is highlighted by Readium in the page.
             await("a narration highlight in the page") { evaluate(scenario, HIGHLIGHT_COUNT).toIntOrNull() == 1 }
-            // Lock screen and notification controls come from the same Media3 session.
             await("a media notification") {
                 val manager = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 manager.activeNotifications.any { it.notification.extras.getCharSequence("android.title")?.toString() == "The Narrated Garden" }
             }
-            // Heard places are kept on this device as they are heard; sending them waits for the sync debounce.
             await("a read-along checkpoint on this device") { runBlocking { sync.snapshot() }.position?.locator?.readAlong() != null }
 
-            // Browsing while it plays writes nothing and offers the way back.
             val before = writes.size
             val opening = shown(scenario)
             scenario.onActivity { activity ->
@@ -192,10 +181,9 @@ class ReadAlongSmokeTest {
             assertTrue("narration ended before the pause", listening(scenario))
 
             val pressedAt = System.currentTimeMillis()
-            scenario.onActivity { it.narrationActions.toggle() } // pause
+            scenario.onActivity { it.narrationActions.toggle() }
             await("paused") { !listening(scenario) }
             assertFalse("narration ended before the pause", app.container.playback.snapshot.value.ended)
-            // Pausing sends the place it stopped at at once: the server then holds exactly this device's place.
             await("the pause checkpoint sent") {
                 val local = runBlocking { sync.snapshot() }
                 val last = writes.lastOrNull()?.second
@@ -203,15 +191,12 @@ class ReadAlongSmokeTest {
                     (ActivityTime.parse(last.observedAt) ?: 0L) >= pressedAt
             }
             writes.drop(before).forEach { (_, update) -> assertTrue("browse wrote $update", update.locator?.readAlong() != null) }
-            // Heard places reach the server as the reached cue's element plus the exact offset, with when they were heard.
             val heard = writes.last { it.first == "garden" }.second
             assertTrue(heard.locator?.readAlong() != null)
             val observed = requireNotNull(ActivityTime.parse(heard.observedAt))
             assertTrue(observed in openedAt..System.currentTimeMillis())
         }
-        // Leaving the paused book is not listening either.
         awaitBackground()
-        // Reopening at the narration place is not activity: nothing new is written, here or on the server.
         val settled = writes.size
         val place = runBlocking { sync.snapshot() }
         assertFalse(place.hasUnsyncedChanges)
@@ -234,7 +219,6 @@ class ReadAlongSmokeTest {
         runBlocking { services.downloads.enqueue(lighthouse, narration = true) }
         await("book and narration downloaded") { services.downloads.record("lighthouse")?.narration?.isReady == true }
         assertTrue(services.downloads.record("lighthouse")!!.isReady)
-        // Now the server is gone: everything plays from this device.
         web.close()
         var pressedAt = Long.MAX_VALUE
         ActivityScenario.launch<ReaderActivity>(ReaderActivity.intent(app, "lighthouse")).use { scenario ->
@@ -247,13 +231,11 @@ class ReadAlongSmokeTest {
             scenario.onActivity { it.narrationActions.toggle() }
             await("paused") { !listening(scenario) }
         }
-        // Both places of one checkpoint are written together, so they are read together too.
         fun places() = runBlocking {
             ProgressSync.together { services.progress.sync("lighthouse").snapshot() to services.progress.sync("lighthouse-audio").snapshot() }
         }
         await("the pause checkpoint on this device") { (places().first.observedAtEpochMs ?: 0L) >= pressedAt }
         val paused = places()
-        // Leaving the paused book is not listening: nothing is heard again with a later time.
         awaitBackground()
         val (book, audio) = places()
         assertEquals(paused.first.position, book.position)
@@ -265,7 +247,6 @@ class ReadAlongSmokeTest {
         assertTrue(book.hasUnsyncedChanges && audio.hasUnsyncedChanges)
     }
 
-    /** What the navigator reports it shows. */
     private fun shown(scenario: ActivityScenario<ReaderActivity>): Locator {
         val shown = AtomicReference<Locator>()
         scenario.onActivity { activity ->
@@ -274,14 +255,12 @@ class ReadAlongSmokeTest {
         return shown.get()
     }
 
-    /** The app has left the foreground, which checkpoints whatever is playing. */
     private fun awaitBackground() = await("the app in the background") {
         val state = AtomicReference<Lifecycle.State>()
         InstrumentationRegistry.getInstrumentation().runOnMainSync { state.set(ProcessLifecycleOwner.get().lifecycle.currentState) }
         !state.get().isAtLeast(Lifecycle.State.STARTED)
     }
 
-    /** Playing, or about to; MediaController reads, like its playback commands, require its application thread. */
     private fun listening(scenario: ActivityScenario<ReaderActivity>): Boolean {
         val listening = AtomicReference(false)
         scenario.onActivity { listening.set(app.container.playback.isListening) }
@@ -340,7 +319,6 @@ class ReadAlongSmokeTest {
             .body(Buffer().write(bytes)).build()
     }
 
-    /** Cue N (from [first]) sounds 330 + 110N Hz for 1.8 s, then 0.2 s of silence. */
     private fun tones(count: Int, first: Int = 0, rate: Int = 16_000): ByteArray {
         val samples = rate * 2 * count
         val data = ByteBuffer.allocate(samples * 2).order(ByteOrder.LITTLE_ENDIAN)
@@ -421,7 +399,6 @@ class ReadAlongSmokeTest {
         const val GARDEN_GENERATION = "1f7d5b1a0e9c4d3b2a19087f6e5d4c3b2a1908f7e6d5c4b3a29180f7e6d5c4b3"
         const val LIGHTHOUSE_GENERATION = "2e8c6a4b2c0e1f3d5b7a9c8e6f4d2b0a1c3e5f7d9b8a6c4e2f0d1b3a5c7e9f8d"
 
-        /** Readium draws each decoration group as a div named by its group, holding one div per decoration. */
         const val HIGHLIGHT_COUNT = "String(document.querySelectorAll('div[data-group=\"read-along\"] > div').length)"
     }
 }

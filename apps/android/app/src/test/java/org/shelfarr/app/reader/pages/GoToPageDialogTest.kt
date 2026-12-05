@@ -18,10 +18,6 @@ import org.robolectric.annotation.GraphicsMode
 import org.shelfarr.app.core.ReadingFormat
 import org.shelfarr.app.reader.ReaderTheme
 
-/**
- * Default qualifiers on purpose: under Robolectric at the phone-sized xxhdpi qualifiers the
- * other reader tests use, even a stock Material 3 dialog holding a text field never idles.
- */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], application = Application::class)

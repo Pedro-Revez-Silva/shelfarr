@@ -53,7 +53,6 @@ class LibraryViewModelTest {
             val filter = query.filter
             calls += filter to cursor
             if (filter == LibraryFilter.ALL && cursor != null) {
-                // A network completion can arrive after cancellation.
                 withContext(NonCancellable) { oldPage.await() }
             } else LibraryPage(nextCursor = if (cursor == null) "next" else null)
         }
@@ -115,7 +114,6 @@ class LibraryViewModelTest {
     private fun book(id: String, title: String = id, type: BookType = BookType.EBOOK) = Publication(id, title, bookType = type)
     private val coverage = LibraryCoverage(titles = 2, lastOnlineAtEpochMs = 1_000)
 
-    /** Answers like the device cache: filters by type and title text. */
     private val local: suspend (LibraryQuery) -> OfflineLibraryResult = { query ->
         val all = listOf(book("a", "Anathem"), book("b", "Beloved", BookType.AUDIOBOOK))
         OfflineLibraryResult(
@@ -180,7 +178,6 @@ class LibraryViewModelTest {
         runCurrent()
         model.setFilter(LibraryFilter.AUDIOBOOK)
         runCurrent()
-        // Before the server answers, the device's audiobooks are already showing.
         assertEquals(listOf("b"), model.state.value.items.map { it.id })
         assertTrue(model.state.value.loading)
         audio.complete(LibraryPage(listOf(book("server-audio", type = BookType.AUDIOBOOK))))

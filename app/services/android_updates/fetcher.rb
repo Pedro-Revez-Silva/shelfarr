@@ -5,11 +5,6 @@ require "openssl"
 require "uri"
 
 module AndroidUpdates
-  # Bounded HTTPS GETs for the catalog and APKs. Sends no credentials or
-  # cookies, follows only redirects the source policy allows (checking each
-  # hop before connecting), asks for the exact bytes (no content coding) and
-  # stops at the size and time limits. Errors name a category and a host,
-  # never a URL: signed redirect URLs carry tokens.
   class Fetcher
     class Error < StandardError
       attr_reader :category
@@ -42,7 +37,6 @@ module AndroidUpdates
       body
     end
 
-    # Streams the APK into the block; returns the number of bytes received.
     def artifact(uri, max_bytes:, deadline: 30 * 60, &block)
       get(uri, max_bytes: max_bytes, deadline: deadline, accept: "application/vnd.android.package-archive",
         first: :artifact, &block)
@@ -83,7 +77,6 @@ module AndroidUpdates
       raise Error.new(:bad_redirect, "unusable redirect from #{current.host}")
     end
 
-    # Returns the received byte count, or the Location of a redirect.
     def request(uri, max_bytes:, expires:, accept:, &block)
       endpoint = OutboundUrlGuard.validate!(uri.to_s, allow_private: @policy.allow_private_network?)
       result = nil
@@ -103,8 +96,6 @@ module AndroidUpdates
     end
 
     def build_request(uri, accept)
-      # Passing Accept-Encoding up front also stops Net::HTTP from decoding:
-      # the cache must hold exactly the publisher's bytes.
       Net::HTTP::Get.new(uri.request_uri, {
         "Accept" => accept, "Accept-Encoding" => "identity", "User-Agent" => USER_AGENT
       })

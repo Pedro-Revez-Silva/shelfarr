@@ -5,7 +5,6 @@ import FoundationNetworking
 @testable import ShelfarrCore
 import XCTest
 
-/// Publications as the server serializes them for a client that declares reader formats.
 enum FormatFixtures {
     static let epub = Asset(id: "e1", filename: "b.epub", mediaType: "application/epub+zip", format: "epub", sizeBytes: 100, contentUrl: "/files/e1", position: 0)
     static let pdf = Asset(id: "p1", filename: "b.pdf", mediaType: "application/pdf", format: "pdf", sizeBytes: 100, contentUrl: "/files/p1", position: 1)
@@ -29,7 +28,6 @@ final class FormatModelTests: XCTestCase {
         XCTAssertTrue(publication.isGraphic)
         XCTAssertEqual(publication.assets.first?.pageCount, 24)
         XCTAssertEqual(publication.readerFormats, [.cbz])
-        // The offline caches store publications as JSON: the new fields survive.
         let again = try JSONDecoder().decode(Publication.self, from: JSONEncoder().encode(publication))
         XCTAssertEqual(again, publication)
         XCTAssertEqual(again.assets.first?.readingOrderUrl, "/api/consumer/v1/library/42/assets/g1/reading_order")

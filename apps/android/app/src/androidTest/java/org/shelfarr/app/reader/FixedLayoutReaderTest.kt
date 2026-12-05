@@ -70,10 +70,6 @@ import org.shelfarr.app.core.ReadingOrderItem
 import org.shelfarr.app.core.ServerAddress
 import org.shelfarr.app.core.Session
 
-/**
- * PDF and CBZ on a real device: the platform PdfRenderer and image decoder, the real
- * Activity, HTTP, cache and download paths. Fixture files are drawn here; no personal media.
- */
 @RunWith(AndroidJUnit4::class)
 class FixedLayoutReaderTest {
     private val app = ApplicationProvider.getApplicationContext<ShelfarrApplication>()
@@ -81,12 +77,6 @@ class FixedLayoutReaderTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private var confirmations: String? = null
 
-    /**
-     * Hiding the bars shows Android's one-time "Viewing full screen" hint until someone
-     * taps Got it. From Android 15 that system window takes input focus, so a key pressed
-     * while it is up never reaches the reader. A reader who has seen it once never sees it
-     * again; this fixture emulator never taps it, so it is marked as seen and put back after.
-     */
     @Before
     fun markFullScreenHintSeen() {
         confirmations = shell("settings get secure $FULL_SCREEN_HINT").trim()
@@ -133,7 +123,6 @@ class FixedLayoutReaderTest {
                         saved[id] = progress
                         json("{\"progress\":${ApiJson.encodeToString(progress)}}")
                     }
-                    // Only a client that declares the formats is offered PDF and CBZ files.
                     request.headers[READER_FORMATS_HEADER] != "epub,pdf,cbz" -> json(ApiJson.encodeToString(publication.copy(assets = emptyList())))
                     else -> json(ApiJson.encodeToString(publication.copy(progress = synchronized(saved) { saved[id] })))
                 }
@@ -172,7 +161,6 @@ class FixedLayoutReaderTest {
             ActivityScenario.launch<ReaderActivity>(ReaderActivity.intent(app, "pdf-book")).use { scenario ->
                 awaitPaged(scenario, ReadingFormat.PDF, page = 0)
                 awaitBand(scenario, 0, "pdf-page-one.png")
-                // A real hardware key, through the Activity, as a keyboard reader would turn.
                 press(scenario, KeyEvent.KEYCODE_PAGE_DOWN)
                 awaitPaged(scenario, ReadingFormat.PDF, page = 1)
                 awaitBand(scenario, 1, "pdf-page-two.png")
@@ -185,7 +173,6 @@ class FixedLayoutReaderTest {
                 val reached = requireNotNull(ActivityTime.parse(write.observedAt))
                 assertTrue("observed at $reached, opened at $openedAt", reached in openedAt..System.currentTimeMillis())
 
-                // A rotation rebuilds everything on the same page and writes nothing.
                 val beforeRotation = fixture.writes.size
                 scenario.recreate()
                 awaitPaged(scenario, ReadingFormat.PDF, page = 1)
@@ -219,8 +206,6 @@ class FixedLayoutReaderTest {
             ActivityScenario.launch<ReaderActivity>(ReaderActivity.intent(app, "pdf-book")).use { scenario ->
                 val state = awaitPaged(scenario, ReadingFormat.PDF, page = 0)
                 assertNotNull("The reader is asked where to look", state.invalidPlace)
-                // The choice is a dialog in its own window: read it from what is on screen and
-                // photograph the whole display, not only the reader's window beneath it.
                 listOf(
                     "Your saved place isn't in this file",
                     "Your place was saved at page 40, but this PDF has 3 pages.",
@@ -231,14 +216,12 @@ class FixedLayoutReaderTest {
                 screen("pdf-invalid-place.png")
                 SystemClock.sleep(6_000)
                 assertTrue("Nothing replaced the saved place", fixture.writes.isEmpty())
-                // Choosing where to look, with a real tap on the choice, is not reading either.
                 tap(requireNotNull(onScreen("Go to page 3")))
                 await("the choice to close") { onScreen("Your saved place isn't in this file") == null }
                 awaitPaged(scenario, ReadingFormat.PDF, page = 2)
                 awaitBand(scenario, 2, "pdf-invalid-place-last-page.png")
                 SystemClock.sleep(6_000)
                 assertTrue(fixture.writes.isEmpty())
-                // An actual page turn is, and it replaces the impossible place.
                 press(scenario, KeyEvent.KEYCODE_PAGE_UP)
                 await("the turn reached the server") { fixture.writes.isNotEmpty() }
                 assertEquals(2, fixture.writes.last().locator!!["locations"]!!.jsonObject["position"]!!.jsonPrimitive.content.toInt())
@@ -272,7 +255,6 @@ class FixedLayoutReaderTest {
             }
             await("both downloads are ready") { downloads.ready("comic-book") != null && downloads.ready("pdf-book") != null }
             assertNotNull(downloads.readingOrderFor(downloads.ready("comic-book")!!, "cbz-1"))
-            // No server from here on.
             fixture.web.close()
 
             ActivityScenario.launch<ReaderActivity>(ReaderActivity.intent(app, "comic-book")).use { scenario ->
@@ -283,7 +265,6 @@ class FixedLayoutReaderTest {
                 awaitPaged(scenario, ReadingFormat.CBZ, page = 1)
                 awaitBand(scenario, 1, "comic-offline-page-two.png")
             }
-            // The page is kept on the device, in the comic's own terms, until the server is back.
             val local = runBlocking { requireNotNull(app.container.currentAccount()).progress.sync("comic-book").snapshot() }
             assertEquals(comic.second[1].href, local.position!!.locator!!["href"]!!.jsonPrimitive.content)
             assertEquals(2, local.position!!.locator!!["locations"]!!.jsonObject["position"]!!.jsonPrimitive.content.toInt())
@@ -318,7 +299,6 @@ class FixedLayoutReaderTest {
             ActivityScenario.launch<ReaderActivity>(ReaderActivity.intent(app, "comic-book")).use { scenario ->
                 awaitPaged(scenario, ReadingFormat.CBZ, page = 0)
                 awaitBand(scenario, 0, "comic-damaged-page-one.png")
-                // Page Down onto the damaged page: the reader is there, but it was never seen.
                 press(scenario, KeyEvent.KEYCODE_PAGE_DOWN)
                 awaitPaged(scenario, ReadingFormat.CBZ, page = 1)
                 SystemClock.sleep(1_500)
@@ -329,7 +309,6 @@ class FixedLayoutReaderTest {
                 val kept = runBlocking { requireNotNull(app.container.currentAccount()).progress.sync("comic-book").snapshot() }
                 assertTrue("The damaged page was saved locally: ${kept.position}", kept.position == null)
 
-                // Page Down again turns from the page on screen, past the damaged one.
                 val before = System.currentTimeMillis()
                 press(scenario, KeyEvent.KEYCODE_PAGE_DOWN)
                 awaitPaged(scenario, ReadingFormat.CBZ, page = 2)
@@ -348,10 +327,6 @@ class FixedLayoutReaderTest {
 
     private fun viewModel(activity: ReaderActivity) = ViewModelProvider(activity)[ReaderViewModel::class.java]
 
-    /**
-     * A hardware key goes to the window with input focus. Wait until that is the reader
-     * (not a dialog closing or a system window) and then press it, as a keyboard would.
-     */
     private fun press(scenario: ActivityScenario<ReaderActivity>, keyCode: Int) {
         await("the reader window to have input focus before ${KeyEvent.keyCodeToString(keyCode)}") {
             var focused = false
@@ -379,7 +354,6 @@ class FixedLayoutReaderTest {
         return found.get()
     }
 
-    /** The page's coloured band is really on screen, drawn by the platform renderer. */
     private fun awaitBand(scenario: ActivityScenario<ReaderActivity>, page: Int, name: String) {
         var shown: Bitmap? = null
         await("page ${page + 1}'s band on screen for $name") {
@@ -397,14 +371,12 @@ class FixedLayoutReaderTest {
         save(requireNotNull(shown), name)
     }
 
-    /** The whole display, dialogs and system windows included, once the UI is idle. */
     private fun screen(name: String) {
         instrumentation.waitForIdleSync()
         runCatching { instrumentation.uiAutomation.waitForIdle(500, 10_000) }
         save(requireNotNull(instrumentation.uiAutomation.takeScreenshot()) { "No screenshot for $name" }, name)
     }
 
-    /** A node showing exactly [text] to the user, in any window on screen. */
     private fun onScreen(text: String): AccessibilityNodeInfo? = shownNodes().firstOrNull { it.text?.toString() == text }
 
     private fun awaitOnScreen(text: String) {
@@ -416,10 +388,6 @@ class FixedLayoutReaderTest {
         assertNotNull("\"$text\" on screen; showing ${shownNodes().mapNotNull { it.text?.toString() }.toList()}", onScreen(text))
     }
 
-    /**
-     * Every node visible to the user, walked window by window. Compose draws its nodes as
-     * virtual views, which the platform's search by text does not reach.
-     */
     private fun shownNodes(): Sequence<AccessibilityNodeInfo> {
         val automation = instrumentation.uiAutomation
         val info = automation.serviceInfo
@@ -437,7 +405,6 @@ class FixedLayoutReaderTest {
         }
     }
 
-    /** A finger on the middle of [node], through the input system, as a reader would tap it. */
     private fun tap(node: AccessibilityNodeInfo) {
         val bounds = Rect().also(node::getBoundsInScreen)
         val x = bounds.exactCenterX()
@@ -501,7 +468,6 @@ class FixedLayoutReaderTest {
 
     private fun json(body: String) = MockResponse.Builder().code(200).addHeader("Content-Type", "application/json").body(body).build()
 
-    /** Three letter-size pages, each with its own coloured band, written by the platform's PdfDocument. */
     private fun pdf(): ByteArray {
         val document = PdfDocument()
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -518,17 +484,11 @@ class FixedLayoutReaderTest {
         return ByteArrayOutputStream().also { document.writeTo(it); document.close() }.toByteArray()
     }
 
-    /**
-     * A ZIP32 comic, written byte by byte, with the reading order the server would describe.
-     * With [damaged], that page's stored bytes no longer match its checksum: the comic opens,
-     * but that one page can't be shown.
-     */
     private fun comic(damaged: Int? = null): Pair<ByteArray, List<ReadingOrderItem>> {
         val pages = bands.mapIndexed { index, color ->
             val bitmap = Bitmap.createBitmap(600, 900, Bitmap.Config.ARGB_8888)
             bitmap.eraseColor(color)
             val bytes = ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
-            // Named so the server's natural order is this order; one escaped name, one stored page.
             Triple(if (index == 1) "02 spread/page.png" else "0${index + 1}.png", bytes, if (index == 1) 0 else 8)
         }
         val out = ByteArrayOutputStream()

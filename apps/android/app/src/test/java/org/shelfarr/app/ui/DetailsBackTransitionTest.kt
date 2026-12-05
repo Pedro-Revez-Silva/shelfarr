@@ -57,19 +57,6 @@ import org.shelfarr.app.ui.details.DetailsState
 import org.shelfarr.app.ui.theme.AppearanceMode
 import org.shelfarr.app.ui.theme.ShelfarrTheme
 
-/**
- * Home → the real details screen → Back, through the production shell, frame by frame.
- *
- * Home is a list of rows in a marker green that nothing in the theme or details screen uses.
- * The details screen is the real one, whose button, cover and spinner are drawn in the
- * accent and cover colours. A frame that holds both the green and those colours shows
- * one screen drawn over the other, which is what a person saw when Back was held: the
- * book's cover, title and button floating over Home's shelves.
- *
- * Back is driven both ways Android sends it: as a predictive gesture (started, progressed,
- * then committed or cancelled — what a held Back button or an edge swipe sends on recent
- * Android versions) and as a plain press.
- */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], application = Application::class, qualifiers = "w393dp-h852dp-xxhdpi")
@@ -131,13 +118,10 @@ class DetailsBackTransitionTest {
         Box(Modifier.fillMaxWidth().height(64.dp).testTag(MINI_PLAYER))
     }
 
-    // ---- Frames ----
-
     private data class Frame(val label: String, val home: Int, val details: Int, val bitmap: Bitmap)
 
     private fun frame(label: String): Frame {
         val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
-        // Above the tab bar and mini player, whose selected tab is drawn in the accent.
         val height = (bitmap.height * CONTENT_FRACTION).toInt()
         val pixels = IntArray(bitmap.width * height)
         bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, height)
@@ -160,7 +144,6 @@ class DetailsBackTransitionTest {
         }
     }
 
-    /** Pauses the clock, runs [steps] and records every frame until the shell settles. */
     private fun record(steps: (MutableList<Frame>) -> Unit): List<Frame> {
         compose.waitForIdle()
         compose.mainClock.autoAdvance = false
@@ -177,7 +160,6 @@ class DetailsBackTransitionTest {
 
     private fun gesture(progress: Float) = BackEventCompat(touchX = 8f, touchY = 1200f, progress = progress, swipeEdge = BackEventCompat.EDGE_LEFT)
 
-    /** A held Back: started, dragged through [progress], then released ([commit]) or abandoned. */
     private fun predictiveBack(frames: MutableList<Frame>, commit: Boolean, progress: List<Float> = PROGRESS) {
         onUi { onBackPressedDispatcher.dispatchOnBackStarted(gesture(0f)) }
         advance(frames, "started", 2)
@@ -203,7 +185,6 @@ class DetailsBackTransitionTest {
         }
     }
 
-    /** No frame may show Home's shelves and the details screen at once. */
     private fun assertNeverOverlaid(name: String, frames: List<Frame>) {
         save(name, frames)
         val overlaid = frames.withIndex().filter { (_, f) -> f.home > VISIBLE && f.details > VISIBLE }
@@ -223,7 +204,7 @@ class DetailsBackTransitionTest {
         assertEquals(0, compose.onAllNodesWithText(book.title).fetchSemanticsNodes().size)
         compose.onNodeWithText("Home row $scrolledTo").assertIsDisplayed()
         assertEquals(0, compose.onAllNodesWithText("Home row 0").fetchSemanticsNodes().size)
-        compose.onNodeWithText("Home").assertIsDisplayed() // the tab bar is back
+        compose.onNodeWithText("Home").assertIsDisplayed()
         compose.onNodeWithTag(MINI_PLAYER).assertIsDisplayed()
         assertEquals("the mini player must stay composed through navigation", 0, miniPlayerDisposals)
     }
@@ -235,13 +216,10 @@ class DetailsBackTransitionTest {
         return SCROLLED
     }
 
-    /** The title is both the heading and the generated cover's type. */
     private fun onDetails() {
         assertTrue(compose.onAllNodesWithText(book.title).fetchSemanticsNodes().isNotEmpty())
         compose.onNodeWithContentDescription("Back").assertIsDisplayed()
     }
-
-    // ---- Cases ----
 
     private fun heldBackFromLoadedDetails(appearance: AppearanceMode) {
         val row = scrolledHome(appearance)
@@ -274,7 +252,6 @@ class DetailsBackTransitionTest {
         onDetails()
         compose.onNodeWithText("Home").assertDoesNotExist()
 
-        // And it still goes back afterwards.
         compose.onNodeWithContentDescription("Back").performClick()
         assertBackOnHome(SCROLLED)
     }
@@ -285,7 +262,6 @@ class DetailsBackTransitionTest {
         val row = scrolledHome(AppearanceMode.DARK)
         val frames = record { frames ->
             openDetails()
-            // Back while details is still fading in.
             advance(frames, "open", 12)
             onUi { onBackPressedDispatcher.dispatchOnBackStarted(gesture(0f)) }
             advance(frames, "started", 2)
@@ -334,10 +310,6 @@ class DetailsBackTransitionTest {
         assertBackOnHome(row)
     }
 
-    /**
-     * Every shell destination paints the screen's background, so even a transition that
-     * draws two destinations at once cannot show one through the gaps of the other.
-     */
     @Test
     fun `a shell destination is opaque over whatever is beneath it`() {
         compose.setContent {

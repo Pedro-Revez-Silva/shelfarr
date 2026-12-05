@@ -31,14 +31,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-/**
- * A narration request stopped before its manifest was pinned is durable intent: it survives
- * interruption, restarts and an expired sign-in, and resumes for the same account, without
- * looking ready, dropping the request, touching the book or anything another account holds.
- *
- * Every relaunch is a fresh [DownloadManager] over the same files, as after process death.
- * The fixture server answers only the tokens an account currently holds.
- */
 class NarrationRecoveryTest {
     @get:Rule val folder = TemporaryFolder()
     private val web = MockWebServer()
@@ -47,7 +39,6 @@ class NarrationRecoveryTest {
     private val requests = ConcurrentLinkedQueue<RecordedRequest>()
     private val routes = HashMap<String, (RecordedRequest) -> MockResponse>()
 
-    /** Tokens the server currently accepts. An expired sign-in is a token removed from here. */
     private val accepted = CopyOnWriteArraySet(listOf(ACCOUNT_A_TOKEN))
 
     private val gardenEpub = ReadAlongFixtures.epub(overlay = true)
@@ -118,7 +109,6 @@ class NarrationRecoveryTest {
 
     private fun root(account: String) = File(folder.root, "accounts/$account/downloads")
 
-    /** A fresh manager over [account]'s files, holding [token], as a new process would build it. */
     private fun manager(account: String = "account-a", token: String = ACCOUNT_A_TOKEN): DownloadManager {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO).also { scopes += it }
         return DownloadManager(
@@ -135,7 +125,6 @@ class NarrationRecoveryTest {
         withTimeout(15_000) { records.first { it[id]?.let(condition) == true } }[id]!!
     }
 
-    /** Holds [path]'s next answer until released, counting down once the request arrives. */
     private fun hold(path: String, answer: () -> MockResponse): Pair<CountDownLatch, CountDownLatch> {
         val started = CountDownLatch(1)
         val release = CountDownLatch(1)
@@ -157,7 +146,6 @@ class NarrationRecoveryTest {
 
     private fun manifestRequests(path: String) = requests.count { it.target.substringBefore('?') == path }
 
-    /** A ready book whose narration request is in flight, its manifest request held open. */
     private fun readyBookAskingForNarration(downloads: DownloadManager, book: Publication, manifest: String): CountDownLatch {
         runBlocking { downloads.enqueue(book, narration = false) }
         downloads.await(book.id) { it.isReady }
@@ -169,7 +157,6 @@ class NarrationRecoveryTest {
         return release
     }
 
-    /** The stopped request as the person sees it: a ready book, nothing that looks like narration, a reason. */
     private fun assertStoppedBeforeManifest(downloads: DownloadManager, id: String, problem: DownloadProblem) {
         val record = downloads.record(id)!!
         assertTrue("the book must stay ready: $record", record.isReady)
@@ -179,7 +166,6 @@ class NarrationRecoveryTest {
         assertEquals(problem, record.narrationProblem)
         assertEquals(problem, record.narrationStopProblem)
         assertTrue(record.narrationFailedFor(setOf(problem)))
-        // Nothing was pinned for this request, so nothing about it can look downloaded.
         assertNull(record.narrationUpdate)
         assertTrue(record.narration == null || record.narration!!.isReady)
     }
@@ -191,7 +177,6 @@ class NarrationRecoveryTest {
         runBlocking { first.close() }
         release.countDown()
 
-        // A new process with no host scheduled says what happened instead of restarting it unasked.
         val second = manager()
         assertTrue(second.record("garden-1")!!.isActive)
         runBlocking { second.interruptInherited() }
@@ -199,7 +184,6 @@ class NarrationRecoveryTest {
         assertNull(second.narrationFor(second.record("garden-1")!!))
         assertTrue(narrationFiles("account-a", "garden-1").isEmpty())
 
-        // Still there after another restart, and nothing restarted it on its own.
         val asked = manifestRequests(GARDEN_MANIFEST)
         runBlocking { second.close() }
         val third = manager()
@@ -207,7 +191,6 @@ class NarrationRecoveryTest {
         assertStoppedBeforeManifest(third, "garden-1", DownloadProblem.INTERRUPTED)
         assertEquals(asked, manifestRequests(GARDEN_MANIFEST))
 
-        // The person resumes it: the whole narration arrives for the same generation.
         runBlocking { third.retry("garden-1") }
         val ready = third.await("garden-1") { it.narration?.isReady == true && !it.isActive }
         assertNull(ready.narrationProblem)
@@ -219,7 +202,6 @@ class NarrationRecoveryTest {
     fun `an expired sign-in before the manifest resumes when the same account signs in again`() {
         val first = manager()
         val release = readyBookAskingForNarration(first, garden(), GARDEN_MANIFEST)
-        // The connection expires: its token stops working and the account's services close as signed out.
         accepted -= ACCOUNT_A_TOKEN
         runBlocking { first.close(signedOut = true) }
         release.countDown()
@@ -228,7 +210,6 @@ class NarrationRecoveryTest {
         assertStoppedBeforeManifest(expired, "garden-1", DownloadProblem.SIGN_IN)
         runBlocking { expired.close(signedOut = true) }
 
-        // The same account signs in again with a new token: its stopped request carries on.
         accepted += ACCOUNT_A_RENEWED
         val renewed = manager(token = ACCOUNT_A_RENEWED)
         runBlocking { renewed.resumeAfterSignIn() }
@@ -264,7 +245,6 @@ class NarrationRecoveryTest {
         assertTrue(first.hasTransientFailures)
         runBlocking { first.close() }
 
-        // The connection drops mid-answer on the foreground retry: still the same request, now offline.
         routes[GARDEN_MANIFEST] = {
             MockResponse.Builder().code(200).addHeader("Content-Type", "application/json")
                 .body(Buffer().writeUtf8(ReadAlongFixtures.overlayManifest().take(40)))
@@ -278,7 +258,6 @@ class NarrationRecoveryTest {
         assertStoppedBeforeManifest(second, "garden-1", DownloadProblem.OFFLINE)
         runBlocking { second.close() }
 
-        // A running host resumes transient failures by itself.
         routes[GARDEN_MANIFEST] = { json(ReadAlongFixtures.overlayManifest()) }
         val host = manager()
         runBlocking { host.resumeTransient() }
@@ -302,7 +281,6 @@ class NarrationRecoveryTest {
 
         val expired = manager()
         assertStoppedBeforeManifest(expired, "garden-1", DownloadProblem.SIGN_IN)
-        // The complete earlier generation still plays offline; nothing claims the new one.
         assertEquals(ReadAlongFixtures.GENERATION, expired.narrationFor(expired.record("garden-1")!!)!!.generation)
         assertEquals(earlier, narrationFiles("account-a", "garden-1"))
         runBlocking { expired.close(signedOut = true) }
@@ -312,7 +290,6 @@ class NarrationRecoveryTest {
         runBlocking { renewed.resumeAfterSignIn() }
         val updated = renewed.await("garden-1") { it.narration?.generation == gardenGeneration && it.narration?.isReady == true && !it.isActive }
         assertEquals(gardenGeneration, renewed.narrationFor(updated)!!.generation)
-        // The earlier generation's files go only after the new one is recorded whole.
         runBlocking { withTimeout(5_000) { while (narrationFiles("account-a", "garden-1").any { it in earlier }) delay(20) } }
     }
 
@@ -352,7 +329,6 @@ class NarrationRecoveryTest {
 
     @Test
     fun `cancelling or removing the book cancels its narration request for good`() {
-        // Cancelled while the book itself was still downloading, with narration asked for.
         val (bookStarted, bookRelease) = hold("/files/epub-garden") { bytes(gardenEpub, "\"g\"") }
         val downloads = manager()
         runBlocking { downloads.enqueue(garden(), narration = true) }
@@ -361,14 +337,12 @@ class NarrationRecoveryTest {
         bookRelease.countDown()
         assertEquals(DownloadState.CANCELLED, downloads.record("garden-1")!!.state)
 
-        // "Download again" fetches the book only: the cancelled narration choice went with it.
         runBlocking { downloads.enqueue(garden()) }
         val again = downloads.await("garden-1") { it.isReady && !it.isActive }
         runBlocking { delay(300) }
         assertFalse(again.withNarration || again.narrationPending)
         assertEquals(0, manifestRequests(GARDEN_MANIFEST))
 
-        // A book removed while its request is stopped is gone for every recovery path.
         val release = readyBookAskingForNarration(downloads, lighthouse(), LIGHTHOUSE_MANIFEST)
         runBlocking { downloads.close() }
         release.countDown()
@@ -400,7 +374,6 @@ class NarrationRecoveryTest {
         release.countDown()
         val before = File(root("account-a"), folderOf("garden-1")).listFiles().orEmpty().associate { it.name to it.readBytes().contentHashCode() }
 
-        // Someone else signs in on this device: their downloads are their own.
         accepted += ACCOUNT_B_TOKEN
         val other = manager(account = "account-b", token = ACCOUNT_B_TOKEN)
         runBlocking {
@@ -415,7 +388,6 @@ class NarrationRecoveryTest {
         runBlocking { other.close() }
         assertEquals(before, File(root("account-a"), folderOf("garden-1")).listFiles().orEmpty().associate { it.name to it.readBytes().contentHashCode() })
 
-        // Account A comes back: its request resumes with its own credential only.
         accepted += ACCOUNT_A_RENEWED
         val renewed = manager(token = ACCOUNT_A_RENEWED)
         assertStoppedBeforeManifest(renewed, "garden-1", DownloadProblem.SIGN_IN)
@@ -442,7 +414,6 @@ class NarrationRecoveryTest {
         val ready = renewed.await("lighthouse-1") { it.narration?.isReady == true && !it.isActive }
         assertNotNull(renewed.narrationFor(ready))
 
-        // The audiobook's own download: same record state, same files, untouched.
         val after = renewed.record("lighthouse-audio-1")!!
         assertTrue(after.isReady && !after.isActive)
         assertEquals(audio.files, after.files)
@@ -453,7 +424,6 @@ class NarrationRecoveryTest {
     fun `disconnecting is a purge, not an expiry - nothing of the removed account comes back`() {
         val first = manager()
         val release = readyBookAskingForNarration(first, garden(), GARDEN_MANIFEST)
-        // An explicit disconnect closes the account's services (not as signed out) and deletes its files.
         runBlocking { first.close() }
         release.countDown()
         assertTrue(File(folder.root, "accounts/account-a").deleteRecursively())

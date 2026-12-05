@@ -1,5 +1,3 @@
-# Locally issued UUIDs remain local even after their deliveries are revoked.
-# Retain no title, account, bookmark or file metadata; remove with the reader.
 class RememberKoboLocalEntitlements < ActiveRecord::Migration[8.1]
   def change
     create_table :kobo_local_entitlements do |t|

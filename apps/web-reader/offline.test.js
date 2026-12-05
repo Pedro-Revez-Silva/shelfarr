@@ -2,7 +2,6 @@ import { expect, test } from "bun:test"
 import { ACCOUNT_LIMIT_BYTES, RESERVE_BYTES, bytesOf, editionOf, formatBytes, mediaCacheName, recordKey, remainingBytes, scopeOf,
   snapshot, spaceProblem, stateOf, storedBytes, support } from "../../app/javascript/consumer_offline.js"
 
-// The worker is a classic script; load it once with a minimal worker global.
 const listeners = {}
 globalThis.self = { location: { origin: "https://reader.example", href: "https://reader.example/shelf/read-offline-worker.js" },
   registration: { scope: "https://reader.example/shelf/read" }, addEventListener: (name, handler) => { listeners[name] = handler },
@@ -66,10 +65,8 @@ test("downloads stay within the account limit and the browser's quota", () => {
   const big = { key: "k1", publication: publication(asset("a", ACCOUNT_LIMIT_BYTES - 1000)), pending: null, done: [] }
   expect(spaceProblem({ records: [big], currentKey: "k2", needed: 999, quota: null, usage: null })).toBeNull()
   expect(spaceProblem({ records: [big], currentKey: "k2", needed: 1001, quota: null, usage: null })).toContain("up to 8 GB")
-  // An unfinished download elsewhere reserves what it still needs.
   const waiting = { key: "k3", publication: null, pending: publication(asset("b", 2000)), done: [] }
   expect(spaceProblem({ records: [big, waiting], currentKey: "k2", needed: 1, quota: null, usage: null })).toContain("Remove a download")
-  // Resuming the same download doesn't count its own remainder twice.
   expect(spaceProblem({ records: [waiting], currentKey: "k3", needed: 2000, quota: null, usage: null })).toBeNull()
   expect(spaceProblem({ records: [], currentKey: "k", needed: 10, quota: RESERVE_BYTES + 9, usage: 0 })).toContain("free for this browser")
   expect(spaceProblem({ records: [], currentKey: "k", needed: 10, quota: RESERVE_BYTES + 10, usage: 0 })).toBeNull()
@@ -99,7 +96,6 @@ test("the worker answers only reader pages, downloaded media and its precached a
   expect(worker.MEDIA.test(`/shelf/read/12/assets/${"a".repeat(64)}`)).toBe(true)
   expect(worker.MEDIA.test(`/shelf/read/12/assets/${"a".repeat(64)}/reading_order`)).toBe(true)
   expect(worker.MEDIA.test(`/shelf/read/12/assets/${"a".repeat(64)}/reading_order/x`)).toBe(false)
-  // A read-along download: its manifest, text resources and narration.
   const along = `/shelf/read/12/assets/${"a".repeat(64)}/read_along`
   for (const path of [along, `${along}/resources/META-INF/container.xml`, `${along}/resources/OEBPS/audio/narration.mp3`, `${along}/audio/${"b".repeat(64)}`]) expect(worker.MEDIA.test(path)).toBe(true)
   for (const path of [`${along}/x`, `${along}/resources/`, `${along}/audio/b`, `/read/12/assets/${"a".repeat(64)}/read_along`]) expect(worker.MEDIA.test(path)).toBe(false)

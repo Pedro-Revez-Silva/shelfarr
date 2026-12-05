@@ -1,8 +1,5 @@
 import { Controller } from "@hotwired/stimulus"
 
-// On every reader page: once this browser has been set up for downloads,
-// remember which account is signed in here (so offline pages show only its
-// downloads) and mark downloaded books on the shelf.
 export default class extends Controller {
   static values = { account: String, base: String, maxAgeDays: Number }
 
@@ -21,7 +18,6 @@ export default class extends Controller {
       for (const card of this.element.querySelectorAll("[data-offline-publication]")) {
         const record = downloads.get(card.dataset.offlinePublication)
         if (!record || !(record.publication || record.pending) || card.querySelector(".consumer-offline-chip")) continue
-        // An update in progress keeps the earlier complete copy readable.
         const ready = Boolean(record.publication)
         const chip = document.createElement("span")
         chip.className = `consumer-offline-chip consumer-offline-chip--${ready ? "ready" : "paused"}`
@@ -29,7 +25,7 @@ export default class extends Controller {
         const place = card.querySelector(".consumer-resume-copy") || card
         place.append(chip)
       }
-    } catch (_) { /* marks are a convenience; the shelf works without them */ }
+    } catch (_) {}
   }
 
   disconnect() { this.active = false }

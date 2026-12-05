@@ -35,11 +35,6 @@ import org.shelfarr.app.core.Session
 import org.shelfarr.app.core.SessionState
 import org.shelfarr.app.ui.theme.AppearanceMode
 
-/**
- * Opens the real MainActivity from `shelfarr://connect` links, cold and warm, the way
- * a browser's "Open Shelfarr" button does. Fixture servers use reserved `.invalid`
- * names, so nothing is reachable and no real account is involved.
- */
 @RunWith(AndroidJUnit4::class)
 class ConnectLinkInstrumentedTest {
     @get:Rule val compose = createEmptyComposeRule()
@@ -83,7 +78,6 @@ class ConnectLinkInstrumentedTest {
     @Test
     fun signedOutTheLinkFillsInTheServerAndStartsSigningIn() {
         ActivityScenario.launch<MainActivity>(link(there)).use {
-            // Signing in was started for the linked server (unreachable here), with no typing.
             waitForText("Couldn't reach there-fixture.invalid", substring = true)
             waitForText("https://there-fixture.invalid")
             capture("connect-link-signed-out.png")
@@ -102,13 +96,11 @@ class ConnectLinkInstrumentedTest {
             capture("connect-link-other-server.png")
             assertEquals(SessionState.SignedIn(session), container.sessions.session.value)
 
-            // The explanation survives recreation, and the link isn't acted on twice.
             scenario.recreate()
             waitForText("Connected to another server")
             compose.onAllNodesWithText("OK")[0].performClick()
             compose.waitUntil(10_000) { !compose.onAllNodesWithText("Connected to another server").exists() }
 
-            // A warm link arrives through onNewIntent.
             app.startActivity(link(there).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             waitForText("Connected to another server")
             compose.onAllNodesWithText("OK")[0].performClick()
@@ -162,7 +154,6 @@ class ConnectLinkInstrumentedTest {
         val output = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return
         val folder = File(output)
         if (!folder.isDirectory && !folder.mkdirs()) return
-        // A dialog is its own root, drawn last.
         val bitmap = compose.onAllNodes(isRoot()).onLast().captureToImage().asAndroidBitmap()
         File(folder, name).outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }

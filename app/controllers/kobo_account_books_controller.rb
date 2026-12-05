@@ -1,8 +1,5 @@
 # frozen_string_literal: true
 
-# One title from a Kobo account catalogue, for its owner or a user it was
-# shared with. Every action re-checks the grant; anyone else gets a 404, so a
-# catalogue's existence is not revealed. Readers are always the viewer's own.
 class KoboAccountBooksController < ApplicationController
   before_action :prevent_caching
   before_action :set_book
@@ -26,7 +23,6 @@ class KoboAccountBooksController < ApplicationController
     redirect_to kobo_account_book_path(@book), alert: KoboAccountBookFile::ERROR_MESSAGES.fetch(error.code, "This copy can't be prepared.")
   end
 
-  # The JSON contract of the kobo-account Stimulus poller.
   def status
     pending = @book.active_fetch.present?
     respond_to do |format|
@@ -57,7 +53,6 @@ class KoboAccountBooksController < ApplicationController
 
   private
 
-  # The embedded cover of the ready copy as [bytes, type], or :none.
   def cover_image
     file = Kobo::BookCache.open(@book.ready_file)
     KoboPublication.new(nil).cover(file) || :none

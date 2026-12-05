@@ -1,8 +1,6 @@
 import { expect, test } from "bun:test"
 import { readFile } from "node:fs/promises"
 
-// The production controller's key handling. Only Stimulus construction and
-// the importmap alias are replaced; the DOM is a minimal stand-in.
 const progressURL = new URL("../../app/javascript/consumer_progress_sync.js", import.meta.url)
 const placesURL = new URL("../../app/javascript/consumer_epub_places.js", import.meta.url)
 const source = (await readFile(new URL("../../app/javascript/controllers/consumer_reader_controller.js", import.meta.url), "utf8"))
@@ -54,7 +52,6 @@ test("browser and system shortcuts, composition and already handled keys are lef
   for (const event of events) reader.documentKey(event)
   expect(moves).toEqual([])
   expect(events.slice(0, 5).every(event => !event.defaultPrevented)).toBe(true)
-  // Shift is part of typing "+" and is not a shortcut by itself.
   reader.documentKey(key(body, "ArrowRight", { shiftKey: true }))
   expect(moves).toEqual(["next"])
 }))

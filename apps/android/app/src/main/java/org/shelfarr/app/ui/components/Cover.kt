@@ -44,15 +44,9 @@ import org.shelfarr.app.ui.theme.coverSwatchIndex
 
 const val BOOK_ASPECT = 2f / 3f
 
-/** Widens shelf cells with the text-size setting, so titles wrap between words. */
 @Composable
 fun shelfScale(): Float = LocalDensity.current.fontScale.coerceIn(1f, 1.6f)
 
-/**
- * A publication's jacket. Audiobooks are square and every cover sits on the same
- * baseline, the way things stand on a shelf. A missing or failed cover falls back
- * to a typeset one, so there is never a broken image.
- */
 @Composable
 fun BookCover(
     publication: Publication,
@@ -87,11 +81,9 @@ fun BookCover(
     }
 }
 
-/** A cover set in type on a muted cloth colour. The colour follows the id, on every client. */
 @Composable
 fun GeneratedCover(publication: Publication, modifier: Modifier = Modifier) {
     val swatch = CoverSwatches[coverSwatchIndex(publication.id)]
-    // A jacket is artwork, so its type follows the jacket, not the text-size setting.
     val density = LocalDensity.current
     CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1f)) {
         CoverArtwork(publication, swatch, modifier)
@@ -144,10 +136,6 @@ private fun CoverArtwork(publication: Publication, swatch: Color, modifier: Modi
     }
 }
 
-/**
- * Cell for grids and rows: keeps book and audiobook jackets on one baseline. A run
- * of only audiobooks uses [square] cells so the shelf has no empty headroom.
- */
 @Composable
 fun ShelfCover(publication: Publication, modifier: Modifier = Modifier, square: Boolean = false) {
     val ratio = if (square) 1f else BOOK_ASPECT

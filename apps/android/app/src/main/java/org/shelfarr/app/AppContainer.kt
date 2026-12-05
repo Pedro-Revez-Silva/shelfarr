@@ -67,41 +67,28 @@ import org.shelfarr.app.update.UpdateFetcher
 import org.shelfarr.app.update.UpdateSource
 import org.shelfarr.app.update.buildUpdateHttpClient
 
-/** Everything tied to one signed-in account. Replaced wholesale when the account changes. */
 class AccountServices(
     private val live: AtomicReference<Session>,
     val api: ConsumerApi,
     val progress: ProgressRegistry,
     override val downloads: DownloadManager,
     val directory: File,
-    /** Metadata this device has seen, for browsing the library offline. */
     val titles: LibraryCache,
     private val store: FileProgressStore,
     private val scope: CoroutineScope,
-    /** Completes once downloads are loaded and reconciled with the OS hosts. */
     val ready: Job,
     private val clock: () -> Long = System::currentTimeMillis,
 ) : TransferAccount {
-    /** The account's live session. Its token may be replaced in place by [adopt]. */
     val session: Session get() = live.get()
 
     override val accountKey: String get() = session.accountKey
 
-    /**
-     * Takes a newly approved credential for this same account (more permission, same
-     * user and server). Downloads, saved places, the title cache and playback continue;
-     * transfers stopped by an earlier sign-in problem resume with the new credential.
-     */
     fun adopt(next: Session) {
         require(next.accountKey == session.accountKey && next.server == session.server)
         live.set(next)
         scope.launch { downloads.resumeAfterSignIn() }
     }
 
-    /**
-     * Stops transfers, timers and writes; the caller may then delete [directory].
-     * [signedOut] keeps unfinished downloads ready to resume on the same account.
-     */
     suspend fun close(signedOut: Boolean = false) {
         downloads.close(signedOut)
         titles.close()
@@ -109,7 +96,6 @@ class AccountServices(
         store.close()
     }
 
-    /** One library page, remembered for offline browsing. */
     suspend fun libraryPage(query: LibraryQuery, cursor: String?): LibraryPage {
         val observedAt = clock()
         return api.library(session.server, query, cursor).also { titles.recordPage(query, cursor, it, observedAt) }
@@ -125,51 +111,36 @@ class AccountServices(
         return api.continueReading(session.server, limit).also { titles.rememberAll(it, observedAt) }
     }
 
-    /** Needs the server; the cached copy changes only once it has accepted the status. */
     suspend fun setReadingStatus(id: String, status: ReadingStatus): Publication {
         val observedAt = clock()
         return api.setReadingStatus(session.server, id, status).also { titles.remember(it, observedAt) }
     }
 
-    /** What this device can show for [query] without a connection, downloads included. */
     suspend fun offlineLibrary(query: LibraryQuery): OfflineLibraryResult =
         titles.query(query, downloads.records.value.values.map { it.publication })
 
-    /** Last details seen for [id]: the download's pinned copy if newer data is missing. */
     suspend fun recall(id: String): Publication? = titles.recall(id) ?: downloads.find(id)?.publication
 
-    /**
-     * Best effort: an explicit Read or Listen marks an unread publication in progress.
-     * It never blocks opening, and never changes a finished status.
-     */
     fun markStarted(publication: Publication) {
         if (publication.status != ReadingStatus.UNREAD) return
         scope.launch {
             try {
                 setReadingStatus(publication.id, ReadingStatus.IN_PROGRESS)
             } catch (error: ApiException) {
-                // Offline or refused: the saved place still records the reading.
                 Log.i("ShelfarrAccount", "Could not mark a title in progress: ${error.message}")
             }
         }
     }
 }
 
-/** Hand-rolled dependency graph; the app is small enough not to need a framework. */
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     val sessions = SessionManager(KeystoreSecureStore(appContext)).apply {
-        // A replacement token left unconfirmed by an earlier process is checked with exactly
-        // that token, before the old one's first refusal can end the sign-in.
         useCandidateCheck { candidate -> ConsumerApi(buildHttpClient({ candidate })).me(candidate.server) }
     }
 
-    /**
-     * Follows whoever is signed in. A refusal is replayed only for the sign-in that held the
-     * refused token, with the replacement it was handed over to.
-     */
     val httpClient: OkHttpClient = buildHttpClient(
         sessions,
         { rejected, canceled -> sessions.resolveRefusalBlocking(rejected, canceled = canceled) },
@@ -177,7 +148,6 @@ class AppContainer(context: Context) {
     val api = ConsumerApi(httpClient)
     val authorizer = DeviceAuthorizer(api)
 
-    /** Adding the opt-in requesting permission to this connection, in place. */
     val requesting = RequestingAccess(
         object : RequestingBackend {
             override val sessions get() = this@AppContainer.sessions
@@ -190,7 +160,6 @@ class AppContainer(context: Context) {
     )
     val epubCache = EpubCache(File(appContext.cacheDir, StorageLayout.EPUB_CACHE_DIRECTORY), httpClient)
 
-    // Display preferences only. No credential or identifier belongs here.
     private val preferences: SharedPreferences = appContext.getSharedPreferences(StorageLayout.PREFERENCES, Context.MODE_PRIVATE)
     private val resumeDefaults = AudiobookResumeSettings()
     private val audiobookResumeState = MutableStateFlow(
@@ -205,7 +174,6 @@ class AppContainer(context: Context) {
     )
     val readerSettings = ReaderSettingsStore(preferences)
 
-    /** True while one of the app's screens is visible, which is when Android lets it start user-initiated work. */
     @Volatile
     var isVisible: Boolean = false
         private set
@@ -216,10 +184,8 @@ class AppContainer(context: Context) {
 
     private val accountState = MutableStateFlow<AccountServices?>(null)
 
-    /** The live account's services, for OS hosts that must follow account changes. */
     val transferAccounts: StateFlow<TransferAccount?> = accountState
 
-    /** Whether the first download prompt for notifications has been shown. */
     var askedForNotifications: Boolean
         get() = preferences.getBoolean(KEY_ASKED_NOTIFICATIONS, false)
         set(value) = preferences.edit().putBoolean(KEY_ASKED_NOTIFICATIONS, value).apply()
@@ -244,19 +210,12 @@ class AppContainer(context: Context) {
 
     private var account: AccountServices? = null
 
-    /** The account an interrupted requesting approval was last resumed for. */
     private var resumedUpgradeFor: String? = null
 
     private val autoDownloadUpdatesState = MutableStateFlow(preferences.getBoolean(StorageLayout.KEY_AUTO_DOWNLOAD_UPDATES, false))
 
-    /** Whether a found update may download on its own over an unmetered network. Installing always waits. */
     val autoDownloadUpdates: StateFlow<Boolean> = autoDownloadUpdatesState.asStateFlow()
 
-    /**
-     * Updates this app from the feed the connected server offers, or the build-time
-     * publisher feed for servers that predate that. It has its own HTTP client and never
-     * sends the account's credential, cookies or anything the account holds.
-     */
     val updater: AppUpdater = buildUpdateHttpClient().let { client ->
         AppUpdater(
             builtIn = UpdateSource.parse(BuildConfig.UPDATE_FEED_URL),
@@ -278,11 +237,9 @@ class AppContainer(context: Context) {
     }
 
     init {
-        // A different server may offer a different feed; what the previous one offered no longer applies.
         scope.launch {
             sessions.session.map { updateServer(it)?.identity }.distinctUntilChanged().drop(1).collect { updater.onServerChanged() }
         }
-        // Streams can't continue without a session, so don't leave a dead player behind.
         scope.launch {
             sessions.session.collect { state ->
                 val live = sessions.signedIn
@@ -293,11 +250,9 @@ class AppContainer(context: Context) {
                         accountState.value = null
                     }
                 }
-                // An expired sign-in keeps this account's downloads, recorded so they resume after signing in again.
                 val expired = state is SessionState.Expired && previous != null && state.server == previous.session.server
                 if (previous != null) previous.close(signedOut = expired)
                 if (live == null || previous != null) playback.stop()
-                // Resume this account's unfinished downloads as soon as it is signed in.
                 if (live != null) account(live)
                 if (live == null) {
                     requesting.detach()
@@ -310,20 +265,14 @@ class AppContainer(context: Context) {
         }
     }
 
-    /** The services for the live session, built on first use. */
     @Synchronized
     fun account(session: Session): AccountServices {
         account?.takeIf { it.session.hasSameAccountAndToken(session) }?.let { return it }
         adoptable(session)?.let { return it }
-        // The next account's downloads wait until the previous transfers have stopped.
         val closing = account?.let { previous -> scope.launch { previous.close() } }
         val accountScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val directory = StorageLayout.accountDirectory(appContext, session.accountKey)
         val store = FileProgressStore(File(directory, StorageLayout.PROGRESS_FILE))
-        // Bound to this sign-in, so its retries and downloads can't borrow another token. It
-        // follows a replacement token the moment the sign-in is handed over to it, not when
-        // these services are next told; a refusal while that replacement is being confirmed
-        // waits for it and is sent once more with it.
         val live = AtomicReference(session)
         val accountClient = buildHttpClient(
             { sessions.continuing(session)?.let { Credential(it.server, it.accessToken) } },
@@ -348,7 +297,6 @@ class AppContainer(context: Context) {
                 accountApi.publication(session.server, id)
             },
             scope = accountScope,
-            // The record is on disk by now, so a host started in a new process finds it.
             onQueued = { transfers.request(downloads.remainingBytes) },
         )
         val titles = LibraryCache(
@@ -360,7 +308,6 @@ class AppContainer(context: Context) {
         val ready = accountScope.launch {
             closing?.join()
             downloads.start()
-            // Nothing will continue an earlier process's downloads: say so rather than restart them unasked.
             if (!transfers.hasScheduledWork()) downloads.interruptInherited()
             downloads.resumeAfterSignIn()
         }
@@ -373,10 +320,6 @@ class AppContainer(context: Context) {
 
     fun currentAccount(): AccountServices? = sessions.signedIn?.let(::account)
 
-    /**
-     * The live services, updated in place, when [session] is only a new credential for
-     * the signed-in account: requesting was added without signing out.
-     */
     @Synchronized
     private fun adoptable(session: Session): AccountServices? {
         val existing = account ?: return null
@@ -405,10 +348,6 @@ class AppContainer(context: Context) {
         audiobookResumeState.value = settings
     }
 
-    /**
-     * Cancels downloads from a notification, only if [accountKey] is still the signed-in
-     * account. Cancelling never needs the network or the token.
-     */
     suspend fun cancelDownloads(accountKey: String?, ids: List<String>) {
         val current = currentAccount()
         if (current == null || current.accountKey != accountKey) {
@@ -424,22 +363,18 @@ class AppContainer(context: Context) {
         val current = currentAccount() ?: return
         scope.launch {
             current.progress.flushAll()
-            // Let a cold start decide what an earlier process left behind before asking for a host.
             current.ready.join()
             current.downloads.retryInterrupted()
-            // Visible now, so Android allows upgrading to a user-initiated transfer.
             if (current.downloads.hasActiveWork) transfers.request(current.downloads.remainingBytes)
             try {
                 sessions.refreshUser(current.api.me(current.session.server), current.session)
             } catch (_: ApiException) {
-                // Offline is fine and a 401 was already handled by the HTTP stack.
             }
         }
     }
 
     fun onBackground() {
         isVisible = false
-        // Taken on the main thread as the app leaves, so the place is the one just heard.
         val listening = playback.checkpointNow()
         val current = currentAccount() ?: return
         scope.launch {
@@ -448,7 +383,6 @@ class AppContainer(context: Context) {
         }
     }
 
-    /** Android may replace this process once it installs an update: save places first. */
     private suspend fun saveBeforeInstall() {
         val listening = withContext(Dispatchers.Main.immediate) { playback.checkpointNow() }
         withTimeoutOrNull(NETWORK_GRACE_MS) {
@@ -457,11 +391,6 @@ class AppContainer(context: Context) {
         }
     }
 
-    /**
-     * Disconnects this device: last sync, server-side revoke, then every local trace.
-     * Local cleanup happens whether or not the server could be reached. This runs on
-     * the app scope because signing out tears down the screen that asked for it.
-     */
     fun disconnect() {
         scope.launch { forgetAccount() }
     }
@@ -475,7 +404,6 @@ class AppContainer(context: Context) {
                 current?.progress?.flushAll()
                 session?.let { api.revoke(it.server) }
             } catch (_: ApiException) {
-                // The token is deleted below regardless; expiry covers the rest.
             }
         }
         current?.close()
@@ -500,7 +428,6 @@ class AppContainer(context: Context) {
         const val NETWORK_GRACE_MS = 5_000L
         const val CLIENT_NAME = "Shelfarr Android"
 
-        /** The server to ask for updates: the signed-in one, or the one whose sign-in ended. */
         fun updateServer(state: SessionState): ServerAddress? = when (state) {
             is SessionState.SignedIn -> state.session.server
             is SessionState.Expired -> state.server

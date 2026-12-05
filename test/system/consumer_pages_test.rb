@@ -5,9 +5,6 @@ require_relative "../test_helpers/consumer_test_helper"
 require_relative "../test_helpers/fixed_layout_fixtures"
 require_relative "../support/consumer_reachability"
 
-# PDF and CBZ reading in a real browser, under a deployment subpath, with
-# generated files. "Offline" closes the server's connections, so the service
-# worker and the offline shell meet genuine network errors.
 class ConsumerPagesTest < ApplicationSystemTestCase
   include ConsumerTestHelper
   include FixedLayoutFixtures
@@ -61,13 +58,11 @@ class ConsumerPagesTest < ApplicationSystemTestCase
       "locations" => { "position" => 2, "totalProgression" => 0.2, "fragments" => [ "page=2" ] } }, progress.locator)
     assert_operator progress.observed_at, :<=, progress.updated_at
 
-    # The text layer is selectable, and selecting text is not a page turn.
     selected = page.evaluate_script(<<~JS)
       (() => { const span = [...document.querySelectorAll('.textLayer span')].find(node => node.textContent.includes('Selectable'))
         const range = document.createRange(); range.selectNodeContents(span); const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range); return String(selection) })()
     JS
     assert_includes selected, "Selectable words on page 2"
-    # The click that ends a text selection does not turn the page.
     page.execute_script("const stage = document.querySelector('.consumer-pages__stage'); const box = stage.getBoundingClientRect(); stage.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: box.left + box.width * 0.9, clientY: box.top + box.height / 2 }))")
     sleep 0.4
     assert_equal "2", find(".consumer-pages")["data-page"]
@@ -80,7 +75,6 @@ class ConsumerPagesTest < ApplicationSystemTestCase
     capture("pdf-zoomed-mobile.png")
     find(".consumer-pages").send_keys("0")
     wait_until("the page fits again") { find(".consumer-pages")["data-zoom"] == "1.00" }
-    # Two fingers spreading apart zoom in.
     page.execute_script(<<~JS)
       const stage = document.querySelector('.consumer-pages__stage'); const box = stage.getBoundingClientRect(); const x = box.left + box.width / 2, y = box.top + box.height / 2
       const touch = (type, pointerId, clientX) => stage.dispatchEvent(new PointerEvent(type, { pointerId, pointerType: 'touch', isPrimary: pointerId === 1, clientX, clientY: y, bubbles: true }))
@@ -114,7 +108,6 @@ class ConsumerPagesTest < ApplicationSystemTestCase
     assert_equal 5, wait_for_progress(@pdf, version: 2).locator.dig("locations", "position")
     assert_equal 2, users(:one).consumer_progresses.find_by!(book: @pdf).version
 
-    # A saved page beyond this PDF is shown clamped, and is kept until a real turn.
     users(:one).consumer_progresses.find_by!(book: @pdf).update!(locator: { "href" => "document.pdf", "type" => "application/pdf", "locations" => { "position" => 40 } })
     visit at(consumer_publication_path(@pdf))
     wait_for_page(5)
@@ -133,7 +126,6 @@ class ConsumerPagesTest < ApplicationSystemTestCase
     assert_empty users(:one).consumer_progresses
     assert_no_horizontal_overflow
     capture("comic-page-mobile.png")
-    # A keyboard turns the page before anything in the reader has focus.
     assert page.evaluate_script("document.activeElement === document.body")
     page.driver.browser.action.send_keys(:arrow_right).perform
     wait_for_page(2)
@@ -154,7 +146,6 @@ class ConsumerPagesTest < ApplicationSystemTestCase
     find("[data-consumer-reader-target=pageSlider]").set(6)
     wait_for_page(6)
     assert_equal fixed_layout_page_color(6), image_pixel
-    # The outbox may coalesce quick moves into one write; the latest page wins.
     saved = wait_until("page 6 is saved") { users(:one).consumer_progresses.find_by(book: @comic)&.then { |row| row if row.locator["href"] == "pages/006.png" } }
     assert_equal 6, saved.locator.dig("locations", "position")
     assert_no_horizontal_overflow
@@ -168,7 +159,6 @@ class ConsumerPagesTest < ApplicationSystemTestCase
   test "a damaged comic page is refused with an honest message instead of being shown" do
     pages = comic_pages(3)
     bytes = fixed_layout_zip(pages)
-    # Corrupt page 2's compressed data; the directory and headers still agree.
     second = bytes.index("pages/002.png") + "pages/002.png".bytesize + 8
     bytes.setbyte(second, bytes.getbyte(second) ^ 0xff)
     File.binwrite(@comic_path, bytes)
@@ -280,7 +270,6 @@ class ConsumerPagesTest < ApplicationSystemTestCase
     visit at(consumer_publication_path(@comic))
     wait_for_page(1)
     download_from_controls
-    # The browser evicts the page list but keeps the bytes.
     page.evaluate_async_script(<<~JS)
       const done = arguments[arguments.length - 1]
       caches.keys().then(async names => {
@@ -308,7 +297,6 @@ class ConsumerPagesTest < ApplicationSystemTestCase
     old = media_entries
     assert_equal 2, old.size
 
-    # A new edition: the old download stays usable until the update completes.
     File.rename(@comic_path, "#{@comic_path}.old")
     File.binwrite(@comic_path, fixed_layout_zip(comic_pages(4)))
     visit at(consumer_publication_path(@comic))
@@ -324,7 +312,6 @@ class ConsumerPagesTest < ApplicationSystemTestCase
     assert_empty current & old, "the replaced edition's bytes and page list are removed"
     capture("comic-updated-mobile.png")
 
-    # Another account never opens these downloads.
     page.driver.browser.manage.delete_all_cookies
     sign_in(users(:two), clear: false)
     visit at(consumer_library_path)
@@ -343,7 +330,6 @@ class ConsumerPagesTest < ApplicationSystemTestCase
     session = user.sessions.create!
     signed = ActionDispatch::TestRequest.create.cookie_jar.tap { |jar| jar.signed[:session_id] = session.id }[:session_id]
     clear_browser_offline_state if clear
-    # A page without scripts: nothing opens offline storage before the test does.
     visit at("/up")
     page.driver.browser.manage.add_cookie(name: "session_id", value: signed, path: "/")
   end
@@ -394,7 +380,6 @@ class ConsumerPagesTest < ApplicationSystemTestCase
 
   def text_layer = page.evaluate_script("document.querySelector('.textLayer')?.textContent || ''")
 
-  # The colour at a point between the page's first and second bars.
   def image_pixel
     page.evaluate_script(<<~JS)
       (() => { const image = document.querySelector('.consumer-page img'); const canvas = document.createElement('canvas')

@@ -32,10 +32,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-/**
- * Drives the updater against a real HTTPS publisher, with PackageManager, Android's
- * installer and the player replaced by recorders.
- */
 class AppUpdaterTest {
     @get:Rule val folder = TemporaryFolder()
 
@@ -83,7 +79,6 @@ class AppUpdaterTest {
         runBlocking { withTimeout(10_000) { state.first(predicate) } }
 
     private fun publish(versionCode: Int = 3, bytes: ByteArray = apk, vararg extra: Pair<String, JsonPrimitive>) {
-        // Version code n is named 0.1.(n-1): the installed build is 2, "0.1.1-debug".
         origin.enqueue(ok(feedJson(origin, bytes, versionCode, "0.1.${versionCode - 1}-debug", overrides = extra.toMap())))
     }
 
@@ -91,7 +86,6 @@ class AppUpdaterTest {
 
     private fun files(): Set<String> = directory.list().orEmpty().toSet() - "state.json"
 
-    /** An updater holding a verified download of version 3. */
     private fun ready(): AppUpdater = updater().apply {
         publish()
         checkNow()
@@ -226,8 +220,6 @@ class AppUpdaterTest {
             origin.enqueue(MockResponse.Builder().code(200).body(body).build())
             updater.download()
             assertTrue(firstChunk.await(10, TimeUnit.SECONDS))
-            // Small files need not emit intermediate progress. Hold the response
-            // until bytes are on disk so cancellation cannot race a completed transfer.
             waitUntil {
                 directory.listFiles().orEmpty().any {
                     it.name.endsWith(".apk.part") && it.length() in 1 until apk.size.toLong()
@@ -329,7 +321,6 @@ class AppUpdaterTest {
         val updater = ready()
         assertEquals(InstallRequest.NEEDS_PERMISSION, updater.install())
         assertTrue(updater.state.value is UpdateState.NeedsPermission)
-        // Came back from Android's settings without allowing it.
         assertEquals(InstallRequest.NEEDS_PERMISSION, updater.onPermissionReturned())
         updater.dismissPermission()
         assertTrue(updater.state.value is UpdateState.Ready)
@@ -365,7 +356,6 @@ class AppUpdaterTest {
             assertEquals(InstallRequest.STARTED, updater.install())
             waitUntil { installer.open.isNotEmpty() }
             val session = installer.open.single()
-            // A report for some other session changes nothing.
             updater.onInstallStatus(InstallStatus(session + 100, PackageInstaller.STATUS_SUCCESS))
             assertTrue(updater.state.value is UpdateState.Installing)
             updater.onInstallStatus(installer.finish(session, code))
@@ -418,7 +408,6 @@ class AppUpdaterTest {
                 try {
                     creating.countDown()
                     check(finishCreation.await(10, TimeUnit.SECONDS))
-                    // Like a blocking Android call, creation itself did not suspend.
                     onCreated(77)
                     commits.incrementAndGet()
                     Unit
@@ -478,7 +467,6 @@ class AppUpdaterTest {
         val relaunched = updater()
         assertTrue(relaunched.state.value is UpdateState.Installing)
         assertFalse("The open session is left to Android", session in installer.abandoned)
-        // Android's prompt for that session can still arrive in the new process.
         relaunched.onInstallStatus(InstallStatus(session, PackageInstaller.STATUS_PENDING_USER_ACTION, Intent()))
         assertNotNull(relaunched.confirmation.value)
 
@@ -525,7 +513,6 @@ class AppUpdaterTest {
         val updater = ready()
         updater.install()
         waitUntil { installer.open.isNotEmpty() }
-        // Android replaced the process: no status ever reached the old one.
         inspector.installed = inspector.installed.copy(versionCode = 3, versionName = "0.1.2-debug")
         installer.open.clear()
         val relaunched = updater()

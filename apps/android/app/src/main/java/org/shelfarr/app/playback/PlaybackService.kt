@@ -31,17 +31,12 @@ import org.shelfarr.app.core.AudioChapter
 import org.shelfarr.app.reader.ReaderActivity
 import org.shelfarr.app.ui.MainActivity
 
-/**
- * Hosts the player so audio keeps going with the screen off, with lock-screen and
- * notification controls from Media3. Position reporting lives in [PlaybackController].
- */
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     private lateinit var open: PendingIntent
     private var openedBook: String? = null
 
-    /** The reader for [publicationId], above the app's main screen so Back returns there. */
     private fun openBook(publicationId: String): PendingIntent =
         TaskStackBuilder.create(this)
             .addNextIntent(Intent(this, MainActivity::class.java))
@@ -53,7 +48,6 @@ class PlaybackService : MediaSessionService() {
         super.onCreate()
         val container = (application as ShelfarrApplication).container
         val network = OkHttpDataSource.Factory(container.httpClient)
-        // file:// for downloaded tracks, the scoped HTTP stack for everything else.
         val dataSource = DefaultDataSource.Factory(this, network)
 
         val player = ExoPlayer.Builder(this)
@@ -78,7 +72,6 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                // Read-along narration opens its book from the notification and lock screen.
                 val book = mediaItem?.mediaMetadata?.extras?.getString(PlaybackController.EXTRA_READ_ALONG_PUBLICATION)
                 if (book != openedBook) {
                     openedBook = book
@@ -177,7 +170,6 @@ class PlaybackService : MediaSessionService() {
             )
         }
 
-        // Controllers do not carry a URI across, so restore it from the request.
         override fun onAddMediaItems(
             mediaSession: MediaSession,
             controller: MediaSession.ControllerInfo,

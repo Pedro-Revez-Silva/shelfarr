@@ -1,10 +1,5 @@
 # frozen_string_literal: true
 
-# An explicit, owner-granted permission for one other Shelfarr user to see a
-# connected Kobo account's catalogue and send its eligible DRM-free purchases
-# to their own Kobo. Accounts are private until shared. Removing the share
-# removes the recipient's deliveries from Shelfarr; it cannot erase copies a
-# reader already downloaded. A new grant never revives an earlier delivery.
 class KoboAccountShare < ApplicationRecord
   MAX_PER_ACCOUNT = 20
 
@@ -16,7 +11,6 @@ class KoboAccountShare < ApplicationRecord
   validate :recipient_is_another_active_user, on: :create
   validate :share_limit, on: :create
 
-  # Both people must still be active Shelfarr users for a share to apply.
   scope :effective, -> {
     where(recipient_id: User.active.select(:id))
       .where(kobo_account_id: KoboAccount.where(user_id: User.active.select(:id)).select(:id))

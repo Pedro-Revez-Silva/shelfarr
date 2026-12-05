@@ -36,7 +36,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-/** Real HTTP and real files: managed downloads must never call a partial copy ready. */
 class DownloadManagerTest {
     @get:Rule val folder = TemporaryFolder()
     private val web = MockWebServer()
@@ -48,7 +47,6 @@ class DownloadManagerTest {
     private val track1 = ByteArray(9_000) { (it % 251).toByte() }
     private val track2 = ByteArray(7_000) { (it % 241).toByte() }
 
-    /** What the fixture server answers for each path. Tests swap entries to change behaviour. */
     private val routes = HashMap<String, (RecordedRequest) -> MockResponse>()
 
     private val book = Publication(
@@ -62,7 +60,6 @@ class DownloadManagerTest {
         title = "Downloaded audiobook",
         bookType = BookType.AUDIOBOOK,
         assets = listOf(
-            // Deliberately out of order: position decides, not list order.
             Asset("t2", "2.mp3", "audio/mpeg", "mp3", track2.size.toLong(), "/files/t2", position = 2),
             Asset("t1", "1.mp3", "audio/mpeg", "mp3", track1.size.toLong(), "/files/t1", position = 1),
             Asset("cover", "cover.jpg", "image/jpeg", "jpg", 10, "/files/cover", position = 0),
@@ -105,7 +102,6 @@ class DownloadManagerTest {
         return MockResponse.Builder().code(200).addHeader("ETag", etag).body(Buffer().write(bytes)).build()
     }
 
-    /** Sends only the first [cut] bytes, then drops the connection mid-body. */
     private fun truncated(bytes: ByteArray, etag: String, cut: Int): MockResponse =
         MockResponse.Builder().code(200)
             .addHeader("ETag", etag)
@@ -151,12 +147,9 @@ class DownloadManagerTest {
         }
     }
 
-    /** Waits for actual partial bytes, even when a busy runner delays the HTTP response. */
     private suspend fun DownloadManager.awaitSomeBytes(id: String) {
         withTimeout(15_000) {
             records.first { it[id]?.state == DownloadState.DOWNLOADING }
-            // The fixtures are smaller than a progress checkpoint, so inspect the
-            // partial file instead of the record's bytesDone or an elapsed delay.
             val names = record(id)!!.files.filterNot { it.complete }.map { it.name + ".part" }.toSet()
             while (folder.root.walkTopDown().none { it.name in names && it.length() > 0 }) {
                 delay(10)
@@ -222,7 +215,6 @@ class DownloadManagerTest {
         assertFalse(content.target.contains("secret"))
         downloads.close()
 
-        // A new process: the catalog and its files are still there, with no network needed.
         web.close()
         val reopened = manager()
         reopened.start()
@@ -284,9 +276,6 @@ class DownloadManagerTest {
         val fetches = AtomicInteger()
         val downloads = manager(onFetch = {
             if (fetches.getAndIncrement() == 0) {
-                // Hold the first worker's completion after it publishes FAILED.
-                // This widens the real window in which Retry can see a failed
-                // record while its previous worker is still active.
                 completion = Job(currentCoroutineContext()[Job])
             }
         })
@@ -359,8 +348,6 @@ class DownloadManagerTest {
     fun `a published ready state survives an immediate close by its observer`() = runBlocking {
         val downloads = manager()
         downloads.start()
-        // Run the observer inline to force close at publication, before the writer
-        // gets another turn. A caller must not observe Ready before it is durable.
         val closed = launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
             downloads.records.first { it["book"]?.state == DownloadState.READY }
             downloads.close()
@@ -408,7 +395,6 @@ class DownloadManagerTest {
         downloads.enqueue(book)
         downloads.awaitState("book", DownloadState.FAILED)
 
-        // The server ignores If-Range because the file was replaced: a full 200 with a new tag.
         val replaced = "PK" + "a-different-file".repeat(200)
         routes["/files/epub-1"] = { MockResponse.Builder().code(200).addHeader("ETag", "\"e2\"").body(replaced).build() }
         downloads.retry("book")
@@ -590,7 +576,6 @@ class DownloadManagerTest {
         assertEquals(1, seenOnDisk.size)
         val stored = ApiJson.decodeFromString<Map<String, DownloadRecord>>(seenOnDisk.single())
         assertEquals(DownloadState.QUEUED, stored.getValue("book").state)
-        // Asking again for an active download asks for a host again, without a second record.
         downloads.close()
     }
 
@@ -627,7 +612,6 @@ class DownloadManagerTest {
         first.start()
         first.enqueue(book)
         first.awaitSomeBytes("book")
-        // The process dies mid-transfer: the manifest still says downloading.
         first.close()
 
         requests.clear()
@@ -641,13 +625,11 @@ class DownloadManagerTest {
         assertTrue("Nothing restarts on its own", requests.none { it.target.startsWith("/files/") })
         assertTrue(interrupted.bytesDone > 0)
 
-        // The person resumes it: the kept bytes are used.
         routes["/files/epub-1"] = { ranged(it, epubBytes.toByteArray(), "\"e1\"") }
         reopened.retry("book")
         val ready = reopened.awaitState("book", DownloadState.READY)
         assertTrue(requests.first { it.target == "/files/epub-1" }.headers["Range"]!!.startsWith("bytes="))
         assertEquals(epubBytes, reopened.fileFor(ready, "epub-1")!!.readText())
-        // Persisted, so a third process agrees.
         reopened.close()
         assertNotNull(manager(root).also { it.start() }.ready("book"))
     }

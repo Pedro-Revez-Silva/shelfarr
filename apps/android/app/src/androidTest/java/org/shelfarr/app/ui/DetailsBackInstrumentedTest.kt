@@ -39,15 +39,6 @@ import org.shelfarr.app.core.ServerAddress
 import org.shelfarr.app.core.Session
 import org.shelfarr.app.ui.theme.AppearanceMode
 
-/**
- * Home → details → Back in the real app, read from what the display actually shows.
- *
- * Home's shelves hold books whose generated covers share one cloth colour; the opened
- * book has another, and its details screen has the accent button. A screenshot that
- * holds both Home's cloth and that button shows details drawn over Home, as a person
- * saw it while holding Back. Back is held the way Android sends it (started, progress,
- * then released or abandoned), pressed as a key, and tapped in the app.
- */
 @RunWith(AndroidJUnit4::class)
 class DetailsBackInstrumentedTest {
     @get:Rule val compose = createEmptyComposeRule()
@@ -64,7 +55,6 @@ class DetailsBackInstrumentedTest {
         bookType = BookType.EBOOK, assets = listOf(epub),
     )
 
-    // These ids give the same generated cover colour (see coverSwatchIndex), unlike [opened].
     private val shelf = listOf("shelf-3", "shelf-5", "shelf-10", "shelf-16", "shelf-21", "shelf-27").mapIndexed { index, id ->
         Publication(id, "Shelf book ${index + 1}", "Fixture Author", bookType = BookType.EBOOK, assets = listOf(epub.copy(id = "$id-epub")))
     }
@@ -78,7 +68,6 @@ class DetailsBackInstrumentedTest {
                     "/api/consumer/v1/me" -> json(ApiJson.encodeToString(Me("details-back-fixture")))
                     "/api/consumer/v1/continue" -> json(ApiJson.encodeToString(ContinueList()))
                     "/api/consumer/v1/library" -> json(ApiJson.encodeToString(LibraryPage(listOf(opened) + shelf)))
-                    // Details arrive late, so each visit opens on the loading state first.
                     "/api/consumer/v1/library/detail-book" ->
                         json(ApiJson.encodeToString(opened), delayMs = 400)
                     else -> MockResponse.Builder().code(404).build()
@@ -138,7 +127,6 @@ class DetailsBackInstrumentedTest {
             assertNeverOverlaid("Back key", key)
             onHome()
 
-            // Back while details is still loading and fading in.
             val quick = stepped("quick-key") {
                 compose.onAllNodesWithText(opened.title)[0].performClick()
                 repeat(6) { compose.mainClock.advanceTimeByFrame() }
@@ -155,8 +143,6 @@ class DetailsBackInstrumentedTest {
         }
     }
 
-    // ---- Driving ----
-
     private fun gesture(progress: Float) = BackEventCompat(8f, 1200f, progress, BackEventCompat.EDGE_LEFT)
 
     private fun openDetails() {
@@ -164,7 +150,6 @@ class DetailsBackInstrumentedTest {
         compose.onAllNodesWithText(opened.title)[0].performClick()
         waitForText("Start reading")
         compose.waitForIdle()
-        // The opening fade-in has run its course once the screen shows only details.
         awaitShot("details settled", onDetailsOnly)
     }
 
@@ -179,16 +164,10 @@ class DetailsBackInstrumentedTest {
 
     private fun SemanticsNodeInteractionCollection.exists() = fetchSemanticsNodes().isNotEmpty()
 
-    // ---- What the display shows ----
-
     private data class Frame(val name: String, val home: Int, val details: Int) {
         val overlaid get() = home > VISIBLE && details > VISIBLE
     }
 
-    /**
-     * The composited display, between Home's wordmark and the bottom bars, which are
-     * drawn in the accent too.
-     */
     private fun shot(name: String): Frame {
         val raw = requireNotNull(instrumentation.uiAutomation.takeScreenshot()) { "No screenshot" }
         val bitmap = raw.copy(Bitmap.Config.ARGB_8888, false)
@@ -207,10 +186,6 @@ class DetailsBackInstrumentedTest {
         return frame
     }
 
-    /**
-     * Runs [action], then steps the test's frame clock (which drives the app's animations
-     * under test) one frame at a time, capturing the display after each frame.
-     */
     private fun stepped(name: String, action: () -> Unit): List<Frame> {
         compose.waitForIdle()
         compose.mainClock.autoAdvance = false
@@ -273,9 +248,7 @@ class DetailsBackInstrumentedTest {
         .build()
 
     private companion object {
-        /** The dark theme's accent, which details' primary button is drawn in. */
         const val ACCENT = 0xEE9270
-        /** The generated cover cloth shared by Home's shelf books (CoverSwatches[1]). */
         const val HOME_CLOTH = 0x3F4A30
         const val TOLERANCE = 8
         const val VISIBLE = 2_000

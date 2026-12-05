@@ -1,9 +1,5 @@
 import { Controller } from "@hotwired/stimulus"
 
-// The page the offline worker serves when the server can't be reached. It
-// opens a downloaded book in the usual reader or player, or lists downloads,
-// for the account this browser last confirmed. Back online, it asks the
-// server who is signed in before any saved place is sent.
 export default class extends Controller {
   static targets = ["intro", "heading", "message", "online", "onlineMessage", "library", "reader", "ebook", "audio"]
   static values = { base: String, accountUrl: String, publicationsUrl: String, signInUrl: String }
@@ -124,7 +120,6 @@ export default class extends Controller {
     return element && this.application.getControllerForElementAndIdentifier(element, "consumer-reader")
   }
 
-  // Ask who is signed in before anything is synced, then refresh the place.
   async reconnect() {
     clearTimeout(this.retryTimer)
     if (!this.active || !this.account) return
@@ -143,7 +138,6 @@ export default class extends Controller {
     }
     if (!body?.account) { this.retryTimer = setTimeout(() => this.reconnect(), 30_000); return }
     if (String(body.account) !== this.account) {
-      // Another account signed in here: this account's downloads stay hidden.
       await this.offline.confirmAccount({ base: this.baseValue, account: body.account, maxAgeDays: body.session_max_age_days }).catch(() => {})
       this.readerTarget.replaceChildren()
       window.location.reload()
@@ -171,7 +165,6 @@ export default class extends Controller {
     }
   }
 
-  // While reading, a passing notice must not stay over the text.
   banner(text, label, href, lasting = false) {
     clearTimeout(this.bannerTimer)
     this.onlineTarget.hidden = false

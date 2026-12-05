@@ -15,7 +15,6 @@ class Kobo::SpanIndexTest < ActiveSupport::TestCase
   end
 
   test "the chapter progression lands on the real span containing that share of the body text" do
-    # Ten 40-character sentences: kobo.3.1 … kobo.7.2. The first span is read, never assumed to be kobo.1.1.
     assert_equal [ "kobo.3.1", "progression", 0.0 ], place({ "progression" => 0 }).to_h.values_at(:span, :method, :fraction)
     assert_equal "kobo.5.2", place({ "progression" => 0.5 }).span
     assert_in_delta 0.4, place({ "progression" => 0.44 }).fraction, 0.0001, "the span start is what the Kobo opens"
@@ -25,7 +24,6 @@ class Kobo::SpanIndexTest < ActiveSupport::TestCase
   end
 
   test "the web reader's CFI for this same file resolves to the span holding that character" do
-    # html > body(/4) > div(/2) > div(/2) > p#p5 is the third paragraph (/6); its first span (/2), text (/1), char 15.
     assert_equal [ "kobo.5.1", "cfi" ], place({ "progression" => 0, "cfi" => "epubcfi(/6/4[c2]!/4/2/2/6[p5]/2/1:15)" }).to_h.values_at(:span, :method)
     assert_equal "kobo.5.2", place({ "cfi" => "epubcfi(/6/4!/4/2/2/6/4/1:0)" }).span
     assert_equal "kobo.4.1", place({ "cfi" => "epubcfi(/6/4!/4/2/2/4)" }).span, "an element step uses its start"

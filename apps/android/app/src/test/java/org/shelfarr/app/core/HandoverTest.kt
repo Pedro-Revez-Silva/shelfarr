@@ -50,14 +50,6 @@ private class HandoverStore : SecureStore {
     }
 }
 
-/**
- * The server's credential model for adding a permission in place (app/models/api_token.rb,
- * `ConsumerDeviceGrant`), over real HTTP with synthetic tokens: a device approval started
- * with a bearer replaces it, and exchanging the code issues the replacement in the same
- * connection while the old token keeps working; the first request authenticated with the
- * replacement retires the old token *before* it is handled or answered; revoking any token
- * revokes its whole connection.
- */
 class RetiringServer {
     data class Token(val user: String, val scopes: List<String>, var replaces: String?, var revoked: Boolean = false, val connection: Int)
     data class Seen(val method: String, val path: String, val bearer: String?, val body: String, val status: Int)
@@ -68,18 +60,14 @@ class RetiringServer {
     private val counter = AtomicInteger()
     val seen = CopyOnWriteArrayList<Seen>()
 
-    /** `/me` waits here after it has authenticated, so the old token is already retired. */
     @Volatile var meGate: CountDownLatch? = null
 
-    /** `/me` waits here before it is authenticated: nothing is retired yet. */
     @Volatile var holdMe: CountDownLatch? = null
     val meHeld = AtomicInteger()
     val meArrivals = AtomicInteger()
 
-    /** `/me` authenticates (retiring the old token) and then fails to answer. */
     @Volatile var meFails = false
 
-    /** The replacement is issued to this user instead, as a server bug would. */
     @Volatile var approvesAs: String? = null
 
     val address: ServerAddress
@@ -121,7 +109,6 @@ class RetiringServer {
         .apply { headers.forEach { (name, value) -> addHeader(name, value) } }
         .body(body).build()
 
-    /** `APIToken.authenticate`: usable, then retire what it replaces. */
     @Synchronized
     private fun authenticate(bearer: String?): Token? {
         val token = bearer?.let { tokens[it] }?.takeIf { !it.revoked } ?: return null
@@ -157,7 +144,6 @@ class RetiringServer {
                 val replaces = devices.remove(code) ?: return json(400, """{"error":"expired_token"}""")
                 val previous = tokens[replaces]?.takeIf { !it.revoked } ?: return json(400, """{"error":"expired_token"}""")
                 val number = counter.incrementAndGet()
-                // Exchange alone leaves the old token working: a lost token response costs nothing.
                 "synthetic-$number".also {
                     tokens[it] = Token(approvesAs ?: previous.user, RequestScopes.ALL_SCOPES, replaces, connection = previous.connection)
                 }
@@ -199,10 +185,6 @@ class RetiringServer {
 
 private val RequestScopes.ALL_SCOPES: List<String> get() = BASE + REQUESTING
 
-/**
- * The old token is refused from the moment the server first authenticates its replacement,
- * before the app has read that answer. Work already running follows the sign-in over.
- */
 class HandoverTest {
     @get:Rule val folder = TemporaryFolder()
 
@@ -212,7 +194,6 @@ class HandoverTest {
     private var sessions = SessionManager(store)
     private var requesting = requesting(sessions)
 
-    /** The app's wiring (AppContainer): the global client and the account's own. */
     private fun globalClient(manager: SessionManager = sessions): OkHttpClient = buildHttpClient(
         manager,
         { rejected, canceled -> manager.resolveRefusalBlocking(rejected, canceled = canceled) },
@@ -237,7 +218,6 @@ class HandoverTest {
         )
     }
 
-    /** A new process over the same Keystore files and server. */
     private fun relaunch() {
         sessions = SessionManager(store).apply {
             useCandidateCheck { candidate -> ConsumerApi(buildHttpClient({ candidate })).me(candidate.server) }
@@ -260,7 +240,6 @@ class HandoverTest {
     private suspend fun settled(): RequestAccess =
         withTimeout(10_000) { requesting.state.first { it !is RequestAccess.Approving && it != RequestAccess.Checking } }
 
-    /** Starts adding requesting; returns once the server retired [before]'s token while holding back its answer. */
     private suspend fun startHandover(before: Session) {
         fixture.meGate = CountDownLatch(1)
         assertNotNull(requesting.start(before))
@@ -310,7 +289,6 @@ class HandoverTest {
         val sending = scope.async { sync.flush() }
         until("the place sent with the old token was refused") { fixture.refusals("library/pub-1/progress", before.accessToken) == 1 }
 
-        // Five-second checkpoints keep landing on the device while the answer waits.
         withTimeout(2_000) { sync.update(SavedPosition("a1", positionSeconds = 47.0), 6_000) }
         assertEquals("a local checkpoint is never held up by the handover", 47.0, progress.get("pub-1")?.position?.positionSeconds)
         assertNotNull(sessions.signedIn)
@@ -339,7 +317,6 @@ class HandoverTest {
         assertNotNull(requesting.start(before))
         until("the replacement's first request") { fixture.meHeld.get() == 1 }
         assertTrue(sessions.hasPendingHandover(before))
-        // Disconnected on the server between exchange and first use: the whole connection.
         fixture.revokeConnection(before.accessToken)
         val playing = scope.async { stream(client).execute().use { it.code } }
         until("the old token's refusal") { fixture.refusals("assets/a1/content", before.accessToken) == 1 }
@@ -365,7 +342,6 @@ class HandoverTest {
         val kept = requireNotNull(sessions.pendingUpgrade(before.accountKey, Long.MAX_VALUE)?.issued) { "the replacement is stored" }
         assertTrue(fixture.usable(kept.accessToken))
 
-        // Still unanswered: refused work waits for the connection, it isn't signed out.
         try {
             stream(accountClient(before)).execute().close()
             fail("the replacement can't be confirmed yet")
@@ -373,7 +349,6 @@ class HandoverTest {
         }
         assertEquals("nothing ended", before.accessToken, sessions.signedIn?.accessToken)
 
-        // The process dies. The next one confirms the stored replacement for this account.
         fixture.meFails = false
         relaunch()
         assertEquals(before.accessToken, sessions.signedIn?.accessToken)

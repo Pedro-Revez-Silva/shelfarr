@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Needs a running emulator, Android SDK and JDK 17+. Fixture tests replace the
-# signed-in session and remove fixture files; never run them on a personal phone.
 set -euo pipefail
 cd "$(dirname "$0")/../android"
 
@@ -13,7 +11,6 @@ adb logcat -c
 smoke_status=0
 ./gradlew --no-daemon :app:connectedDebugAndroidTest || smoke_status=$?
 
-# Keep diagnostics even when instrumentation or the app process failed.
 mkdir -p app/build/reports/reader-smoke
 adb logcat -d > app/build/reports/reader-smoke/logcat.txt || true
 exit "$smoke_status"

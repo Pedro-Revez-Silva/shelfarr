@@ -11,7 +11,6 @@ from support import (
 FEED_URL = "https://example.org/downloads/android-development.json"
 DIRECT_APK_URL = "https://example.org/downloads/shelfarr-android-development-3.apk"
 RELEASE_URL = asset_url("release", "2026.11.8.1", 12)
-# A real debug build kept from an earlier preview, when this machine still has it.
 REAL_APK = Path("/home/pedro/.local/share/agent-reports/shelfarr/android-navigation-update-20261108/Shelfarr-development-3.apk")
 
 
@@ -78,7 +77,6 @@ class DirectFeedTest(ManifestCase):
     def test_keeps_the_feed_directory_rule(self):
         self.assertRefused(self.direct(apk_url="https://example.org/elsewhere/a.apk"), "inside the feed's directory")
         self.assertRefused(self.direct(apk_url="https://cdn.example.org/downloads/a.apk"), "feed's origin")
-        # A GitHub release asset is only for catalog entries.
         self.assertRefused(self.direct(apk_url=asset_url("development", "2026.11.8.1", 3)), "feed's origin")
         self.assertRefused(self.direct(apk_url="https://example.org/downloads/a.apk?x=1"), "query")
         self.assertRefused(self.direct(apk_url="https://example.org/downloads/%2e%2e/a.apk"), "encoded separators")
@@ -201,7 +199,6 @@ class CatalogEntryTest(ManifestCase):
 
 @unittest.skipUnless(REAL_APK.is_file(), "no real APK kept on this machine")
 class RealApkTest(ManifestCase):
-    """The real bytes of an earlier build; the SDK tools are still stubs here."""
 
     def test_size_and_digest_come_from_the_real_file(self):
         self.apk = REAL_APK

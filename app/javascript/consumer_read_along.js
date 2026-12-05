@@ -1,18 +1,5 @@
-// Read-along for the browser reader: follow real narration in the text.
 //
-// The server's manifest (docs/read-along.md) names cues: one element of one
-// text document and one interval of one audio resource. This module checks a
-// manifest before anything uses it, finds the cue being heard, and maps
-// between cues and saved places. It never estimates timing: between cues,
-// nothing is highlighted, and a place is only ever derived from a cue that
-// was actually reached.
 //
-// ReadAlongSession plays the narration through one <audio> element. Audio
-// plays straight through each file (what you hear is the file), and moves to
-// the next file at its end. Listening checkpoints (the shared
-// ListeningCheckpoints rules: at most five seconds between saves, one
-// five-second resume rewind, restoring is not activity) are recorded through
-// a callback that receives the exact audio place.
 
 export const MANIFEST_VERSION = 1
 export const CUE_FIELDS = ["text", "fragment", "audio", "begin_ms", "end_ms"]
@@ -32,8 +19,6 @@ const sameOrigin = (value, origin) => {
   try { return new URL(value, origin).origin === new URL(origin).origin } catch (_) { return false }
 }
 
-// A validated, indexed copy of a manifest for this exact EPUB asset and
-// generation, or a ReadAlongError explaining why it can't be used.
 export function prepareManifest(manifest, { assetId, generation, origin = globalThis.location?.origin } = {}) {
   const fail = message => { throw new ReadAlongError("invalid", message) }
   if (!manifest || typeof manifest !== "object" || manifest.version !== MANIFEST_VERSION) fail("This read-along data is from an unsupported version.")
@@ -60,7 +45,6 @@ export function prepareManifest(manifest, { assetId, generation, origin = global
     const key = `${texts[text].href}#${fragment}`
     if (!byFragment.has(key)) byFragment.set(key, index)
   })
-  // Per audio, cue indices sorted by start; intervals may not overlap.
   const byAudio = audio.map(() => [])
   for (let index = 0; index < cues.length; index++) byAudio[audioOf[index]].push(index)
   for (const list of byAudio) {
@@ -80,7 +64,6 @@ export function prepareManifest(manifest, { assetId, generation, origin = global
 
 export const hrefOf = (prepared, cue) => prepared.texts[prepared.textOf[cue]]
 
-// The cue whose interval contains `ms` on this audio, or -1 between cues.
 export function cueAt(prepared, track, ms) {
   const list = prepared.byAudio[track]
   if (!list?.length || !Number.isFinite(ms)) return -1
@@ -94,8 +77,6 @@ export function cueAt(prepared, track, ms) {
   return ms < prepared.ends[cue] ? cue : -1
 }
 
-// The last cue on this audio that started at or before `ms` (the narration
-// most recently reached), or -1 before the first one.
 export function cueReached(prepared, track, ms) {
   const list = prepared.byAudio[track]
   if (!list?.length || !Number.isFinite(ms)) return -1
@@ -112,8 +93,6 @@ export function cueForFragment(prepared, href, fragment) {
   return cue === undefined ? -1 : cue
 }
 
-// The saved place for narration heard at `ms` of audio `track`: the reached
-// cue's element plus the exact audio offset. Null before any cue.
 export function locatorFor(prepared, track, ms, extra = {}) {
   const cue = cueReached(prepared, track, ms)
   if (cue < 0) return null
@@ -123,9 +102,6 @@ export function locatorFor(prepared, track, ms, extra = {}) {
   return { href: hrefOf(prepared, cue), type: "application/xhtml+xml", locations }
 }
 
-// Where a saved locator puts the narration: its exact audio offset when it
-// was saved against this generation, otherwise the start of its element's
-// cue. Null when it names neither.
 export function placeFromLocator(prepared, locator) {
   if (!locator || typeof locator !== "object") return null
   const point = locator.locations?.readAlong
@@ -139,7 +115,6 @@ export function placeFromLocator(prepared, locator) {
   return cue >= 0 ? { track: prepared.audioOf[cue], ms: prepared.begins[cue], cue, exact: false } : null
 }
 
-// Where an audiobook position (imported alignments) lands in the text, or null.
 export function placeFromAudio(prepared, assetId, seconds) {
   const track = prepared.audio.findIndex(audio => audio.asset_id === assetId)
   if (track < 0 || !Number.isFinite(seconds)) return null
@@ -148,13 +123,11 @@ export function placeFromAudio(prepared, assetId, seconds) {
   return cue >= 0 ? { track, ms, cue, exact: true } : null
 }
 
-// The next file in narration order that has cues, after `track`.
 export function nextTrack(prepared, track) {
   for (let next = track + 1; next < prepared.audio.length; next++) if (prepared.byAudio[next].length) return next
   return -1
 }
 
-// A short description for the controls overlay.
 export function describeCoverage(coverage) {
   const total = Number(coverage?.text_sections), aligned = Number(coverage?.aligned_sections)
   if (!Number.isInteger(total) || !Number.isInteger(aligned) || total <= 0) return ""
@@ -164,7 +137,6 @@ export function describeCoverage(coverage) {
 
 export const trackKey = track => `read-along:${track}`
 
-// Plays narration through one audio element and reports the cue heard.
 export class ReadAlongSession {
   constructor({ prepared, audio, checkpoints, onCue = () => {}, onState = () => {}, onError = () => {}, onRecord = () => {},
     resolveUrl = url => url, now = () => Date.now(), frame = callback => globalThis.requestAnimationFrame?.(callback) }) {
@@ -197,7 +169,6 @@ export class ReadAlongSession {
   get playing() { return this.ready && !this.audio.paused && !this.audio.ended }
   get positionMs() { return Math.round((this.audio.currentTime || 0) * 1000) }
 
-  // Show a place without playing or recording it (restoring is not activity).
   prepare(track, ms) {
     if (this.closed || !this.prepared.audio[track]) return Promise.resolve(false)
     if (track !== this.track || !this.ready) return this.load(track, ms, { autoplay: false, restored: true })
@@ -207,7 +178,6 @@ export class ReadAlongSession {
     return Promise.resolve(true)
   }
 
-  // A genuine resume: rewinds once (five seconds) and plays.
   async resume() {
     if (this.closed || this.track < 0) return
     if (!this.ready) {
@@ -222,8 +192,6 @@ export class ReadAlongSession {
     await this.start()
   }
 
-  // A deliberate start at a cue (for example "play from this page"): saved
-  // at once, and no rewind.
   async playFrom(cue) {
     if (this.closed || cue < 0 || cue >= this.prepared.count) return
     const track = this.prepared.audioOf[cue], ms = this.prepared.begins[cue]
@@ -237,7 +205,6 @@ export class ReadAlongSession {
     await this.start()
   }
 
-  // Seek within the current file by `seconds` (deliberate).
   skip(seconds) {
     if (!this.ready) return
     const duration = Number.isFinite(this.audio.duration) ? this.audio.duration : Infinity
@@ -262,7 +229,6 @@ export class ReadAlongSession {
 
   toggle() { return this.audio.paused ? this.resume() : this.pause() }
 
-  // Leaving or hiding the page saves the place heard at once.
   settle() { if (this.ready) this.checkpoints.settle(this.audio.currentTime, trackKey(this.track)) }
 
   close() {
@@ -275,8 +241,6 @@ export class ReadAlongSession {
     this.audio.removeAttribute("src")
     this.audio.load?.()
   }
-
-  // Internal ---------------------------------------------------------------
 
   load(track, ms, { autoplay, restored = false, deliberate = false, continued = false }) {
     this.ready = false
@@ -340,8 +304,6 @@ export class ReadAlongSession {
     if (!this.audio.paused) this.checkpoints.tick(this.audio.currentTime, trackKey(this.track))
   }
 
-  // Animation frames keep the highlight close to the words between the
-  // browser's (roughly quarter-second) timeupdate events.
   loop() {
     if (this.looping || this.closed) return
     this.looping = true
@@ -367,14 +329,11 @@ export class ReadAlongSession {
     this.checkpoints.settle(this.audio.currentTime, trackKey(this.track))
     this.onRecord("pause")
   }
-
-  // The file finished: continue with the next narrated file, or stop.
   ended() {
     if (this.closed) return
     const next = nextTrack(this.prepared, this.track)
     this.checkpoints.settle(this.audio.currentTime, trackKey(this.track))
     if (next < 0) { this.onState("finished"); this.onRecord("finished"); return }
-    // Like an audiobook track change, the next file plays from its start.
     this.load(next, 0, { autoplay: true, continued: true })
   }
 }

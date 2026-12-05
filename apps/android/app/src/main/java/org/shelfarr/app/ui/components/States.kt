@@ -31,7 +31,6 @@ import androidx.compose.ui.unit.dp
 import org.shelfarr.app.core.ApiException
 import org.shelfarr.app.ui.theme.ShelfarrTheme
 
-/** A quiet centred message for empty and failed screens. */
 @Composable
 fun MessageState(
     title: String,
@@ -99,7 +98,6 @@ fun PrimaryButton(
     }
 }
 
-/** Reading progress as a thin rule, the only "data" a cover ever carries. */
 @Composable
 fun ProgressRule(fraction: Float, modifier: Modifier = Modifier) {
     LinearProgressIndicator(
@@ -120,7 +118,6 @@ fun SkeletonBlock(modifier: Modifier = Modifier) {
 
 data class ErrorCopy(val title: String, val message: String, val retryable: Boolean = true)
 
-/** Plain-language wording for every failure a screen can show. */
 fun errorCopy(error: Throwable, host: String?): ErrorCopy {
     val server = host ?: "your server"
     return when (error) {

@@ -9,11 +9,6 @@ import java.util.zip.ZipOutputStream
 import kotlin.math.PI
 import kotlin.math.sin
 
-/**
- * Media written here, byte by byte, for the requesting fixture: an original spoken-length
- * tone as a real PCM WAV file and an original two-chapter EPUB 3. Nothing is copied from
- * any book or recording.
- */
 object FixtureMedia {
     const val AUDIO_SECONDS = 30
     private const val RATE = 16_000
@@ -29,7 +24,6 @@ object FixtureMedia {
         "lantern beacon signal flare dusk dawn noon midnight starboard port keel mast spar sail"
     ).split(" ")
 
-    /** 16-bit mono PCM at 16 kHz, a slowly gliding tone so every second sounds different. */
     val wav: ByteArray by lazy {
         val samples = RATE * AUDIO_SECONDS
         val data = ByteBuffer.allocate(44 + samples * 2).order(ByteOrder.LITTLE_ENDIAN)
@@ -45,7 +39,6 @@ object FixtureMedia {
         data.array()
     }
 
-    /** Opening chapter long enough for several pages, each paragraph with its own id. */
     val epub: ByteArray by lazy {
         val output = ByteArrayOutputStream()
         ZipOutputStream(output).use { zip ->
@@ -66,8 +59,6 @@ object FixtureMedia {
             entry("META-INF/container.xml", """<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>""")
             entry("OEBPS/content.opf", """<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">urn:shelfarr:request-fixture</dc:identifier><dc:title>The Lighthouse Keeper</dc:title><dc:creator>Fixture Author</dc:creator><dc:language>en</dc:language><meta property="dcterms:modified">2026-11-09T00:00:00Z</meta></metadata><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/><item id="c2" href="c2.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c1"/><itemref idref="c2"/></spine></package>""")
             entry("OEBPS/nav.xhtml", """<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>Contents</title></head><body><nav epub:type="toc"><ol><li><a href="c1.xhtml">$OPENING_HEADING</a></li><li><a href="c2.xhtml">$SECOND_HEADING</a></li></ol></nav></body></html>""")
-            // Varied prose, so the chapter is several Readium positions long: positions are
-            // measured from the compressed entry, and repeated sentences compress to one.
             val words = java.util.Random(1858)
             val opening = (0 until OPENING_PARAGRAPHS).joinToString("") { night ->
                 val log = (0 until 36).joinToString(" ") { LOG_WORDS[words.nextInt(LOG_WORDS.size)] }

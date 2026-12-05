@@ -1,7 +1,6 @@
 import ShelfarrCore
 import SwiftUI
 
-/// What a download is doing, in words. Partial downloads never read as ready.
 struct DownloadCopy {
     let title: String
     let detail: String
@@ -50,7 +49,6 @@ func downloadCopy(_ record: DownloadRecord) -> DownloadCopy {
     }
 }
 
-/// The download controls on a publication's page.
 struct DownloadPanel: View {
     @ObservedObject var downloads: DownloadsModel
     let publication: ShelfarrCore.Publication
@@ -58,10 +56,8 @@ struct DownloadPanel: View {
     @State private var confirmRemove = false
     @State private var choosingFormat = false
 
-    /// One format is kept per book. With several, which one is always the reader's choice.
     private var formats: [ReaderFormat] {
         let all = publication.readerFormats
-        // The saved place's format first.
         guard let placed = publication.progress.flatMap({ progress in publication.readableAssets.first { $0.id == progress.assetId }?.readerFormat }) else {
             return FormatDecision.suggestedOrder(publication).filter(all.contains)
         }
@@ -151,7 +147,6 @@ struct DownloadPanel: View {
     }
 }
 
-/// Explicit status, which needs a connection and keeps the saved place.
 struct StatusPicker: View {
     let publication: ShelfarrCore.Publication
     let offline: Bool
@@ -187,7 +182,6 @@ struct StatusPicker: View {
     }
 }
 
-/// Everything this account keeps on the device, with what each download is doing.
 struct DownloadsView: View {
     @ObservedObject var downloads: DownloadsModel
     @State private var removing: DownloadRecord?

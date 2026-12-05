@@ -2,8 +2,6 @@ import Foundation
 import Security
 import ShelfarrCore
 
-/// Session secrets in the Keychain: this device only, available after first unlock
-/// so audio can keep saving its position with the screen locked.
 final class KeychainStore: SecretStore, @unchecked Sendable {
     private let service = "org.shelfarr.app.session"
 

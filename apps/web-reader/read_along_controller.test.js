@@ -4,8 +4,6 @@ import ConsumerProgressSync, { ListeningCheckpoints } from "../../app/javascript
 import { CUE_FIELDS, locatorFor, prepareManifest, ReadAlongSession } from "../../app/javascript/consumer_read_along.js"
 import * as ReadAlong from "../../app/javascript/consumer_read_along.js"
 
-// Keep the production controller methods. Only Stimulus construction and the
-// importmap alias are replaced; media, DOM and network are external boundaries.
 const progressURL = new URL("../../app/javascript/consumer_progress_sync.js", import.meta.url)
 const placesURL = new URL("../../app/javascript/consumer_epub_places.js", import.meta.url)
 const source = (await readFile(new URL("../../app/javascript/controllers/consumer_reader_controller.js", import.meta.url), "utf8"))
@@ -134,12 +132,6 @@ test("ending a visit during remote restoration never resumes its old narration",
   })
 })
 
-// Layout changes while narration plays. The layout engine is an external
-// boundary, modelled on EPUB.js 0.3.93: its displays run one at a time and
-// report each move as an automatic relocation, and a window resize clears
-// every view (and its document) before it emits "resized", then queues its
-// own display of its last location. The heard cue (the second paragraph) was
-// already in view, so following never turned a page or moved the anchor.
 async function withLayout(state, check) {
   const originals = new Map(["window", "document"].map(key => [key, globalThis[key]]))
   globalThis.window = { location: { href: "https://reader.example/read/1", origin: "https://reader.example" }, addEventListener() {}, removeEventListener() {} }
@@ -164,7 +156,6 @@ async function withLayout(state, check) {
       relocated()
     })),
     views: () => ({ all: () => [] }),
-    // No laid-out frames: pages are named by EPUB.js's own text place.
     getContents: () => [],
     currentLocation: () => ({ start: { cfi: shown } }),
     get location() { return { start: { cfi: shown } } },
@@ -178,13 +169,10 @@ async function withLayout(state, check) {
     sync: { record: (place, observedAt) => writes.push({ place, observedAt }) },
     elementFor: (href, fragment) => !cleared && href === "OEBPS/text.xhtml" && fragment === "two" ? element : null,
     contentsFor: href => !cleared && href === "OEBPS/text.xhtml" ? contents : null,
-    // Geometry is the browser's; the system tests measure it. The heard cue
-    // is in view before the layout change.
     elementVisible: () => true })
   reader.readAlong = { module: ReadAlong, prepared, follow: true, suspended: false, readSinceHeard: false, followChain: Promise.resolve(),
     session: { playing: true, cue: 1 }, ...state }
   try {
-    // The cue starts sounding: highlighted, and already in view.
     reader.readAlongCue(reader.readAlong.session.cue, { reached: 1 })
     await reader.readerReflow
     expect(displays).toEqual([])
@@ -198,12 +186,10 @@ test("a window or orientation change while following shows the cue being heard, 
   await withLayout({}, async ({ reader, rendition, displays, writes, PAGE, HEARD }) => {
     rendition.resize()
     await reader.readerReflow
-    // EPUB.js shows its own location first; the reader then shows the cue heard.
     expect(displays).toEqual([PAGE, HEARD, HEARD])
     expect(reader.readingAnchor).toBe(HEARD)
     expect(reader.readAlong.suspended).toBe(false)
     expect(writes).toEqual([])
-    // Later layout changes keep the place heard, even once narration pauses.
     reader.readAlong.session.playing = false
     rendition.resize()
     await reader.readerReflow

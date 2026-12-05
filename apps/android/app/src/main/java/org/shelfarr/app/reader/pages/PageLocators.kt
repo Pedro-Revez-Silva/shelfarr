@@ -13,30 +13,14 @@ import kotlinx.serialization.json.putJsonObject
 import org.shelfarr.app.core.ComicPage
 import org.shelfarr.app.core.PDF_MEDIA_TYPE
 
-/** Where a fixed-layout book should open, from its saved locator. */
 sealed interface PageRestore {
-    /** Nothing saved: page one, with nothing written. */
     data object Beginning : PageRestore
 
     data class At(val index: Int) : PageRestore
 
-    /**
-     * The saved place can't be shown in this file. It is kept as the saved place, and the
-     * reader chooses where to look; opening never replaces it with page one.
-     */
     data class Invalid(val saved: String) : PageRestore
 }
 
-/**
- * Durable page locators shared with the web and iOS readers.
- *
- * - PDF: `href` `document.pdf`, `type` `application/pdf`, a one-based `locations.position`
- *   (at most 100,000) and `fragments: ["page=N"]`.
- * - CBZ: `href` and `type` of item N in the generation's reading order, `position` N.
- *
- * `totalProgression` is `(N - 1) / count`, as Readium's position lists use: the start of
- * the page within the whole book.
- */
 object PageLocators {
     const val PDF_HREF = "document.pdf"
     const val MAX_POSITION = 100_000
@@ -87,7 +71,6 @@ object PageLocators {
     private fun JsonObject.string(key: String): String? =
         runCatching { (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull }.getOrNull()
 
-    /** A whole-number position only: `3.5` or `"3"` is not a page. */
     private fun JsonObject.position(): Long? = runCatching {
         val value = this["locations"]?.jsonObject?.get("position") as? JsonPrimitive ?: return null
         if (value.isString) return null

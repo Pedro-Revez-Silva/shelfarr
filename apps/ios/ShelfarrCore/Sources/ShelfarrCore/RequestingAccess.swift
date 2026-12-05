@@ -1,23 +1,16 @@
 import Foundation
 
-/// Whether this connection may find and request titles, and how to change that.
 public enum RequestAccess: Equatable, Sendable {
     case checking
     case allowed
-    /// The server has no requesting for apps. Reading and listening are unaffected.
     case serverTooOld
-    /// Read-and-listen only. The notice explains how the last attempt ended.
     case notAllowed(notice: String?)
-    /// Waiting for the person to approve in the browser.
     case approving(userCode: String, verificationURL: URL, browserURL: URL, expiresAt: Date)
 }
 
-/// What adding requesting needs from the outside world.
 public struct RequestingBackend: Sendable {
     public let sessions: SessionManager
-    /// The signed-in API: it sends the live bearer to the configured server.
     public let api: ConsumerAPI
-    /// A client that sends exactly this credential and never ends the live session on a 401.
     public let apiFor: @Sendable (Credential) -> ConsumerAPI
     public let sleep: @Sendable (UInt64) async throws -> Void
 
@@ -30,10 +23,6 @@ public struct RequestingBackend: Sendable {
     }
 }
 
-/// Adds the requesting permission to the signed-in connection without disconnecting:
-/// the server, account files, downloads, settings and saved places stay as they are.
-/// Only a fresh, explicit browser approval for the same account grants it; an approval
-/// by another account, a denial or an expiry leaves the existing connection untouched.
 @MainActor
 public final class RequestingAccess {
     public private(set) var state: RequestAccess = .checking {
@@ -53,7 +42,6 @@ public final class RequestingAccess {
         self.clientName = clientName
     }
 
-    /// Recomputes from the live session, asking the server what it offers when needed.
     public func refresh(_ session: Session) async {
         if case .approving = state { return }
         if session.canRequest {
@@ -67,7 +55,7 @@ public final class RequestingAccess {
             } catch APIError.notFound {
                 offered = false
             } catch {
-                offered = nil // Unknown while offline: let the person try; the attempt explains itself.
+                offered = nil
             }
             if let offered { facts[session.server.display] = offered }
         }
@@ -80,21 +68,16 @@ public final class RequestingAccess {
         }
     }
 
-    /// Continues an approval the app was killed during. One whose replacement token was
-    /// already issued is confirmed with the server; nothing is asked of the person again.
     public func resume(_ session: Session) {
         if backend.sessions.hasPendingHandover(for: session) { return confirm(session) }
         guard let pending = backend.sessions.pendingUpgrade(accountKey: session.accountKey) else { return }
         poll(session, pending)
     }
 
-    /// Starts one approval and returns the page to open, or nil when nothing started.
-    /// A second tap while starting or approving opens the same page or does nothing.
     public func start(_ session: Session) async -> URL? {
         if case let .approving(_, _, browser, _) = state { return browser }
         guard !starting else { return nil }
         if backend.sessions.hasPendingHandover(for: session) {
-            // Approved already: what's left is the server confirming the new token.
             if polling == nil { confirm(session) }
             return nil
         }
@@ -135,7 +118,6 @@ public final class RequestingAccess {
         state = .notAllowed(notice: nil)
     }
 
-    /// Signed out: forget the attempt; the stored grant went with the session.
     public func detach() {
         polling?.cancel()
         polling = nil
@@ -144,7 +126,6 @@ public final class RequestingAccess {
         state = .checking
     }
 
-    /// Completes when the current approval has ended. For tests and callers that wait.
     public func settle() async {
         await polling?.value
     }
@@ -187,7 +168,6 @@ public final class RequestingAccess {
         }
     }
 
-    /// Confirms a replacement issued before, without asking the person again.
     private func confirm(_ session: Session) {
         polling?.cancel()
         let id = UUID()
@@ -202,7 +182,6 @@ public final class RequestingAccess {
     }
 
     private func finishedPolling(_ id: UUID) {
-        // An older cancelled attempt may finish after its replacement has started.
         guard pollingID == id else { return }
         polling = nil
         pollingID = nil
@@ -210,13 +189,9 @@ public final class RequestingAccess {
 
     private func adopt(_ session: Session, _ pending: PendingUpgrade, _ token: TokenResponse) async -> RequestAccess {
         let granted = (token.scope ?? "").split(separator: " ").map(String.init)
-        // Recorded before the new token is first sent: the server retires the old one as it
-        // authenticates that first request, so from then on the old token's refusals wait
-        // for this answer instead of signing out, and the new token survives a relaunch.
         guard backend.sessions.beginHandover(expected: session, pending: pending, accessToken: token.accessToken,
                                              grantedScopes: granted, check: candidateCheck(session.server))
         else {
-            // The sign-in changed meanwhile; this token never becomes anyone's credential.
             try? await backend.apiFor(Credential(server: session.server, accessToken: token.accessToken)).revoke(server: session.server)
             return .notAllowed(notice: nil)
         }
@@ -231,13 +206,11 @@ public final class RequestingAccess {
     private func settleHandover(_ session: Session) async -> RequestAccess {
         switch await backend.sessions.confirmHandover() {
         case let .adopted(upgraded):
-            // The server retires the old credential once the new one is used; this also covers older servers.
             try? await backend.apiFor(Credential(server: session.server, accessToken: session.accessToken)).revoke(server: session.server)
             if upgraded.canRequest { return .allowed }
             facts[session.server.display] = false
             return .serverTooOld
         case let .otherAccount(stray):
-            // Never switch accounts from here; the server already refuses this, so a stray token is dropped.
             try? await backend.apiFor(stray).revoke(server: session.server)
             return .notAllowed(notice: "That approval was for a different account, so nothing changed.")
         case .refused, .unconfirmed:

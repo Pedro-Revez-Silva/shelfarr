@@ -54,7 +54,6 @@ module AndroidUpdatesTestHelper
     stub_request(:get, entry.fetch("apk_url")).to_return(status: 200, body: bytes)
   end
 
-  # Puts a verified build in the cache without the network.
   def promote_fixture(bytes, store: android_store, **entry_options)
     entry = catalog_entry(bytes: bytes, **entry_options)
     release = AndroidUpdates::Release.from_h(entry)
@@ -63,7 +62,6 @@ module AndroidUpdatesTestHelper
     release
   end
 
-  # Fails if the block runs any SQL that changes data.
   def assert_no_database_writes(&block)
     writes = []
     callback = lambda do |*, payload|

@@ -1,7 +1,6 @@
 @testable import ShelfarrCore
 import XCTest
 
-/// In-memory saved places for one device.
 actor MemoryProgressStore: ProgressStore {
     var records: [String: LocalProgress] = [:]
     var failWrites = false
@@ -29,7 +28,6 @@ actor MemoryProgressStore: ProgressStore {
     func seed(_ record: LocalProgress) { records[record.publicationId] = record }
 }
 
-/// A wall clock a test moves by hand.
 final class ManualClock: @unchecked Sendable {
     private let lock = NSLock()
     private var value: Int64
@@ -41,9 +39,6 @@ final class ManualClock: @unchecked Sendable {
     func advance(_ by: Int64) { lock.withLock { value += by } }
 }
 
-/// A server that follows the consumer API's activity-time contract for one publication:
-/// idempotent retries by UUID, expected-version CAS, the chronological guard unless
-/// `resolve_conflict`, and refusal of malformed or implausibly future `observed_at`.
 final class ContractServer: @unchecked Sendable {
     enum Failure { case offline, loseResponse, server }
 
@@ -51,9 +46,7 @@ final class ContractServer: @unchecked Sendable {
     private(set) var stored: ReadingProgress?
     private var calls: [ProgressUpdate] = []
     private var failures: [Failure] = []
-    /// The server's own clock, for the future-time limit.
     var clock: Int64
-    /// An older server: ignores both fields and never returns `observed_at`.
     var legacy = false
 
     init(clock: Int64) { self.clock = clock }
@@ -112,7 +105,6 @@ final class ContractServer: @unchecked Sendable {
     }
 }
 
-/// One device: its own store, wall clock and mutation ids, against a shared server.
 struct Device {
     let name: String
     let store: MemoryProgressStore
@@ -126,7 +118,6 @@ struct Device {
         self.server = server
     }
 
-    /// A fresh `ProgressSync`, as after an app restart. Sends only on `flush`.
     func sync(publicationId: String = "p") -> ProgressSync {
         final class Counter: @unchecked Sendable {
             let lock = NSLock()
@@ -149,7 +140,6 @@ struct Device {
     }
 }
 
-/// 2026-11-07T09:00:00Z.
 let baseTime: Int64 = 1_794_042_000_000
 
 func seconds(_ value: Double, asset: String = "a") -> SavedPosition {

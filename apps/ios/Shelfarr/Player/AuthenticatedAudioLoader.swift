@@ -3,11 +3,6 @@ import Foundation
 import ShelfarrCore
 import UniformTypeIdentifiers
 
-/// Streams an authenticated file into AVFoundation.
-///
-/// AVPlayer has no supported way to add a bearer header, so the asset uses a private
-/// URL scheme and every byte range is fetched here through the API client. That keeps
-/// the token in a request header and behind the same redirect checks as everything else.
 final class AuthenticatedAudioLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sendable {
     static let scheme = "shelfarr-audio"
     private static let chunkSize: Int64 = 1 << 20
@@ -26,7 +21,6 @@ final class AuthenticatedAudioLoader: NSObject, AVAssetResourceLoaderDelegate, @
         self.api = api
     }
 
-    /// The URL to hand to `AVURLAsset`. It carries no credential.
     var assetURL: URL {
         var components = URLComponents(url: source, resolvingAgainstBaseURL: false)
         components?.scheme = Self.scheme

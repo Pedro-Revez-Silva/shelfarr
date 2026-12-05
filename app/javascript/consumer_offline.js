@@ -1,28 +1,5 @@
-// Deliberate offline downloads for the browser reader and player.
 //
-// Media is stored only when the reader chooses Download. Each account on each
-// deployment (origin and subpath) has its own Cache Storage cache and its own
-// IndexedDB records, so accounts and servers never share downloads. The page
-// downloads one file at a time under a Web Lock, so tabs never download the
-// same book twice, and streams each response straight into the cache. A file
-// counts only once the Cache API has stored all of its bytes and they match
-// the edition's size and identity; a publication is ready only when every one
-// of its files is. Nothing here touches cookies or credentials: requests use
-// the browser's normal same-origin session.
 //
-// Records (store "downloads", key "<deployment>|<account>|<publication>"):
-//   publication  the complete, verified edition that opens offline, or null
-//   pending      an edition being downloaded (a first download or an update)
-//   done         asset IDs of `pending` already stored and verified
-//   error        why `pending` stopped: { kind, message }
-// An update keeps the old complete copy usable until the new one is ready.
-// A CBZ asset is two cache entries: its bytes and its reading order (the page
-// list for that exact file generation). It is stored only when both are.
-// A read-along EPUB is read entry by entry: its download is the manifest for
-// that exact generation plus every text resource and narration file the
-// manifest lists. Its validated `read_along.files` ownership list is saved
-// before any resource arrives, so Cancel can remove an interrupted transfer.
-// Readiness still requires the manifest (stored last) and every file.
 
 export const DB_NAME = "shelfarr-offline"
 const DB_VERSION = 1
@@ -32,7 +9,6 @@ export const ACCOUNT_LIMIT_BYTES = 8 * 1000 ** 3
 export const RESERVE_BYTES = 64 * 1024 ** 2
 const WORKER_READY_TIMEOUT = 30_000
 const PROGRESS_INTERVAL = 250
-// Errors after which a download can simply carry on later.
 const RESUMABLE = new Set(["network", "interrupted", "account"])
 
 export class OfflineError extends Error {
@@ -54,8 +30,6 @@ export const MESSAGES = {
   unsupported: "This browser can't keep books for offline use."
 }
 
-// Environment ------------------------------------------------------------------
-
 export function support(env = globalThis) {
   if (!env.isSecureContext) return { ok: false, reason: "insecure" }
   const navigator = env.navigator || {}
@@ -72,21 +46,16 @@ export const mediaCacheName = scope => `${MEDIA_PREFIX}|${scope}`
 export const shellCachePrefix = deployment => `${SHELL_PREFIX}|${deployment}|`
 const absolute = path => new URL(path, globalThis.location.origin).href
 const WEB_TEXT_LIMIT = 32 * 1024 * 1024
-// Whether the web reader opens this asset entry by entry for read-along.
 export const streamedReadAlong = asset => asset?.read_along?.status === "available" && Number.isFinite(asset.read_along.text_bytes) &&
   asset.read_along.text_bytes <= WEB_TEXT_LIMIT && typeof asset.read_along.manifest_url === "string"
-// Every cache entry an asset needs before it counts as stored.
 export const assetUrls = asset => streamedReadAlong(asset)
   ? [asset.read_along.manifest_url, ...(asset.read_along.files || []).map(file => file.url)].map(absolute)
   : [asset.content_url, asset.reading_order_url].filter(Boolean).map(absolute)
 const isStored = (stored, asset) => (!streamedReadAlong(asset) || Array.isArray(asset.read_along.files)) && assetUrls(asset).every(url => stored.has(url))
-// Bytes an asset's download occupies: a read-along EPUB's text and narration,
-// otherwise the file itself.
 export const sizeOf = asset => streamedReadAlong(asset)
   ? (Array.isArray(asset.read_along.files) ? asset.read_along.files.reduce((sum, file) => sum + (file.size_bytes || 0), 0) : (asset.read_along.text_bytes || 0) + (asset.read_along.audio_bytes || 0))
   : asset.size_bytes || 0
 
-// The parts of a page's publication this browser keeps for offline use.
 export function snapshot(publication) {
   const assets = (publication.assets || []).map(asset => ({ id: asset.id, filename: asset.filename, format: asset.format,
     media_type: asset.media_type, size_bytes: asset.size_bytes, position: asset.position, content_url: asset.content_url,
@@ -107,13 +76,10 @@ function readAlongSnapshot(summary) {
   return value
 }
 
-// A read-along generation is part of the edition: a new alignment for the
-// same file is an update.
 export const editionOf = publication => (publication?.assets || [])
   .map(asset => streamedReadAlong(asset) ? `${asset.id}@${asset.read_along.generation}` : asset.id).join(",")
 export const bytesOf = publication => (publication?.assets || []).reduce((sum, asset) => sum + sizeOf(asset), 0)
 
-// Bytes the record's files occupy: its complete edition and any stored part of an update.
 export function storedBytes(record) {
   const sizes = new Map()
   for (const asset of record.publication?.assets || []) sizes.set(asset.id, sizeOf(asset))
@@ -121,12 +87,10 @@ export function storedBytes(record) {
   return [...sizes.values()].reduce((sum, size) => sum + size, 0)
 }
 
-// Bytes an unfinished download still has to fetch.
 export function remainingBytes(record) {
   return (record.pending?.assets || []).filter(asset => !record.done.includes(asset.id)).reduce((sum, asset) => sum + sizeOf(asset), 0)
 }
 
-// What the reader sees: downloading, paused, failed, updating or ready.
 export function stateOf(record, running = false) {
   if (!record) return { kind: "none" }
   const pending = record.pending
@@ -152,8 +116,6 @@ export function formatBytes(bytes) {
   const text = value >= 100 ? String(Math.round(value)) : value.toFixed(1).replace(/\.0$/, "")
   return `${text} ${units[unit]}`
 }
-
-// IndexedDB ----------------------------------------------------------------------
 
 let database
 function open() {
@@ -209,12 +171,7 @@ async function updateRecord(key, change) {
   })
 }
 
-// The signed-in account ---------------------------------------------------------
 //
-// Offline pages can't ask the server who is signed in, so the account that last
-// opened the reader here is remembered for its deployment. It is replaced when
-// another account opens the reader, cleared when this browser shows the sign-in
-// page, and lapses after the server's session lifetime.
 
 export async function confirmAccount({ base, account, maxAgeDays, current = () => true }) {
   const deployment = deploymentOf(base)
@@ -244,7 +201,6 @@ export async function activeAccount(base, now = Date.now()) {
   return { ...record, expired: now - record.confirmedAt > record.maxAgeDays * 86_400_000 || record.confirmedAt > now + 86_400_000 }
 }
 
-// Whether this deployment has ever been set up for downloads in this browser.
 export async function hasWorker(base) {
   if (!support().ok) return false
   try { return Boolean(await navigator.serviceWorker.getRegistration(`${base}/read`)) } catch (_) { return false }
@@ -264,8 +220,6 @@ export async function ensureWorker(base, retried = false) {
       if (worker.state === "redundant") { clearTimeout(timer); reject(new OfflineError("worker")) }
     })
   })
-  // The shell must be stored too, or nothing could open offline. If the
-  // browser removed it, install the worker afresh once.
   const shells = (await caches.keys()).filter(name => name.startsWith(shellCachePrefix(deploymentOf(base))))
   if (active && shells.length) return registration
   if (!retried) {
@@ -275,17 +229,14 @@ export async function ensureWorker(base, retried = false) {
   throw new OfflineError("worker")
 }
 
-// Storage ------------------------------------------------------------------------
-
 export async function storageState() {
   const manager = navigator.storage
   let estimate = null, persisted = null
-  try { estimate = await manager?.estimate?.() } catch (_) { /* unavailable */ }
-  try { persisted = await manager?.persisted?.() } catch (_) { /* unavailable */ }
+  try { estimate = await manager?.estimate?.() } catch (_) {}
+  try { persisted = await manager?.persisted?.() } catch (_) {}
   return { quota: estimate?.quota ?? null, usage: estimate?.usage ?? null, persisted }
 }
 
-// Asked only after a deliberate download. Browsers decide; nothing is promised.
 export async function requestPersistence() {
   try { return Boolean(await navigator.storage?.persist?.()) } catch (_) { return false }
 }
@@ -296,8 +247,6 @@ export function persistenceNote(persisted) {
     : "Your browser may remove downloads if the device runs low on space or the site goes unused. Shelfarr checks them before opening."
 }
 
-// Why `needed` more bytes would not fit this account's limit or the
-// browser's quota, or null when they fit.
 export function spaceProblem({ records, currentKey, needed, quota, usage, limit = ACCOUNT_LIMIT_BYTES }) {
   const reserved = records.reduce((sum, record) => sum + storedBytes(record) + (record.key === currentKey ? 0 : remainingBytes(record)), 0)
   if (reserved + needed > limit) {
@@ -315,7 +264,6 @@ export async function checkSpace(scope, needed, currentKey) {
   if (problem) throw new OfflineError("space", problem)
 }
 
-// Whether every file of the complete edition is still in the cache.
 export async function verify(record) {
   if (!record?.publication) return false
   if (!await caches.has(mediaCacheName(record.scope))) return false
@@ -324,7 +272,6 @@ export async function verify(record) {
   return record.publication.assets.every(asset => isStored(stored, asset))
 }
 
-// After the browser evicted files: keep no false "ready" state.
 export async function markEvicted(record) {
   const next = await updateRecord(record.key, current => current && current.publication
     ? { ...current, pending: current.pending || current.publication, publication: null, done: [], error: { kind: "evicted", message: MESSAGES.evicted } }
@@ -332,8 +279,6 @@ export async function markEvicted(record) {
   notify(record.key)
   return next
 }
-
-// Cross-tab coordination --------------------------------------------------------
 
 const events = new EventTarget()
 const channels = new Map()
@@ -349,7 +294,7 @@ function channel(deployment) {
   }
   return channels.get(deployment)
 }
-function broadcast(deployment, message) { try { channel(deployment)?.postMessage(message) } catch (_) { /* other tabs refresh on focus */ } }
+function broadcast(deployment, message) { try { channel(deployment)?.postMessage(message) } catch (_) {} }
 
 function receive(message) {
   if (!message || typeof message !== "object") return
@@ -374,7 +319,6 @@ function notify(key) {
   broadcast(deployment, { type: "changed", key })
 }
 
-// The bytes in flight for a download in this or another tab.
 export function liveProgress(key) {
   const local = running.get(key)
   if (local) return { key, received: local.received, running: true }
@@ -399,9 +343,6 @@ async function withLock(key, options, work) {
   return navigator.locks.request(lockName(key), options, work)
 }
 
-// Downloading --------------------------------------------------------------------
-
-// Start, resume or update a download for this page's publication.
 export async function download(publication) {
   if (!support().ok) throw new OfflineError("unsupported")
   const scopeInfo = publication.progress_scope || {}
@@ -417,7 +358,6 @@ export async function download(publication) {
   const existing = await getRecord(key)
   const now = Date.now()
   const common = { key, scope, deployment, account, id: next.id, createdAt: existing?.createdAt || now, gone: false, latest: null }
-  // The same complete edition only needs its details refreshed.
   if (existing?.publication && editionOf(existing.publication) === editionOf(next) && await verify(existing)) {
     await putRecord({ ...existing, ...common, publication: { ...existing.publication, ...next, progress: newerProgress(existing.publication.progress, next.progress) }, pending: null, done: [], error: null })
     notify(key)
@@ -427,7 +367,6 @@ export async function download(publication) {
   const done = next.assets.filter(asset => isStored(stored, asset)).map(asset => asset.id)
   const needed = next.assets.filter(asset => !done.includes(asset.id)).reduce((sum, asset) => sum + sizeOf(asset), 0)
   await checkSpace(scope, needed, key)
-  // An update keeps the previous complete edition readable until it finishes.
   const previous = existing?.publication && editionOf(existing.publication) !== editionOf(next) ? existing.publication : null
   await putRecord({ ...common, publication: previous, pending: next, done, error: null, completedAt: existing?.completedAt || null })
   notify(key)
@@ -447,7 +386,6 @@ async function storedUrls(scope) {
   return new Set((await cache.keys()).map(entry => entry.url))
 }
 
-// Resume a paused or failed download from the files it still needs.
 export async function resume(key) {
   const record = await getRecord(key)
   if (!record?.pending) return
@@ -479,8 +417,6 @@ function run(key) {
       })
       cache = await caches.open(mediaCacheName(record.scope))
       const stored = new Set((await cache.keys()).map(entry => entry.url))
-      // IndexedDB may still remember files the browser evicted while paused.
-      // Rebuild completion under the download lock before skipping any file.
       record = await current(saved => ({ ...saved, done: saved.pending.assets.filter(asset => isStored(stored, asset)).map(asset => asset.id) }))
       await checkSpace(record.scope, record.pending.assets.filter(asset => !record.done.includes(asset.id)).reduce((sum, asset) => sum + sizeOf(asset), 0), key)
       for (const asset of record.pending.assets) {
@@ -489,8 +425,6 @@ function run(key) {
           const active = await activeAccount(record.deployment.slice(globalThis.location.origin.length))
           if (!active || active.expired || active.account !== record.account) throw new OfflineError("account")
           await storeReadAlong(cache, asset, stored, controller.signal, bytes => { job.received += bytes; reportProgress(key, job) }, async files => {
-            // Retain ownership before writing any bytes, including when the
-            // transfer fails, the edition changes, or another tab cancels it.
             record = await current(saved => ({ ...saved,
               pending: { ...saved.pending, assets: saved.pending.assets.map(item => item.id === asset.id ? { ...item, read_along: { ...item.read_along, files } } : item) } }))
             pending = record.pending
@@ -513,20 +447,16 @@ function run(key) {
       if (!await verify({ scope: record.scope, publication: record.pending })) throw new OfflineError("evicted")
       const previous = record.publication
       record = await current(saved => ({ ...saved, publication: saved.pending, pending: null, done: [], error: null, completedAt: Date.now() }))
-      // Files only the replaced edition used are no longer needed (a new
-      // read-along generation of the same file may need different ones).
       const kept = new Set(record.publication.assets.flatMap(assetUrls))
       for (const url of (previous?.assets || []).flatMap(assetUrls)) if (!kept.has(url)) await cache.delete(url)
     } catch (error) {
       if (error instanceof EditionChanged) {
         restart = true
-        // A superseded in-flight response may already have reached the cache.
-        // Keep everything used by the current complete/pending editions.
         try {
           const latest = await getRecord(key)
           const kept = new Set([...(latest?.publication?.assets || []), ...(latest?.pending?.assets || [])].flatMap(assetUrls))
           for (const url of (pending?.assets || []).flatMap(assetUrls)) if (!kept.has(url)) await cache?.delete(url)
-        } catch (_) { /* Cleanup cannot prevent the selected edition from starting; its runner reports storage failures. */ }
+        } catch (_) {}
       } else {
         if (job.reason === "cancel" || job.reason === "remove") return
         const failure = error instanceof OfflineError ? error : error?.name === "QuotaExceededError" ? new OfflineError("space")
@@ -541,8 +471,6 @@ function run(key) {
     }
     return restart
   }).then(restart => {
-    // Web Locks releases the previous lock before resolving this promise.
-    // Starting inside its callback could lose an ifAvailable acquisition.
     if (restart) return run(key)
   })
 }
@@ -557,7 +485,6 @@ function reportProgress(key, job) {
   }, PROGRESS_INTERVAL)
 }
 
-// Stream one file into the cache and keep it only if it arrived whole.
 async function store(cache, asset, signal, onBytes) {
   return storeFile(cache, { url: absolute(asset.content_url), size: asset.size_bytes, mediaType: asset.media_type, etag: `"${asset.id}"`, asset: asset.id }, signal, onBytes)
 }
@@ -570,8 +497,6 @@ function failure(response) {
   return null
 }
 
-// `etag`, when given, must match; `generation`, when given, must match the
-// read-along generation the server names for the bytes.
 async function storeFile(cache, { url, size, mediaType, etag, generation, asset }, signal, onBytes) {
   const response = await fetch(url, { credentials: "same-origin", redirect: "manual", cache: "no-store", signal })
   const failed = failure(response)
@@ -595,9 +520,6 @@ async function storeFile(cache, { url, size, mediaType, etag, generation, asset 
   }
 }
 
-// A read-along download: the manifest for exactly this asset and
-// generation, then each text resource and narration file it lists. Returns
-// the file list that readiness is checked against.
 const MAX_MANIFEST_BYTES = 32 * 1024 * 1024
 async function storeReadAlong(cache, asset, stored, signal, onBytes, onFiles) {
   const summary = asset.read_along
@@ -628,12 +550,10 @@ async function storeReadAlong(cache, asset, stored, signal, onBytes, onFiles) {
     if (stored.has(target)) continue
     await storeFile(cache, { url: target, size: file.size_bytes, mediaType: file.media_type, etag: file.etag, generation: file.generation, asset: asset.id }, signal, onBytes)
   }
-  // The manifest goes in last: a stored manifest means its files were stored.
   await cache.put(url, new Response(text, { status: 200, headers: { "Content-Type": "application/json", "X-Shelfarr-Asset": asset.id } }))
   return files.map(file => ({ url: file.url, size_bytes: file.size_bytes }))
 }
 
-// A CBZ's page list for exactly this generation, kept beside its bytes.
 const MAX_ORDER_BYTES = 8 * 1024 * 1024
 async function storeOrder(cache, asset, signal) {
   const url = absolute(asset.reading_order_url)
@@ -651,7 +571,6 @@ async function storeOrder(cache, asset, signal) {
   await cache.put(url, new Response(text, { status: 200, headers: { "Content-Type": "application/json", "X-Shelfarr-Asset": asset.id } }))
 }
 
-// Stop a download and discard what it stored. An update's older copy stays.
 export async function cancel(key) {
   running.get(key)?.stop("cancel")
   broadcast(key.split("|")[0], { type: "cancel", key })
@@ -684,8 +603,6 @@ export async function removeAll(scope) {
   await caches.delete(mediaCacheName(scope))
 }
 
-// Downloads other accounts made on this deployment in this browser: their size
-// only, never their titles.
 export async function otherAccounts(deployment, account) {
   const records = (await deploymentRecords(deployment)).filter(record => record.account !== String(account))
   return { count: records.length, bytes: records.reduce((sum, record) => sum + storedBytes(record), 0), scopes: [...new Set(records.map(record => record.scope))] }
@@ -704,10 +621,6 @@ export async function removeOtherAccounts(deployment, account) {
   broadcast(deployment, { type: "changed" })
 }
 
-// Server facts --------------------------------------------------------------------
-
-// Keep the newest saved place the server confirmed, so an offline visit opens
-// there even after this browser's outbox has emptied.
 export async function rememberProgress(key, progress, readingStatus) {
   if (!progress || !Number.isInteger(progress.version)) return
   const newer = current => !current || !current.progress || (current.progress.version || 0) < progress.version
@@ -719,8 +632,6 @@ export async function rememberProgress(key, progress, readingStatus) {
   })
 }
 
-// Compare downloads with the library: a newer edition, a removed title and
-// the latest saved places.
 export async function refresh(records, url, account) {
   const ids = records.map(record => record.id)
   if (!ids.length) return records

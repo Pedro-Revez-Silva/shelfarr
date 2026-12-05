@@ -31,11 +31,8 @@ final class InflateTests: XCTestCase {
         let stream = DeflateVectors.data(DeflateVectors.text9)
         XCTAssertThrowsError(try Inflate.decode(stream.prefix(stream.count - 20), expectedSize: DeflateVectors.text.count))
         XCTAssertThrowsError(try Inflate.decode(stream + Data([0]), expectedSize: DeflateVectors.text.count)) { XCTAssertEqual($0 as? Inflate.Failure, .trailingData) }
-        // Block type 3 is reserved.
         XCTAssertThrowsError(try Inflate.decode(Data([0x07]), expectedSize: 0)) { XCTAssertEqual($0 as? Inflate.Failure, .invalid("block type")) }
-        // LEN and NLEN that don't complement each other.
         XCTAssertThrowsError(try Inflate.decode(Data([0x01, 0x05, 0x00, 0x00, 0x00]) + Data(count: 5), expectedSize: 5))
-        // A non-final block with nothing after it.
         XCTAssertThrowsError(try Inflate.decode(Data([0x00, 0x00, 0x00, 0xFF, 0xFF]), expectedSize: 0)) { XCTAssertEqual($0 as? Inflate.Failure, .truncated) }
     }
 
@@ -43,14 +40,14 @@ final class InflateTests: XCTestCase {
         var writer = FixedHuffmanWriter()
         writer.header(final: true)
         writer.literal(0x41)
-        writer.copy3(distanceCode: 1) // distance 2, but only one byte so far
+        writer.copy3(distanceCode: 1)
         writer.literal(256)
         XCTAssertThrowsError(try Inflate.decode(writer.data, expectedSize: 4)) { XCTAssertEqual($0 as? Inflate.Failure, .invalid("distance")) }
 
         var valid = FixedHuffmanWriter()
         valid.header(final: true)
         valid.literal(0x41)
-        valid.copy3(distanceCode: 0) // overlapping copy of the one byte
+        valid.copy3(distanceCode: 0)
         valid.literal(256)
         XCTAssertEqual(try Inflate.decode(valid.data, expectedSize: 4), Data("AAAA".utf8))
     }
@@ -206,7 +203,6 @@ final class ComicArchiveTests: XCTestCase {
         var zip = ZipBuilder.comic()
         zip.entries[2].descriptor = true
         var data = zip.build().data
-        // Change the descriptor's CRC: the bytes right after the deflated page.
         let offset = zip.build().offsets[2] + 30 + zip.entries[2].name.count + zip.entries[2].stream.count + 4
         data[offset] ^= 0xFF
         XCTAssertThrowsError(try ComicArchive(file: write(data)))
@@ -230,7 +226,6 @@ final class ComicArchiveTests: XCTestCase {
 
     func testAPageThatDoesntMatchItsCRCIsDamaged() throws {
         var zip = ZipBuilder.comic()
-        // Directory, local header and order all claim another CRC than the bytes have.
         zip.entries[1].centralCRC = 0x1234_5678
         zip.entries[1].localCRC = 0x1234_5678
         var order = zip.order()
@@ -248,7 +243,6 @@ final class ComicArchiveTests: XCTestCase {
         entry.compressed = DeflateVectors.data(DeflateVectors.png9)
         entry.centralSize = UInt32(DeflateVectors.png.count - 100)
         zip.add(entry)
-        // The local header states the same smaller size.
         var data = zip.build().data
         let smaller = DeflateVectors.le32(UInt32(DeflateVectors.png.count - 100))
         data.replaceSubrange(22 ..< 26, with: smaller)
@@ -354,7 +348,6 @@ final class ComicArchiveTests: XCTestCase {
         zip64.zip64Locator = true
         assertRefused(zip64, "a ZIP64 locator")
 
-        // A second record hidden in the comment: either could be the real one.
         var hidden = ZipBuilder.comic()
         let inner = ZipBuilder.comic().build().data.suffix(22)
         hidden.comment = Data(inner)
@@ -393,7 +386,6 @@ final class ComicArchiveTests: XCTestCase {
     func testRefusesPagesCompressedPastTheCap() throws {
         var zip = ZipBuilder()
         var entry = ZipBuilder.Entry("p1.png", DeflateVectors.pngHeader(width: 1, height: 1), method: 8)
-        // A stream that claims to be bigger than the cap; the bytes are never read.
         entry.compressed = DeflateVectors.stored(DeflateVectors.noise(Int(ComicArchive.maxCompressedPageBytes) + 1))
         zip.add(entry)
         let archive = try ComicArchive(file: write(zip.build().data))
@@ -401,7 +393,6 @@ final class ComicArchiveTests: XCTestCase {
     }
 
     func testRefusesOverlappingEntries() throws {
-        // B's local record lives inside A's data: each header matches, the bytes are shared.
         let inner = ZipBuilder.Entry("b.png", DeflateVectors.pngHeader(width: 1, height: 1))
         var zip = ZipBuilder()
         let outer = ZipBuilder.Entry("a.bin", ZipBuilder.localRecord(inner))
@@ -410,11 +401,9 @@ final class ComicArchiveTests: XCTestCase {
         shared.directoryOffset = UInt32(30 + outer.name.count)
         zip.entries.append(shared)
         var data = zip.build().data
-        // Drop the second, separately written copy of B so only the shared one remains.
         let separate = ZipBuilder.localRecord(inner)
         let start = 30 + outer.name.count + outer.payload.count
         data.removeSubrange(start ..< start + separate.count)
-        // Directory offset in the end record moved back by that much.
         let eocd = data.count - 22
         let directoryOffset = UInt32(start)
         data.replaceSubrange(eocd + 16 ..< eocd + 20, with: DeflateVectors.le32(directoryOffset))

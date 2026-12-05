@@ -1,8 +1,5 @@
 # frozen_string_literal: true
 
-# Plain-language delivery states for private Kobo account titles. Each
-# reason is specific, so an ineligible title explains itself instead of
-# offering a button that would fail.
 module KoboAccountBooksHelper
   Eligibility = Data.define(:tone, :label, :detail)
 
@@ -33,7 +30,6 @@ module KoboAccountBooksHelper
     account.user_id == viewer.id ? "your Kobo account “#{account.name}”" : "#{account.user.name}'s Kobo account “#{account.name}”"
   end
 
-  # Where a private delivery stands for one reader, from Shelfarr's side.
   def kobo_shared_delivery_text(delivery)
     return "Access ended · Shelfarr no longer offers it; a downloaded copy stays on the reader" unless delivery.deliverable?
     return "Download requested #{time_ago_in_words(delivery.last_download_at)} ago" if delivery.last_download_at

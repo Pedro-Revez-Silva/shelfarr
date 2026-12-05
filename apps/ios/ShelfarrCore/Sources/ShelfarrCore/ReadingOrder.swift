@@ -1,22 +1,14 @@
 import Foundation
 
-/// A CBZ's authoritative page order for one exact file generation, from
-/// `GET /library/:id/assets/:asset_id/reading_order`.
-///
-/// The server read it from the archive's bounded ZIP metadata. The app checks its shape
-/// here, then against the archive's own directory and local headers (`ComicArchive`)
-/// before the comic is offered for reading, and never reorders it.
 public struct ReadingOrder: Codable, Equatable, Sendable {
     public struct Item: Codable, Equatable, Sendable {
         public let position: Int
-        /// The ZIP-root entry name, percent-escaped as the server escapes it.
         public let href: String
         public let mediaType: String
         public let sizeBytes: Int64
         public let compressedSize: Int64
         public let compressionMethod: Int
         public let localHeaderOffset: Int64
-        /// Eight lower-case hex digits.
         public let crc32: String
 
         public init(position: Int, href: String, mediaType: String, sizeBytes: Int64, compressedSize: Int64, compressionMethod: Int, localHeaderOffset: Int64, crc32: String) {
@@ -61,7 +53,6 @@ public struct ReadingOrder: Codable, Equatable, Sendable {
         case format, items
     }
 
-    /// The response bound: anything larger is refused before it is parsed.
     public static let maxBytes: Int64 = 8 << 20
 
     public enum Invalid: Error, Equatable, Sendable {
@@ -70,7 +61,6 @@ public struct ReadingOrder: Codable, Equatable, Sendable {
         case shape(String)
     }
 
-    /// Decodes and checks a reading order received for `assetId`.
     public static func decode(_ data: Data, assetId: String) throws -> ReadingOrder {
         guard Int64(data.count) <= maxBytes else { throw Invalid.malformed }
         let order: ReadingOrder
@@ -83,9 +73,6 @@ public struct ReadingOrder: Codable, Equatable, Sendable {
         return order
     }
 
-    /// The shape the contract promises, before any byte of the archive is read: pages
-    /// 1…N in order, canonical unique hrefs whose media types match their names, sizes and
-    /// methods within the caps, and lower-case CRCs.
     public func validate(assetId: String) throws {
         guard self.assetId == assetId, format == "cbz" else { throw Invalid.wrongAsset }
         guard (1 ... ComicArchive.maxEntries).contains(items.count) else { throw Invalid.shape("page count") }
@@ -111,9 +98,7 @@ public struct ReadingOrder: Codable, Equatable, Sendable {
     }
 }
 
-/// ZIP entry names as the server writes them into a reading order.
 public enum ComicNames {
-    /// Every byte outside `A-Z a-z 0-9 - . _ ~ /` as `%XX`, upper-case hex.
     public static func escape(_ name: [UInt8]) -> String {
         var result = ""
         result.reserveCapacity(name.count)
@@ -128,7 +113,6 @@ public enum ComicNames {
         return result
     }
 
-    /// The name bytes an escaped href stands for; nil for a malformed escape.
     public static func unescape(_ href: String) -> [UInt8]? {
         var bytes: [UInt8] = []
         let source = Array(href.utf8)
@@ -150,7 +134,6 @@ public enum ComicNames {
 
     public static let imageTypes = ["jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "webp": "image/webp"]
 
-    /// The page media type for an entry name, by its extension; nil when it is no page.
     public static func mediaType(forName name: [UInt8]) -> String? {
         guard let dot = name.lastIndex(of: 0x2E), !name[(dot + 1)...].contains(0x2F) else { return nil }
         let ext = String(decoding: name[(dot + 1)...], as: UTF8.self).lowercased()

@@ -1,14 +1,6 @@
 import Foundation
 
-/// A page reader's saved place: what the view reports, decided by `PageRestoration`, and
-/// the place and activity time to write when that is reading.
-///
-/// The PDF and comic readers hand every report here and write exactly the `Save` it
-/// returns to `ProgressSync.update`, with the time captured when the view reported the
-/// page, before anything waited. Restoring, a timeout, a layout, a half-drawn spread and a
-/// failed page return no save, so they never change the place or its time.
 public struct PageCursor: Equatable, Sendable {
-    /// The file's pages, which name the places.
     public enum Pages: Equatable, Sendable {
         case pdf(count: Int)
         case comic(ReadingOrder)
@@ -20,7 +12,6 @@ public struct PageCursor: Equatable, Sendable {
             }
         }
 
-        /// The place of `page` in this file. Nil when the file has no such page.
         public func locator(_ page: Int) -> JSONValue? {
             switch self {
             case let .pdf(count): return count > 0 && (1 ... count).contains(page) ? PageLocator.pdf(page: page, pageCount: count) : nil
@@ -28,7 +19,6 @@ public struct PageCursor: Equatable, Sendable {
             }
         }
 
-        /// The page a saved place names in this file, when it is one of its pages.
         public func page(_ locator: JSONValue?) -> Int? {
             switch self {
             case let .pdf(count): return PageLocator.pdfPage(locator, pageCount: count)
@@ -37,7 +27,6 @@ public struct PageCursor: Equatable, Sendable {
         }
     }
 
-    /// A page the reader reached, and when it was drawn.
     public struct Save: Equatable, Sendable {
         public let page: Int
         public let position: SavedPosition
@@ -46,7 +35,6 @@ public struct PageCursor: Equatable, Sendable {
 
     public struct Outcome: Equatable, Sendable {
         public let action: PageRestoration.Action
-        /// Set only for a real turn.
         public let save: Save?
     }
 
@@ -62,7 +50,6 @@ public struct PageCursor: Equatable, Sendable {
 
     public var isRestoring: Bool { restoration.isRestoring }
 
-    /// The view shows `visible`, of which `displayed` is drawn, reported at `observedAt`.
     public mutating func shows(visible: ClosedRange<Int>, displayed: ClosedRange<Int>?, observedAt: Int64) -> Outcome {
         let action = restoration.observe(visible: visible, displayed: displayed)
         guard case let .record(page) = action, let locator = pages.locator(page) else {

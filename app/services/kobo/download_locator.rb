@@ -1,13 +1,7 @@
 # frozen_string_literal: true
 
 module Kobo
-  # Asks Kobo, with the owner's own account connection, for a fresh signed
-  # link to the verified DRM-free variant of one purchased title. Links are
-  # short-lived and returned only to the downloader; they are never stored.
   #
-  # The single-title metadata request is tried first. If Kobo answers it
-  # unexpectedly, the bounded library sync (the read-only path used by the
-  # catalogue) is scanned for the same entitlement instead.
   class DownloadLocator
     Located = Data.define(:revision_id, :choice, :purchased)
 
@@ -17,7 +11,6 @@ module Kobo
       @refreshed = false
     end
 
-    # Returns a Located, or nil when Kobo no longer lists the title.
     def call(book)
       metadata = with_refresh { @client.book_metadata(book.entitlement_id) }
       located(metadata, purchased: book.ownership_type == "purchased")

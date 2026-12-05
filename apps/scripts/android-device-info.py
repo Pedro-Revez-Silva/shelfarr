@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Collect read-only Android acceptance metadata, without app data or device serials."""
 
 import argparse
 from datetime import datetime, timezone

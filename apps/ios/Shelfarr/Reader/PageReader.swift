@@ -3,7 +3,6 @@ import PDFKit
 import ShelfarrCore
 import UIKit
 
-/// How fixed pages are laid out. Display preferences only: changing them is never reading.
 struct PageLayout: Codable, Equatable {
     enum Fit: String, Codable, CaseIterable, Identifiable {
         case page, width
@@ -12,37 +11,22 @@ struct PageLayout: Codable, Equatable {
     }
 
     var fit = Fit.page
-    /// Manga and other right-to-left books. Chosen per book, never guessed.
     var rightToLeft = false
-    /// Two pages side by side when the reader is wide enough (iPad landscape).
     var spreads = false
 }
 
 @MainActor
 protocol PageReaderDelegate: AnyObject {
-    /// What is on screen after a turn, a jump, a new layout or a page finishing decoding:
-    /// the pages shown (one, or a spread), and those of them that are drawn (nil while
-    /// none is). A page still loading, or one that failed, is never in `displayed`. Only
-    /// the model decides whether that is reading.
     func pageReader(_ reader: PageReaderController, shows visible: ClosedRange<Int>, drawn displayed: ClosedRange<Int>?)
-    /// A page the reader navigated to couldn't be drawn. It must never become the saved place.
     func pageReader(_ reader: PageReaderController, couldNotShow page: Int)
-    /// Where the reader is now, displayed or not: for the page number and slider.
     func pageReader(_ reader: PageReaderController, navigatedTo page: Int)
-    /// The reader asked for another page: a tap, swipe, key, VoiceOver or the controls.
-    /// Restoring, corrections and layouts never send this.
     func pageReaderNavigates(_ reader: PageReaderController)
     func pageReaderToggleControls(_ reader: PageReaderController)
 }
 
-/// A full-screen page reader: a PDF or a comic. Taps on the outer quarters and swipes
-/// turn pages in the reading direction, a tap in the middle shows or hides the controls,
-/// pinch and double tap zoom, and hardware keys turn pages. Input is off while the saved
-/// page is being restored.
 @MainActor
 class PageReaderController: UIViewController {
     weak var delegate: PageReaderDelegate?
-    /// Diagnostic lines for the UI-test restore trace (Debug UI tests only; nil otherwise).
     var trace: ((String) -> Void)?
     let pageCount: Int
     var layout: PageLayout {
@@ -51,8 +35,6 @@ class PageReaderController: UIViewController {
     var theme: ReaderTheme {
         didSet { view.backgroundColor = UIColor(hex: theme.pageHex) }
     }
-    /// The navigation target: the page the reader is on, kept on screen when the layout
-    /// changes. It moves past a page that can't be drawn; the saved place doesn't.
     var anchor: Int
     private(set) var inputEnabled = true
 
@@ -79,17 +61,13 @@ class PageReaderController: UIViewController {
         becomeFirstResponder()
     }
 
-    /// Spreads only when asked for and the reader is wide: iPad in landscape.
     var spreadsActive: Bool {
         layout.spreads && view.bounds.width > view.bounds.height && traitCollection.horizontalSizeClass == .regular
     }
 
-    // MARK: For subclasses
-
     func go(to page: Int, animated: Bool) {}
     func turn(forward: Bool) {}
     var visiblePages: ClosedRange<Int> { anchor ... anchor }
-    /// The visible pages that are drawn; nil while none is.
     var displayedPages: ClosedRange<Int>? { visiblePages }
     func layoutChanged() {}
 
@@ -98,25 +76,20 @@ class PageReaderController: UIViewController {
         if isViewLoaded { view.isUserInteractionEnabled = enabled }
     }
 
-    /// A turn the reader asked for, in the reading direction.
     func readerTurn(forward: Bool) {
         delegate?.pageReaderNavigates(self)
         turn(forward: forward)
     }
 
-    /// A page the reader asked for (Go to page, the slider).
     func readerGo(to page: Int) {
         delegate?.pageReaderNavigates(self)
         go(to: page, animated: true)
     }
 
-    /// The screen's left or right edge, mapped to the reading direction.
     func turn(towardsRight: Bool) {
         readerTurn(forward: towardsRight != layout.rightToLeft)
     }
 
-    /// Moves the navigation target with what is on screen, then reports what is shown and
-    /// what of it is drawn.
     func report() {
         let visible = visiblePages
         if !visible.contains(anchor) { anchor = visible.lowerBound }
@@ -124,7 +97,6 @@ class PageReaderController: UIViewController {
         delegate?.pageReader(self, shows: visible, drawn: displayedPages)
     }
 
-    /// Edge taps turn; a tap in the middle toggles the controls.
     func handleTap(at x: CGFloat, width: CGFloat) {
         guard inputEnabled, width > 0 else { return }
         let fraction = x / width
@@ -136,8 +108,6 @@ class PageReaderController: UIViewController {
             delegate?.pageReaderToggleControls(self)
         }
     }
-
-    // MARK: Keyboard
 
     override var canBecomeFirstResponder: Bool { true }
 
@@ -159,10 +129,6 @@ class PageReaderController: UIViewController {
     @objc private func keyNext() { if inputEnabled { readerTurn(forward: true) } }
     @objc private func keyPrevious() { if inputEnabled { readerTurn(forward: false) } }
 
-    // MARK: Accessibility
-
-    /// VoiceOver: next and previous page, and the controls, as actions; three-finger
-    /// swipes scroll by page.
     func accessibilityActions() -> [UIAccessibilityCustomAction] {
         [
             UIAccessibilityCustomAction(name: "Next page") { [weak self] _ in
@@ -188,14 +154,6 @@ class PageReaderController: UIViewController {
     }
 }
 
-// MARK: - PDF
-
-/// A PDF drawn by PDFKit, one page (or a spread) at a time, with its own text selection.
-///
-/// Nothing in the file can act on its own: links to anything but another page of the
-/// same document, launch and remote actions are removed from each page before it is
-/// shown, form fields are read-only and their actions dropped, and the delegate refuses
-/// any URL a link still asks to open. PDFKit runs no document JavaScript.
 final class PDFPageReader: PageReaderController, PDFViewDelegate, UIGestureRecognizerDelegate {
     private let document: PDFDocument
     private let pdfView = PDFView()
@@ -203,7 +161,6 @@ final class PDFPageReader: PageReaderController, PDFViewDelegate, UIGestureRecog
     private var lastSize: CGSize = .zero
     private var lastSpreads: Bool?
     private var observers: [NSObjectProtocol] = []
-    /// The scale the current fit rests at; above it the page is zoomed and swipes pan.
     private var restingScale: CGFloat = 0
 
     init(document: PDFDocument, opening page: Int, layout: PageLayout, theme: ReaderTheme) {
@@ -253,7 +210,6 @@ final class PDFPageReader: PageReaderController, PDFViewDelegate, UIGestureRecog
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        // A double tap is PDFKit's zoom; a single tap waits for it so it doesn't toggle twice.
         let tap = pdfView.gestureRecognizers?.first { $0 is UITapGestureRecognizer && $0.delegate === self }
         for recognizer in Self.recognizers(in: pdfView) where recognizer !== tap {
             if let double = recognizer as? UITapGestureRecognizer, double.numberOfTapsRequired == 2 {
@@ -271,7 +227,6 @@ final class PDFPageReader: PageReaderController, PDFViewDelegate, UIGestureRecog
         super.viewDidLayoutSubviews()
         guard view.bounds.size != lastSize else { return }
         lastSize = view.bounds.size
-        // Rotation or resizing refits the page being read. It is not a page turn.
         applyDisplayMode()
         applyFit()
         if let page = document.page(at: anchor - 1), !visiblePages.contains(anchor) { pdfView.go(to: page) }
@@ -321,8 +276,6 @@ final class PDFPageReader: PageReaderController, PDFViewDelegate, UIGestureRecog
         restingScale <= 0 || pdfView.scaleFactor <= restingScale * 1.02
     }
 
-    // MARK: Pages
-
     override var visiblePages: ClosedRange<Int> {
         var indexes = pdfView.visiblePages.map { document.index(for: $0) + 1 }
         if let current = pdfView.currentPage { indexes.append(document.index(for: current) + 1) }
@@ -343,7 +296,6 @@ final class PDFPageReader: PageReaderController, PDFViewDelegate, UIGestureRecog
         } else {
             pdfView.go(to: destination)
         }
-        // PDFKit posts no change for the page already shown: report what's there either way.
         DispatchQueue.main.async { [weak self] in self?.report() }
     }
 
@@ -360,15 +312,12 @@ final class PDFPageReader: PageReaderController, PDFViewDelegate, UIGestureRecog
         UIAccessibility.post(notification: .pageScrolled, argument: pageDescription(visiblePages))
     }
 
-    /// Strips what could act without the reader: external and launch links, remote
-    /// go-to actions, form actions. Pages are sanitized just before they can be shown.
     private func sanitize(around page: Int) {
         for index in max(0, page - 3) ..< min(pageCount, page + 3) where !sanitized.contains(index) {
             sanitized.insert(index)
             guard let page = document.page(at: index) else { continue }
             for annotation in page.annotations {
                 let kind = (annotation.type ?? "").lowercased()
-                // A link to another page of this document, by action or by destination.
                 let internalLink = annotation.url == nil
                     && (annotation.action is PDFActionGoTo || (annotation.action == nil && annotation.destination != nil))
                 if kind.contains("widget") {
@@ -383,16 +332,12 @@ final class PDFPageReader: PageReaderController, PDFViewDelegate, UIGestureRecog
         }
     }
 
-    // MARK: Gestures
-
     @objc private func tapped(_ recognizer: UITapGestureRecognizer) {
         let point = recognizer.location(in: pdfView)
-        // A tap that ends a text selection, or lands on an internal link, is PDFKit's.
         if let selection = pdfView.currentSelection, !(selection.string ?? "").isEmpty { return }
         if let page = pdfView.page(for: point, nearest: false),
            let link = page.annotation(at: pdfView.convert(point, to: page)),
            link.action != nil || link.destination != nil {
-            // PDFKit follows a link to another page of the document: the reader's choice.
             if inputEnabled { delegate?.pageReaderNavigates(self) }
             return
         }
@@ -401,7 +346,6 @@ final class PDFPageReader: PageReaderController, PDFViewDelegate, UIGestureRecog
 
     @objc private func swiped(_ recognizer: UISwipeGestureRecognizer) {
         guard inputEnabled, atFitScale else { return }
-        // A finger moving left brings in the page on the right.
         turn(towardsRight: recognizer.direction == .left)
     }
 
@@ -409,13 +353,9 @@ final class PDFPageReader: PageReaderController, PDFViewDelegate, UIGestureRecog
         true
     }
 
-    // MARK: PDFViewDelegate
-
-    /// Implementing this keeps PDFKit from opening the URL itself. Nothing leaves the reader.
     nonisolated func pdfViewWillClick(onLink sender: PDFView, with url: URL) {}
 }
 
-/// Opens a PDF off the main thread. Nil when PDFKit can't read it.
 enum PDFLoader {
     private final class Box: @unchecked Sendable {
         let document: PDFDocument?
@@ -427,21 +367,10 @@ enum PDFLoader {
     }
 }
 
-// MARK: - Comics
-
-/// Decodes one comic page at a time from the verified archive on this device.
-///
-/// Pages come out of `ComicArchive`, which inflates only up to the declared size and
-/// checks the CRC and image header first. ImageIO then decodes straight to the size
-/// the screen needs (`kCGImageSourceThumbnailMaxPixelSize`), so a large scan never sits
-/// in memory at full size. Decoding is serial, and decoded pages are cached up to a
-/// bounded cost.
 final class ComicPageLoader: @unchecked Sendable {
     private let archive: ComicArchive
     private let cache = NSCache<NSString, UIImage>()
     private let queue = DispatchQueue(label: "org.shelfarr.comic-pages", qos: .userInitiated)
-    /// Seconds before a page is decoded. Empty except in the simulator smoke, which slows
-    /// chosen pages to order decodes against layouts and the restore timeout.
     private let delays: [Int: TimeInterval]
 
     init(archive: ComicArchive, delays: [Int: TimeInterval] = [:]) {
@@ -496,7 +425,6 @@ final class ComicPageLoader: @unchecked Sendable {
     }
 }
 
-/// A comic's pages in a horizontal pager, one page or one spread per screen.
 final class ComicPageReader: PageReaderController, UIPageViewControllerDataSource, UIPageViewControllerDelegate {
     private let loader: ComicPageLoader
     private let pager = UIPageViewController(transitionStyle: .scroll, navigationOrientation: .horizontal, options: [.interPageSpacing: 16])
@@ -532,7 +460,6 @@ final class ComicPageReader: PageReaderController, UIPageViewControllerDataSourc
         super.viewDidLayoutSubviews()
         guard view.bounds.size != lastSize else { return }
         lastSize = view.bounds.size
-        // A rotation may change between one page and two; the page being read stays.
         let paired = PageSpreads.layout(pageCount: pageCount, paired: spreadsActive)
         if paired != spreads { rebuild() }
     }
@@ -549,7 +476,6 @@ final class ComicPageReader: PageReaderController, UIPageViewControllerDataSourc
 
     override var visiblePages: ClosedRange<Int> { current?.pages ?? anchor ... anchor }
 
-    /// Only pages whose image is on screen. A spread with one broken page reports the other.
     override var displayedPages: ClosedRange<Int>? {
         guard let current else { return nil }
         let drawn = current.pages.filter(current.displayed.contains)
@@ -582,8 +508,6 @@ final class ComicPageReader: PageReaderController, UIPageViewControllerDataSourc
             self.delegate?.pageReader(self, couldNotShow: page)
             self.report()
         }
-        // Only the spread on screen decides whether a drag turns: one being replaced by a
-        // rotation or layout can still report its scroll view's zoom.
         controller.onZoom = { [weak self, weak controller] zoomed in
             guard let self, let controller, controller === self.current else { return }
             self.setZoomed(zoomed)
@@ -591,7 +515,6 @@ final class ComicPageReader: PageReaderController, UIPageViewControllerDataSourc
         controller.onAccessibilityScroll = { [weak self] direction in
             guard let self else { return false }
             switch direction {
-            // Swiping left brings in the page on the right.
             case .left: self.turn(towardsRight: true)
             case .right: self.turn(towardsRight: false)
             case .next: self.readerTurn(forward: true)
@@ -604,10 +527,6 @@ final class ComicPageReader: PageReaderController, UIPageViewControllerDataSourc
         return controller
     }
 
-    /// While zoomed, a drag pans the page and never turns it. A zoom report that changes
-    /// nothing leaves the pager alone (every layout of a spread reports its zoom);
-    /// `reset` is for new spreads, where setting the data source again also drops the
-    /// neighbours UIPageViewController built for the old layout.
     private func setZoomed(_ zoomed: Bool, reset: Bool = false) {
         let paging = !zoomed
         guard reset || self.zoomed != zoomed || (pager.dataSource != nil) != paging else { return }
@@ -617,7 +536,6 @@ final class ComicPageReader: PageReaderController, UIPageViewControllerDataSourc
         if changed { trace?("comic paging \(paging ? "on" : "off (zoomed)") at \(visiblePages.lowerBound)-\(visiblePages.upperBound)") }
     }
 
-    /// In right-to-left books the next spread is on the left.
     private func neighbour(of controller: UIViewController, towardsRight: Bool) -> UIViewController? {
         guard let shown = controller as? ComicSpreadController else { return nil }
         let index = shown.index + (towardsRight != layout.rightToLeft ? 1 : -1)
@@ -632,7 +550,6 @@ final class ComicPageReader: PageReaderController, UIPageViewControllerDataSourc
         neighbour(of: viewController, towardsRight: true)
     }
 
-    /// Only a swipe starts a transition here; jumps and layouts set pages directly.
     func pageViewController(_ pageViewController: UIPageViewController, willTransitionTo pendingViewControllers: [UIViewController]) {
         delegate?.pageReaderNavigates(self)
     }
@@ -660,7 +577,6 @@ final class ComicPageReader: PageReaderController, UIPageViewControllerDataSourc
         setZoomed(false, reset: true)
         pager.setViewControllers([pageView], direction: direction, animated: animated && index != from) { [weak self] _ in
             guard let self else { return }
-            // UIPageViewController can keep stale neighbours after an animated jump.
             if animated { DispatchQueue.main.async { self.pager.setViewControllers([pageView], direction: direction, animated: false) } }
             self.settled()
         }
@@ -674,7 +590,6 @@ final class ComicPageReader: PageReaderController, UIPageViewControllerDataSourc
         go(to: spreads[index].lowerBound, animated: true)
     }
 
-    /// Decodes the next spread ahead of time; nothing further.
     private func prefetch() {
         guard let shown = current, spreads.indices.contains(shown.index + 1) else { return }
         let size = ComicSpreadController.decodeSize(for: view.bounds.size, scale: traitCollection.displayScale, zoom: 1)
@@ -684,15 +599,12 @@ final class ComicPageReader: PageReaderController, UIPageViewControllerDataSourc
     }
 }
 
-/// One page or one spread, zoomable from 1× to 5×.
 final class ComicSpreadController: UIViewController, UIScrollViewDelegate {
     let index: Int
     let pages: ClosedRange<Int>
     var onTap: ((CGFloat, CGFloat) -> Void)?
     var onZoom: ((Bool) -> Void)?
-    /// A page's image is on screen.
     var onDisplayed: ((Int) -> Void)?
-    /// A page's image couldn't be decoded or verified.
     var onFailed: ((Int) -> Void)?
     private(set) var displayed: Set<Int> = []
     var theme: ReaderTheme {
@@ -725,7 +637,6 @@ final class ComicSpreadController: UIViewController, UIScrollViewDelegate {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    /// The longest side to decode at: the screen at its scale, more when zoomed, at most 4096.
     static func decodeSize(for bounds: CGSize, scale: CGFloat, zoom: CGFloat) -> Int {
         Int(min(4096, max(bounds.width, bounds.height) * max(scale, 1) * zoom).rounded(.up))
     }
@@ -736,7 +647,6 @@ final class ComicSpreadController: UIViewController, UIScrollViewDelegate {
         view = page
     }
 
-    /// VoiceOver's three-finger swipes, passed to the reader.
     var onAccessibilityScroll: ((UIAccessibilityScrollDirection) -> Bool)?
 
     override func viewDidLoad() {
@@ -787,7 +697,6 @@ final class ComicSpreadController: UIViewController, UIScrollViewDelegate {
         lastSize = view.bounds.size
         scroll.zoomScale = 1
         layoutPages()
-        // Decoded at the size it is shown at, once that is known.
         if !loaded {
             loaded = true
             load(zoom: 1)
@@ -807,7 +716,6 @@ final class ComicSpreadController: UIViewController, UIScrollViewDelegate {
                     if first { self.layoutPages() }
                     if self.displayed.insert(page).inserted { self.onDisplayed?(page) }
                 } catch {
-                    // A sharper copy failing keeps the copy already shown.
                     guard let self, !self.displayed.contains(page) else { return }
                     self.showFailure(page)
                     self.onFailed?(page)
@@ -816,7 +724,6 @@ final class ComicSpreadController: UIViewController, UIScrollViewDelegate {
         }
     }
 
-    /// A page that can't be shown says so, rather than leaving another page on screen.
     private func showFailure(_ page: Int) {
         imageViews[page]?.image = nil
         guard failures[page] == nil else { return }
@@ -833,13 +740,10 @@ final class ComicSpreadController: UIViewController, UIScrollViewDelegate {
         layoutPages()
     }
 
-    /// Lays the pages side by side (right to left when the book reads that way), fitted
-    /// to the whole page or to the width.
     private func layoutPages() {
         let bounds = view.bounds.size
         guard bounds.width > 0, bounds.height > 0 else { return }
         let ordered = rightToLeft ? pages.reversed() : Array(pages)
-        // Until a page is decoded, assume the screen's own proportions.
         let ratios: [CGFloat] = ordered.map { page in
             guard let size = imageViews[page]?.image?.size, size.height > 0 else { return 2.0 / 3.0 }
             return size.width / size.height
@@ -881,7 +785,6 @@ final class ComicSpreadController: UIViewController, UIScrollViewDelegate {
     }
 
     func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
-        // Zooming isn't reading; a sharper copy is drawn for the page being looked at.
         if scale > 1.5, !sharp {
             sharp = true
             load(zoom: min(scale, 3))
@@ -905,7 +808,6 @@ final class ComicSpreadController: UIViewController, UIScrollViewDelegate {
 
 }
 
-/// A page view that hands VoiceOver's page scrolling to the reader.
 final class AccessiblePageView: UIView {
     var onScroll: ((UIAccessibilityScrollDirection) -> Bool)?
 

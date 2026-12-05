@@ -3,10 +3,6 @@
 require "set"
 
 module Kobo
-  # Reads metadata only. Download links, content licences, protected book bytes,
-  # bookmarks, and account settings are neither fetched nor persisted here.
-  # Each title records which kind of download Kobo offers (DownloadRights), so
-  # eligibility for household delivery is shown honestly; the signed URL is not kept.
   class CatalogueReader
     MAX_PAGES = 100
     MAX_BOOKS = 20_000
@@ -62,8 +58,6 @@ module Kobo
     def normalize(item)
       payload = item["NewEntitlement"] || item["ChangedEntitlement"]
       return unless payload
-      # Kobo also sends subscription-account records through these events.
-      # They describe the subscription itself, rather than a catalogue title.
       return if payload.is_a?(Hash) && payload.keys == [ "BookSubscriptionEntitlement" ] && payload["BookSubscriptionEntitlement"].is_a?(Hash)
 
       raise HttpClient::Error, "protocol_changed" unless payload.is_a?(Hash) && payload["BookEntitlement"].is_a?(Hash)

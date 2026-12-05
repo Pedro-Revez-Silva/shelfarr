@@ -1,30 +1,13 @@
 # frozen_string_literal: true
 
-# Read-along for one EPUB asset generation: whether real text/audio alignment
-# exists, and the manifest that lets a reader follow it.
 #
-# Two sources are real and nothing else is used:
-#   media_overlay  EPUB 3 Media Overlays inside the book (its own SMIL and audio)
-#   imported       an alignment imported for a separate audiobook, bound by
-#                  SHA-256 to both files and then to their asset generations
 #
-# Chapter percentages, durations, text length and speech synthesis are never
-# turned into timing. Statuses:
-#   available  a validated manifest exists (coverage may still be partial)
-#   unaligned  this edition has no alignment
-#   stale      an imported alignment was made for an earlier file generation
-#   invalid    alignment data exists but was refused (reason says why)
 #
-# The manifest is a separate resource bound to `generation`; it is not an
-# ebook format and does not change how any client opens the EPUB.
 class Consumer::ReadAlong
   VERSION = 1
   CUE_FIELDS = %w[text fragment audio begin_ms end_ms].freeze
   Alignment = Data.define(:texts, :audio, :cues, :coverage)
   Status = Data.define(:status, :source, :generation, :reason, :core, :audiobook)
-  # Validated manifests can be large; refusals and "no overlay" are tiny and
-  # keep library listings from reparsing every EPUB. Keys name an exact asset
-  # generation (or imported alignment generation), so a hit is never stale.
   CACHE_LIMIT = 24
   SMALL_CACHE_LIMIT = 4096
   @cache = {}
@@ -72,7 +55,6 @@ class Consumer::ReadAlong
     imported_status || overlay_status
   end
 
-  # The publication projection's short form.
   def self.summary(status, url:)
     value = { status: status.status }
     value[:source] = status.source if status.source
@@ -97,8 +79,6 @@ class Consumer::ReadAlong
     Status.new(status: status, source: source, generation: nil, reason: reason, core: nil, audiobook: nil)
   end
 
-  # An imported alignment for this ebook record. nil when it belongs to a
-  # different, still-current EPUB of the same record.
   def imported_status
     alignment = ReadAlongAlignment.find_by(ebook_book_id: @book.id)
     return nil unless alignment
@@ -126,7 +106,6 @@ class Consumer::ReadAlong
     refused("invalid", "imported", "The stored alignment couldn't be read. Import it again.")
   end
 
-  # The book's own Media Overlay, validated once per asset generation.
   def overlay_status
     key = [ "overlay", @asset.id ]
     cached = self.class.cached(key)
@@ -150,7 +129,6 @@ class Consumer::ReadAlong
   rescue Consumer::ReadAlong::CueList::Invalid => error
     refused("invalid", "media_overlay", "This book's narration data can't be used: #{error.message}.")
   rescue Consumer::EpubPackage::Invalid
-    # Without a safely readable package there is no known overlay to refuse.
     unaligned.with(reason: "This EPUB's archive couldn't be checked for narration (ZIP64 and other unusual archives aren't supported).")
   rescue Consumer::LibraryAssets::Unavailable
     refused("invalid", nil, "This EPUB is unavailable.")
@@ -174,8 +152,6 @@ class Consumer::ReadAlong
     file&.close unless file&.closed?
   end
 
-  # Route-free manifest content. `resources` lists every archive entry a
-  # streaming reader may load for the text (never audio or overlays).
   def core(generation, source, texts, audio, cues, coverage, package)
     resources = [ Consumer::EpubPackage::CONTAINER, package.package_path ].map do |path|
       { href: path, media_type: package.media_type_of(path), size_bytes: package.entry(path).size }

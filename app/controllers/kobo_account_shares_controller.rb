@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-# Only the account owner can grant or revoke household access. Accounts are
-# private by default; nothing is shared until the owner picks a person here.
 class KoboAccountSharesController < ApplicationController
   before_action :prevent_caching
   before_action :set_account

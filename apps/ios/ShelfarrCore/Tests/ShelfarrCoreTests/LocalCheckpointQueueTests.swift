@@ -33,8 +33,6 @@ final class LocalCheckpointQueueTests: XCTestCase {
             throw APIError.offline(certificate: false)
         }, timing: timing)
 
-        // The reader and player serialize local writes. A lifecycle checkpoint
-        // must request an upload without extending that chain across the network.
         let firstWrite = Task {
             await sync.update(seconds(100), observedAt: baseTime)
             await sync.requestFlush()

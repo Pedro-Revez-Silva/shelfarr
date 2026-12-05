@@ -1,8 +1,5 @@
 import Foundation
 
-/// A long raw DEFLATE stream from Python's zlib (`compressobj(9, DEFLATED, -15)`): 176,387
-/// bytes of output, matches reaching back across the 32 KiB window and many 64 KiB
-/// input chunks, for the streaming decoder.
 enum LongDeflate {
     static let crc: UInt32 = 0x69694782
 

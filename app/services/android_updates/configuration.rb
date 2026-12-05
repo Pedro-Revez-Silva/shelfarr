@@ -3,12 +3,7 @@
 require "uri"
 
 module AndroidUpdates
-  # Which Android channels this server offers and where it gets them from.
-  # Read from the server's environment only; nothing here is a user setting.
   #
-  #   ANDROID_UPDATE_CATALOG_URL  publisher catalog (default: the official one)
-  #   ANDROID_UPDATE_CHANNELS     comma list of release, development (default: release);
-  #                               empty or "none" turns the feature off
   class Configuration
     CHANNEL_PACKAGES = {
       "release" => "org.shelfarr.app",
@@ -60,7 +55,6 @@ module AndroidUpdates
       SourcePolicy.new(catalog_uri, default_source: default_source?)
     end
 
-    # The catalog's origin, which is safe to show or log; its path may not be.
     def source_label
       catalog_uri ? "#{catalog_uri.scheme}://#{catalog_uri.host}#{port_suffix}" : "not configured"
     end

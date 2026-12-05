@@ -17,32 +17,21 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.shelfarr.app.ShelfarrApplication
 
-/** What Android reported for a committed session. [code] is a `PackageInstaller.STATUS_*` value. */
 data class InstallStatus(
     val sessionId: Int,
     val code: Int,
-    /** Android's confirmation screen, for [PackageInstaller.STATUS_PENDING_USER_ACTION]. */
     val confirmation: Intent? = null,
 )
 
-/** Android's installer, behind an interface so the updater's decisions can be tested. */
 interface PackageSessionInstaller {
-    /** Whether the person has allowed this app to install apps (Android 8+ "unknown apps"). */
     fun canRequestInstalls(): Boolean
 
-    /**
-     * Copies [apk] into a new session and commits it. [onCreated] receives the session
-     * before it is committed, so a fast status can't arrive for an unknown session.
-     * Android reports the outcome through [UpdateInstallReceiver].
-     */
     suspend fun commit(apk: File, onCreated: (Int) -> Unit)
 
-    /** Whether [sessionId] still exists, i.e. Android hasn't finished or dropped it. */
     fun isOpen(sessionId: Int): Boolean
 
     fun abandon(sessionId: Int)
 
-    /** Abandons this app's sessions other than [keep], left behind by an earlier process. */
     fun abandonOthers(keep: Int?)
 }
 
@@ -58,8 +47,6 @@ class AndroidSessionInstaller(private val context: Context) : PackageSessionInst
             setAppPackageName(context.packageName)
             setSize(apk.length())
             setInstallReason(PackageManager.INSTALL_REASON_USER)
-            // Always show Android's confirmation. Without this, a self-update can be silent
-            // on Android 12+, closing the app the moment the person taps Install.
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
             }
@@ -74,8 +61,6 @@ class AndroidSessionInstaller(private val context: Context) : PackageSessionInst
             }
         }
         try {
-            // Binder calls and file copies are blocking. Cancellation while Android
-            // creates a session must abandon that new session before it can be committed.
             operation.ensureActive()
             onCreated(sessionId)
             installer.openSession(sessionId).use { session ->
@@ -106,7 +91,6 @@ class AndroidSessionInstaller(private val context: Context) : PackageSessionInst
         }
     }
 
-    /** Must be mutable: Android adds the status extras. It names our receiver explicitly. */
     private fun statusReceiver(sessionId: Int): PendingIntent {
         val intent = Intent(context, UpdateInstallReceiver::class.java)
             .setAction(UpdateInstallReceiver.ACTION_STATUS)
@@ -121,7 +105,6 @@ class AndroidSessionInstaller(private val context: Context) : PackageSessionInst
         try {
             installer.abandonSession(sessionId)
         } catch (_: SecurityException) {
-            // Already finished or no longer ours.
         }
     }
 
@@ -130,13 +113,11 @@ class AndroidSessionInstaller(private val context: Context) : PackageSessionInst
     }
 }
 
-/** Receives Android's installer status for sessions this app committed. Not exported. */
 class UpdateInstallReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != ACTION_STATUS) return
         val sessionId = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
         val code = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
-        // Android's detail is for diagnosis only; the person sees the updater's own wording.
         Log.i(TAG, "Install session $sessionId status $code: ${intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)}")
         val confirmation = if (code == PackageInstaller.STATUS_PENDING_USER_ACTION) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

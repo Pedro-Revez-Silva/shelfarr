@@ -1,31 +1,13 @@
 import Foundation
 
-/// Why a comic archive or one of its pages can't be shown.
 public enum ComicArchiveError: Error, Equatable, Sendable {
-    /// The file couldn't be read.
     case unreadable
-    /// The archive uses something this reader refuses: ZIP64, encryption, links,
-    /// unsafe or duplicate names, inconsistent headers, sizes past the caps.
     case unsupported(String)
-    /// The server's page order doesn't describe this archive.
     case orderMismatch(String)
-    /// The page's bytes don't inflate to its size or don't match its CRC-32.
     case damagedPage(Int)
-    /// The page isn't the image its name says, or is larger than the reader decodes.
     case unsupportedImage(Int)
 }
 
-/// A CBZ on this device, read in place: one page at a time, never extracted.
-///
-/// Opening checks the same bounded ZIP32 structure the server checked before listing
-/// it: exactly one end-of-central-directory record ending the file, a bounded directory
-/// that ends where that record begins, no ZIP64, stored or deflate entries only, no
-/// encryption, links, special files, unsafe or duplicate (also Unicode-equivalent)
-/// names, and local headers that repeat their directory entries (allowing data
-/// descriptors) without overlapping. `verify(_:)` then requires the reading order to
-/// be exactly this archive's pages. A page is inflated only up to its declared size,
-/// must use all of its compressed bytes and match its CRC-32, and its image header must
-/// be its declared type within `ImageProbe`'s pixel limits before anything decodes it.
 public final class ComicArchive: @unchecked Sendable {
     public static let maxEntries = 10_000
     public static let maxDirectoryBytes = 2 << 20
@@ -33,8 +15,6 @@ public final class ComicArchive: @unchecked Sendable {
     public static let maxTotalBytes: Int64 = 2 << 30
     public static let maxNameBytes = 1024
 
-    /// The server's cap on a page's compressed bytes: deflate may grow incompressible
-    /// data slightly past the 32 MiB page cap, never further. Checked before anything is read.
     public static let maxCompressedPageBytes: Int64 = (32 << 20) + (64 << 10)
 
     struct Entry {
@@ -86,10 +66,7 @@ public final class ComicArchive: @unchecked Sendable {
         lock.withLock { try? handle.close() }
     }
 
-    /// The pages in order, once verified.
     public var order: ReadingOrder? { lock.withLock { verifiedOrder } }
-
-    // MARK: Reading the file
 
     private func read(_ length: Int, at offset: Int64) throws -> [UInt8] {
         guard length >= 0, offset >= 0, offset + Int64(length) <= fileSize else { throw ComicArchiveError.unsupported("truncated") }
@@ -115,8 +92,6 @@ public final class ComicArchive: @unchecked Sendable {
     private static func u16(_ b: [UInt8], _ at: Int) -> UInt16 { UInt16(b[at]) | UInt16(b[at + 1]) << 8 }
     private static func u32(_ b: [UInt8], _ at: Int) -> UInt32 { UInt32(u16(b, at)) | UInt32(u16(b, at + 2)) << 16 }
 
-    // MARK: Structure
-
     private func load() throws {
         let (directoryOffset, count, directory) = try centralDirectory()
         entries = try parseDirectory(directory, count: count)
@@ -128,7 +103,6 @@ public final class ComicArchive: @unchecked Sendable {
         let tailLength = Int(min(fileSize, Int64(Self.eocdBytes + 65_535)))
         let tailStart = fileSize - Int64(tailLength)
         let tail = try read(tailLength, at: tailStart)
-        // Only a record whose comment reaches the end of the file; two are ambiguous.
         var candidates: [Int] = []
         var index = tail.count - Self.eocdBytes
         while index >= 0 {
@@ -155,7 +129,7 @@ public final class ComicArchive: @unchecked Sendable {
 
     private func parseDirectory(_ directory: [UInt8], count: Int) throws -> [Entry] {
         var found: [Entry] = []
-        var names: Set<String> = [] // Swift compares strings by canonical equivalence.
+        var names: Set<String> = []
         var cursor = 0
         for _ in 0 ..< count {
             guard cursor + Self.centralBytes <= directory.count, Self.u32(directory, cursor) == 0x0201_4B50 else {
@@ -192,8 +166,6 @@ public final class ComicArchive: @unchecked Sendable {
         return found
     }
 
-    /// UTF-8 when flagged, otherwise ASCII only. No absolute, drive, backslash, control,
-    /// empty, `.` or `..` parts.
     static func entryName(_ raw: [UInt8], _ flags: UInt16) throws -> String {
         guard (1 ... maxNameBytes).contains(raw.count) else { throw ComicArchiveError.unsupported("name length") }
         guard flags & utf8Flag != 0 || raw.allSatisfy({ $0 < 0x80 }) else { throw ComicArchiveError.unsupported("name encoding") }
@@ -251,7 +223,6 @@ public final class ComicArchive: @unchecked Sendable {
             let dataEnd = dataStart + entry.compressedSize
             var finish = dataEnd
             if descriptor {
-                // The descriptor repeats the directory's CRC and sizes, with or without its signature.
                 guard dataEnd + 12 <= directoryOffset else { throw ComicArchiveError.unsupported("data descriptor") }
                 let available = Int(min(16, directoryOffset - dataEnd))
                 let trailer = try read(available, at: dataEnd)
@@ -275,12 +246,10 @@ public final class ComicArchive: @unchecked Sendable {
         }
     }
 
-    /// Operating-system metadata, such as macOS `._` files, is not a page.
     private static func hidden(_ name: String) -> Bool {
         name.split(separator: "/").contains { $0.hasPrefix(".") || $0 == "__MACOSX" }
     }
 
-    /// The archive's page entries by escaped href: images outside hidden folders, within the caps.
     func pageEntries() throws -> [String: Entry] {
         var result: [String: Entry] = [:]
         var total: Int64 = 0
@@ -297,10 +266,6 @@ public final class ComicArchive: @unchecked Sendable {
         return result
     }
 
-    // MARK: Pages
-
-    /// Requires `order` to list exactly this archive's pages with their directory's sizes,
-    /// methods, offsets and CRCs. Only then can pages be read.
     public func verify(_ order: ReadingOrder) throws {
         let available = try pageEntries()
         guard order.items.count == available.count else { throw ComicArchiveError.orderMismatch("page count") }
@@ -317,7 +282,6 @@ public final class ComicArchive: @unchecked Sendable {
         }
     }
 
-    /// The verified bytes of one page of the verified order.
     public func page(_ position: Int) throws -> Data {
         let (item, entry): (ReadingOrder.Item, Entry) = try lock.withLock {
             guard let order = verifiedOrder, order.items.indices.contains(position - 1),
@@ -325,7 +289,6 @@ public final class ComicArchive: @unchecked Sendable {
             else { throw ComicArchiveError.orderMismatch("unverified") }
             return (order.items[position - 1], entry)
         }
-        // Bounds again before allocating: verified at opening, cheap to repeat.
         guard entry.compressedSize <= Self.maxCompressedPageBytes, entry.size <= Self.maxImageBytes else {
             throw ComicArchiveError.damagedPage(position)
         }
@@ -347,7 +310,6 @@ public final class ComicArchive: @unchecked Sendable {
         return data
     }
 
-    /// Opens `file` and checks it against `order`, closing it again on failure.
     public static func open(_ file: URL, order: ReadingOrder) throws -> ComicArchive {
         let archive = try ComicArchive(file: file)
         do {
@@ -360,9 +322,6 @@ public final class ComicArchive: @unchecked Sendable {
     }
 }
 
-// MARK: Copying one entry
-
-/// Why one archive entry couldn't be copied out.
 public enum ArchiveEntryError: Error, Equatable, Sendable {
     case missing
     case tooLarge
@@ -371,16 +330,10 @@ public enum ArchiveEntryError: Error, Equatable, Sendable {
 }
 
 extension ComicArchive {
-    /// The uncompressed size of `name`, when the archive has exactly that entry.
     public func entrySize(_ name: String) -> Int64? {
         entries.first { $0.name == name && !$0.isDirectory }?.size
     }
 
-    /// Copies the entry `name` to `destination`, streaming in bounded chunks: a stored
-    /// entry is copied as it is, a deflated one is inflated with a 32 KiB window. It must
-    /// produce exactly its declared size and CRC-32, and be at most `maxBytes`. Nothing is
-    /// left at `destination` unless the whole entry verified; the copy is written beside
-    /// it and moved into place.
     @discardableResult
     public func copyEntry(_ name: String, to destination: URL, maxBytes: Int64) throws -> Int64 {
         guard let entry = entries.first(where: { $0.name == name && !$0.isDirectory }) else { throw ArchiveEntryError.missing }

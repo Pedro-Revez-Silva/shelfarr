@@ -1,6 +1,5 @@
 import Foundation
 
-/// Passes arbitrary JSON (Readium locators) through unchanged.
 public enum JSONValue: Codable, Hashable, Sendable {
     case null
     case bool(Bool)
@@ -32,8 +31,6 @@ public enum JSONValue: Codable, Hashable, Sendable {
         case .null: try container.encodeNil()
         case let .bool(value): try container.encode(value)
         case let .number(value):
-            // A whole number is written as an integer (`12`, never `12.0`): servers check
-            // page positions with an integer type.
             if value.rounded() == value, abs(value) < 9_007_199_254_740_992 {
                 try container.encode(Int64(value))
             } else {
@@ -55,7 +52,6 @@ public enum JSONValue: Codable, Hashable, Sendable {
         return nil
     }
 
-    /// The JSON text, for handing a locator to Readium.
     public func jsonString() -> String? {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
@@ -93,7 +89,6 @@ public struct DeviceGrant: Codable, Equatable, Sendable, CustomStringConvertible
         case interval
     }
 
-    // A grant is a live secret: keep it out of logs.
     public var description: String { "DeviceGrant(userCode: \(userCode), expiresIn: \(expiresIn))" }
 }
 
@@ -117,7 +112,6 @@ public struct Me: Codable, Equatable, Sendable {
     public let id: String
     public let name: String?
     public let username: String?
-    /// What this credential may do. Absent from servers that predate requesting.
     public let scopes: [String]?
 
     public init(id: String, name: String? = nil, username: String? = nil, scopes: [String]? = nil) {
@@ -138,7 +132,6 @@ public enum BookType: String, Codable, Sendable {
     case audiobook
 }
 
-/// Where the reader is with a publication. Set explicitly, or derived when an older server omits it.
 public enum ReadingStatus: String, Codable, CaseIterable, Sendable {
     case unread
     case inProgress = "in_progress"
@@ -153,11 +146,8 @@ public struct Asset: Codable, Equatable, Identifiable, Sendable {
     public let sizeBytes: Int64
     public let contentUrl: String
     public let position: Int
-    /// Pages in a CBZ, when the server inspected it. Absent from older servers and other formats.
     public let pageCount: Int?
-    /// Where a CBZ's authoritative page order is, for this exact file generation.
     public let readingOrderUrl: String?
-    /// An EPUB's read-along summary, only in details requested with `ReaderFeatures.header`.
     public let readAlong: ReadAlongSummary?
     public let audioTimeline: AudioTimeline?
 
@@ -195,10 +185,8 @@ public struct Asset: Codable, Equatable, Identifiable, Sendable {
         sizeBytes = try container.decodeIfPresent(Int64.self, forKey: .sizeBytes) ?? 0
         contentUrl = try container.decode(String.self, forKey: .contentUrl)
         position = try container.decodeIfPresent(Int.self, forKey: .position) ?? 0
-        // Optional and additive: a malformed value is treated as absent, never a failed listing.
         pageCount = (try? container.decodeIfPresent(Int.self, forKey: .pageCount)) ?? nil
         readingOrderUrl = (try? container.decodeIfPresent(String.self, forKey: .readingOrderUrl)) ?? nil
-        // Only an EPUB carries one; anything malformed reads as no read-along at all.
         let summary = (try? container.decodeIfPresent(ReadAlongSummary.self, forKey: .readAlong)) ?? nil
         let epub = format.lowercased() == "epub" || mediaType == "application/epub+zip"
         readAlong = epub ? summary : nil
@@ -207,7 +195,6 @@ public struct Asset: Codable, Equatable, Identifiable, Sendable {
 
     public var isEpub: Bool { format.lowercased() == "epub" || mediaType == "application/epub+zip" }
 
-    /// The reader format this file is, if the reader opens it at all.
     public var readerFormat: ReaderFormat? {
         if isEpub { return .epub }
         let name = format.lowercased()
@@ -216,7 +203,6 @@ public struct Asset: Codable, Equatable, Identifiable, Sendable {
         return nil
     }
 
-    /// A format the reader opens, within the server's caps. A CBZ needs its page order.
     public var isReadable: Bool {
         switch readerFormat {
         case .epub: return true
@@ -237,11 +223,8 @@ public struct ReadingProgress: Codable, Equatable, Sendable {
     public let locator: JSONValue?
     public let positionSeconds: Double?
     public let version: Int
-    /// When the server accepted the write. Never activity time.
     public let updatedAt: String?
     public let clientMutationId: String?
-    /// When the place was actually reached, as sent by the device that reached it.
-    /// Nil from older servers and rows: unknown, never the upload time.
     public let observedAt: String?
 
     public init(assetId: String, locator: JSONValue? = nil, positionSeconds: Double? = nil, version: Int = 0, updatedAt: String? = nil, clientMutationId: String? = nil, observedAt: String? = nil) {
@@ -273,14 +256,11 @@ public struct ReadingProgress: Codable, Equatable, Sendable {
         version = try container.decodeIfPresent(Int.self, forKey: .version) ?? 0
         updatedAt = try container.decodeIfPresent(String.self, forKey: .updatedAt)
         clientMutationId = try container.decodeIfPresent(String.self, forKey: .clientMutationId)
-        // A malformed or non-string value is an unknown time, not a reason to drop the place.
         observedAt = (try? container.decodeIfPresent(String.self, forKey: .observedAt)) ?? nil
     }
 
-    /// `observedAt` as epoch milliseconds when well formed. Check plausibility before ordering by it.
     public var observedAtMillis: Int64? { ActivityTime.parse(observedAt) }
 
-    /// 0–1 through the whole publication, when the locator states it.
     public var totalProgression: Double? {
         locator?["locations"]?["totalProgression"]?.doubleValue.map { min(max($0, 0), 1) }
     }
@@ -297,9 +277,7 @@ public struct Publication: Codable, Equatable, Identifiable, Sendable {
     public let coverUrl: String?
     public let assets: [Asset]
     public let progress: ReadingProgress?
-    /// Absent from older servers; read `status` instead. Unknown values decode as absent.
     public let readingStatus: ReadingStatus?
-    /// `graphic` for comics, `book` otherwise; only sent to clients that declare reader formats.
     public let contentKind: String?
 
     public init(id: String, title: String, author: String? = nil, description: String? = nil, bookType: BookType, coverUrl: String? = nil, assets: [Asset] = [], progress: ReadingProgress? = nil, readingStatus: ReadingStatus? = nil, contentKind: String? = nil) {
@@ -337,7 +315,6 @@ public struct Publication: Codable, Equatable, Identifiable, Sendable {
         contentKind = (try? container.decodeIfPresent(String.self, forKey: .contentKind)) ?? nil
     }
 
-    /// The explicit status, or one derived from the saved place when the server sends none.
     public var status: ReadingStatus {
         readingStatus ?? (progress?.isUsable == true ? .inProgress : .unread)
     }
@@ -350,11 +327,8 @@ public struct Publication: Codable, Equatable, Identifiable, Sendable {
     public var epubAsset: Asset? { orderedAssets.first(where: \.isEpub) }
     public var audioAssets: [Asset] { orderedAssets.filter(\.isAudio) }
 
-    /// A comic, whatever its file format. Its `bookType` is still `ebook`.
     public var isGraphic: Bool { contentKind == "graphic" }
 
-    /// One file per format the reader opens: the first of each in the server's order. An
-    /// EPUB-only book is exactly its first EPUB, as before formats existed.
     public var readableAssets: [Asset] {
         guard bookType == .ebook else { return [] }
         var seen: Set<ReaderFormat> = []
@@ -371,13 +345,10 @@ public struct Publication: Codable, Equatable, Identifiable, Sendable {
         readableAssets.first { $0.readerFormat == format }
     }
 
-    /// The assets a saved position may legitimately refer to in this edition.
     public var playableAssets: [Asset] {
         bookType == .ebook ? readableAssets : audioAssets
     }
 
-    /// What a download of `format` keeps: every track of an audiobook, or the one file of
-    /// that format of a book. Empty when this edition has no such file.
     public func downloadableAssets(format: ReaderFormat?) -> [Asset] {
         guard bookType == .ebook else { return audioAssets }
         return format.flatMap { asset(for: $0) }.map { [$0] } ?? []
@@ -386,9 +357,6 @@ public struct Publication: Codable, Equatable, Identifiable, Sendable {
     public var isReadableHere: Bool { !playableAssets.isEmpty }
 }
 
-/// Permission to fetch one asset without the account's bearer token. The grant is in the
-/// URL, valid only for GET and HEAD of that asset, and short-lived, so a system
-/// background transfer never holds the general credential and a redirect can't carry it.
 public struct TransferGrant: Codable, Equatable, Sendable, CustomStringConvertible {
     public let url: String
     public let expiresAt: String?
@@ -403,7 +371,6 @@ public struct TransferGrant: Codable, Equatable, Sendable, CustomStringConvertib
         case expiresAt = "expires_at"
     }
 
-    // The URL is a credential: keep it out of logs.
     public var description: String { "TransferGrant(expiresAt: \(expiresAt ?? "-"))" }
 }
 
@@ -427,9 +394,7 @@ public struct ProgressUpdate: Codable, Equatable, Sendable {
     public let positionSeconds: Double?
     public let expectedVersion: Int
     public let clientMutationId: String
-    /// Omitted when this device does not know when the place was reached.
     public let observedAt: String?
-    /// Only ever true for an explicit "Keep this device" choice; omitted otherwise.
     public let resolveConflict: Bool?
 
     public init(assetId: String, locator: JSONValue?, positionSeconds: Double?, expectedVersion: Int, clientMutationId: String, observedAt: String? = nil, resolveConflict: Bool? = nil) {
@@ -453,7 +418,6 @@ public struct ProgressUpdate: Codable, Equatable, Sendable {
     }
 }
 
-/// Every way a server call can fail, in terms the UI can act on.
 public enum APIError: Error, Equatable, Sendable {
     case offline(certificate: Bool)
     case unauthorized

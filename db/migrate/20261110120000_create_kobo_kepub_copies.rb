@@ -1,8 +1,3 @@
-# Kobo editions (KEPUB) prepared from library EPUB files for stock Kobo
-# readers. A row exists only for a complete, verified copy. It is bound to the
-# converter version and the SHA-256 of the exact source bytes; the source file
-# itself is never changed. A delivery references the copy it announced, which
-# keeps the copy out of cache eviction.
 class CreateKoboKepubCopies < ActiveRecord::Migration[8.1]
   def change
     create_table :kobo_kepub_copies do |t|

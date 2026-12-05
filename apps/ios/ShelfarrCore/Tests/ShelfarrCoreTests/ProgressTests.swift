@@ -89,7 +89,6 @@ final class ProgressTests: XCTestCase {
         let store = MemoryProgressStore(), remote = Remote()
         let sync = makeSync(store, remote)
         await sync.begin(position: at(40), baseVersion: 3, observedAt: baseTime - 60000, assets: ["a"])
-        // The player reports where it opened; the reader reports the restored page.
         await sync.update(at(40), observedAt: baseTime)
         await sync.flush()
         XCTAssertTrue(remote.calls.isEmpty)
@@ -176,7 +175,6 @@ final class ProgressTests: XCTestCase {
 
     func testAnUnorderableConflictStopsSendingAndAsks() async {
         let store = MemoryProgressStore(), remote = Remote()
-        // An older server: no activity time on either side's stored copy.
         let theirs = ReadingProgress(assetId: "a", positionSeconds: 90, version: 8, clientMutationId: "other")
         remote.failures = [APIError.progressConflict(theirs)]
         let sync = makeSync(store, remote)
@@ -328,7 +326,6 @@ final class ProgressTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
         let file = directory.appendingPathComponent("progress.json")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        // Exactly what the previous release wrote: no activity times, assets or refusal flag.
         let legacy = """
         {"p":{"publicationId":"p","position":{"assetId":"a","positionSeconds":42},"baseVersion":3,"dirty":false,\
         "pending":{"position":{"assetId":"a","positionSeconds":42},"expectedVersion":3,"mutationId":"old"},\
@@ -362,7 +359,6 @@ final class ProgressTests: XCTestCase {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        // The parent "directory" is a plain file, so nothing can be written under it.
         let blocker = directory.appendingPathComponent("blocked")
         try Data().write(to: blocker)
         let store = FileProgressStore(file: blocker.appendingPathComponent("progress.json"))
@@ -456,12 +452,12 @@ final class ResumeDecisionTests: XCTestCase {
 
     func testUnorderableTimesAsk() {
         let cases: [(Int64?, Int64?)] = [
-            (nil, baseTime - 1000), // a legacy local record
-            (baseTime - 1000, nil), // an older server or row
-            (baseTime - 1000, baseTime - 1000), // equal times, different places
-            (baseTime - 1000, baseTime + 10 * 60000), // another device's clock is far ahead
-            (baseTime + 10 * 60000, baseTime - 1000), // this device's stored time is implausible now
-            (500, baseTime - 1000), // a clock that was never set
+            (nil, baseTime - 1000),
+            (baseTime - 1000, nil),
+            (baseTime - 1000, baseTime - 1000),
+            (baseTime - 1000, baseTime + 10 * 60000),
+            (baseTime + 10 * 60000, baseTime - 1000),
+            (500, baseTime - 1000),
         ]
         for (mine, theirs) in cases {
             guard case .choose = decide(server(5, observed: theirs), local(dirty: true, base: 3, observed: mine)) else {

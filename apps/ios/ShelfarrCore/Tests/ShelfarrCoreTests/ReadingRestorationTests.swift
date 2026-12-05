@@ -6,7 +6,6 @@ final class ReadingRestorationTests: XCTestCase {
         .object(["href": .string(href), "locations": .object(["progression": .number(progression)])])
     }
 
-    /// A navigator report of one page: its locator is the page start, as Readium's is.
     private func page(_ href: String, _ from: Double, _ to: Double) -> ReadingObservation {
         ReadingObservation(
             locator: place(href, from),
@@ -26,8 +25,6 @@ final class ReadingRestorationTests: XCTestCase {
         XCTAssertEqual(restoring.observe(page("c0.xhtml", 0.12, 0.18)), .record, "after moving, coming back is reading too")
     }
 
-    /// The CI failure: a cold, offline open reported the chapter start before the page was
-    /// laid out at 15%. That report must not be saved, and the reader is sent back.
     func testAWrongFirstReportIsCorrectedAndNeverSaved() {
         let target = place("c0.xhtml", 0.5)
         var restoring = ReadingRestoration(opening: target)
@@ -47,8 +44,6 @@ final class ReadingRestorationTests: XCTestCase {
         XCTAssertEqual(restoring.observe(page("c1.xhtml", 0.28, 0.33)), .settled)
     }
 
-    /// Readium lands on the start of the page holding the saved progression, which can be
-    /// more than 2% earlier on a large page or a different layout. That page is the place.
     func testAPageStartingWellBeforeTheSavedProgressionIsTheRestoredPage() {
         var restoring = ReadingRestoration(opening: place("c1.xhtml", 0.507))
         XCTAssertEqual(restoring.observe(page("c1.xhtml", 0.46, 0.53)), .settled)
@@ -184,7 +179,6 @@ final class ReadingRestorationTests: XCTestCase {
         XCTAssertTrue(ReadingRestoration.shows(place("c0.xhtml", 0.95), in: shown))
     }
 
-    /// Whatever a restore reports before it settles, only the reader's own moves are saved.
     func testNoScriptedRestoreSavesBeforeTheReaderMoves() {
         let target = place("c0.xhtml", 0.5)
         let noise: [ReadingObservation] = [

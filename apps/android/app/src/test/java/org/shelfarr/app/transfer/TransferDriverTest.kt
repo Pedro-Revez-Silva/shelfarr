@@ -38,7 +38,6 @@ import org.shelfarr.app.core.Publication
 import org.shelfarr.app.core.ServerAddress
 import org.shelfarr.app.core.buildHttpClient
 
-/** The host side: it follows the signed-in account and decides when the OS should try again. */
 class TransferDriverTest {
     @get:Rule val folder = TemporaryFolder()
     private val web = MockWebServer()
@@ -169,7 +168,6 @@ class TransferDriverTest {
         val accounts = MutableStateFlow<TransferAccount?>(one)
         val drive = async { TransferDriver(accounts, Budget(0), publishEveryMs = 10).drive(publish = { _, _ -> }) }
         withTimeout(15_000) { one.downloads.records.first { it["audio"]?.state == DownloadState.DOWNLOADING } }
-        // "Downloading" is recorded before the request leaves; wait until the first account's request arrived.
         withTimeout(15_000) {
             while (requests.none { it.target.startsWith("/files/") && it.headers["Authorization"] == "Bearer token-one" }) kotlinx.coroutines.delay(20)
         }

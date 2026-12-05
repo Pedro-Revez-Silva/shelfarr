@@ -59,11 +59,6 @@ import org.shelfarr.app.ui.find.FindViewModel
 import org.shelfarr.app.ui.theme.AppearanceMode
 import org.shelfarr.app.ui.theme.ShelfarrTheme
 
-/**
- * Drives Find → format → request → follow → open through the app's own shell, Find
- * graph and view model, over real HTTP to an in-process fixture of the server contract.
- * Only the account plumbing (Keystore, transfers) is replaced. Nothing is acquired.
- */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], application = Application::class, qualifiers = "w393dp-h852dp-xxhdpi")
@@ -140,7 +135,6 @@ class FindFlowTest {
         }
     }
 
-    /** Lets real HTTP replies and the view model's short delays run on the paused main looper. */
     private fun waitFor(what: String, timeoutMs: Long = 10_000, condition: () -> Boolean) {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
@@ -170,12 +164,10 @@ class FindFlowTest {
             !find.title.value.submitting && find.title.value.item?.format(BookType.AUDIOBOOK)?.state == FormatState.REQUESTED
         }
 
-        // The reply can finish before a stale button tap or navigation transition does.
         compose.runOnIdle { find.submit(listOf(BookType.AUDIOBOOK)) }
         waitFor("the late tap to finish") { !find.title.value.submitting }
         assertEquals(1, fixture.createRequests.get())
 
-        // The other format is still a separate, deliberate request.
         compose.runOnIdle { find.toggleFormat(BookType.EBOOK); find.submit(listOf(BookType.EBOOK)) }
         waitFor("the other format") {
             !find.title.value.submitting && find.title.value.item?.format(BookType.EBOOK)?.state == FormatState.REQUESTED
@@ -280,7 +272,6 @@ class FindFlowTest {
         compose.onNodeWithText("Request audiobook").assertIsEnabled()
         compose.onRoot().captureRoboImage("build/screenshots/23-find-choose-format.png")
 
-        // A burst of taps must make one request.
         val submit = compose.onNodeWithTag("request-submit")
         submit.performClick()
         runCatching { submit.performClick() }
@@ -296,7 +287,6 @@ class FindFlowTest {
         waitFor("the publication to open") { opened.isNotEmpty() }
         assertEquals("pub-r", opened.single().id.take(5))
 
-        // Back on Find, the request is listed as ready and the title shows the audiobook as in the library.
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         waitFor("Find again") { hasNode("Your requests") }
         compose.onNodeWithText("Audiobook · Ready").assertIsDisplayed()
@@ -375,7 +365,6 @@ class FindFlowTest {
     fun `at the largest text size a request waiting for the admin stays readable and cancellable`() =
         attentionFlow(fontScale = 2f, shot = "31-request-attention-large-text")
 
-    /** As a real server with no acquisition source reports it: still searching, flagged, no reason given. */
     private fun attentionFlow(fontScale: Float, shot: String) {
         RuntimeEnvironment.setFontScale(fontScale)
         signIn(RequestScopes.BASE + RequestScopes.REQUESTING)
@@ -391,8 +380,6 @@ class FindFlowTest {
         compose.onNodeWithTag("request-submit").performScrollTo().performClick()
         waitFor("the admin's attention") { hasNode("Waiting for the server's admin") }
         compose.onNodeWithTag("request-stage").performScrollTo().assertIsDisplayed()
-        // The API doesn't say why, and a real server with no source looked the same:
-        // the page must not claim copies were found, and offers nothing to open.
         assertTrue(hasNode("Shelfarr needs someone to look at this request."))
         assertTrue(!hasNode("found"))
         assertTrue(!hasNode("Read now") && !hasNode("Listen now"))
@@ -416,7 +403,6 @@ class FindFlowTest {
         signIn(RequestScopes.BASE + RequestScopes.REQUESTING)
         render()
         waitFor("search") { hasNode("Title or author") }
-        // The server now only grants reading on this token.
         val token = sessions.signedIn!!.accessToken
         fixture.tokens[token] = "u1" to RequestScopes.BASE
         compose.onNodeWithTag("find-query").performTextInput("light")

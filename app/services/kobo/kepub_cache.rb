@@ -1,36 +1,18 @@
 # frozen_string_literal: true
 
 module Kobo
-  # Persistent, bounded cache of Kobo editions (KEPUB) prepared from library
-  # EPUB files by KepubConverter. Library files are only ever read.
   #
-  # Layout: <root>/<binding[0,2]>/<binding>.kepub.epub, plus <root>/.incoming for
-  # partial output. Directories are 0700 and files 0600; paths derive only from
-  # the source/copy digest binding. A copy is bound to the converter version
-  # and to the SHA-256 of the exact source bytes. Its row is created only after the whole
-  # copy was written, synced, verified against the source (see
-  # KepubConverter.verify) and renamed into place, so a failure, a crash or a
-  # full cache never replaces or removes a copy that is already ready.
   #
-  # One cross-process lock covers preparation, rebuilding, eviction and
-  # reclamation. A partial file seen while holding it belongs to a dead worker.
-  # Copies referenced by a delivery, and copies used in the last hour (between
-  # preparation and the delivery that will reference them), are never evicted.
   #
-  # A copy lost from disk is rebuilt from its unchanged source only when the
-  # result is byte-identical to what the reader was offered; otherwise the
-  # reader must be sent the book again.
   class KepubCache
     MAX_TOTAL_BYTES = 2.gigabytes
     MAX_COPY_BYTES = KoboPublication::MAX_EPUB_BYTES + 64.megabytes
-    LOCK_WAIT = 30 # seconds
+    LOCK_WAIT = 30
     RECENT = 1.hour
     INCOMING = ".incoming"
     PART_NAME = /\A[0-9a-f]{32}\.part\z/
     COPY_NAME = /\A[0-9a-f]{64}\.kepub\.epub\z/
 
-    # Preparing is not possible right now (cache full, disk full, busy). The
-    # caller keeps whatever it delivered before.
     class Failure < StandardError
       attr_reader :code
 
@@ -40,13 +22,11 @@ module Kobo
       end
     end
 
-    # The delivered copy is briefly unavailable: another request holds the lock.
     class Busy < KoboPublication::Unavailable; end
 
     class << self
       attr_writer :lock_wait
 
-      # Seconds to wait for another preparation; tests shorten it.
       def lock_wait
         @lock_wait || LOCK_WAIT
       end
@@ -60,12 +40,10 @@ module Kobo
         value&.positive? ? value : MAX_TOTAL_BYTES
       end
 
-      # A ready copy of the open source generation, prepared if needed.
       def prepare(source)
         new.prepare(source)
       end
 
-      # The copy's bytes, pinned to the file recorded at promotion.
       def open(copy, sha256:, source:)
         new.open(copy, sha256: sha256, source: source)
       end
@@ -140,13 +118,9 @@ module Kobo
       raise limit < MAX_COPY_BYTES ? Failure.new("cache_full") : KepubConverter::Unsupported.new("too_large")
     end
 
-    # Rebuilds a copy whose file was lost, from its unchanged source.
     def rebuild(copy, source)
       raise KoboPublication::Unavailable, "The Kobo edition is unavailable; send the book again" unless self.class.sha256(source) == copy.source_sha256
 
-      # The old file failed pinning and cannot be served. Remove only that
-      # unsafe copy, after checking every directory, before reserving its
-      # replacement. No usable or delivery-pinned other copy is evicted.
       final = private_directory(root.join(copy.storage_key).dirname).join(File.basename(copy.storage_key))
       unlink_regular(final)
       limit = make_room(copy.size_bytes, excluding: copy)
@@ -161,7 +135,6 @@ module Kobo
       raise KoboPublication::Unavailable, "The Kobo edition can't be rebuilt; send the book again"
     end
 
-    # Writes and verifies a complete copy in .incoming; returns its details.
     def write(source, limit)
       path = private_directory(root.join(INCOMING)).join("#{SecureRandom.hex(16)}.part")
       flags = File::WRONLY | File::CREAT | File::EXCL | File::NOFOLLOW
@@ -203,8 +176,6 @@ module Kobo
       unlink_regular(written[:path]) if written
     end
 
-    # The promoted file, or RemoteResult::Failed when it is gone, replaced or
-    # changed since promotion.
     def pinned(copy)
       unless copy.storage_key.to_s.match?(KoboKepubCopy::STORAGE_KEY) && copy.file_device && copy.file_inode
         return RemoteResult::Failed.new(:unrecorded)
@@ -212,7 +183,6 @@ module Kobo
 
       file = FileCopyService.open_pinned_regular_file(root.join(copy.storage_key).to_s, root: root.to_s,
         expected_device: Integer(copy.file_device), expected_inode: Integer(copy.file_inode))
-      # Any write to the file after promotion changes its change time.
       return file if file.stat.size == copy.size_bytes && self.class.changed_at(file.stat) == copy.file_changed_at
 
       file.close
@@ -237,8 +207,6 @@ module Kobo
       copy
     end
 
-    # Frees space by removing copies no delivery references and nobody used
-    # recently, oldest first. Returns the bytes this copy may use.
     def make_room(needed, excluding: nil)
       maximum = self.class.max_total_bytes
       KoboKepubCopy.unreferenced.where(last_used_at: ...RECENT.ago).or(KoboKepubCopy.unreferenced.where(last_used_at: nil))
@@ -264,8 +232,6 @@ module Kobo
       unlink_regular(path) if copy.storage_key.to_s.match?(KoboKepubCopy::STORAGE_KEY)
     end
 
-    # Under the lock: partial output of dead workers, files no row names (a
-    # worker that died after its rename), and unreferenced rows whose file is gone.
     def reclaim
       incoming = private_directory(root.join(INCOMING))
       Dir.each_child(incoming) { |name| unlink_regular(incoming.join(name)) if name.match?(PART_NAME) }

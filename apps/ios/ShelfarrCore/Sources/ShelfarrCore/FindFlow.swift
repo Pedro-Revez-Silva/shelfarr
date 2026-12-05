@@ -1,14 +1,11 @@
 import Foundation
 
-/// Everything Find needs from the account, so it runs against a fixture in tests.
 @MainActor
 public protocol FindBackend: AnyObject {
     var access: RequestAccess { get }
     func refreshAccess() async
-    /// Starts browser approval; the page to open, or nil if nothing should open.
     func allowRequesting() async -> URL?
     func cancelApproval()
-    /// Asks the server what this credential may do now, after a 403.
     func refreshScopes() async
     func discover(_ query: String) async throws -> [DiscoverItem]
     func requests() async throws -> [RequestItem]
@@ -19,14 +16,12 @@ public protocol FindBackend: AnyObject {
 
 public struct FindState: Equatable, Sendable {
     public var query = ""
-    /// The query the shown results answer; results stay while a new search runs.
     public var searchedFor: String?
     public var searching = false
     public var results: [DiscoverItem] = []
     public var searchError: APIError?
     public var requests: [RequestItem] = []
     public var requestsLoaded = false
-    /// Set when the list shown is from earlier because the server can't be reached.
     public var requestsError: APIError?
 
     public init() {}
@@ -57,15 +52,12 @@ public struct TrackState: Equatable, Sendable {
     }
 }
 
-/// Find, choose a format, request, follow it, open it. Shared by the Find tab, the title
-/// page and the request page, so a result tapped in one is the one shown in the next.
 @MainActor
 public final class FindFlow {
     public private(set) var find = FindState() { didSet { changed() } }
     public private(set) var title = TitleState() { didSet { changed() } }
     public private(set) var track = TrackState() { didSet { changed() } }
     public var onChange: (() -> Void)?
-    /// A request page to show, after a request was made or an existing one chosen.
     public var onShowRequest: ((String) -> Void)?
 
     private let backend: FindBackend
@@ -90,7 +82,6 @@ public final class FindFlow {
         if backend.access == .allowed { await loadRequests() }
     }
 
-    /// Starts browser approval for requesting; the page to open, if any.
     public func allowRequesting() async -> URL? {
         let url = await backend.allowRequesting()
         changed()
@@ -133,7 +124,6 @@ public final class FindFlow {
         }
     }
 
-    /// Completes when the current search has finished.
     public func searchSettled() async { await searchTask?.value }
 
     public func loadRequests() async {
@@ -208,7 +198,6 @@ public final class FindFlow {
         }
     }
 
-    /// Completes when the current submission has finished.
     public func submitSettled() async { await submitTask?.value }
 
     public func openRequest(_ request: RequestItem) {
@@ -216,7 +205,6 @@ public final class FindFlow {
         onShowRequest?(request.id)
     }
 
-    /// Polls the shown request while its page is visible.
     public func startTracking(_ id: String) {
         if track.request?.id != id { track = TrackState(loading: true) }
         trackTask?.cancel()
@@ -248,7 +236,6 @@ public final class FindFlow {
         trackTask = nil
     }
 
-    /// Completes when tracking has stopped by itself (finished or a lasting error).
     public func trackingSettled() async { await trackTask?.value }
 
     public func cancelRequest() async {

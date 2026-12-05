@@ -3,7 +3,6 @@ package org.shelfarr.app.core
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-/** The scopes that together let an app find and request titles for its own account. */
 object RequestScopes {
     val BASE = listOf("library:read", "progress:write")
     val REQUESTING = listOf("search:read", "requests:read", "requests:write")
@@ -12,17 +11,14 @@ object RequestScopes {
     fun allows(scopes: Collection<String>?): Boolean = scopes != null && scopes.containsAll(REQUESTING)
 }
 
-/** Public facts from `/server.json`. Older servers omit `consumer_features` and `reader_formats`. */
 @Serializable
 data class ServerFacts(
     @SerialName("consumer_features") val consumerFeatures: List<String> = emptyList(),
-    /** Formats the server can offer readers that declare them. Null: an older, EPUB-only server. */
     @SerialName("reader_formats") val readerFormats: List<String>? = null,
 ) {
     val offersRequesting: Boolean get() = "requests" in consumerFeatures
 }
 
-/** Where a request is, in the words the app shows. Unknown future stages decode as [UNKNOWN]. */
 @Serializable
 enum class RequestStage {
     @SerialName("queued") QUEUED,
@@ -37,7 +33,6 @@ enum class RequestStage {
     UNKNOWN,
     ;
 
-    /** Still on its way: worth following. */
     val isOpen: Boolean get() = this in setOf(QUEUED, SEARCHING, NOT_FOUND, AWAITING_PURCHASE, DOWNLOADING, PROCESSING)
 }
 
@@ -93,7 +88,6 @@ data class DiscoverItem(
 ) {
     fun format(type: BookType): FormatOption? = formats.firstOrNull { it.bookType == type }
 
-    /** A publication stand-in, so the shared cover drawing can render a candidate. */
     fun asPublication(type: BookType = BookType.EBOOK): Publication =
         Publication(id = "find:$id", title = title, author = author, bookType = type, coverUrl = coverUrl)
 }
@@ -123,12 +117,10 @@ data class NewRequest(
     }
 }
 
-/** What asking for a title produced. Only [Created] made something new. */
 sealed interface RequestOutcome {
     val request: RequestItem? get() = null
 
     data class Created(override val request: RequestItem) : RequestOutcome
-    /** This account had already asked; nothing new was made. */
     data class Existing(override val request: RequestItem) : RequestOutcome
     data class InLibrary(val publicationId: String?, val message: String?) : RequestOutcome
     data class RequestedBySomeone(val message: String?) : RequestOutcome

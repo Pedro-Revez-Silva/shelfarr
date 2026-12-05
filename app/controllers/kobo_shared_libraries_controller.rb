@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-# Catalogues that other Shelfarr users explicitly shared with the signed-in
-# user. Owners manage their own accounts in KoboAccountsController instead.
 class KoboSharedLibrariesController < ApplicationController
   include KoboCataloguePages
 

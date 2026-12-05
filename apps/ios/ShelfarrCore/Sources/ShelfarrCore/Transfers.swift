@@ -3,9 +3,6 @@ import Foundation
 import FoundationNetworking
 #endif
 
-/// Names the account and ticket a system transfer belongs to. It is written into the
-/// task's description, so a relaunched app can route a finished task without trusting
-/// anything else about it. It carries no credential.
 public struct TransferTag: Hashable, Sendable, CustomStringConvertible {
     public static let prefix = "shelfarr-download/1/"
 
@@ -32,22 +29,15 @@ public struct TransferTag: Hashable, Sendable, CustomStringConvertible {
     }
 }
 
-/// How a system transfer ended without a usable HTTP response.
 public enum TransferFailure: String, Codable, Sendable {
     case offline
     case certificate
-    /// Cancelled by this app; nothing to report.
     case cancelled
-    /// Stopped by the system: the user force-quit the app, or iOS withdrew background time.
     case interrupted
-    /// A redirect left the server, and the foreground transport refused it.
     case redirect
 }
 
 public enum TransferOutcome: Sendable {
-    /// The server answered. `body` is the response body moved out of the system's
-    /// temporary location, or nil when nothing was kept. `storageFailed` means a body
-    /// arrived but could not be moved onto this device.
     case response(status: Int, headers: [String: String], finalURL: URL?, body: URL?, storageFailed: Bool)
     case failed(TransferFailure)
 }
@@ -57,31 +47,17 @@ public struct TransferEvent: Sendable {
     public let outcome: TransferOutcome
 }
 
-/// Receives the events of one account's transfers.
 public protocol TransferSink: AnyObject, Sendable {
-    /// Returns once the event's effect is durable on disk.
     func deliver(_ event: TransferEvent) async
     func progress(ticket: String, received: Int64) async
 }
 
-/// Runs the transfers a `DownloadManager` hands it, possibly outside the app process.
-/// Every event comes back through a `TransferRouter`.
 public protocol DownloadExecutor: AnyObject, Sendable {
-    /// Starts one transfer. The caller has already persisted the ticket.
     func submit(_ request: URLRequest, tag: TransferTag, expectedBytes: Int64?) throws
-    /// Every transfer the executor still holds, for any account.
     func live() async -> [TransferTag]
-    /// Cancels these transfers. Their later events are dropped by the router.
     func cancel(_ tags: [TransferTag]) async
 }
 
-/// Routes transfer events to the account that owns them, and decides synchronously,
-/// before the system deletes a finished body, whether that body may be kept.
-///
-/// Only a registered account gets files written, and only into its own staging folder.
-/// Unregistering an account (sign-out) or revoking a ticket (cancel, remove) takes
-/// effect before the caller deletes anything, so a late callback can never recreate
-/// a deleted file or reach a different account.
 public final class TransferRouter: @unchecked Sendable {
     private struct Account {
         let staging: URL
@@ -93,7 +69,6 @@ public final class TransferRouter: @unchecked Sendable {
     private var revoked: Set<String> = []
     private var staged: [String: (file: URL?, failed: Bool)] = [:]
     private var reported: [String: Int64] = [:]
-    /// Tickets whose body is staged or whose event is still being delivered.
     private var busy: Set<String> = []
     private var pending = 0
     private var idle: [@Sendable () -> Void] = []
@@ -105,7 +80,6 @@ public final class TransferRouter: @unchecked Sendable {
         lock.withLock { accounts[account] = Account(staging: staging, sink: sink) }
     }
 
-    /// Stops all writes and deliveries for `account`. Returns once no staging is in progress.
     public func unregister(account: String, sink: TransferSink) {
         lock.withLock {
             if accounts[account]?.sink === sink { accounts[account] = nil }
@@ -116,17 +90,14 @@ public final class TransferRouter: @unchecked Sendable {
         lock.withLock { accounts[account] != nil }
     }
 
-    /// No body for these tickets is written after this returns.
     public func revoke<S: Sequence>(_ tickets: S) where S.Element == String {
         lock.withLock { revoked.formUnion(tickets) }
     }
 
-    /// The staging file a ticket's body is moved to.
     public static func stagingFile(_ staging: URL, ticket: String) -> URL {
         staging.appendingPathComponent(ticket + ".body")
     }
 
-    /// Call from the system's finished-downloading callback, before it returns.
     public func stage(_ description: String?, temporaryFile: URL) {
         guard let tag = TransferTag(description) else { return }
         lock.withLock {
@@ -157,7 +128,6 @@ public final class TransferRouter: @unchecked Sendable {
         Task { await sink.progress(ticket: tag.ticket, received: received) }
     }
 
-    /// Call from the system's task-completed callback.
     public func complete(_ description: String?, response: HTTPURLResponse?, error: Error?) {
         guard let tag = TransferTag(description) else { return }
         let outcome: TransferOutcome
@@ -194,8 +164,6 @@ public final class TransferRouter: @unchecked Sendable {
         }
     }
 
-    /// Tickets with a staged body or an event not yet processed. Their absence from the
-    /// executor's live transfers does not mean they were lost.
     public func busyTickets() -> Set<String> {
         lock.withLock { busy }
     }
@@ -211,7 +179,6 @@ public final class TransferRouter: @unchecked Sendable {
         waiters.forEach { $0() }
     }
 
-    /// Runs `body` once every event delivered so far has been durably processed.
     public func whenIdle(_ body: @escaping @Sendable () -> Void) {
         let now: Bool = lock.withLock {
             if pending == 0 { return true }
@@ -221,7 +188,6 @@ public final class TransferRouter: @unchecked Sendable {
         if now { body() }
     }
 
-    /// The URL error's meaning for a download. Only a lost connection is "offline".
     public static func failure(_ error: Error) -> TransferFailure {
         if error is CancellationError { return .cancelled }
         if let error = error as? APIError {
@@ -235,7 +201,6 @@ public final class TransferRouter: @unchecked Sendable {
         guard nsError.domain == NSURLErrorDomain else { return .offline }
         switch nsError.code {
         case NSURLErrorCancelled:
-            // Set when the system, not this app, cancelled a background task.
             return nsError.userInfo["NSURLErrorBackgroundTaskCancelledReasonKey"] != nil ? .interrupted : .cancelled
         case NSURLErrorServerCertificateUntrusted, NSURLErrorServerCertificateHasBadDate,
              NSURLErrorServerCertificateHasUnknownRoot, NSURLErrorServerCertificateNotYetValid,
@@ -257,8 +222,6 @@ private extension TransferOutcome {
     }
 }
 
-/// Runs transfers inside this process through an `HTTPTransport`, delivering the same
-/// events a system background session would. Used by tests and platforms without one.
 public final class InProcessDownloadExecutor: DownloadExecutor, @unchecked Sendable {
     private let transport: HTTPTransport
     private let router: TransferRouter
@@ -312,7 +275,6 @@ public final class InProcessDownloadExecutor: DownloadExecutor, @unchecked Senda
     }
 }
 
-/// A counting semaphore for async code.
 actor Limiter {
     private var available: Int
     private var waiters: [CheckedContinuation<Void, Never>] = []

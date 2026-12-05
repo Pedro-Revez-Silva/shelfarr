@@ -64,7 +64,6 @@ class FileProgressStoreTest {
         assertNull(record.pending!!.toUpdate().resolveConflict)
         assertEquals(listOf("p"), store.unsynced().map { it.publicationId })
 
-        // A new write keeps the old record readable for the previous format's fields.
         store.put(record.copy(observedAtEpochMs = 5))
         assertEquals(5L, FileProgressStore(file).get("p")?.observedAtEpochMs)
     }

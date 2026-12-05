@@ -55,16 +55,13 @@ import org.shelfarr.app.reader.pages.PageProgress
 import org.shelfarr.app.reader.pages.PageRestore
 import org.shelfarr.app.reader.pages.PdfPages
 
-/** One entry of the flattened table of contents. */
 data class ContentsEntry(val title: String, val link: Link, val depth: Int)
 
 sealed interface ReaderState {
     data class Preparing(val fraction: Float?) : ReaderState
 
-    /** This device and another disagree. The reader picks before anything opens. */
     data class ChooseResume(val local: SavedPosition, val server: Progress) : ReaderState
 
-    /** Several formats and no saved place or download to go by: the reader picks one. */
     data class ChooseFormat(val title: String, val options: List<Asset>) : ReaderState
 
     data class Ready(
@@ -77,27 +74,22 @@ sealed interface ReaderState {
         val notice: String?,
     ) : ReaderState
 
-    /** A PDF or comic, open at [initialPage] (0-based). */
     data class Paged(
         val title: String,
         val format: ReadingFormat,
         val pageCount: Int,
         val initialPage: Int,
         val notice: String?,
-        /** Set while a saved place this file can't show waits for the reader's choice. */
         val invalidPlace: InvalidPlace? = null,
     ) : ReaderState
 
     data class Failed(val error: Throwable) : ReaderState
 
-    /** Readium could not open the file, or it uses DRM we cannot read. */
     data object Unreadable : ReaderState
 
-    /** A PDF or comic that is damaged, protected or unsafe, with the reason. */
     data class Damaged(val message: String) : ReaderState
 }
 
-/** Where the open file came from, for tests and diagnostics. */
 enum class ReaderSource { DOWNLOAD, CACHE }
 
 data class ReadingPlace(
@@ -106,7 +98,6 @@ data class ReadingPlace(
     val chapter: String? = null,
 )
 
-/** A resume decided before its format was known, held while the reader picks one. */
 private data class Start(val position: SavedPosition?, val baseVersion: Int, val observedAtEpochMs: Long?)
 
 @OptIn(ExperimentalReadiumApi::class)
@@ -120,10 +111,8 @@ class ReaderViewModel(application: Application, private val publicationId: Strin
     private val mutablePlace = MutableStateFlow(ReadingPlace())
     val place: StateFlow<ReadingPlace> = mutablePlace.asStateFlow()
 
-    /** A PDF or comic's place: the page on screen, kept apart from the last page actually seen. */
     private val pageProgress = PageProgress()
 
-    /** The page a PDF or comic is on (0-based), drawn or not. */
     val page: StateFlow<Int> = pageProgress.page
 
     val pageCommands: SharedFlow<PageCommand> = pageProgress.commands
@@ -134,7 +123,6 @@ class ReaderViewModel(application: Application, private val publicationId: Strin
     private val sync: ProgressSync? = account?.progress?.sync(publicationId)
     val syncStatus: StateFlow<SyncStatus> = sync?.status ?: MutableStateFlow(SyncStatus.Idle)
 
-    /** Read-along narration for this book, when the server has a real alignment for the open EPUB. */
     private val readAlong: ReadAlongCoordinator? = account?.let { services ->
         sync?.let { ReadAlongCoordinator(viewModelScope, container.playback, services, it, container.readerSettings) }
     }
@@ -143,7 +131,6 @@ class ReaderViewModel(application: Application, private val publicationId: Strin
     val narrationShow: SharedFlow<ReadAlongCoordinator.ShowRequest> =
         readAlong?.show ?: kotlinx.coroutines.flow.MutableSharedFlow()
 
-    /** A display-only move the reader is about to make: its reports are not reading. */
     private var displayHref: String? = null
     private var displayAtMs = Long.MIN_VALUE / 2
     private var layoutAtMs = Long.MIN_VALUE / 2
@@ -159,12 +146,10 @@ class ReaderViewModel(application: Application, private val publicationId: Strin
     private var notice: String? = null
     private var pendingStart: Start? = null
 
-    /** Which copy is open: a managed download or the evictable cache. */
     @Volatile
     var fileSource: ReaderSource? = null
         private set
 
-    /** The format that is open, once one is. */
     val openFormat: ReadingFormat? get() = asset?.readingFormat
 
     init {
@@ -183,13 +168,11 @@ class ReaderViewModel(application: Application, private val publicationId: Strin
             val online = try {
                 services.publication(publicationId)
             } catch (error: ApiException.Offline) {
-                // Only a lost connection falls back. An untrusted certificate is surfaced.
                 if (error.certificate) throw error
                 offline = true
                 null
             }
             val ready = services.downloads.find(publicationId)?.takeIf { it.isReady }
-            // A download pins one edition. Online, it is used only while it is still the server's edition.
             download = ready?.takeIf { online == null || it.matches(online) }
             val publication = when {
                 online != null -> online
@@ -202,7 +185,6 @@ class ReaderViewModel(application: Application, private val publicationId: Strin
                 return@guarded
             }
 
-            // The saved place decides the format, so this is settled before any file is fetched.
             val local = sync?.snapshot()
             when (val decision = ResumeDecision.decide(publication, publication.progress, local, offline = offline)) {
                 ResumeDecision.Beginning -> proceed(Start(null, 0, null))
@@ -226,7 +208,6 @@ class ReaderViewModel(application: Application, private val publicationId: Strin
         }
     }
 
-    /** The reader's explicit format choice. Nothing is saved until they turn a page. */
     fun chooseFormat(assetId: String) {
         val start = pendingStart ?: return
         val chosen = details?.readingAssets?.firstOrNull { it.id == assetId } ?: return
@@ -280,7 +261,6 @@ class ReaderViewModel(application: Application, private val publicationId: Strin
 
         when (format) {
             ReadingFormat.EPUB -> {
-                // Only an EPUB ever reaches Readium's EPUB parser and navigator.
                 val readium = openWithReadium(file) ?: run {
                     mutableState.value = ReaderState.Unreadable
                     return
@@ -310,7 +290,6 @@ class ReaderViewModel(application: Application, private val publicationId: Strin
         val retriever = AssetRetriever(context.contentResolver, http)
         val opener = PublicationOpener(DefaultPublicationParser(context, http, retriever, pdfFactory = null))
         val readiumAsset = retriever.retrieve(file, MediaType.EPUB).getOrElse { return null }
-        // No content protections are registered, so DRM-protected files fail here.
         return opener.open(readiumAsset, allowUserInteraction = false).getOrElse { return null }
     }
 
@@ -325,7 +304,6 @@ class ReaderViewModel(application: Application, private val publicationId: Strin
         val openAsset = asset
         val book = details
         if (readAlong != null && openAsset != null && book != null) {
-            // Never in the way of reading: the text is shown whatever narration turns out to be.
             viewModelScope.launch {
                 readAlong.open(book, openAsset, publication, download, offline, start?.locator)
             }
@@ -341,11 +319,6 @@ class ReaderViewModel(application: Application, private val publicationId: Strin
         )
     }
 
-    /**
-     * Shows a PDF or comic at its saved page. Restoring is not reading: the session is
-     * anchored on the saved place, and only a later, different page is written. A place
-     * this file can't show stays saved and waits for the reader's choice.
-     */
     private suspend fun paged(format: ReadingFormat, document: PageDocument, start: Start) {
         sync?.begin(start.position, start.baseVersion, start.observedAtEpochMs, details?.playableAssets?.map { it.id })
         val restore = when (format) {
@@ -368,7 +341,6 @@ class ReaderViewModel(application: Application, private val publicationId: Strin
         )
     }
 
-    /** Draws a page, reusing recent bitmaps. Runs on the document's own worker. */
     suspend fun renderPage(index: Int, width: Int, height: Int): Bitmap {
         val pages = document ?: throw UnreadableFile("This book was closed")
         val key = "$index@${width}x$height"
@@ -376,17 +348,11 @@ class ReaderViewModel(application: Application, private val publicationId: Strin
         return pages.render(index, width, height).also { bitmaps.put(key, it) }
     }
 
-    /** The pager came to rest on [index], drawn or not. Turning continues from there; nothing is saved. */
     fun onPageSettled(index: Int) {
         if (mutableState.value !is ReaderState.Paged) return
         pageProgress.onSettled(index)
     }
 
-    /**
-     * The settled page [index] was drawn, first seen at [observedAtEpochMs]. A page other
-     * than the last one seen is the reader turning pages and is written with that time.
-     * The same page again (opening, rotation, zoom, re-layout) is not.
-     */
     fun onPageShown(index: Int, observedAtEpochMs: Long) {
         if (mutableState.value !is ReaderState.Paged) return
         pageProgress.onShown(index, observedAtEpochMs)
@@ -404,13 +370,11 @@ class ReaderViewModel(application: Application, private val publicationId: Strin
         viewModelScope.launch { sync?.update(SavedPosition(opened.id, locator), observedAtEpochMs) }
     }
 
-    /** A page turn from the keyboard or chrome, from the page on screen. It is saved once seen there. */
     fun turnPage(delta: Int) {
         if (mutableState.value !is ReaderState.Paged) return
         pageProgress.turn(delta)
     }
 
-    /** The reader's answer to a saved place this file can't show. Looking is not reading. */
     fun resolveInvalidPlace(index: Int) {
         val paged = mutableState.value as? ReaderState.Paged ?: return
         val target = index.coerceIn(0, paged.pageCount - 1)
@@ -423,14 +387,9 @@ class ReaderViewModel(application: Application, private val publicationId: Strin
             flatten(link.children, depth + 1)
     }
 
-    /**
-     * The place this session opened at, until the reader moves away from it. Readium
-     * reports the restored locator after opening; that is not new reading.
-     */
     private var restoration = ReadingRestoration(null)
 
     fun onLocatorChanged(locator: Locator) {
-        // Captured before anything waits: this is when the page was reached.
         val observedAt = System.currentTimeMillis()
         val atMs = SystemClock.elapsedRealtime()
         val total = locator.locations.totalProgression ?: locator.locations.progression ?: 0.0
@@ -445,15 +404,12 @@ class ReaderViewModel(application: Application, private val publicationId: Strin
         val json = Json.parseToJsonElement(locator.toJSON().toString()) as JsonObject
         val echo = isDisplayEcho(json, atMs)
         when {
-            // While narration plays, the place heard is the activity: turning pages is browsing.
             readAlong?.isPlayingHere == true -> {
-                // The opened page laid out only after Play: restoring it is not browsing either.
                 val opening = restoration.isOpening(json)
                 restoration.adopt(json)
                 if (!echo && !opening) readAlong.onUserMoved()
                 return
             }
-            // Following narration, showing a chosen place, or a re-layout: on screen, not read.
             echo || atMs - layoutAtMs < LAYOUT_SETTLE_MS -> {
                 restoration.adopt(json)
                 return
@@ -474,18 +430,15 @@ class ReaderViewModel(application: Application, private val publicationId: Strin
         return href == target
     }
 
-    /** The reader is about to show [href] for narration or on request; what it reports next isn't reading. */
     fun onDisplayMove(href: String) {
         displayHref = href.trimStart('/')
         displayAtMs = SystemClock.elapsedRealtime()
     }
 
-    /** Rotation, resizing or new text settings: the page re-lays out, which is never reading. */
     fun onLayoutChanged() {
         layoutAtMs = SystemClock.elapsedRealtime()
     }
 
-    /** Whether Play first needs to know which narration the page on screen shows. */
     val narrationNeedsPage: Boolean get() = readAlong?.needsPageCues == true
 
     fun narrationFragments(href: String): List<String> = readAlong?.fragmentsOf(href).orEmpty()
@@ -510,13 +463,11 @@ class ReaderViewModel(application: Application, private val publicationId: Strin
         container.scope.launch { target.keepLocal() }
     }
 
-    /** Adopts the other device's place and hands back where to go. */
     suspend fun useOtherPlace(): Locator? {
         readAlong?.restoreStarting()
         try {
             return adoptOtherPlace()
         } finally {
-            // Whatever was adopted (or nothing) is in place before any Play goes on.
             readAlong?.restoreAbandoned()
         }
     }
@@ -525,19 +476,16 @@ class ReaderViewModel(application: Application, private val publicationId: Strin
         val position = sync?.useServer() ?: return null
         val paged = mutableState.value as? ReaderState.Paged
         if (paged != null) {
-            // Another format's place applies on the next open; this file stays where it is.
             if (position.assetId != asset?.id) return null
             val restore = if (paged.format == ReadingFormat.PDF) {
                 PageLocators.restorePdf(position.locator, paged.pageCount)
             } else {
                 PageLocators.restoreComic(position.locator, comicPages)
             }
-            // Going there is the reader's choice of a saved place, not new reading.
             if (restore is PageRestore.At) pageProgress.goToSaved(restore.index)
             return null
         }
         if (position.assetId != asset?.id) return null
-        // Going there is the reader's choice of a saved place, not new reading.
         restoration = ReadingRestoration(position.locator)
         readAlong?.restoredTo(position.locator)
         return position.locator?.let { Locator.fromJSON(JSONObject(it.toString())) }
@@ -545,7 +493,6 @@ class ReaderViewModel(application: Application, private val publicationId: Strin
 
     fun updateSettings(transform: (ReaderSettings) -> ReaderSettings) = container.readerSettings.update(transform)
 
-    /** Runs [block], showing what went wrong instead of crashing: server errors and unreadable files alike. */
     private fun guarded(block: suspend () -> Unit) {
         viewModelScope.launch {
             try {
@@ -569,10 +516,8 @@ class ReaderViewModel(application: Application, private val publicationId: Strin
     }
 
     private companion object {
-        /** How long a display-only move may take to be reported back by Readium. */
         const val DISPLAY_SETTLE_MS = 2_500L
 
-        /** How long Readium may keep reporting a re-laid-out page. */
         const val LAYOUT_SETTLE_MS = 1_500L
     }
 }

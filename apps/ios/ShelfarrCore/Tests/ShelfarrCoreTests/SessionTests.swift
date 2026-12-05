@@ -109,10 +109,8 @@ final class SessionTests: XCTestCase {
         sessions.refreshUser(Me(id: "u1", name: "Ada L.", username: "ada"), expected: upgraded)
         XCTAssertEqual(sessions.continuing(account)?.user.name, "Ada L.", "fresher details continue it too")
 
-        // Another account never continues it, even holding a token string this sign-in once used.
         XCTAssertNil(sessions.continuing(Session(server: server, user: Me(id: "bob"), accessToken: "token")))
 
-        // Signing in again, even as the same account, is a new sign-in.
         sessions.signIn(Session(server: server, user: account.user, accessToken: "again"))
         XCTAssertNil(sessions.continuing(account))
         XCTAssertNil(sessions.continuing(upgraded))
@@ -131,7 +129,6 @@ final class SessionTests: XCTestCase {
         XCTAssertFalse(sessions.replaceToken(expected: upgraded, upgraded: upgraded), "a handover needs the live token")
         sessions.clear()
         XCTAssertNil(sessions.continuing(account))
-        // A relaunch starts with the stored token only.
         let store = MemorySecrets()
         let first = SessionManager(store: store)
         first.signIn(account)
@@ -149,7 +146,6 @@ final class SessionTests: XCTestCase {
         let update = ProgressUpdate(assetId: "a", locator: nil, positionSeconds: 2, expectedVersion: 0, clientMutationId: "m")
         let upgraded = Session(server: server, user: account.user, accessToken: "upgraded")
         let accepted = #"{"progress":{"asset_id":"a","position_seconds":2,"version":1,"client_mutation_id":"m"}}"#
-        // Requesting is added while the write is out, and the server has already retired the old token.
         transport.beforeResponse = { _ = sessions.replaceToken(expected: account, upgraded: upgraded) }
         transport.enqueue(401)
         transport.enqueue(200, accepted)
@@ -163,7 +159,6 @@ final class SessionTests: XCTestCase {
         _ = try await remote("p", update)
         XCTAssertEqual(transport.requests.last?.value(forHTTPHeaderField: "Authorization"), "Bearer upgraded")
 
-        // The new token refused: that one ends the sign-in, and the remote stops.
         transport.enqueue(401)
         do { _ = try await remote("p", update); XCTFail("a refused live token must fail") }
         catch { XCTAssertEqual(error as? APIError, .unauthorized) }

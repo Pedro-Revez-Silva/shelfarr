@@ -2,17 +2,7 @@
 
 require "digest"
 
-# Imports a text/audio alignment for an EPUB and a separate audiobook that a
-# tool (for example a forced aligner run on the server's own files) computed
-# beforehand. Shelfarr never computes, estimates or interpolates timings.
 #
-# The document ("shelfarr-read-along" version 1, see docs/read-along.md) names
-# the SHA-256 of the exact EPUB and of every audio file it was made from. An
-# import succeeds only when those digests equal the library's current files,
-# every cue names an element of a spine document and a valid, non-overlapping
-# interval of one of those audio files. The alignment is then bound to the
-# verified asset generations; when either changes it is reported as stale
-# until `recheck` proves the bytes are still the same.
 class Consumer::ReadAlong::Import
   class Invalid < StandardError; end
 
@@ -49,8 +39,6 @@ class Consumer::ReadAlong::Import
     end
   end
 
-  # After a file was moved, touched or re-imported by the library, its asset
-  # generation changes. Rebind only if the bytes are provably the same.
   def self.recheck(alignment)
     import = new(ebook: alignment.ebook_book, audiobook: alignment.audiobook_book)
     epub = import.send(:matching_epub, alignment.ebook_sha256)
@@ -135,7 +123,6 @@ class Consumer::ReadAlong::Import
     file&.close unless file&.closed?
   end
 
-  # Seconds as a JSON number, to the nearest millisecond.
   def milliseconds(value)
     raise Invalid, "Cue times are seconds as numbers" unless value.is_a?(Numeric) && value.finite? && value >= 0
 

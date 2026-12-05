@@ -77,23 +77,6 @@ import org.shelfarr.app.reader.ReaderState
 import org.shelfarr.app.reader.ReaderViewModel
 import org.shelfarr.app.ui.MainActivity
 
-/**
- * Acceptance against a real, isolated Shelfarr server: nothing in this process stands in
- * for the server, the provider or the book. From a fresh install the visible UI connects
- * to the server, lets the person allow requesting, finds a public-domain title through the
- * server's metadata providers, requests the ebook once, follows the server's own request
- * stages while its jobs search Project Gutenberg, download and file the EPUB, and opens it
- * in the production reader. A page turned by a tap is saved to that server, read back from
- * it, and the book reopens on the same text.
- *
- * Only the two browser approvals happen outside the app: the harness decides each grant
- * for its synthetic account on the server (see the acceptance report). Run one test
- * (`-e class …RealServerRequestTest#method`) per fresh harness server with
- * `-e shelfarrRealServer http://127.0.0.1:PORT` against that harness on an emulator;
- * without the argument there is no server to accept against, so it does not run. It
- * refuses, before touching anything, a device that isn't positively an emulator and a
- * server address other than the emulator's loopback or host alias.
- */
 @RunWith(AndroidJUnit4::class)
 class RealServerRequestTest {
     @get:Rule val compose = createEmptyComposeRule()
@@ -108,38 +91,25 @@ class RealServerRequestTest {
         arguments.getString("shelfarrRealTitle") ?: "A Modest Proposal",
         arguments.getString("shelfarrRealAuthor") ?: "Jonathan Swift",
     )
-    /**
-     * LibriVox files its titles without a leading article, and the server searches it with the
-     * chosen title as it is, so the default row is Open Library's article-free "Modest Proposal".
-     */
     private val audiobook = Wanted(
         arguments.getString("shelfarrRealAudioQuery") ?: "Modest Proposal",
         arguments.getString("shelfarrRealAudioTitle") ?: "Modest Proposal",
         arguments.getString("shelfarrRealAudioAuthor") ?: "Jonathan Swift",
     )
-    /** The first track's length as the provider publishes it, when known: checked against what the player decodes. */
     private val trackSeconds = arguments.getString("shelfarrRealTrackSeconds")?.toLong()
-    /** The first words of the body text, reached by turning pages from the cover. */
     private val bodyStart = arguments.getString("shelfarrRealBodyStart") ?: "It is a melancholy object"
     private val readyTimeoutMs = (arguments.getString("shelfarrRealReadyTimeoutSeconds")?.toLong() ?: 600L) * 1_000
-    /** Set only once this is known to be an emulator and an isolated server: until then nothing is touched. */
     private var armed = false
-    /** The full-screen hint setting as found, when this run changed it; null when it didn't. */
     private var fullScreenHint: String? = null
 
     @Before
     fun setUp() {
-        // JUnit still runs @After after a skip or a refusal here; `armed` stays false then.
         assumeTrue("Needs an isolated acceptance server (-e shelfarrRealServer)", server != null)
-        // This signs out, launches the app, changes a secure setting and talks to a server.
-        // Refuse anything but a positively identified emulator, whoever started the run.
         val qemu = listOf("ro.kernel.qemu", "ro.boot.qemu").map { shell("getprop $it").trim() }
         assertTrue(
             "Emulator only: refusing on ${Build.FINGERPRINT} (hardware ${Build.HARDWARE}, qemu $qemu)",
             "1" in qemu && Build.HARDWARE in setOf("ranchu", "goldfish"),
         )
-        // Only a server reached through the emulator's own loopback or host alias: a disposable
-        // instance forwarded for this run, never a household server's address.
         val host = server?.let { runCatching { java.net.URI(it).host }.getOrNull() }
         assertTrue("An isolated server on 127.0.0.1, localhost or 10.0.2.2 only, not $server", host in setOf("127.0.0.1", "localhost", "10.0.2.2"))
         armed = true
@@ -154,7 +124,6 @@ class RealServerRequestTest {
         if (!armed) return
         runBlocking { container.playback.stop() }
         finishActivities()
-        // Disconnecting revokes this run's token on the acceptance server.
         runBlocking { container.sessions.signedIn?.let { runCatching { container.currentAccount()?.api?.revoke(it.server) } } }
         signOut()
         val previous = fullScreenHint ?: return
@@ -175,7 +144,6 @@ class RealServerRequestTest {
 
     @Test
     fun connectFindRequestAndReadARealBook() {
-        // Opened, and later returned to, the way the launcher does it.
         app.startActivity(launcherIntent())
         awaitCondition("the app opened") { appInFront() }
         try {
@@ -204,17 +172,14 @@ class RealServerRequestTest {
         }
     }
 
-    /** A title to find: the search typed, and the exact row title and author to choose. */
     private data class Wanted(val query: String, val title: String, val author: String)
 
     private fun launcherIntent() =
         Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClass(app, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
 
-    /** What was on screen when the run failed, so a live failure can be classified. Never the approval code. */
     private fun failureEvidence() {
         if (!appInFront()) {
-            // Another app (the browser) is in front; its address bar can show the code.
             evidence("failure: the app was not in front; no display saved")
             return
         }
@@ -234,16 +199,12 @@ class RealServerRequestTest {
         }.onFailure { evidence("failure evidence unavailable: $it") }
     }
 
-    /** Server address, local HTTP for the emulator's loopback, Continue, browser approval. */
     private fun connect() {
         waitForText("Server address")
         compose.onNode(hasSetTextAction()).performTextInput(requireNotNull(server))
         compose.onNodeWithText("Allow local HTTP").performClick()
         capture("real-connect-address.png")
-        // The keyboard is open over Continue; its Go key submits, as a person would.
         compose.onNode(hasSetTextAction()).performImeAction()
-        // The app shows the code and opens the server's approval page in the browser.
-        // The code itself is never logged or captured.
         awaitCondition("the device approval screen or the browser", 30_000) {
             !appInFront() || runCatching { compose.onAllNodesWithText("Approve this device").fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
         }
@@ -257,7 +218,6 @@ class RealServerRequestTest {
         evidence("signed in as ${session.user.username} scopes=${session.scopes}")
     }
 
-    /** Find explains requesting; one approval (despite a second tap) adds it in place. */
     private fun allowRequesting() {
         waitForText("Find")
         compose.onAllNodesWithText("Find").onLast().performClick()
@@ -279,7 +239,6 @@ class RealServerRequestTest {
         evidence("requesting allowed in place; scopes=${after.scopes}")
     }
 
-    /** Searches the server's providers, requests [format] once and follows it until it offers [ready]. */
     private fun findAndRequestOnce(wanted: Wanted, format: String, ready: String): String {
         val (query, title, author) = wanted
         val prefix = if (format == "ebook") "real" else "real-$format"
@@ -303,7 +262,6 @@ class RealServerRequestTest {
         runCatching { compose.onNodeWithTag("request-submit").performClick() }
         compose.waitUntil(30_000) { compose.onAllNodes(hasTestTag("request-stage")).fetchSemanticsNodes().isNotEmpty() }
 
-        // Follow the server's stages as the page shows them, until it offers [ready].
         val seen = mutableListOf<String>()
         val deadline = SystemClock.elapsedRealtime() + readyTimeoutMs
         while (SystemClock.elapsedRealtime() < deadline) {
@@ -347,7 +305,6 @@ class RealServerRequestTest {
         evidence("opening ${opening.toJSON()}")
         coverScreenshot(reader, "real-read-opening.png")
 
-        // Turn pages with taps on the right edge until the body text begins on screen.
         var previous = opening
         var turns = 0
         while (!pageText(reader).first.startsWith(bodyStart)) {
@@ -365,7 +322,6 @@ class RealServerRequestTest {
         assertTrue("the book's own words: ${evaluate(reader, "document.body.innerText.length")}", evaluate(reader, "document.body.innerText").contains(bodyStart))
         readerScreenshot(reader, "real-read-body.png")
 
-        // One more page into the text: the place to save and reopen.
         val tappedAt = System.currentTimeMillis()
         tapRightEdge(reader)
         awaitCondition("the next page of the text") { shown(reader).let { it != null && it != body && it.after(body) } }
@@ -376,7 +332,6 @@ class RealServerRequestTest {
         assertTrue("inside the chapter: ${turned.locations}", (turned.locations.progression ?: 0.0) > 0.0)
         assertFalse(turnedPage.first.startsWith(bodyStart))
 
-        // The device saves the place and the server acknowledges exactly it.
         val sync = account.progress.sync(publication)
         awaitCondition("the turned page saved to the server", 60_000) {
             val saved = runCatching { runBlocking { account.api.progress(account.session.server, publication) } }.getOrNull()
@@ -387,7 +342,6 @@ class RealServerRequestTest {
         evidence("turned ${turned.toJSON()} page=$turnedPage; server version=${saved.version} observed_at=${saved.observedAt} locator=${saved.locator}")
         readerScreenshot(reader, "real-read-turned.png")
 
-        // Leave with Back and open the book again from the request.
         press(reader, KeyEvent.KEYCODE_BACK)
         awaitCondition("the reader closed") { resumedReader() == null }
         waitForText("Read now")
@@ -401,7 +355,6 @@ class RealServerRequestTest {
         awaitCondition("the reopened reader closed") { resumedReader() == null }
     }
 
-    /** A pause the server acknowledged: the place written at the pause and its activity time. */
     private data class Paused(val assetId: String, val positionSeconds: Double, val observedAt: Long, val version: Int) {
         val ms: Long get() = Math.round(positionSeconds * 1_000)
     }
@@ -418,7 +371,6 @@ class RealServerRequestTest {
         val playback = container.playback
         val sync = account.progress.sync(publication)
 
-        // Listen now streams the server's file into the player, which starts at once.
         compose.onNodeWithText("Listen now").performClick()
         awaitUi("the acquired audiobook decoding and advancing", 90_000) {
             val now = playback.snapshot.value
@@ -432,7 +384,6 @@ class RealServerRequestTest {
             trackSeconds?.let { assertTrue("decoded ${now.durationMs} ms; the provider lists $it s", abs(now.durationMs - it * 1_000) <= 3_000) }
             evidence("listening ${now.positionMs}ms of ${now.durationMs}ms in ${now.currentAsset?.id} fromDevice=${now.fromDevice}")
         }
-        // Decoded audio is consumed as it plays: the position keeps pace with the clock.
         val rateFrom = playback.snapshot.value.positionMs
         val rateAt = SystemClock.elapsedRealtime()
         awaitUi("six seconds of playback", 20_000) { SystemClock.elapsedRealtime() - rateAt >= 6_000 }
@@ -442,11 +393,9 @@ class RealServerRequestTest {
         awaitUi("${LISTEN_BEFORE_PAUSE_MS}ms heard", 60_000) { playback.snapshot.value.positionMs >= LISTEN_BEFORE_PAUSE_MS }
         playerScreenshot(item.title, playing = true, "real-listen-playing.png")
 
-        // Pause from the visible button: that place, with the pause's own time, reaches the server.
         val firstPause = pause(publication, first.id, sync, "first pause")
         playerScreenshot(item.title, playing = false, "real-listen-paused.png")
 
-        // Leave the player and come back while the book is still loaded: no rewind, nothing saved.
         instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
         waitForText("Listen now")
         assertFalse("still paused after leaving the player", playback.snapshot.value.isPlaying)
@@ -464,8 +413,6 @@ class RealServerRequestTest {
         val secondPause = pause(publication, first.id, sync, "second pause")
         assertTrue("${secondPause.ms} after ${firstPause.ms}", secondPause.ms > firstPause.ms)
 
-        // Reopen the book from the saved place. The playback service's queue is ended first
-        // (as when the system stops it); stopping after a pause sends nothing new.
         instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
         waitForText("Listen now")
         runBlocking { playback.stop() }
@@ -479,7 +426,6 @@ class RealServerRequestTest {
         compose.onNodeWithText("Listen now").performClick()
         resumeFrom(publication, secondPause, sync, "reopened from the saved place")
         awaitUi("past the reopened place", 60_000) { playback.snapshot.value.positionMs >= secondPause.ms + LISTEN_AFTER_RESUME_MS }
-        // Listening past the held place is new activity, saved with its own time.
         awaitUi("new listening after the reopened place saved to the server", 60_000) {
             val saved = runCatching { runBlocking { account.api.progress(server, publication) } }.getOrNull()
             saved != null && saved.assetId == first.id && (saved.positionSeconds ?: 0.0) * 1_000 > secondPause.ms &&
@@ -492,10 +438,6 @@ class RealServerRequestTest {
         playerScreenshot(item.title, playing = false, "real-listen-last-paused.png")
     }
 
-    /**
-     * Taps Pause and waits until the server holds exactly the place this device wrote at that
-     * pause, stamped with the pause's time rather than the upload's.
-     */
     private fun pause(publication: String, assetId: String, sync: org.shelfarr.app.core.ProgressSync, label: String): Paused {
         val account = requireNotNull(container.currentAccount())
         val tappedAt = System.currentTimeMillis()
@@ -530,9 +472,6 @@ class RealServerRequestTest {
         val playback = container.playback
         val expected = (from.ms - rewindMs).coerceAtLeast(0)
         val samples = mutableListOf<Long>()
-        // Sample the player until it has replayed past the held place. Each poll lets the
-        // Compose test clock advance a frame: opening the player from the request page
-        // navigates on a frame, which a plain sleeping loop would hold back indefinitely.
         try {
             compose.waitUntil(60_000) {
                 val now = playback.snapshot.value
@@ -553,14 +492,12 @@ class RealServerRequestTest {
         val lowestAt = samples.indexOf(lowest)
         evidence("$label: from ${from.ms}ms restarted at ${lowest}ms (expected $expected); ${samples.size} samples, first ${samples.take(4)}")
         assertTrue("$label: resume at about $expected ms, saw $lowest", lowest in (expected - 300)..(expected + 1_000))
-        // Once: after the restart point the player only moves forward.
         samples.drop(lowestAt).zipWithNext().forEach { (a, b) -> assertTrue("$label: moved back again $a -> $b", b >= a - 250) }
         if (rewindMs > 0) runBlocking { account.api.progress(account.session.server, publication) }.let { saved ->
             assertEquals("$label: the server's place was not moved by the replay", from.version, saved?.version)
         }
     }
 
-    /** Waits on the player UI, failing at once on a screen that says there is nothing to play. */
     private fun awaitUi(description: String, timeoutMs: Long = 30_000, condition: () -> Boolean) {
         try {
             compose.waitUntil(timeoutMs) {
@@ -579,11 +516,6 @@ class RealServerRequestTest {
 
     private fun shown(description: String) = compose.onAllNodes(hasContentDescription(description)).fetchSemanticsNodes().isNotEmpty()
 
-    /**
-     * The player as drawn on the display, once Compose has caught up with the player: the
-     * title, the play state's button and no preparing screen in the tree, the position the
-     * slider announces logged beside the player's own.
-     */
     private fun playerScreenshot(title: String, playing: Boolean, name: String) {
         compose.waitForIdle()
         assertEquals("the preparing screen is gone", 0, compose.onAllNodesWithText("Preparing audio").fetchSemanticsNodes().size)
@@ -617,7 +549,6 @@ class RealServerRequestTest {
         return resumed
     }
 
-    /** Back from the browser, as a person switches back to the app. */
     private fun bringAppToFront() {
         if (!appInFront()) app.startActivity(launcherIntent())
         awaitCondition("the app in front again") { appInFront() }
@@ -664,13 +595,10 @@ class RealServerRequestTest {
 
     private fun place(locator: Locator) = ApiJson.parseToJsonElement(locator.toJSON().toString())
 
-    /** The first and last words visible on the page, read from the laid-out DOM. */
     private fun pageText(reader: ReaderActivity): Pair<String, String> {
         val raw = evaluate(reader, VISIBLE_TEXT)
         if (raw.isEmpty()) return "" to ""
-        // Only the document of the place the navigator reports counts as the page shown.
         val resource = shown(reader)?.href?.toString()?.substringAfterLast('/') ?: return "" to ""
-        // evaluateJavascript hands back the JSON string that JSON.stringify produced.
         val values = ApiJson.parseToJsonElement(ApiJson.parseToJsonElement(raw).jsonPrimitive.content).jsonArray.map { it.jsonPrimitive.content }
         if (!values[2].endsWith(resource)) return "" to ""
         return values[0] to values[1]
@@ -679,7 +607,6 @@ class RealServerRequestTest {
     private fun evaluate(reader: ReaderActivity, script: String): String {
         val views = mutableListOf<WebView>()
         instrumentation.runOnMainSync { collectWebViews(reader.window.decorView, views) }
-        // Readium keeps the neighbouring resources' WebViews laid out; read the one on screen.
         val center = Rect()
         instrumentation.runOnMainSync { reader.window.decorView.getGlobalVisibleRect(center) }
         val onScreen = views.map { view ->
@@ -746,7 +673,6 @@ class RealServerRequestTest {
         return found.get()
     }
 
-    /** The display as it is, for a page whose content is an image (the cover). */
     private fun displayCapture(name: String, reader: Boolean = true) {
         if (reader) assertEquals("the preparing screen is gone", 0, compose.onAllNodesWithText("Opening", substring = true).fetchSemanticsNodes().size)
         instrumentation.waitForIdleSync()
@@ -760,16 +686,6 @@ class RealServerRequestTest {
         }
     }
 
-    /**
-     * The opening page is the book's cover image, not text: wait until the display carries
-     * the drawn cover (its title lettering inks about a quarter of the rows) and save that.
-     *
-     * Under a Compose test rule every Compose root in this process runs on the test's frame
-     * clock, which advances only when the test synchronises with Compose. Waiting without
-     * that froze the reader's own overlay on "Opening…" (0.034 inked rows) for 90 seconds
-     * while the window kept rendering frames, until the next Compose query. Each attempt
-     * here lets that clock run, as it always does on a device.
-     */
     private fun coverScreenshot(reader: ReaderActivity, name: String) {
         assertTrue("reader state ${readerState(reader)}", readerState(reader) is ReaderState.Ready)
         val started = SystemClock.elapsedRealtime()
@@ -795,15 +711,9 @@ class RealServerRequestTest {
         }
     }
 
-    /** "Total frames rendered" from the app's own gfxinfo: whether the window is drawing at all. */
     private fun framesRendered(): String =
         shell("dumpsys gfxinfo ${app.packageName}").lineSequence().filter { "Total frames rendered" in it }.joinToString("|") { it.trim() }
 
-    /**
-     * The reader open (not preparing), and a page of text both in the window's submitted
-     * buffer and on the display itself. Text rows must fill much of the page, so neither
-     * the "Opening…" screen nor a blank or stale frame passes. The display image is saved.
-     */
     private fun readerScreenshot(reader: ReaderActivity, name: String) {
         assertTrue("reader state ${readerState(reader)}", readerState(reader) is ReaderState.Ready)
         assertEquals("the preparing screen is gone", 0, compose.onAllNodesWithText("Opening", substring = true).fetchSemanticsNodes().size)
@@ -848,7 +758,6 @@ class RealServerRequestTest {
         return null
     }
 
-    /** The share of rows, between a tenth and nine tenths of the height, that carry dark text pixels. */
     private fun textRows(image: Bitmap): Double {
         var rows = 0
         var inked = 0
@@ -870,24 +779,15 @@ class RealServerRequestTest {
     private companion object {
         const val FULL_SCREEN_HINT = "immersive_mode_confirmations"
         const val MIN_TEXT_ROWS = 0.3
-        /** The "Opening…" frame inks 3% of rows; this Gutenberg cover about 25%. */
         const val MIN_COVER_ROWS = 0.15
         const val COVER_TIMEOUT_MS = 30_000L
         const val MAX_TURNS_TO_BODY = 8
 
-        /** Heard before the first pause: long enough that a five-second rewind isn't clamped to the start. */
         const val LISTEN_BEFORE_PAUSE_MS = 15_000L
-        /** Heard past a held place before pausing again: beyond the replay and at least one periodic checkpoint. */
         const val LISTEN_AFTER_RESUME_MS = 9_000L
-        /** The documented resume rewind (`ListeningCheckpoints.REWIND_MS`), stated here so a change to it fails. */
         const val REWIND_MS = 5_000L
-        /** Longer than the five-second send debounce: anything a stop queued would have reached the server. */
         const val SYNC_SETTLE_MS = 7_000L
 
-        /**
-         * The first and last visible words: for the first and last text nodes with a line
-         * box inside the viewport, the caret position at that line's start or end.
-         */
         const val VISIBLE_TEXT = """JSON.stringify((() => {
             const w = innerWidth, h = innerHeight, nodes = [];
             const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);

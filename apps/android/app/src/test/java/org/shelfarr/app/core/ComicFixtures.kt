@@ -6,11 +6,6 @@ import java.nio.ByteOrder
 import java.util.zip.CRC32
 import java.util.zip.Deflater
 
-/**
- * Builds ZIP archives byte by byte, so tests control every header: valid comics, and
- * the malformed, encrypted, traversing, symlinked and oversized ones a reader must refuse.
- * The reading order is produced the way the server describes it.
- */
 object ComicFixtures {
     data class Entry(
         val name: String,
@@ -19,9 +14,7 @@ object ComicFixtures {
         val flags: Int = 0,
         val madeBy: Int = 20,
         val external: Long = 0,
-        /** A different name in the local header than in the directory. */
         val localName: String? = null,
-        /** Overrides the size the directory declares. */
         val declaredSize: Long? = null,
         val crc: Long? = null,
     )
@@ -83,7 +76,6 @@ object ComicFixtures {
         return Built(out.toByteArray(), items)
     }
 
-    /** The server's escaping: everything but unreserved characters and `/`, as upper-case `%XX`. */
     fun escape(name: String): String = buildString {
         for (byte in name.toByteArray()) {
             val char = (byte.toInt() and 0xff).toChar()
@@ -96,7 +88,6 @@ object ComicFixtures {
     fun asset(id: String, built: Built, url: String = "/c/$id", orderUrl: String = "/api/consumer/v1/library/p/assets/$id/reading_order") =
         Asset(id, "$id.cbz", CBZ_MEDIA_TYPE, "cbz", built.bytes.size.toLong(), url, pageCount = built.items.size, readingOrderUrl = orderUrl)
 
-    /** Small distinct payloads; the archive layer never decodes images. */
     fun page(label: String, repeat: Int = 200): ByteArray = ("PAGE:$label;").repeat(repeat).toByteArray()
 
     fun deflate(data: ByteArray): ByteArray {
@@ -115,6 +106,5 @@ object ComicFixtures {
         return buffer.array().copyOf(bytes)
     }
 
-    /** A minimal one-page PDF header and body; enough for format checks, not for rendering. */
     fun pdfBytes(): ByteArray = "%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n".toByteArray()
 }

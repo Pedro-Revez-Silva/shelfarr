@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Fails if Android or iOS drift from apps/design/tokens.json, or text loses contrast."""
 
 import json
 import re

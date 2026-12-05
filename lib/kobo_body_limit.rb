@@ -2,8 +2,6 @@
 
 require "stringio"
 
-# Run before Rails parameter parsing and request logging. Controller-level
-# limits alone are too late: instrumentation may have parsed JSON already.
 class KoboBodyLimit
   MAX_BYTES = 64 * 1024
 

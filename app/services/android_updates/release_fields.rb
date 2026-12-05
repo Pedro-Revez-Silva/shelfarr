@@ -3,14 +3,12 @@
 require "uri"
 
 module AndroidUpdates
-  # Validation for Release.from_h, kept apart so Release stays a value.
   class ReleaseFields
     MAX_VERSION_CODE = 2_100_000_000
     MAX_APK_BYTES = 256 * 1024 * 1024
     MAX_NOTES_CHARS = 4_000
     MAX_API_VERSIONS = 16
     VERSION_NAME = /\A[0-9A-Za-z][0-9A-Za-z._+-]{0,63}\z/
-    # Calendar versions: YEAR.MONTH.NUMBER with an optional suffix such as -debug.
     CALVER = /\A(?<year>20\d{2})\.(?<month>0?[1-9]|1[0-2])\.\d{1,6}(?:[.+-][0-9A-Za-z._+-]*)?\z/
     SHA256 = /\A[0-9a-f]{64}\z/
 

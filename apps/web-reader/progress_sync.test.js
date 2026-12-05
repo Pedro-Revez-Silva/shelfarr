@@ -11,9 +11,6 @@ class MemoryStorage {
   get keys() { return [...this.items.keys()] }
 }
 
-// One localStorage area shared by tabs in different processes. The HTML
-// standard gives it no lock, so another tab may act between any two of this
-// tab's storage operations; a hook runs another tab's work at such a point.
 class SharedStorage extends MemoryStorage {
   constructor() { super(); this.hooks = [] }
   between(operation, match, run) { const hook = { operation, match, run, fired: false }; this.hooks.push(hook); return hook }
@@ -29,7 +26,6 @@ class SharedStorage extends MemoryStorage {
   removeItem(key) { this.interleave("removeItem", key); super.removeItem(key) }
 }
 
-// Every stored outbox entry, as another tab or a reopened page would read it.
 const storedEntries = (store = storage) => store.keys.map(key => JSON.parse(store.getItem(key)))
 
 const ASSET = "a".repeat(64)
@@ -182,7 +178,6 @@ test("a checkpoint is stored before any request and survives closing the page of
   await first.close()
   expect(bodies).toHaveLength(1)
 
-  // Reopen: the same immutable request is retried, then the outbox empties.
   const reopened = open({ version: 0 })
   expect(reopened.restorePlace(null)).toMatchObject({ source: "local", progress: { position_seconds: 42 }, observedAt: T(1) })
   responses.push(saved(1, { observed_at: T(1) }))
@@ -238,7 +233,6 @@ test("older local activity from an offline device adopts the later remote place 
   responses.push(lost)
   await sync.flush()
   await sync.close()
-  // Reload after the other device saved a later, earlier-in-the-book place.
   clock = Date.parse(T(21))
   const remote = { asset_id: ASSET, position_seconds: 60, version: 3, observed_at: T(20), client_mutation_id: "x" }
   const reopened = open({ version: 3, onRemote: remote => remotes.push(remote) })
@@ -279,7 +273,6 @@ test("equal or unknown activity times wait for a persisted explicit choice", asy
   await sync.flush()
   expect(bodies).toHaveLength(1)
 
-  // A reload keeps the question open and the local place.
   const reopened = open({ version: 2 })
   expect(reopened.blocked).toBe(true)
   expect(reopened.restorePlace({ asset_id: ASSET, position_seconds: 31, version: 2, observed_at: T(9) }).progress.position_seconds).toBe(35)
@@ -344,7 +337,6 @@ test("accounts, servers and publications never share an outbox", async () => {
   expect(open({ account: "8" }).restorePlace(null)).toBeNull()
   expect(open({ publication: "2" }).restorePlace(null)).toBeNull()
   expect(open({ base: "" }).restorePlace(null)).toBeNull()
-  // A record copied under another key is ignored.
   const copy = open({ account: "9" })
   storage.setItem(copy.key, storage.getItem(storage.keys[0]))
   expect(copy.restorePlace(null)).toBeNull()
@@ -433,7 +425,6 @@ test("deliberate seeks, track choices and natural transitions do not rewind", ()
   expect(checkpoints.resume(40)).toBe(35)
 })
 
-// A miniature server with the documented rules, shared by two browsers.
 function server() {
   const state = { current: null }
   state.handle = body => {
@@ -454,8 +445,8 @@ for (const order of [["phone", "tablet"], ["tablet", "phone"]]) {
     const remote = server()
     globalThis.fetch = async (_url, options) => remote.handle(JSON.parse(options.body))
     const devices = { phone: open({ storage: new MemoryStorage() }), tablet: open({ storage: new MemoryStorage() }) }
-    devices.phone.record(at(900, 5))     // listened further, earlier
-    devices.tablet.record(at(120, 20))   // sought back, later
+    devices.phone.record(at(900, 5))
+    devices.tablet.record(at(120, 20))
     for (const name of order) { await devices[name].flush(); await devices[name].inflight }
     expect(remote.current).toMatchObject({ position_seconds: 120, observed_at: T(20) })
     expect(devices.phone.waiting || devices.tablet.waiting).toBe(false)
@@ -492,8 +483,6 @@ test("the same place observed earlier than the server copy is adopted with the s
   expect(sync.waiting).toBe(false)
 })
 
-// Concurrent tabs and restarts ------------------------------------------------
-
 const deferred = () => { let release; const response = new Promise(resolve => { release = resolve }); return { response: () => response, release } }
 const ackOf = (position, minutes, version) => saved(version, { position_seconds: position, observed_at: T(minutes) })
 
@@ -517,7 +506,6 @@ for (const [label, operation, match] of [
     expect(bodies[1]).toMatchObject({ position_seconds: 200, observed_at: T(1), expected_version: 1 })
     expect(a.waiting && b.waiting).toBe(true)
 
-    // Both tabs die. A fresh page finds only B's place and retries it unchanged.
     clock = Date.parse(T(3))
     const reopened = open({ storage: shared, version: 1 })
     const server = { asset_id: ASSET, position_seconds: 100, version: 1, observed_at: T(0), client_mutation_id: bodies[0].client_mutation_id }
@@ -598,7 +586,6 @@ test("a lost response is retried unchanged after a restart, before a newer place
   b.record(at(20, 2))
   expect(a.waiting && b.waiting).toBe(true)
 
-  // Both tabs are killed without closing; the browser reopens later.
   clock = Date.parse(T(30))
   const reopened = open({ storage: shared })
   expect(reopened.restorePlace(null)).toMatchObject({ source: "local", progress: { position_seconds: 20 }, observedAt: T(2) })
@@ -617,19 +604,15 @@ test("two live tabs keep each other's waiting request and newer place", async ()
   responses.push(lost)
   await a.flush()
   b.record(at(20, 2))
-  // B finishes A's uncertain request with the identical body, then sends its own place.
   responses.push(ackOf(10, 1, 1), ackOf(20, 2, 2))
   await b.flush()
   await b.inflight
   expect(bodies[1]).toEqual(bodies[0])
   expect(bodies[2]).toMatchObject({ position_seconds: 20, observed_at: T(2), expected_version: 1 })
   expect(a.waiting || b.waiting).toBe(false)
-  // A's own retry timer then finds nothing left to send.
   await a.flush()
   expect(bodies).toHaveLength(3)
 })
-
-// Version 1 outbox records --------------------------------------------------------
 
 const legacyRecord = fields => JSON.stringify({ identity: { account: "7", origin: "https://reader.example", base: "/shelfarr", publication: "1" },
   base: 2, pending: null, latest: null, conflict: null, savedAt: T(2), ...fields })
@@ -642,7 +625,6 @@ test("a version 1 outbox keeps its uncertain request and queued place", async ()
   const sync = open({ version: 2 })
   expect(sync.restorePlace(null)).toMatchObject({ source: "local", progress: { position_seconds: 50 }, observedAt: T(2) })
   expect(storage.getItem(key)).toBeNull()
-  // A second tab migrating the same record changes nothing.
   storage.setItem(key, legacyRecord({ pending: { state: "sending", body: legacyBody }, latest: { place: { asset_id: ASSET, position_seconds: 50 }, observedAt: T(2) } }))
   expect(open({ version: 2 }).waiting).toBe(true)
   expect(storage.keys).toHaveLength(2)
@@ -685,8 +667,6 @@ test("a version 1 record from another account is neither migrated nor removed", 
   expect(open({ account: "8" }).restorePlace(null)).toBeNull()
   expect(storage.keys).toEqual([key])
 })
-
-// Activity time plausibility -------------------------------------------------------
 
 for (const [label, observedAt] of [["a clock far ahead", "2027-06-01T00:00:00.000Z"], ["a reset clock", "1999-12-31T23:59:59.000Z"]]) {
   test(`a server place stamped by ${label} needs a choice instead of an automatic order`, async () => {

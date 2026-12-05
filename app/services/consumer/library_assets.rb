@@ -2,15 +2,7 @@
 
 require "digest"
 
-# A read-only bridge over the existing acquired library. Asset IDs identify an
-# exact file generation, independently of the legacy work/format Book record.
-# Canonical paths and reference provenance share the existing web-download rules.
 #
-# Reading publications (ebook and comic records) list only the formats a
-# caller can open. The default is EPUB, exactly as before fixed-layout support,
-# so installed readers and Kobo never see, or wait on, a PDF or CBZ beside
-# their book. A PDF or CBZ that fails its basic format check is left out
-# rather than offered: it would never open.
 class Consumer::LibraryAssets
   include LibraryFileDownload
 
@@ -25,8 +17,6 @@ class Consumer::LibraryAssets
   MAX_ENTRIES = 2_000
   MAX_DEPTH = 8
   PDF_HEADER_WINDOW = 1024
-  # Inspected comic generations (asset ID => page count). Asset IDs change with
-  # the file's size, inode and change time, so a hit is the same bytes.
   INSPECTED_LIMIT = 512
   @inspected = {}
   @inspected_lock = Mutex.new
@@ -45,8 +35,6 @@ class Consumer::LibraryAssets
     end
   end
 
-  # formats: reading formats to list (Consumer::ReaderFormats names). Audio
-  # publications always list their tracks.
   def initialize(book, formats: Consumer::ReaderFormats::DEFAULT)
     @book = book
     @formats = formats
@@ -62,8 +50,6 @@ class Consumer::LibraryAssets
     raise Unavailable, "Media is missing or outside the authorized library"
   end
 
-  # The listed asset with this exact ID. Every candidate's identity is checked,
-  # but only the match is inspected.
   def find(asset_id)
     raise Unavailable, "This media edition has changed; refresh the publication" unless asset_id.to_s.match?(/\A[0-9a-f]{64}\z/)
 
@@ -101,7 +87,6 @@ class Consumer::LibraryAssets
     raise Unavailable, "This media edition is unavailable"
   end
 
-  # The authoritative CBZ page order, read from the opened generation itself.
   def reading_order(asset_id)
     asset, file = open(asset_id)
     raise Unavailable, "This asset has no page list" unless asset.format == "cbz"
@@ -115,9 +100,6 @@ class Consumer::LibraryAssets
 
   private
 
-  # A removed reference target or unsafe sidecar is not an identity match.
-  # Root/folder failures still raise from candidates, and the requested file
-  # must still pass inspection and the pinned-open generation checks.
   def available_candidate(path, position, inspect: true)
     asset_for(path, position, inspect: inspect)
   rescue UnsafeDownloadPathError, FileCopyService::UnsafePathError, SystemCallError, ArgumentError, EncodingError => error
@@ -170,7 +152,6 @@ class Consumer::LibraryAssets
     files
   end
 
-  # nil when a PDF or CBZ fails its format check: it is not offered at all.
   def asset_for(path, position, inspect: true)
     boundary = canonical_download_boundary(path)
     raise Unavailable, "Publication contains a non-file media entry" unless boundary.kind == :file
@@ -198,8 +179,6 @@ class Consumer::LibraryAssets
     file&.close unless file&.closed?
   end
 
-  # A PDF must start with its header; a CBZ must have a valid bounded page
-  # list. Returns the CBZ page count, 0 for a PDF, or a failure when unusable.
   def inspection(kind, file, id)
     if kind == "pdf"
       return 0 if file.pread(PDF_HEADER_WINDOW, 0).to_s.b.match?(/%PDF-\d\.\d/n)

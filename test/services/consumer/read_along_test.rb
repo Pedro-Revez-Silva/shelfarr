@@ -171,8 +171,6 @@ class Consumer::ReadAlongTest < ActiveSupport::TestCase
       filename: File.basename(@audio_path), media_type: "audio/mpeg", size_bytes: File.size(TONES) } ], status.core[:audio]
     assert_equal [ 0, "c0", 0, 0, 1800 ], status.core[:cues].first
 
-    # Same bytes, new generation (the file was rewritten in place): stale
-    # until recheck proves the digest is unchanged.
     FileUtils.cp(TONES, "#{@audio_path}.new")
     File.rename("#{@audio_path}.new", @audio_path)
     Consumer::ReadAlong.forget_all
@@ -184,13 +182,11 @@ class Consumer::ReadAlongTest < ActiveSupport::TestCase
     old_generation = status.generation
     assert_not_equal old_generation, status_for.generation
 
-    # Different bytes: recheck refuses to rebind.
     File.binwrite(@audio_path, tone_bytes.reverse)
     Consumer::ReadAlong.forget_all
     assert_equal "stale", status_for.status
     assert_raises(Consumer::ReadAlong::Import::Invalid) { Consumer::ReadAlong::Import.recheck(alignment.reload) }
 
-    # A changed EPUB is stale too.
     File.binwrite(@audio_path, tone_bytes)
     Consumer::ReadAlong::Import.recheck(alignment.reload)
     write_read_along_epub(@epub_path, overlay: false, title: "A different edition")

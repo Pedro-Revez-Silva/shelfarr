@@ -1,32 +1,14 @@
-// Durable progress outbox for the browser reader and player.
 //
-// Every checkpoint is stored in this browser before any network work, under
-// keys bound to the account, origin, deployment subpath and publication. Tabs
-// share the outbox without a lock: localStorage only makes single operations
-// atomic, so nothing here reads, changes and rewrites a shared value. Each
-// observation, request, server fact, conflict or rejection is its own
-// immutable entry, written once under a new key. State is folded from all
-// entries, and an entry is removed only after a durable entry that supersedes
-// it exists, so a place another tab stores at any moment always survives.
 //
-// A write leaves as an immutable request: an uncertain retry repeats the same
-// place, observed_at, mutation UUID and resolution flag, also after a reload.
-// After a definite conflict the later observation wins automatically when both
-// activity times are plausible; equal, unknown, implausible or unmappable cases
-// wait for an explicit choice. Rejected writes keep the local place.
 
 const STORAGE_PREFIX = "shelfarr.progress.v1"
 const PROBE_KEY = "shelfarr.progress.probe"
 const RETRY_DELAYS = [2000, 5000, 15000, 30000, 60000]
 const MAX_AUTOMATIC_REBASES = 5
 const PLACE_KEYS = ["asset_id", "locator", "position_seconds"]
-// Matches the server and native apps: earlier times come from a clock that was
-// never set, and later ones are more than five minutes ahead of this device.
 const EARLIEST_ACTIVITY = Date.UTC(2000, 0, 1)
 const FUTURE_TOLERANCE = 5 * 60_000
 
-// Local HTTP browsers expose getRandomValues but not randomUUID. Keep journal
-// and mutation IDs cryptographically random there too (UUID version 4).
 function newUUID() {
   if (typeof crypto.randomUUID === "function") return crypto.randomUUID()
   const bytes = crypto.getRandomValues(new Uint8Array(16))
@@ -42,7 +24,6 @@ export function parseObservedAt(value) {
   return Number.isFinite(time) ? time : null
 }
 
-// An activity time that may order places on this device, or null.
 export function plausibleObservedAt(value, now) {
   const time = parseObservedAt(value)
   return time !== null && time >= EARLIEST_ACTIVITY && time <= now + FUTURE_TOLERANCE ? time : null
@@ -85,9 +66,6 @@ const predecessors = entry => {
 function byTime(left, right, now) {
   const a = plausibleObservedAt(timeOf(left), now), b = plausibleObservedAt(timeOf(right), now)
   if (a !== null && b !== null) return a === b ? byId(left, right) : a < b ? -1 : 1
-  // A clock correction must not make an observation reached after a known
-  // checkpoint disappear behind it. Keep that local succession independently
-  // of the wall clock; uncertain remote chronology still requires a choice.
   if (follows(left, right)) return 1
   if (follows(right, left)) return -1
   return byId(left, right)
@@ -96,18 +74,6 @@ const localOf = entry => entry.t === "o"
   ? { place: placeOf(entry.place), observedAt: entry.observedAt, base: entry.base }
   : { place: placeOf(entry.body), observedAt: entry.body.observed_at, base: Number.isInteger(entry.body.expected_version) ? entry.body.expected_version : 0 }
 
-// Entry kinds, each written once under `<scope>|<kind>.<time>.<uuid>`:
-//   o  an observation: { place, observedAt, base, after }, after naming the
-//      local entries already known when it was reached, base being the server
-//      version this browser had incorporated when the place was observed
-//   q  an immutable request: { body, from }, from naming the entries it
-//      supersedes (older places, an earlier request it rebases, a conflict it
-//      resolves by choice)
-//   f  a server fact: { version, mutation, observedAt, place, own, drops }, an
-//      accepted request (own) or an adopted server place, dropping the entries
-//      it settles
-//   c  a conflict waiting for a choice: { remote }
-//   r  a rejection of a request: { request, error }
 class Outbox {
   constructor(entries, now) {
     this.entries = entries
@@ -121,7 +87,6 @@ class Outbox {
     this.requests = places.filter(entry => entry.t === "q")
     const requestIds = new Set(this.requests.map(request => request.id))
     this.rejections = all.filter(entry => entry.t === "r" && !dropped.has(entry.id) && requestIds.has(entry.request)).sort(byId)
-    // A conflict is settled by a choice, or once this browser holds a later version.
     this.conflicts = all.filter(entry => entry.t === "c" && !dropped.has(entry.id) &&
       !this.facts.some(fact => fact.version > (entry.remote?.version || 0))).sort(byId)
     this.liveIds = new Set([...places, ...this.rejections, ...this.conflicts].map(entry => entry.id))
@@ -141,7 +106,6 @@ class Outbox {
 
   plausible(value) { return plausibleObservedAt(value, this.now) }
 
-  // Even this browser's wall clock can change between observations.
   times(fact, value) {
     const read = value => this.plausible(value)
     return [read(value), read(fact.observedAt)]
@@ -154,7 +118,6 @@ class Outbox {
     return local < settled || (local === settled && samePlace(placeOfEntry(entry), fact.place))
   }
 
-  // The server version a request for this local place may expect.
   baseFor(local) {
     let base = Number.isInteger(local.base) ? local.base : 0
     for (const fact of this.facts) {
@@ -164,13 +127,11 @@ class Outbox {
     return base
   }
 
-  // Whether this server mutation is one this browser sent or already adopted.
   incorporated(mutation) {
     if (typeof mutation !== "string") return false
     return [...this.entries.values()].some(entry => (entry.t === "q" && entry.body.client_mutation_id === mutation) || (entry.t === "f" && entry.mutation === mutation))
   }
 
-  // The local activity time of one of this browser's own mutations, or null.
   ownTime(mutation) {
     if (typeof mutation !== "string") return null
     for (const entry of this.entries.values()) {
@@ -190,7 +151,6 @@ export default class ConsumerProgressSync {
     if (endpoint.origin !== window.location.origin) throw new Error("Invalid progress endpoint")
     if (!account || !publication) throw new Error("Progress needs an account and publication")
     this.url = endpoint.href
-    // The version-1 single-record key: still read once to migrate it.
     this.key = [STORAGE_PREFIX, window.location.origin + base, account, publication].map(encodeURIComponent).join("|")
     this.prefix = `${this.key}|`
     this.identity = { account: String(account), origin: window.location.origin, base, publication: String(publication) }
@@ -200,13 +160,11 @@ export default class ConsumerProgressSync {
     this.onStatus = onStatus
     this.onConflict = onConflict
     this.onRemote = onRemote
-    // Every saved place the server confirms, for copies kept outside the outbox.
     this.onServerProgress = onServerProgress
     this.syncDelay = syncDelay
     this.retryDelays = retryDelays
     this.failures = 0
     this.rebases = 0
-    // Entries this visit could not store yet; they are retried on every write.
     this.unsaved = new Map()
     try { this.storage = storage === undefined ? window.localStorage : storage } catch (_) { this.storage = null }
     try {
@@ -221,8 +179,6 @@ export default class ConsumerProgressSync {
     window.addEventListener?.("online", this.onlineHandler)
   }
 
-  // The place to show when opening: a waiting local checkpoint unless the
-  // server holds a plausibly later observation of the same edition.
   restorePlace(server) {
     const box = this.read()
     const local = box.newestLocal
@@ -233,20 +189,16 @@ export default class ConsumerProgressSync {
     return remoteTime !== null && localTime !== null && remoteTime > localTime ? { source: "server", progress: server } : kept
   }
 
-  // False when this browser refuses to keep the outbox across a reload.
   get durable() { return !this.storageFailed }
   get blocked() { return Boolean(this.read().conflict) }
   get conflict() { const conflict = this.read().conflict; return conflict ? { remote: conflict.remote } : null }
   get waiting() { const box = this.read(); return Boolean(box.unsent || box.pending) }
 
-  // Persist a genuine new observation as its own entry. Network work happens later.
   record(place, observedAt) {
     if (this.closed) return false
     const box = this.read()
     observedAt ??= this.stamp(box)
     const { stored } = this.write("o", { place: placeOf(place), observedAt, after: box.placeIds, base: Math.max(this.serverVersion, box.maxVersion) })
-    // A later place makes this browser's older waiting places redundant, but
-    // only a stored one may replace a stored one.
     const time = parseObservedAt(observedAt)
     if (time !== null) for (const older of box.obs) {
       if ((parseObservedAt(older.observedAt) ?? Infinity) < time && (stored || this.unsaved.has(older.id))) this.remove(older.id)
@@ -272,15 +224,12 @@ export default class ConsumerProgressSync {
     return this.inflight
   }
 
-  // Send a rejected request again, unchanged.
   retry() {
     for (const rejection of this.read().rejections) this.remove(rejection.id)
     this.failures = 0
     return this.flush()
   }
 
-  // Explicit "keep this device": a new choice with its own time and intent,
-  // persisted before it is sent.
   keepLocal() {
     const box = this.read()
     const local = box.newestLocal
@@ -291,7 +240,6 @@ export default class ConsumerProgressSync {
     return this.flush()
   }
 
-  // Explicit "use the other device's place": the local places it answered are dropped.
   useRemote() {
     const box = this.read()
     const remote = box.conflict?.remote || null
@@ -307,8 +255,6 @@ export default class ConsumerProgressSync {
     window.removeEventListener?.("online", this.onlineHandler)
     if (this.inflight) return this.inflight
     const box = this.read()
-    // One last keepalive attempt, unless this visit is already known offline;
-    // anything unsent stays in the outbox for the next visit.
     if (!box.conflict && !this.failures && (box.unsent || box.pending)) return this.flush().then(() => this.finishClose())
     this.finishClose()
     return Promise.resolve()
@@ -316,10 +262,6 @@ export default class ConsumerProgressSync {
 
   finishClose() { this.closed = true; clearTimeout(this.timer); this.timer = null }
 
-  // Internal ------------------------------------------------------------------
-
-  // Activity on one browser happens in order: a clock that stepped back a
-  // little must not make the newer place look older.
   stamp(box) {
     const now = this.now()
     const previous = box.newestLocal ? parseObservedAt(box.newestLocal.observedAt) : null
@@ -356,7 +298,6 @@ export default class ConsumerProgressSync {
       return this.uncertain("offline")
     }
     box = this.read()
-    // Another tab may have finished or replaced this write meanwhile.
     if (box.pending?.id !== request.id) {
       if (box.pending || box.unsent) this.again = true
       else if (!box.conflict) this.status("saved")
@@ -366,7 +307,6 @@ export default class ConsumerProgressSync {
     if (response.ok && Number.isInteger(result?.progress?.version)) return this.accepted(request, result.progress)
     if (response.status === 409 && result?.error === "progress_conflict" && (!result.progress || Number.isInteger(result.progress.version))) return this.reconcile(box, result.progress || null)
     if ((response.status === 422 && result?.error === "invalid_progress") || response.status === 404) {
-      // The local place and its activity time stay as they were.
       const error = typeof result?.message === "string" ? result.message : null
       this.write("r", { request: request.id, error })
       return this.status("rejected", error)
@@ -385,7 +325,7 @@ export default class ConsumerProgressSync {
   }
 
   reportServer(progress) {
-    try { if (progress) this.onServerProgress(progress) } catch (_) { /* observers never affect sync */ }
+    try { if (progress) this.onServerProgress(progress) } catch (_) {}
   }
 
   uncertain(kind) {
@@ -395,8 +335,6 @@ export default class ConsumerProgressSync {
     if (!this.closing) this.schedule(delay)
   }
 
-  // A definite conflict: compare the server copy with the newest local place,
-  // including places other tabs queued behind this request.
   reconcile(box, remote) {
     this.failures = 0
     const local = box.newestLocal
@@ -440,7 +378,6 @@ export default class ConsumerProgressSync {
     if (box.pending || box.unsent) { this.status("local"); this.again = true } else this.status("saved")
   }
 
-  // Remove entries a durable fact already settles, then facts nothing needs.
   collect() {
     const box = this.read()
     for (const entry of box.entries.values()) if (entry.t !== "f" && !box.liveIds.has(entry.id)) this.remove(entry.id)
@@ -494,9 +431,6 @@ export default class ConsumerProgressSync {
       identity.origin === this.identity.origin && identity.base === this.identity.base
   }
 
-  // Version 1 kept the whole outbox in one record. Its contents become entries
-  // with ids derived from the record, so tabs migrating at once write the same
-  // entries; the record is removed only after they are stored.
   migrate() {
     const raw = this.storage.getItem(this.key)
     if (!raw) return
@@ -525,7 +459,6 @@ export default class ConsumerProgressSync {
     return this.put(id, { t: kind, ...fields })
   }
 
-  // Store a new entry under its own key; it is never rewritten.
   put(id, fields) {
     const entry = { ...fields, id, identity: this.identity, savedAt: new Date(this.now()).toISOString() }
     this.unsaved.set(id, entry)
@@ -540,7 +473,7 @@ export default class ConsumerProgressSync {
 
   remove(id) {
     this.unsaved.delete(id)
-    try { this.storage?.removeItem(this.prefix + id) } catch (_) { /* a settled entry stays hidden by its fact */ }
+    try { this.storage?.removeItem(this.prefix + id) } catch (_) {}
   }
 
   present(id) {
@@ -555,10 +488,6 @@ export default class ConsumerProgressSync {
   }
 }
 
-// Listening checkpoints: playback saves at most every five seconds, and pause,
-// seek, track change and leaving save at once. A genuine resume rewinds five
-// seconds within the track, and the rewound span is not recorded until
-// playback passes the original place again, so the saved place is preserved.
 export class ListeningCheckpoints {
   static INTERVAL = 5000
   static REWIND = 5
@@ -573,26 +502,20 @@ export class ListeningCheckpoints {
     this.active = false
   }
 
-  // Restoring a saved or local place is not new activity.
   restored(position, assetId) {
     this.last = { asset_id: assetId, position_seconds: position }
     this.floor = null
   }
 
-  // Returns the position to start from for a genuine resume.
   resume(position) {
     this.active = true
     if (this.skipRewind) { this.skipRewind = false; return position }
-    // Still replaying the same saved span: a quick pause/play continues it.
     if (this.floor !== null && position <= this.floor) return position
     const rewound = Math.max(0, position - ListeningCheckpoints.REWIND)
-    // Pausing again during pre-roll must not lower the original saved floor.
     this.floor = rewound < position ? Math.max(this.floor ?? position, position) : this.floor
     return rewound
   }
 
-  // Seeking or choosing a track is deliberate: it is saved, and the next play
-  // starts exactly there.
   deliberate(position, assetId, paused) {
     this.floor = null
     if (paused) this.skipRewind = true
@@ -600,7 +523,6 @@ export class ListeningCheckpoints {
     this.save(position, assetId)
   }
 
-  // A natural transition to the next track keeps playing without a rewind.
   continued(assetId, position = 0) {
     this.floor = null
     this.active = true
@@ -612,7 +534,6 @@ export class ListeningCheckpoints {
     return this.save(position, assetId)
   }
 
-  // Pause, leaving, or hiding the page.
   settle(position, assetId) {
     if (!this.active) return false
     return this.save(position, assetId)

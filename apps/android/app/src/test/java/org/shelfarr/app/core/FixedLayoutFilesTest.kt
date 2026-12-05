@@ -29,7 +29,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-/** PDF and CBZ through the real download engine and reading cache, over real HTTP and files. */
 class FixedLayoutFilesTest {
     @get:Rule val folder = TemporaryFolder()
     private val web = MockWebServer()
@@ -105,7 +104,6 @@ class FixedLayoutFilesTest {
 
     @Test
     fun `an EPUB download from before PDF support is kept when the server adds a PDF`() = runBlocking {
-        // Download as the previous version did, then strip the field it didn't write.
         publications = mapOf("b" to epubOnly)
         val first = manager()
         first.start()
@@ -127,7 +125,6 @@ class FixedLayoutFilesTest {
         val kept = assertNotNull(next.ready("b")).let { next.ready("b")!! }
         assertEquals(ReadingFormat.EPUB, kept.pinnedFormat)
         assertTrue(kept.matches(mixed))
-        // Downloading again (e.g. from an Update tap) changes nothing and fetches no file.
         next.enqueue(mixed)
         val again = next.await("b", DownloadState.READY)
         assertEquals(listOf("e"), again.pinnedAssetIds)
@@ -147,7 +144,6 @@ class FixedLayoutFilesTest {
         assertEquals(listOf("p"), ready.pinnedAssetIds)
         assertArrayEquals(pdfBytes, downloads.fileFor(ready, "p")!!.readBytes())
         assertFalse(paths().contains("/files/e"))
-        // A later plain Download keeps the PDF.
         downloads.enqueue(mixed)
         assertEquals(listOf("p"), downloads.await("b", DownloadState.READY).pinnedAssetIds)
         downloads.close()
@@ -182,7 +178,6 @@ class FixedLayoutFilesTest {
         assertEquals("Bearer secret", orderRequest.headers["Authorization"])
         downloads.close()
 
-        // Offline, from disk: archive and order still open together.
         web.close()
         val reopened = manager()
         reopened.start()
@@ -193,7 +188,6 @@ class FixedLayoutFilesTest {
         }
         reopened.close()
 
-        // Without its order, the archive is not a usable download.
         root.walkTopDown().first { it.name.endsWith(".cbz.order.json") }.delete()
         val missing = manager()
         missing.start()

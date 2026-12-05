@@ -36,9 +36,6 @@ class API::Consumer::V1::AuthController < ActionController::API
 
   private
 
-  # An app that is already connected sends its bearer to ask for more
-  # permission on the same connection. A stale bearer is an error, not a
-  # silent fallback to a fresh connection.
   def upgrading_token
     return nil if request.authorization.blank?
 

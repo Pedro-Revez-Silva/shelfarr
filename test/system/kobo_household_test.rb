@@ -3,8 +3,6 @@
 require "application_system_test_case"
 require_relative "../test_helpers/kobo_household_test_helper"
 
-# Owner → recipient household sharing through the real browser UI, with
-# synthetic accounts, titles and Kobo hosts.
 class KoboHouseholdTest < ApplicationSystemTestCase
   include ActiveJob::TestHelper
   include KoboHouseholdTestHelper
@@ -125,7 +123,6 @@ class KoboHouseholdTest < ApplicationSystemTestCase
 
   private
 
-  # Approximates a 200% browser text-size preference: Tailwind sizes use rem.
   def enlarge_text
     page.execute_script("document.documentElement.style.fontSize = '200%'")
   end

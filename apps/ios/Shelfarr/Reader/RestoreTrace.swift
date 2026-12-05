@@ -2,13 +2,6 @@ import Foundation
 import os
 import ShelfarrCore
 
-/// How a reading place was restored, for the simulator smoke test only.
-///
-/// Exists only in Debug builds launched with the UI test argument, where the book is the
-/// fixture server's synthetic EPUB. It records reading order paths, progressions and the
-/// restoration's decisions, nothing else: no titles, text, server, account or credentials.
-/// The reader shows it as a hidden accessibility element the test attaches, and it goes to
-/// the unified log for the smoke script's device log.
 @MainActor
 final class RestoreTrace {
     private var lines: [String] = []
@@ -22,7 +15,6 @@ final class RestoreTrace {
         #endif
     }
 
-    /// Adds a line and returns the trace so far.
     func note(_ line: String) -> String {
         lines.append(line)
         if lines.count > 60 { lines.removeFirst(lines.count - 60) }
@@ -66,7 +58,6 @@ final class RestoreTrace {
         }
     }
 
-    /// Only the file name of a reading order path.
     private static func path(_ href: String) -> String {
         let name = href.split(separator: "/").last.map(String.init) ?? href
         return String(name.prefix(48))

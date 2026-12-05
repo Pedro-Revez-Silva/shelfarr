@@ -50,7 +50,6 @@ class UpdateSettingsTest {
         "https://updates.example.org/downloads/shelfarr-3.apk".toHttpUrl(), 41_300_000, "0".repeat(64), null, null,
     )
 
-    /** Answers the way the updater does with audio playing: refuse until told to pause. */
     private class Recorder(var playing: Boolean = true) : UpdateActions {
         val installs = mutableListOf<Boolean>()
         var checks = 0
@@ -159,7 +158,6 @@ class UpdateSettingsTest {
         val badge = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Update available")
         shell(badged = true)
         compose.onAllNodes(badge).assertCountEquals(1)
-        // The badge never takes the person anywhere on its own.
         compose.onNodeWithText("Home screen").assertExists()
     }
 

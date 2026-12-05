@@ -5,7 +5,6 @@ class APIToken < ApplicationRecord
   AVAILABLE_SCOPES = %w[search:read requests:read requests:write requests:admin users:write library:read progress:write].freeze
   SELF_SERVICE_SCOPES = %w[search:read requests:read requests:write library:read progress:write].freeze
   PRIVILEGED_SCOPES = (AVAILABLE_SCOPES - SELF_SERVICE_SCOPES).freeze
-  # Credentials a native app received through browser device approval.
   CONSUMER_DEVICE = "consumer_device"
   class InactiveReplacement < StandardError; end
 
@@ -93,9 +92,6 @@ class APIToken < ApplicationRecord
     issued_via == CONSUMER_DEVICE
   end
 
-  # An upgraded app credential replaces the one it was approved from, but only
-  # once the app has proved it received the new token by using it. A lost
-  # token response therefore never leaves the app without a working credential.
   def retire_replaced_token!
     return true if replaces_api_token_id.nil?
 
@@ -103,13 +99,8 @@ class APIToken < ApplicationRecord
     return false unless previous
 
     previous.with_lock do
-      # An explicit revoke must win even if authenticate fetched this token
-      # immediately before the revoke. Retirement is deliberately not revoke!:
-      # revocation removes the whole connection, retirement adopts its new token.
       with_lock do
         return false unless usable?
-        # Another request can adopt this same credential while this request
-        # waits on the parent. Its retirement must not look like revocation.
         return true if replaces_api_token_id.nil?
         return false unless previous.usable?
 

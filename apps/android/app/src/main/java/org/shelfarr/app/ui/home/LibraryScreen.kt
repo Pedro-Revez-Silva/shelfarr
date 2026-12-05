@@ -100,7 +100,6 @@ fun LibraryScreen(
                     },
                 )
             }
-            // The note scrolls with the titles, so large text never leaves it covering the screen.
             state.offline != null -> Grid(state, onOpen, onLoadMore) {
                 OfflineNote(state.offline, state.loading, host, nowMs, onRetry)
             }
@@ -147,7 +146,6 @@ private fun Grid(
             info.totalItemsCount > 0 && last >= info.totalItemsCount - 6
         }
     }
-    // A new filter, sort or search starts from the top of its first page.
     LaunchedEffect(state.libraryQuery) { if (grid.firstVisibleItemIndex > 0) grid.scrollToItem(0) }
     LaunchedEffect(nearEnd, state.nextCursor) {
         if (nearEnd && state.nextCursor != null && !state.pageFailed) onLoadMore()
@@ -181,10 +179,6 @@ private fun Grid(
     }
 }
 
-/**
- * Says plainly that this is the device's copy, how much of the library it covers and
- * how old it is. It never claims to be the whole library unless every page was seen.
- */
 @Composable
 private fun OfflineNote(
     offline: OfflineLibrary,
@@ -299,7 +293,6 @@ private fun StatusAndSort(
     onSort: (LibrarySort) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // Two menus rather than a scrolling chip row, so the active choice is always on screen.
     FlowRow(
         modifier.fillMaxWidth().padding(top = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),

@@ -48,14 +48,6 @@ import org.shelfarr.app.R
 import org.shelfarr.app.ShelfarrApplication
 import org.shelfarr.app.ui.theme.ShelfarrTheme
 
-/**
- * Hosts Readium's EPUB navigator with native Compose chrome laid over it, or, for a PDF
- * or comic, the Compose page reader on its own.
- *
- * The reader always rebuilds from the saved locator, so fragment state is
- * deliberately not restored after process death (Readium cannot restore a
- * `Publication` from a bundle).
- */
 @OptIn(ExperimentalReadiumApi::class)
 class ReaderActivity : FragmentActivity() {
     private val publicationId: String by lazy { requireNotNull(intent.getStringExtra(EXTRA_PUBLICATION)) }
@@ -73,7 +65,6 @@ class ReaderActivity : FragmentActivity() {
     private lateinit var navigatorHost: FragmentContainerView
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        // No fragment restore: see the class comment.
         super.onCreate(null)
         enableEdgeToEdge()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
@@ -113,7 +104,6 @@ class ReaderActivity : FragmentActivity() {
                 addView(chrome, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             },
         )
-        // Text stays clear of the notch and gesture areas, whatever the chrome is doing.
         ViewCompat.setOnApplyWindowInsetsListener(navigatorHost) { view, insets ->
             val safe = insets.getInsets(WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.systemGestures())
             view.setPadding(safe.left, 0, safe.right, 0)
@@ -123,7 +113,6 @@ class ReaderActivity : FragmentActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.CREATED) {
                 viewModel.state.collect { state ->
-                    // Only an EPUB gets Readium's navigator. PDFs and comics are drawn by the Compose pager.
                     if (state is ReaderState.Ready && navigator == null) attachNavigator(state)
                     updateBars()
                 }
@@ -133,7 +122,6 @@ class ReaderActivity : FragmentActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 var applied: ReaderSettings? = null
                 viewModel.settings.collect { settings ->
-                    // New text settings re-lay out the page; what Readium reports next isn't reading.
                     if (applied != null && applied?.toPreferences() != settings.toPreferences()) viewModel.onLayoutChanged()
                     applied = settings
                     navigator?.submitPreferences(settings.toPreferences())
@@ -146,8 +134,6 @@ class ReaderActivity : FragmentActivity() {
     }
 
     private fun attachNavigator(state: ReaderState.Ready) {
-        // currentLocator starts with the requested place, before a page exists. Pagination
-        // reports actual layout even when that locator equals the requested one.
         val renderedLocations = MutableStateFlow<Locator?>(null)
         supportFragmentManager.fragmentFactory = state.navigatorFactory.createFragmentFactory(
             initialLocator = state.initialLocator,
@@ -196,7 +182,6 @@ class ReaderActivity : FragmentActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 renderedLocations.filterNotNull().collect { locator ->
-                    // Resubscribing after backgrounding is not another page turn.
                     if (locator != lastReported) {
                         lastReported = locator
                         viewModel.onLocatorChanged(locator)
@@ -204,7 +189,6 @@ class ReaderActivity : FragmentActivity() {
                 }
             }
         }
-        // The element being narrated, drawn by Readium under the text in the page's own colours.
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 combine(viewModel.narrationHighlight, viewModel.settings) { locator, settings -> locator to settings.theme }
@@ -217,7 +201,6 @@ class ReaderActivity : FragmentActivity() {
                     }
             }
         }
-        // Page-follow and requested places: display only, never reading.
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 viewModel.narrationShow.collectLatest { request -> show(fragment, request) }
@@ -236,7 +219,6 @@ class ReaderActivity : FragmentActivity() {
         fragment.go(target, animated = false)
     }
 
-    /** What the page on screen shows of the narration: the first narrated element in view, or the next one after it. */
     private suspend fun pageCues(): PageCues? {
         val fragment = navigator ?: return null
         val href = fragment.currentLocator.value.href.toString()
@@ -250,7 +232,6 @@ class ReaderActivity : FragmentActivity() {
         }
     }
 
-    /** The narration controls as the reading screen calls them; visible to device tests. */
     internal val narrationActions = object : NarrationActions {
         override fun toggle() {
             lifecycleScope.launch {
@@ -268,7 +249,6 @@ class ReaderActivity : FragmentActivity() {
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
-        // Rotation and resizing re-lay out the page: not reading.
         viewModel.onLayoutChanged()
         super.onConfigurationChanged(newConfig)
     }
@@ -297,12 +277,6 @@ class ReaderActivity : FragmentActivity() {
         }
     }
 
-    /**
-     * Hardware keys turn PDF and comic pages: Page Up/Down, Space (Shift+Space back) and
-     * the arrows. This only sees keys no focused control used, so arrows still move focus
-     * between the controls while they are shown. A turn starts from the page on screen,
-     * even one that couldn't be drawn, and is saved only once the new page is seen.
-     */
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (viewModel.state.value !is ReaderState.Paged) return super.onKeyDown(keyCode, event)
         val delta = when (keyCode) {

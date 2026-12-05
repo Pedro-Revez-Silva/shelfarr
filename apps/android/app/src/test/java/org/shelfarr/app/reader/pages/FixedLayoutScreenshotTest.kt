@@ -37,7 +37,6 @@ import org.shelfarr.app.ui.details.DetailsState
 import org.shelfarr.app.ui.theme.AppearanceMode
 import org.shelfarr.app.ui.theme.ShelfarrTheme
 
-/** Renders the PDF and comic reader on the JVM, at phone and large-text sizes, for review. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], application = Application::class, qualifiers = "w393dp-h852dp-xxhdpi")
@@ -58,7 +57,6 @@ class FixedLayoutScreenshotTest {
         BookType.EBOOK, assets = listOf(epub, pdf),
     )
 
-    /** [screen] captures every window, so dialogs are included. */
     @OptIn(com.github.takahirom.roborazzi.ExperimentalRoborazziApi::class)
     private fun shot(name: String, dark: Boolean = false, screen: Boolean = false, content: @Composable () -> Unit) {
         compose.setContent {
@@ -103,7 +101,6 @@ class FixedLayoutScreenshotTest {
 
     @Test
     fun comic_controls_night() {
-        // Real archive, real page list and the platform image decoder.
         val built = ComicFixtures.zip(
             listOf(
                 ComicFixtures.Entry("01.png", PageFixtures.png(0)),

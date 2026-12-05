@@ -1,5 +1,3 @@
-"""The development mock's read-along fixtures follow docs/read-along.md and stay opt-in."""
-
 import hashlib
 import http.client
 import io
@@ -18,7 +16,6 @@ SMIL = "{http://www.w3.org/ns/SMIL}"
 
 
 def clock_ms(value):
-    """The SMIL full clock values the fixture writes (0:00:02.000)."""
     hours, minutes, seconds = value.split(":")
     return round((int(hours) * 3600 + int(minutes) * 60 + float(seconds)) * 1000)
 
@@ -101,7 +98,6 @@ class ReadAlongMockTest(unittest.TestCase):
         self.assertEqual("media_overlay", summary["source"])
         self.assertRegex(summary["generation"], r"^[0-9a-f]{64}$")
         self.assertEqual(8, summary["coverage"]["cues"])
-        # A plain EPUB says it is unaligned; listings never carry summaries.
         self.assertEqual({"status": "unaligned"}, self.detail("book-1")[2]["assets"][0]["read_along"])
         listing = self.mock.call("GET", "/api/consumer/v1/library", headers={"X-Shelfarr-Reader-Features": "read-along"})[2]
         self.assertFalse(any("read_along" in asset for item in listing["items"] for asset in item["assets"]))
@@ -111,7 +107,6 @@ class ReadAlongMockTest(unittest.TestCase):
             status, _, body = self.mock.call("GET", "/api/consumer/v1/library/garden-1", headers={"X-Shelfarr-Reader-Features": value})
             self.assertEqual(400, status, value)
             self.assertEqual("invalid_request", body["error"])
-        # Unknown names are ignored, as on the server.
         self.assertNotIn("read_along", self.detail_with("future-thing")["assets"][0])
 
     def detail_with(self, features):
@@ -140,7 +135,6 @@ class ReadAlongMockTest(unittest.TestCase):
         entry = epub.getinfo("OEBPS/audio/narration.wav")
         self.assertEqual(("epub_resource", "OEBPS/audio/narration.wav", entry.file_size), (audio["kind"], audio["href"], audio["size_bytes"]))
         self.assertEqual(zipfile.ZIP_STORED, entry.compress_type)
-        # Audio, SMIL and video never appear among the text resources.
         self.assertFalse(any(r["href"].endswith((".smil", ".wav")) for r in manifest["resources"]))
 
     def test_resources_are_served_only_when_listed_with_ranges(self):
@@ -168,7 +162,6 @@ class ReadAlongMockTest(unittest.TestCase):
                              (track["kind"], track["publication_id"], track["content_url"], track["size_bytes"]))
             served = self.mock.raw("GET", track["url"])[2]
             self.assertEqual(hashlib.sha256(served).hexdigest(), hashlib.sha256(self.mock.state.files[asset["id"]][3]).hexdigest())
-        # Cues are in reading order and each file's cues follow its own clock.
         self.assertEqual([c[1] for c in manifest["cues"]], [f"c{n}" for n in range(8)])
         self.assertEqual([[0, 0], [0, 2000], [0, 4000], [0, 6000], [1, 0], [1, 2000], [1, 4000], [1, 6000]],
                          [[c[2], c[3]] for c in manifest["cues"]])

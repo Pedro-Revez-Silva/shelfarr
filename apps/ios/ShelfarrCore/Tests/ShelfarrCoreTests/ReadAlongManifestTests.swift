@@ -74,10 +74,8 @@ final class ReadAlongManifestTests: XCTestCase {
         XCTAssertEqual(point.generation, F.generation)
         XCTAssertEqual(point.audio, 0)
         XCTAssertEqual(point.offsetMs, 3743)
-        // The server checks integers and exact keys.
         let text = try XCTUnwrap(locator.jsonString())
         XCTAssertTrue(text.contains("\"readAlong\":{\"audio\":0,\"generation\":\"\(F.generation)\",\"offset_ms\":3743}"), text)
-        // In the silence after p2, the place is still p2's element, with the gap's offset.
         let gap = try XCTUnwrap(manifest.locator(heardAt: 4800, audio: 0))
         XCTAssertEqual(gap["locations"]?["fragments"], .array([.string("p2")]))
         XCTAssertEqual(ReadAlongManifest.readAlongPoint(gap["locations"]?["readAlong"])?.offsetMs, 4800)
@@ -88,11 +86,9 @@ final class ReadAlongManifestTests: XCTestCase {
         let heard = F.heard(manifest, audio: 0, ms: 3743)
         XCTAssertEqual(manifest.point(from: heard), .init(audio: 0, ms: 3743, cue: 1, exact: true))
 
-        // Another generation: the element's cue start, never the stale offset.
         let other = try F.parse(F.overlayObject(generation: F.otherGeneration), generation: F.otherGeneration)
         XCTAssertEqual(other.point(from: heard), .init(audio: 0, ms: 2500, cue: 1, exact: false))
 
-        // The offset's cue is in another document than the locator names: its element instead.
         guard case var .object(fields) = heard else { return XCTFail() }
         fields["href"] = .string("OEBPS/c2.xhtml")
         fields["locations"] = .object([
@@ -101,7 +97,6 @@ final class ReadAlongManifestTests: XCTestCase {
         ])
         XCTAssertEqual(manifest.point(from: .object(fields)), .init(audio: 1, ms: 3000, cue: 4, exact: false))
 
-        // An ordinary reading place with no element names no narration.
         XCTAssertNil(manifest.point(from: .object(["href": .string("OEBPS/c1.xhtml"), "locations": .object(["progression": .number(0.5)])])))
         XCTAssertNil(manifest.point(from: nil))
     }
@@ -139,7 +134,6 @@ final class ReadAlongManifestTests: XCTestCase {
         var object = F.overlayObject()
         object["publication_id"] = "13"
         XCTAssertEqual(refused(object), .changed)
-        // A stored bundle names its own generation; nil accepts the manifest's.
         XCTAssertNoThrow(try F.parse(F.overlayObject(), generation: nil))
     }
 
@@ -177,7 +171,6 @@ final class ReadAlongManifestTests: XCTestCase {
         audio[1]["content_url"] = "https://evil.example/shelf/api/consumer/v1/library/40/assets/track-b"
         object["audio"] = audio
         XCTAssertTrue(isUnusable(refused(object)), "a foreign content_url")
-        // An absolute URL inside the server is fine.
         object = F.overlayObject()
         audio = object["audio"] as! [[String: Any]]
         audio[0]["url"] = "https://books.example.org/shelf/api/consumer/v1/library/12/x"
@@ -207,16 +200,16 @@ final class ReadAlongManifestTests: XCTestCase {
 
     func testCuesMustBeWellFormedAndInRange() {
         let bad: [[Any]] = [
-            [2, "p1", 0, 0, 100],              // text out of range
-            [0, "p1", 2, 0, 100],              // audio out of range
-            [0, "", 0, 0, 100],                // empty element
+            [2, "p1", 0, 0, 100],
+            [0, "p1", 2, 0, 100],
+            [0, "", 0, 0, 100],
             [0, String(repeating: "x", count: 257), 0, 0, 100],
-            [0, "p1", 0, 100, 100],            // empty interval
-            [0, "p1", 0, 200, 100],            // reversed
+            [0, "p1", 0, 100, 100],
+            [0, "p1", 0, 200, 100],
             [0, "p1", 0, -1, 100],
-            [0, "p1", 0, 0, 172_800_001],      // past 48 h
-            [0, "p1", 0, 1.5, 100],            // not whole milliseconds
-            [0, "p1", 0, true, 100],           // not a number
+            [0, "p1", 0, 0, 172_800_001],
+            [0, "p1", 0, 1.5, 100],
+            [0, "p1", 0, true, 100],
             [0, "p1", 0, 0, 100, "extra"],
             [0, "p1", 0, 0],
         ]
@@ -247,7 +240,6 @@ final class ReadAlongManifestTests: XCTestCase {
         var object = F.overlayObject()
         object["cues"] = [[1, "q1", 1, 0, 1000], [0, "p1", 0, 0, 1000]]
         XCTAssertTrue(isUnusable(refused(object)), "a cue never returns to an earlier document")
-        // Audio order and clip times are independent of reading order.
         object["cues"] = [[0, "p1", 1, 5000, 6000], [0, "p2", 0, 0, 1000], [1, "q1", 1, 0, 1000]]
         let manifest = try F.parse(object)
         XCTAssertEqual(manifest.cue(at: 5500, audio: 1), 0)
@@ -277,8 +269,6 @@ final class ReadAlongManifestTests: XCTestCase {
         }
     }
 
-    // MARK: Summaries and the opt-in
-
     func testSummariesAreReadLenientlyAndOnlyOnEPUBs() throws {
         let json = """
         {"id":"12","title":"T","book_type":"ebook","assets":[
@@ -303,7 +293,6 @@ final class ReadAlongManifestTests: XCTestCase {
         XCTAssertEqual(publication.assets[3].readAlong?.isAvailable, false, "a malformed generation is never usable")
         XCTAssertEqual(publication.assets[4].readAlong?.status, .unaligned)
         XCTAssertEqual(publication.assets[4].readAlong?.audiobook?.id, "41")
-        // Cached copies keep the summary.
         let again = try JSONDecoder().decode(Publication.self, from: JSONEncoder().encode(publication))
         XCTAssertEqual(again, publication)
     }
@@ -322,8 +311,6 @@ final class ReadAlongManifestTests: XCTestCase {
         XCTAssertNil(transport.requests[2].value(forHTTPHeaderField: "X-Shelfarr-Reader-Features"), "Continue never carries it")
         XCTAssertEqual(transport.requests[0].value(forHTTPHeaderField: "X-Shelfarr-Reader-Formats"), "epub,pdf,cbz", "formats are still declared")
     }
-
-    // MARK: Fetching
 
     func testManifestStatusesMapToTheContract() async throws {
         let scratch = F.temporaryDirectory("fetch").appendingPathComponent("manifest.part")

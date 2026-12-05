@@ -1,35 +1,20 @@
 import Foundation
 import ShelfarrCore
 
-/// What this device can do with a book's narration now, for the details screen.
 enum NarrationStatus: Equatable {
-    /// Downloaded: the manifest and every audio file for one generation are here.
     case onDevice
-    /// Being prepared for offline use (the manifest, copying audio, or the audiobook download).
     case preparing(String)
-    /// The download has the book but not (all of) its narration; trying again may fix it.
     case missing(String)
 }
 
-/// Read-along for the signed-in account: the narration kept with downloads, and what a
-/// reader needs to open a book with its narration.
-///
-/// Durable bundles live in the account's folder (`accounts/<key>/read-along`) and are
-/// deleted with it. An imported alignment's audio is the paired audiobook's ordinary
-/// download, so it uses the same transfer grants, background session and offline rules
-/// as any audiobook. A media overlay's audio is copied out of the downloaded EPUB.
 @MainActor
 final class ReadAlongService: ObservableObject {
-    /// Per publication, while it has a download.
     @Published private(set) var status: [String: NarrationStatus] = [:]
 
     private unowned let app: AppModel
     private var library: ReadAlongLibrary?
     private var librarySession: Session?
-    /// The account's narration work: one owned preparation per book download, stopped
-    /// with that download (cancel, remove, another format or edition) or the account.
     private var preparations = ReadAlongPreparations()
-    /// Books whose new download state is being followed up, so a burst of updates starts one job each.
     private var reconciling: Set<String> = []
     private var lastStates: [String: DownloadState] = [:]
 
@@ -41,7 +26,6 @@ final class ReadAlongService: ObservableObject {
         if let library, let librarySession, librarySession.accountKey == session.accountKey { return library }
         let folder = app.accountFolder(session).appendingPathComponent("read-along", isDirectory: true)
         preparations.end()
-        // Which paired audiobooks a book's download queued outlives the process, like the downloads.
         let preparations = ReadAlongPreparations(storage: folder.appendingPathComponent("companions.json"))
         self.preparations = preparations
         let created = ReadAlongLibrary(root: folder)
@@ -51,19 +35,15 @@ final class ReadAlongService: ObservableObject {
         reconciling = []
         lastStates = [:]
         if let downloads = app.downloadsForSession() {
-            // Cancels what a Cancel or Remove cut short by the app ending had released.
             Task { await preparations.resumeReleases(downloads: downloads) }
         }
         return created
     }
 
-    /// The sign-in changed or ended: nothing started for it may write, report or queue
-    /// anything from now on. Called at once, before `close`.
     func endPreparations() {
         preparations.end()
     }
 
-    /// Stops writing before the account's folder is deleted.
     func close() async {
         preparations.end()
         await library?.close()
@@ -75,16 +55,9 @@ final class ReadAlongService: ObservableObject {
         lastStates = [:]
     }
 
-    // MARK: Downloads
-
-    /// The user asked for a download of `publication` (or to retry one). For a read-along
-    /// EPUB its narration is prepared too: the manifest, and for an imported alignment the
-    /// paired audiobook's own download. Any other format replaces the EPUB, and its
-    /// narration work stops.
     func downloadRequested(_ publication: ShelfarrCore.Publication, format: ReaderFormat?) {
         guard let session = app.session else { return }
         _ = library(for: session)
-        // What the user downloads is theirs: an audiobook they asked for is never cancelled with a book.
         preparations.userRequested(publication.id)
         guard publication.bookType == .ebook else { return }
         guard (format ?? .epub) == .epub, let asset = publication.asset(for: .epub), asset.readAlong?.isAvailable == true else {
@@ -94,9 +67,6 @@ final class ReadAlongService: ObservableObject {
         start(publication, asset: asset, session: session)
     }
 
-    /// The download was cancelled: its narration work stops now, what it stored but never
-    /// made current is deleted (a usable earlier generation stays for a later download),
-    /// and an audiobook it queued that nothing else uses is cancelled while still transferring.
     func downloadCancelled(_ publicationId: String) {
         guard let session = app.session else { return }
         _ = library(for: session)
@@ -104,8 +74,6 @@ final class ReadAlongService: ObservableObject {
         stop(publicationId, removing: false)
     }
 
-    /// The download was removed: its narration goes with it (an audiobook the user
-    /// downloaded, or one already complete, stays its own download).
     func downloadRemoved(_ publicationId: String) {
         guard let session = app.session else { return }
         _ = library(for: session)
@@ -119,14 +87,10 @@ final class ReadAlongService: ObservableObject {
         preparations.stopped(publicationId, removing: removing, library: library(for: session), downloads: app.downloadsForSession())
     }
 
-    /// Prepares `asset`'s current generation for its download and waits for it. The
-    /// previous generation stays in use until the new one is complete.
     func prepare(_ publication: ShelfarrCore.Publication, asset: ShelfarrCore.Asset, session: Session) async {
         await start(publication, asset: asset, session: session)?.value
     }
 
-    /// Starts the owned preparation, or returns the one already running for this edition
-    /// and generation. One for an older generation or edition is superseded.
     @discardableResult
     private func start(_ publication: ShelfarrCore.Publication, asset: ShelfarrCore.Asset, session: Session) -> Task<Void, Never>? {
         guard let summary = asset.readAlong, summary.isAvailable, app.isCurrent(session) else { return nil }
@@ -162,20 +126,16 @@ final class ReadAlongService: ObservableObject {
         }
     }
 
-    /// Sets a book's status only for a preparation still current for this account.
     private func report(_ value: NarrationStatus?, _ ticket: ReadAlongPreparations.Ticket, _ owner: ReadAlongPreparations) {
         guard owner === preparations, owner.isCurrent(ticket) else { return }
         status[ticket.publicationId] = value
     }
 
-    /// Finishes whatever downloaded books' narration still needs: copying overlay audio
-    /// out of a ready EPUB, or adopting a generation once its audiobook is downloaded.
     func reconcile(_ records: [String: DownloadRecord]) {
         guard let session = app.session else { return }
         let library = library(for: session)
         let preparations = self.preparations
         let downloads = app.downloadsForSession()
-        // Byte progress changes constantly; only a change of state can change narration.
         let states = records.mapValues(\.state)
         let changed = Set(states.filter { lastStates[$0.key] != $0.value }.keys)
         let audiobookChanged = changed.contains { records[$0]?.publication.bookType == .audiobook }
@@ -185,8 +145,6 @@ final class ReadAlongService: ObservableObject {
             let id = record.publicationId
             guard let asset = record.publication.asset(for: .epub), record.pinnedAssetIds == [asset.id],
                   !preparations.isPreparing(id), !reconciling.contains(id) else { continue }
-            // A cancelled download prepares nothing. Cancel cleaned up after it; this also
-            // finishes a cleanup the app ended before (a usable generation stays).
             if record.state == .cancelled {
                 status[id] = nil
                 if let cleanup = preparations.interruptedCleanup(id) {
@@ -229,19 +187,13 @@ final class ReadAlongService: ObservableObject {
         }
     }
 
-    /// The paired audiobook's local files, when its download is ready.
     func audiobookFiles(_ manifest: ReadAlongManifest, session: Session) async -> [String: URL]? {
         guard let id = manifest.audiobookPublicationId, let manager = app.downloadsForSession(), let record = await manager.ready(id) else { return nil }
         return await manager.fileURLs(record)
     }
 
-    // MARK: Reading
-
-    /// What the reader opens with: narration it can play now, or why there is none.
     enum Setup {
-        /// Nothing about narration to say (no summary, an older server, not aligned).
         case none
-        /// Shown in the reading controls; the book reads as usual.
         case note(String)
         case ready(Narration)
     }
@@ -249,22 +201,15 @@ final class ReadAlongService: ObservableObject {
     struct Narration {
         let manifest: ReadAlongManifest
         let tracks: [ReadAlongProgram.Track]
-        /// For an imported alignment, the paired audiobook (title, for copy).
         let audiobookTitle: String?
         let fromDevice: Bool
     }
 
-    /// Decides the narration for an EPUB being opened.
-    ///
-    /// Online, the server's current manifest is used and audio plays from this device's
-    /// files when they are this generation's, otherwise streams from the server with the
-    /// bearer. Offline, only a complete bundle on this device for the EPUB opened is used.
     func setup(publication: ShelfarrCore.Publication, asset: ShelfarrCore.Asset, offline: Bool, session: Session) async -> Setup {
         let library = library(for: session)
         let summary = asset.readAlong
         let audiobookTitle = summary?.audiobook?.title
         if offline {
-            // A complete bundle for exactly this EPUB is internally consistent; use it.
             let files = await libraryAudiobookFiles(library, publication: publication, asset: asset, session: session)
             if case let .ready(stored, audio) = await library.readiness(publication.id, ebookAssetId: asset.id, server: session.server, audiobookFiles: files) {
                 return .ready(Narration(manifest: stored.manifest, tracks: tracks(stored.manifest, local: audio, remote: false, session: session),
@@ -278,12 +223,10 @@ final class ReadAlongService: ObservableObject {
             }
             return Self.note(for: summary)
         }
-        // Online, the server decides: unaligned, stale or invalid read as usual.
         guard let summary, summary.isAvailable else { return Self.note(for: summary) }
         do {
             let fetched = try await fetchManifest(summary, asset: asset, publication: publication, session: session)
             let manifest = fetched.manifest
-            // This generation's local audio, when complete; otherwise stream it.
             var local: [URL]?
             let files = await audiobookFiles(manifest, session: session)
             if let stored = await library.stored(publication.id, generation: manifest.generation, ebookAssetId: asset.id, server: session.server),
@@ -295,7 +238,6 @@ final class ReadAlongService: ObservableObject {
             }
             if await app.downloadsForSession()?.ready(publication.id) != nil,
                await library.currentGenerationName(publication.id) != manifest.generation {
-                // A downloaded book with newer narration: update it; the old one stays until then.
                 start(publication, asset: asset, session: session)
             }
             return .ready(Narration(manifest: manifest, tracks: tracks(manifest, local: local, remote: local == nil, session: session),

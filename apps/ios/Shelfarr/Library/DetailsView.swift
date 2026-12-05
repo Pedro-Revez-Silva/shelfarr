@@ -5,7 +5,6 @@ import SwiftUI
 final class DetailsModel: ObservableObject {
     enum State {
         case loading
-        /// `offline` means these are the last details seen on this device, not the server's.
         case loaded(ShelfarrCore.Publication, offline: Bool)
         case failed(Error)
     }
@@ -26,7 +25,6 @@ final class DetailsModel: ObservableObject {
         } catch {
             guard app.isCurrent(session) else { return }
             if case .loaded = state { return }
-            // Offline, a download still knows its book. Sign-in and certificate errors stay visible.
             if (error as? APIError)?.isPlainOffline == true, let record = await app.downloadsForSession()?.record(id) {
                 state = .loaded(record.publication, offline: true)
                 return
@@ -35,7 +33,6 @@ final class DetailsModel: ObservableObject {
         }
     }
 
-    /// Needs the server: nothing changes on screen until it has accepted the status.
     func setStatus(_ app: AppModel, _ status: ReadingStatus) async {
         guard let session = app.session, case let .loaded(publication, offline) = state,
               !offline, statusSaving == nil, publication.status != status
@@ -185,8 +182,6 @@ struct DetailsView: View {
     }
 }
 
-/// What the book's narration is, and whether it's on this device. Says nothing for books
-/// without read-along.
 private struct NarrationPanel: View {
     @EnvironmentObject private var app: AppModel
     @ObservedObject var service: ReadAlongService

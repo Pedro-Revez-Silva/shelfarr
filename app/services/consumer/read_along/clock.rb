@@ -1,15 +1,7 @@
 # frozen_string_literal: true
 
-# SMIL 3.0 clock values, as EPUB Media Overlays use them for clipBegin and
-# clipEnd (https://www.w3.org/TR/SMIL3/smil-timing.html#q22), converted to
-# whole milliseconds:
 #
-#   Full clock     "1:02:03.5"  hours:minutes:seconds(.fraction)
-#   Partial clock  "02:03.5"    minutes:seconds(.fraction)
-#   Timecount      "3.5", "3.5s", "250ms", "2min", "1.5h"
 #
-# Minutes and seconds in clock forms are two digits below 60. Anything else,
-# negative values and values beyond the read-along bound are refused.
 module Consumer::ReadAlong::Clock
   class Invalid < StandardError; end
 
@@ -43,7 +35,6 @@ module Consumer::ReadAlong::Clock
     ms
   end
 
-  # The fraction of a unit, rounded to the nearest millisecond.
   def fraction_ms(digits, unit)
     return 0 if digits.nil?
 

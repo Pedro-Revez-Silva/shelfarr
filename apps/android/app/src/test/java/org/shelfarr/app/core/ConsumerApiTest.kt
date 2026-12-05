@@ -126,7 +126,6 @@ class ConsumerApiTest {
 
     @Test
     fun `response bodies are read on the io dispatcher, never the caller's thread`() = runTest {
-        // Android's StrictMode kills the app if a body is read on the main thread.
         val readers = java.util.Collections.synchronizedList(mutableListOf<String>())
         val listening = buildHttpClient({ null }).newBuilder()
             .eventListener(object : okhttp3.EventListener() {
@@ -172,7 +171,6 @@ class ConsumerApiTest {
         assertEquals(ReadingStatus.IN_PROGRESS, items.getValue("b").status)
         assertEquals(ReadingStatus.UNREAD, items.getValue("c").status)
         assertEquals(ReadingStatus.UNREAD, items.getValue("d").status)
-        // An explicit status wins over a saved place, which is kept.
         assertEquals(ReadingStatus.UNREAD, items.getValue("e").status)
         assertEquals(1.0, items.getValue("e").progress?.positionSeconds)
     }

@@ -1,36 +1,4 @@
 #!/usr/bin/env python3
-"""Describes a signed Android APK for the in-app updater, after checking it.
-
-The APK is checked first: its signature with apksigner, its package, version and
-minimum SDK with aapt2, then its size and SHA-256. Nothing is uploaded. Needs
-ANDROID_HOME (build-tools) and java.
-
-Two outputs:
-
-  Direct feed (default): the schema 1 feed a phone reads from a fixed publisher
-  directory. The APK must be published on the feed's origin, inside its directory.
-
-    apps/scripts/android-update-manifest.py \\
-      --apk app-debug.apk \\
-      --feed-url https://example.org/downloads/android-development.json \\
-      --apk-url https://example.org/downloads/shelfarr-android-development-3.apk \\
-      --channel development --package org.shelfarr.app.debug \\
-      --signer-sha256 <64 hex> --previous-version-code 2 \\
-      --notes-file notes.txt --output android-development.json
-
-  Catalog entry (--catalog-entry): one release for the publisher catalog that
-  Shelfarr servers read (apps/scripts/android-update-catalog.py adds it). With a
-  catalog published as a GitHub release asset, the APK must be an asset of
-  another release of the same repository; otherwise it must be on the catalog's
-  origin. The signer is required, and the version name must be a calendar version.
-
-    apps/scripts/android-update-manifest.py --catalog-entry \\
-      --apk shelfarr.apk \\
-      --apk-url https://github.com/Pedro-Revez-Silva/shelfarr/releases/download/android-release-v2026.11.8.1/shelfarr-android-release-2026.11.8.1-12.apk \\
-      --channel release --package org.shelfarr.app --signer-sha256 <64 hex> \\
-      --expect-version-code 12 --expect-version-name 2026.11.8.1 \\
-      --consumer-api 1 --output entry.json
-"""
 
 import argparse
 import hashlib
@@ -49,7 +17,6 @@ MAX_API_VERSION = 1000
 MAX_API_VERSIONS = 16
 MAX_URL_CHARS = 2048
 VERSION_NAME = re.compile(r"[0-9A-Za-z][0-9A-Za-z._+-]{0,63}")
-# The server's calendar version rule (AndroidUpdates::ReleaseFields::CALVER).
 CALVER = re.compile(r"(?P<year>20\d{2})\.(?P<month>0?[1-9]|1[0-2])\.\d{1,6}(?:[.+-][0-9A-Za-z._+-]*)?")
 SHA256 = re.compile(r"[0-9a-f]{64}")
 BAD_URL_TEXT = re.compile(r"[\\@#?\s]|%2e|%2f|%5c|%00|%40|%23|%3f", re.IGNORECASE)
@@ -65,7 +32,7 @@ GITHUB_ASSET_PATH = re.compile(
 
 
 class PolicyError(ValueError):
-    """Metadata that must not be published."""
+    pass
 
 
 def fail(message: str) -> None:
@@ -93,7 +60,6 @@ def run(command: list) -> str:
 
 
 def clean_https(url: str, suffix: str):
-    """Parses an https URL with a clean path ending in suffix, or raises PolicyError."""
     if not isinstance(url, str) or not url or len(url) > MAX_URL_CHARS:
         raise PolicyError("URL is missing or too long")
     if any(ord(character) <= 0x20 or ord(character) >= 0x7f for character in url):
@@ -110,7 +76,6 @@ def clean_https(url: str, suffix: str):
 
 
 def check_url(url: str, feed: str, suffix: str):
-    """The direct-feed rule: the APK on the feed's origin, inside its directory."""
     try:
         parts = clean_https(url, suffix)
         if feed:
@@ -126,7 +91,6 @@ def check_url(url: str, feed: str, suffix: str):
 
 
 def github_release_asset(parts):
-    """(owner, repo, tag, name) when parts name a GitHub release asset, else None."""
     if parts.netloc != GITHUB_HOST:
         return None
     match = GITHUB_ASSET_PATH.fullmatch(parts.path)
@@ -141,13 +105,7 @@ def check_catalog_url(url: str):
 
 
 def check_catalog_apk_url(url: str, catalog_url: str) -> None:
-    """Where a catalog may send servers for an APK.
 
-    A catalog that is itself a GitHub release asset may only name assets of other
-    releases of the same repository: the catalog's own release is rewritten on
-    every publication, while APK releases never change. Any other catalog keeps
-    its APKs on its own origin, as servers require.
-    """
     catalog = check_catalog_url(catalog_url)
     parts = clean_https(url, ".apk")
     if "%" in url:
@@ -181,7 +139,6 @@ def check_calver(name: str) -> None:
 
 
 def inspect_apk(apk: Path, strict: bool) -> dict:
-    """Signers, package line and SDK of an APK, read with the SDK's own tools."""
     try:
         size = apk.stat().st_size
     except OSError as error:
@@ -234,7 +191,6 @@ def read_notes(path: Path):
 
 
 def write_output(text: str, output: Path) -> None:
-    """Replaces output in one step, so a reader never sees half a file."""
     temporary = output.with_name(f".{output.name}.{os.getpid()}.tmp")
     try:
         with open(temporary, "x", encoding="utf-8") as stream:

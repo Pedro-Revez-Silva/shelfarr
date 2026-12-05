@@ -2,8 +2,6 @@ import Foundation
 @testable import ShelfarrCore
 import XCTest
 
-/// Offline read-along bundles: ready only with the manifest and every audio file of one
-/// generation, honest about what is missing, and never losing ready data to a failed update.
 final class ReadAlongLibraryTests: XCTestCase {
     private typealias F = ReadAlongFixture
 
@@ -39,14 +37,12 @@ final class ReadAlongLibraryTests: XCTestCase {
         XCTAssertEqual(ready.manifest.generation, F.generation)
         XCTAssertEqual(files, audio)
 
-        // A file lost or cut short since is reported, not trusted.
         let handle = try FileHandle(forWritingTo: audio[1])
         try handle.truncate(atOffset: 10)
         try handle.close()
         guard case .audioMissing = await library.readiness("12", ebookAssetId: F.ebookAssetId, server: F.server, audiobookFiles: nil) else {
             return XCTFail("a short narration file still counted as ready")
         }
-        // Preparing again repairs only what is missing.
         let found = await library.current("12", ebookAssetId: F.ebookAssetId, server: F.server)
         let current = try XCTUnwrap(found)
         _ = try await library.prepareAudio(current, epub: epubFile(directory, fixture.data))
@@ -61,7 +57,6 @@ final class ReadAlongLibraryTests: XCTestCase {
         let (data, manifest) = overlay()
         let stored = try await library.save(manifestData: data, manifest: manifest, publicationId: "12")
 
-        // A deflated entry whose CRC doesn't match.
         var zip = ZipBuilder()
         zip.add(.init("OEBPS/audio/one.mp3", DeflateVectors.noise(1000, seed: 7)))
         var bad = ZipBuilder.Entry("OEBPS/audio/two.mp3", LongDeflate.text, method: 8)
@@ -81,14 +76,12 @@ final class ReadAlongLibraryTests: XCTestCase {
         let readiness = await library.readiness("12", ebookAssetId: F.ebookAssetId, server: F.server, audiobookFiles: nil)
         XCTAssertEqual(readiness, .none)
 
-        // An EPUB without the entry at all.
         var missing = ZipBuilder()
         missing.add(.init("OEBPS/audio/one.mp3", DeflateVectors.noise(1000, seed: 7)))
         do {
             _ = try await library.prepareAudio(stored, epub: epubFile(directory, missing.build().data))
             XCTFail("a missing entry was accepted")
         } catch {}
-        // A file that isn't an archive.
         do {
             _ = try await library.prepareAudio(stored, epub: epubFile(directory, Data("not a zip".utf8)))
             XCTFail("accepted")
@@ -102,7 +95,6 @@ final class ReadAlongLibraryTests: XCTestCase {
         let epub = epubFile(directory)
         _ = try await library.prepareAudio(try await library.save(manifestData: data, manifest: manifest, publicationId: "12"), epub: epub)
 
-        // A new generation whose audio can't be prepared.
         let (newer, newManifest) = overlay(F.otherGeneration)
         let pending = try await library.save(manifestData: newer, manifest: newManifest, publicationId: "12")
         do {
@@ -114,7 +106,6 @@ final class ReadAlongLibraryTests: XCTestCase {
         }
         XCTAssertEqual(still.manifest.generation, F.generation)
 
-        // Once the update succeeds it replaces the old generation, which is deleted.
         _ = try await library.prepareAudio(pending, epub: epub)
         let current = await library.current("12", ebookAssetId: F.ebookAssetId, server: F.server)
         XCTAssertEqual(current?.manifest.generation, F.otherGeneration)
@@ -154,7 +145,6 @@ final class ReadAlongLibraryTests: XCTestCase {
         await library.remove("12")
         let removed = await library.readiness("12", ebookAssetId: F.ebookAssetId, server: F.server, audiobookFiles: nil)
         XCTAssertEqual(removed, .none)
-        // Accounts never share a library, and a closed one writes nothing more.
         await library.close()
         do {
             _ = try await library.save(manifestData: data, manifest: manifest, publicationId: "12")
@@ -231,12 +221,10 @@ final class ReadingRestorationElementTests: XCTestCase {
     func testAHeardPlaceIsRestoredOnlyWhenItsElementIsOnScreen() {
         XCTAssertTrue(ReadingRestoration.isElementTarget(target))
         var restoring = ReadingRestoration(opening: target)
-        // The chapter's first page: its document, but is the element there?
         let first = report("OEBPS/c1.xhtml", 0, 0.2)
         XCTAssertEqual(restoring.observe(first), .confirm(target: target))
         XCTAssertEqual(restoring.elementShown(false, for: first), .correct(target: target, attempt: 1), "sent to the element, input off")
         XCTAssertTrue(restoring.isCorrecting)
-        // The jump lands; that page is checked too.
         let landed = report("OEBPS/c1.xhtml", 0.4, 0.6)
         XCTAssertEqual(restoring.observe(landed), .confirm(target: target))
         XCTAssertTrue(restoring.isCorrecting, "input stays off while checking")
@@ -249,9 +237,6 @@ final class ReadingRestorationElementTests: XCTestCase {
         XCTAssertEqual(restoring.observe(report("OEBPS/c1.xhtml", 0.4, 0.6)), .record, "and every report after it")
     }
 
-    /// The hosted failure (iPhone 16.4 and iPad 26): the navigator reported the chapter's
-    /// first page, the page was asked after it had already scrolled to the element, and the
-    /// report of that scroll arrived later. That report is the restore, not reading.
     func testALateReportOfTheRestoredPageIsNotReading() {
         var restoring = ReadingRestoration(opening: target)
         let stale = report("OEBPS/c1.xhtml", 0, 0.25)
@@ -264,14 +249,12 @@ final class ReadingRestorationElementTests: XCTestCase {
         XCTAssertEqual(restoring.elementShown(true, for: arrived), .none, "the same restore, measured late")
         XCTAssertFalse(restoring.isVerifying)
         XCTAssertEqual(restoring.observe(arrived), .none, "that page again is not reading")
-        // The real backward turn from there is still reading.
         let back = report("OEBPS/c1.xhtml", 0.5, 0.75)
         XCTAssertEqual(restoring.observe(back), .confirm(target: target))
         XCTAssertEqual(restoring.elementShown(false, for: back), .record)
         XCTAssertEqual(restoring.observe(arrived), .record, "returning is reading once moved")
     }
 
-    /// Negative control: the old classifier's immediate turn, forward or back, still records.
     func testAnImmediateTurnAfterAnElementRestoreIsReading() {
         for turn in [report("OEBPS/c1.xhtml", 0.6, 0.8), report("OEBPS/c1.xhtml", 0.2, 0.4)] {
             var restoring = ReadingRestoration(opening: target)
@@ -360,7 +343,6 @@ final class ReadingRestorationElementTests: XCTestCase {
         XCTAssertEqual(restoring.timedOut(attempt: 1), .correct(target: target, attempt: 2))
         let shown = report("OEBPS/c1.xhtml", 0.4, 0.6)
         XCTAssertEqual(restoring.observe(shown), .confirm(target: target))
-        // No answer in time: the retry's timeout gives up, input on, nothing saved.
         XCTAssertEqual(restoring.timedOut(attempt: 2), .gaveUp)
         XCTAssertFalse(restoring.isCorrecting)
         XCTAssertEqual(restoring.elementShown(true, for: shown), .none, "a late answer after giving up changes nothing")

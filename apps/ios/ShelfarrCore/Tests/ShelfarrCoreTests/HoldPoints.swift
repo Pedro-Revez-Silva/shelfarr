@@ -4,7 +4,6 @@ import FoundationNetworking
 #endif
 @testable import ShelfarrCore
 
-/// Holds an async step until the test opens it, and counts who reached it.
 actor HoldPoint {
     private var open: Bool
     private var waiters: [CheckedContinuation<Void, Never>] = []
@@ -12,7 +11,6 @@ actor HoldPoint {
 
     init(open: Bool = false) { self.open = open }
 
-    /// Closes it again: later arrivals wait.
     func hold() { open = false }
 
     func wait() async {
@@ -38,8 +36,6 @@ final class Shared<Value>: @unchecked Sendable {
     }
 }
 
-/// A download executor whose cancellations wait at `gate` while `holds` says so, as a
-/// system session does while it looks up its tasks. Everything else is `base`'s.
 final class HeldExecutor: DownloadExecutor, @unchecked Sendable {
     let base: FakeSystem
     let gate: HoldPoint

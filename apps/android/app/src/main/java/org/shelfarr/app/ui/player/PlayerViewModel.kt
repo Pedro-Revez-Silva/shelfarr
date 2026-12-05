@@ -54,7 +54,6 @@ class PlayerViewModel(
                 val online = try {
                     services.publication(publicationId)
                 } catch (error: ApiException.Offline) {
-                    // Only a lost connection may fall back to the download. Certificates are surfaced.
                     if (error.certificate) throw error
                     offline = true
                     null
@@ -66,7 +65,6 @@ class PlayerViewModel(
                     mutableState.value = PlayerState.NoAudio
                     return@launch
                 }
-                // All of the files, or none: a partial download never stands in for the book.
                 localFiles = download?.let(services.downloads::filesFor)
                 if (offline && localFiles == null) throw ApiException.Offline()
                 val offlineNotice = if (offline) "Playing the download on this device. Your place will sync when you're back online." else null

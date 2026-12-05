@@ -1,9 +1,5 @@
 # frozen_string_literal: true
 
-# Metadata search for native apps that may request. It reuses the same
-# enabled metadata providers as web search and /api/v1/search, then says, for
-# each format the app can read, whether the title is already in the library,
-# already requested, or can be requested by this account.
 class API::Consumer::V1::DiscoverController < API::Consumer::V1::BaseController
   before_action -> { consumer_scope("search:read") }
 

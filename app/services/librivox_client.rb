@@ -42,8 +42,6 @@ class LibrivoxClient
     def search(title:, author: nil, language: nil, limit: nil)
       ensure_configured!
 
-      # LibriVox often lists a title without its leading article. Keep an exact
-      # match when available, then try one alternative if no usable book is found.
       titles = [ title ]
       without_article = title.to_s.sub(/\A(?:a|an|the)\s+/i, "")
       titles << without_article if without_article.present? && without_article != title.to_s

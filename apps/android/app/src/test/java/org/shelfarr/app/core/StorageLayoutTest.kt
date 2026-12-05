@@ -19,15 +19,6 @@ import org.shelfarr.app.reader.ReaderSettingsStore
 import org.shelfarr.app.reader.ReaderTheme
 import org.shelfarr.app.ui.theme.AppearanceMode
 
-/**
- * An app update keeps the package's storage, but only helps if the new version reads
- * the same places in the same way. These pin every name and derivation earlier
- * versions wrote with, and reload data through fresh objects as a new process does.
- *
- * This is a simulation in one JVM: Robolectric has no Android Keystore or package
- * update. `UpgradePreservationTest` with `apps/android/tools/upgrade-preservation.sh`
- * checks the same data across a real package update on an emulator.
- */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class StorageLayoutTest {
@@ -55,7 +46,6 @@ class StorageLayoutTest {
 
     @Test
     fun `an account keeps its key, however its address was typed`() {
-        // Values computed by earlier versions; a different key would orphan every download and place.
         assertEquals("158b71b211d36bb673e69100ce8f12c4", accountKey(address("https://books.example.org/shelfarr"), "42"))
         assertEquals("158b71b211d36bb673e69100ce8f12c4", accountKey(address("books.example.org/shelfarr/"), "42"))
         assertEquals("c1d48c1304c74eafe7aa6cdfafc5846f", accountKey(address("HTTPS://Books.Example.org"), "ada"))
@@ -79,7 +69,6 @@ class StorageLayoutTest {
 
     @Test
     fun `a session, a queued place and preferences reload in a fresh process`() = runBlocking {
-        // A file-backed stand-in for the Keystore store: same file, new objects.
         val secure = File(context.noBackupFilesDir, "simulated-secure").apply { mkdirs() }
         class FileStore : SecureStore {
             override fun read(name: String) = File(secure, name).takeIf(File::isFile)?.readText()
@@ -103,7 +92,6 @@ class StorageLayoutTest {
             .putBoolean(StorageLayout.KEY_AUTO_DOWNLOAD_UPDATES, true)
             .commit()
 
-        // "After the update": nothing in memory, the same files.
         val reloaded = SessionManager(FileStore()).signedIn
         assertEquals(session, reloaded)
         assertEquals(directory, StorageLayout.accountDirectory(context, reloaded!!.accountKey))

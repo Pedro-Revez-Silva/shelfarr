@@ -2,8 +2,6 @@
 
 class KoboCatalogSyncJob < ApplicationJob
   queue_as :default
-  # The queued -> syncing transition uses optimistic locking, rather than a
-  # queue semaphore whose lease can expire while an execution is still ready.
 
   def perform(account_id, request_id)
     logger = ActiveRecord::Base.logger
@@ -25,8 +23,6 @@ class KoboCatalogSyncJob < ApplicationJob
     KoboAccount.transaction do
       raise ActiveRecord::StaleObjectError unless User.active.exists?(account.user_id)
 
-      # This write checks lock_version before any catalogue rows change. A
-      # disconnect or newer refresh invalidates the entire older result.
       account.update!(sync_status: "idle", last_synced_at: Time.current, last_error: nil)
       entries.each do |attributes|
         book = account.kobo_account_books.find_or_initialize_by(entitlement_id: attributes.fetch(:entitlement_id))

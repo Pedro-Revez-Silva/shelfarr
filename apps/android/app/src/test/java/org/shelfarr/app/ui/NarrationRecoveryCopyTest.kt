@@ -39,7 +39,6 @@ import org.shelfarr.app.ui.downloads.retryLabel
 import org.shelfarr.app.ui.theme.AppearanceMode
 import org.shelfarr.app.ui.theme.ShelfarrTheme
 
-/** What a narration request stopped before its manifest says, and offers, on the book's download. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], application = Application::class, qualifiers = "w393dp-h852dp-xxhdpi")
@@ -71,11 +70,9 @@ class NarrationRecoveryCopyTest {
 
         val signedOut = narrationCopy(stopped(DownloadProblem.SIGN_IN), summary, offline = false)!!
         assertTrue(signedOut.text.contains("Sign in to this account again"))
-        // Offline, there is nothing to retry yet; an edition without narration can't be retried at all.
         assertNull(narrationCopy(stopped(DownloadProblem.OFFLINE), summary, offline = true)!!.action)
         assertNull(narrationCopy(stopped(DownloadProblem.UNSUPPORTED), null, offline = false)!!.action)
 
-        // Still waiting is "preparing", never stopped; a kept generation is said to still play.
         assertEquals("Preparing narration…", narrationCopy(ready, summary, offline = false)!!.text)
         val kept = NarrationDownload(generation, "media_overlay", "ra-x.json", listOf(DownloadedFile("n0", "ra-x-0000.wav", 10, complete = true, bytesDone = 10)), NarrationState.READY)
         assertTrue(narrationCopy(stopped(DownloadProblem.SIGN_IN).copy(narration = kept), summary, offline = false)!!.text.endsWith("The earlier narration on this device still plays offline."))
@@ -95,7 +92,6 @@ class NarrationRecoveryCopyTest {
         assertEquals("Downloaded · narration stopped", copy.title)
         assertTrue(copy.canRetry)
         assertTrue(copy.detail.contains("The book opens without a connection."))
-        // A request that isn't stopped, or none at all, reads exactly as before.
         assertEquals("Downloaded · fetching narration", downloadCopy(ready).title)
         assertEquals("Downloaded", downloadCopy(ready.copy(withNarration = false, narrationPending = false)).title)
     }
@@ -112,7 +108,6 @@ class NarrationRecoveryCopyTest {
         compose.onAllNodesWithText("Try narration again").assertCountEquals(1)
         compose.onAllNodesWithText("Resume narration").assertCountEquals(0)
         compose.onAllNodesWithText("Narration is on this device", substring = true).assertCountEquals(0)
-        // The reason is said once on this page.
         compose.onAllNodesWithText("Sign in to this account again", substring = true).assertCountEquals(1)
         compose.onRoot().captureRoboImage("build/screenshots/read-along/18-download-narration-stopped-signed-out.png")
     }

@@ -54,7 +54,6 @@ class KoboDevicesTest < ApplicationSystemTestCase
     assert_text "Mode: Kobo Store + Shelfarr"
     assert_selector "[data-testid=kobo-endpoint]", text: %r{api_endpoint=https://shelfarr.example/books/kobo/[0-9a-f]{64}}
     assert_selector "[data-testid=kobo-store-endpoint]", text: "api_endpoint=https://storeapi.kobo.com"
-    # Screenshots never show a connection address, even a test one.
     page.execute_script("document.querySelector('[data-testid=kobo-endpoint]').textContent = 'api_endpoint=https://shelfarr.example/books/kobo/<private-device-token>'")
     capture("kobo-coexistence-setup.png")
     click_link "Done · manage reader"
@@ -157,7 +156,6 @@ class KoboDevicesTest < ApplicationSystemTestCase
     capture("kobo-receive-places.png")
     assert_equal "queued", delivery.reload.progress_outbound["status"]
 
-    # The Kobo then reports a newer place of its own: Shelfarr's older one waits for a choice.
     @device.update!(share_progress: false)
     delivery.update_columns(reading_state: { "CurrentBookmark" => { "LastModified" => 5.minutes.ago.utc.iso8601(7),
       "Location" => { "Type" => "KoboSpan", "Source" => "OEBPS/Text/ch3.xhtml", "Value" => "kobo.4.1" } } }, progress_outbound: nil)
@@ -206,7 +204,6 @@ class KoboDevicesTest < ApplicationSystemTestCase
   private
 
   def assert_no_horizontal_overflow
-    # clientWidth excludes the scrollbar, which innerWidth would hide.
     assert page.evaluate_script("document.documentElement.scrollWidth <= document.documentElement.clientWidth")
   end
 

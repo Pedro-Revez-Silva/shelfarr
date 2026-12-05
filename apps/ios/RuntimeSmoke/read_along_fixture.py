@@ -1,23 +1,3 @@
-"""Read-along fixture books for the iOS simulator smoke test (docs/read-along.md).
-
-Loaded by smoke_server.py on top of apps/scripts/mock_consumer_server.py, which stays
-unchanged. The alignment is known exactly because the audio is generated for it: every
-cue is a two-second tone of its own pitch, with 600 ms of silence between cues, so a cue
-heard is a tone heard and a gap is silence. Nothing here estimates timing.
-
-* "Narrated Fixture" (narrated-1): an EPUB 3 with real Media Overlays. Its spine
-  documents name SMIL files whose <par>s pair <text src="c1.xhtml#p1"> with
-  <audio src="audio/c1.wav" clipBegin=... clipEnd=...>, and the WAV narration is inside
-  the EPUB. Paragraph p3 is long, so p4 starts on a later page on iPhone and iPad.
-* "Paired Fixture" (paired-1) and "Paired Fixture Narration" (paired-audio): an EPUB
-  without overlays and a separate two-track audiobook, with an imported alignment
-  bound to both by SHA-256, as `read_along:import` would store it.
-
-Clients see summaries only on details requested with `X-Shelfarr-Reader-Features:
-read-along`; listings and other clients are unchanged. The titles sort after the
-mock's "Mock Book" titles, so the existing smoke's library pages are unchanged too.
-"""
-
 import hashlib
 import io
 import json
@@ -67,7 +47,6 @@ PAIRED = [
 
 
 def tone_track(count, first_index):
-    """WAV narration: `count` cues of two seconds, each its own pitch, 600 ms of silence after each."""
     frames = bytearray()
     for index in range(count):
         hertz = 300 + 60 * (first_index + index)
@@ -98,7 +77,6 @@ def chapter_xhtml(title, paragraphs):
 
 
 def build_epub(chapters, title, overlays):
-    """An EPUB 3; with `overlays`, each chapter has a SMIL overlay and WAV narration inside."""
     files = {}
     manifest, spine, toc = [], [], []
     audio = {}
@@ -141,7 +119,6 @@ def build_epub(chapters, title, overlays):
         book.writestr(zipfile.ZipInfo("mimetype"), "application/epub+zip", compress_type=zipfile.ZIP_STORED)
         for name in ["META-INF/container.xml", "OEBPS/content.opf", "OEBPS/nav.xhtml"] + \
                 [n for n in files if n not in ("META-INF/container.xml", "OEBPS/content.opf", "OEBPS/nav.xhtml")]:
-            # Narration is stored, as real overlay EPUBs usually keep it; text is deflated.
             method = zipfile.ZIP_STORED if name.endswith(".wav") else zipfile.ZIP_DEFLATED
             book.writestr(zipfile.ZipInfo(name), files[name], compress_type=method)
     return buffer.getvalue(), files, audio
@@ -159,7 +136,6 @@ def media_type(path):
 
 
 class ReadAlong:
-    """Installs the fixture books into a mock State and serves their read-along routes."""
 
     def __init__(self, state):
         self.lock = threading.Lock()
@@ -190,12 +166,9 @@ class ReadAlong:
             self.stale = True
 
     def realign(self):
-        """Imports the alignment again: a new generation for the same files."""
         with self.lock:
             self.stale = False
             self.imported_revision += 1
-
-    # Manifests ---------------------------------------------------------------------
 
     def generation(self, publication_id):
         if publication_id == "narrated-1":
@@ -206,7 +179,6 @@ class ReadAlong:
         return hashlib.sha256(f"imported\x00{revision}\x00{digest}".encode()).hexdigest()
 
     def core(self, publication_id):
-        """The route-free manifest for a fixture book, or None for any other."""
         if publication_id == "narrated-1":
             chapters, files, source, asset = NARRATED, self.narrated_files, "media_overlay", "epub-n"
         elif publication_id == "paired-1":
@@ -238,7 +210,6 @@ class ReadAlong:
         }
 
     def summary(self, base, publication_id, asset_id, prefix):
-        """An EPUB asset's `read_along` summary, as the server projects it."""
         url = f"{base}{prefix}/library/{publication_id}/assets/{asset_id}/read_along"
         if publication_id == "paired-1" and self.stale:
             return {"status": "stale", "source": "imported",
@@ -256,7 +227,6 @@ class ReadAlong:
         return summary
 
     def manifest(self, base, prefix, publication_id, asset_id):
-        """(status, payload) for GET .../read_along."""
         book = self.state.books.get(publication_id)
         if book is None or asset_id not in book[3]:
             return 410, {"error": "asset_unavailable"}
@@ -279,7 +249,6 @@ class ReadAlong:
         return 200, manifest
 
     def resource(self, publication_id, asset_id, path):
-        """One listed entry (text or `epub_resource` narration) as a mock file tuple, or None."""
         core = self.core(publication_id)
         if core is None or core["ebook_asset_id"] != asset_id:
             return None
@@ -299,7 +268,6 @@ class ReadAlong:
 
 
 def parse_features(value):
-    """The declared features, or raises ValueError as the server answers 400."""
     if value is None:
         return set()
     if not 1 <= len(value.encode()) <= 128:
@@ -311,7 +279,6 @@ def parse_features(value):
 
 
 def read_along_error(locator):
-    """The server's `locations.readAlong` check (ProgressWriter#valid_read_along?), or None."""
     locations = locator.get("locations") if isinstance(locator, dict) else None
     if not isinstance(locations, dict) or "readAlong" not in locations:
         return None

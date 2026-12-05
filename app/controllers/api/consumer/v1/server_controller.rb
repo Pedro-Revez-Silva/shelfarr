@@ -1,8 +1,5 @@
 # frozen_string_literal: true
 
-# Public facts a native app may read before it signs in: the consumer API
-# generations this server implements and where its Android builds are. No
-# bearer is read, nothing personal is returned and nothing is fetched upstream.
 class API::Consumer::V1::ServerController < ActionController::API
   SCHEMA_VERSION = 1
 
@@ -24,7 +21,6 @@ class API::Consumer::V1::ServerController < ActionController::API
 
   private
 
-  # Paths include the deployment subpath and stay on this server.
   def android_channel(channel)
     {
       feed_url: android_app_feed_path(channel: channel, format: :json),

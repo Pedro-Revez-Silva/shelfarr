@@ -1,10 +1,5 @@
 # frozen_string_literal: true
 
-# A private copy of one DRM-free Kobo purchase, bound to the owner's account
-# entry and to the exact bytes fetched. Rows never point outside the cache root:
-# the storage key is derived from database ids and the file's SHA-256 digest.
-# A failed or incomplete fetch creates a failed row and never replaces a ready
-# copy. A copy referenced by a delivery is kept until no delivery uses it.
 class KoboAccountBookFile < ApplicationRecord
   STATUSES = %w[fetching ready failed].freeze
   FETCH_LEASE = 15.minutes
@@ -58,8 +53,6 @@ class KoboAccountBookFile < ApplicationRecord
 
   private
 
-  # Several rows may name the same bytes after a retry. Remove the file only
-  # once nothing else refers to it.
   def remove_stored_file
     return if storage_key.blank? || self.class.where(storage_key: storage_key).exists?
 

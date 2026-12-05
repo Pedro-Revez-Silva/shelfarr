@@ -1,8 +1,5 @@
 # frozen_string_literal: true
 
-# How a native app sees one of its account's requests. `stage` is the
-# client-facing summary; `status` is the server's own value, for diagnostics.
-# Nothing here exposes indexers, download clients, paths or other accounts.
 class Consumer::RequestView
   READABLE_TYPES = %w[ebook audiobook].freeze
   STAGES = %w[queued searching not_found awaiting_purchase downloading processing available completed failed].freeze

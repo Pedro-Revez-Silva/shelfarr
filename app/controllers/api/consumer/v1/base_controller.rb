@@ -23,9 +23,6 @@ class API::Consumer::V1::BaseController < ActionController::API
     render json: { error: "insufficient_scope", required_scope: scope }, status: :forbidden
   end
 
-  # Comic records are reachable by ID for media, progress and status: only a
-  # client that declared a fixed-layout format can have learned one. Listing
-  # them (graphic: false) follows the caller's declared formats.
   def consumer_book(graphic: true)
     id = params[:id]
     raise ActiveRecord::RecordNotFound unless id.is_a?(String) && id.match?(/\A[1-9]\d{0,18}\z/)

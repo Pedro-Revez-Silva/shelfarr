@@ -36,7 +36,6 @@ final class SetupModel: ObservableObject {
             allowLocalHTTP = server.isCleartext
             expiredFor = name
         }
-        // iOS may have stopped us while Safari was in front.
         if let pending = app.sessions.pendingAuthorization() { waitForApproval(pending) }
     }
 

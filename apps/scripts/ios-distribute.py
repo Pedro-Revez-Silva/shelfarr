@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Sign an iPhone/iPad archive with isolated, temporary signing material."""
 
 import argparse
 import base64
@@ -28,7 +27,7 @@ UUID_PATTERN = r"[A-Fa-f0-9]{8}(?:-[A-Fa-f0-9]{4}){3}-[A-Fa-f0-9]{12}"
 
 
 class DistributionError(Exception):
-    """A safe diagnostic: never includes signing material or a command line."""
+    pass
 
 
 def version_plan(version, build, method, upload=False):
@@ -63,7 +62,6 @@ def decode_secret(env, name, maximum):
 
 
 def validate_profile(profile, team, method, now=None):
-    """Validate decoded CMS data without emitting entitlements or device IDs."""
     now = now or datetime.now(timezone.utc)
     if not re.fullmatch(r"[A-Z0-9]{10}", team):
         raise DistributionError("IOS_TEAM_ID must be the ten-character Apple team ID")
@@ -106,8 +104,6 @@ def export_options(team, uuid, method):
 
 
 def build_environment(env):
-    # SwiftPM can dump its environment on failure. Never pass signing or GitHub
-    # secrets to Xcode, package resolution, project generation or log-producing tools.
     allowed = ("HOME", "USER", "LOGNAME", "PATH", "LANG", "LC_ALL", "TMPDIR", "DEVELOPER_DIR")
     return {key: env[key] for key in allowed if key in env}
 
@@ -188,7 +184,6 @@ def signing_material(work, env, clean):
             installed.chmod(0o600)
         yield team, info["uuid"], matching.pop()
     finally:
-        # Attempt every cleanup even if another cleanup command fails.
         failures = []
         if created_profile:
             try:
@@ -295,7 +290,6 @@ def distribute(args, env):
                 private_key = decode_secret(env, "APP_STORE_CONNECT_PRIVATE_KEY_BASE64", 32 * 1024)
                 (work / f"AuthKey_{key_id}.p8").write_bytes(private_key)
                 upload_env = dict(clean, API_PRIVATE_KEYS_DIR=str(work))
-                # Upload output is deliberately not stored: it may contain account information.
                 command("TestFlight upload", ["xcrun", "altool", "--upload-app", "--type", "ios", "--file", ipa,
                         "--apiKey", key_id, "--apiIssuer", issuer], env=upload_env, timeout=1800)
                 plan["uploaded"] = True

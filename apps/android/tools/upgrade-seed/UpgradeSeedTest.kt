@@ -35,17 +35,6 @@ import org.shelfarr.app.reader.ReaderSettings
 import org.shelfarr.app.reader.ReaderTheme
 import org.shelfarr.app.ui.theme.AppearanceMode
 
-/**
- * The seed half of the upgrade check. It is NOT part of the current app's test sources:
- * `apps/android/tools/upgrade-preservation.sh` copies it into the published baseline's
- * source tree and builds it there, so it calls the old app with exactly the old app's
- * method signatures. Code compiled against the current app breaks as soon as a model
- * gains a field (its constructor and default-argument signatures change), which is why
- * the seed must never run from the current test APK.
- *
- * Keep it to APIs the baseline (`1b99abe`, published v3) has. The record it leaves is
- * plain JSON read by `UpgradePreservationTest.verify` in the updated app.
- */
 @RunWith(AndroidJUnit4::class)
 class UpgradeSeedTest {
     private val app = ApplicationProvider.getApplicationContext<ShelfarrApplication>()
@@ -60,7 +49,6 @@ class UpgradeSeedTest {
 
     @Test
     fun seed() {
-        // No skip condition: the harness requires this to pass, and only the harness builds it.
         val web = MockWebServer()
         web.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
@@ -71,7 +59,6 @@ class UpgradeSeedTest {
                     "/api/consumer/v1/library" -> json(ApiJson.encodeToString(LibraryPage(listOf(book))))
                     "/api/consumer/v1/library/upgrade-book" -> json(ApiJson.encodeToString(book))
                     "/files/kept-epub" -> MockResponse.Builder().code(200).addHeader("ETag", "\"kept\"").body(Buffer().write(epub)).build()
-                    // The fixture refuses progress, so the place stays queued on the device.
                     else -> MockResponse.Builder().code(503).build()
                 }
             }
@@ -84,7 +71,6 @@ class UpgradeSeedTest {
         container.readerSettings.update {
             ReaderSettings(theme = ReaderTheme.entries.last(), font = ReaderFont.entries.last(), fontSize = 1.4, justify = true)
         }
-        // The baseline predates this setting's accessor; write the preference the newer app reads.
         assertTrue(app.getSharedPreferences("preferences", 0).edit().putBoolean("auto_download_updates", true).commit())
         container.askedForNotifications = true
 
@@ -118,7 +104,6 @@ class UpgradeSeedTest {
             .put("firstInstallTime", info.firstInstallTime)
             .put("lastUpdateTime", info.lastUpdateTime)
         File(app.filesDir, "upgrade-preservation-seed.json").writeText(record.toString())
-        // Let asynchronous preference writes reach disk before the package is replaced.
         SystemClock.sleep(1_000)
     }
 

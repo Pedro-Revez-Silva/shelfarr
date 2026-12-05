@@ -3,13 +3,8 @@
 require "json"
 
 module AndroidUpdates
-  # The publisher's list of Android builds:
   #
-  #   {"schema_version": 1, "releases": [<feed fields + consumer_api_versions>]}
   #
-  # A malformed document is refused as a whole. Within a well-formed one, an
-  # entry this server cannot use (an unknown future channel, a bad field) is
-  # skipped and counted so a publisher can add entries for newer servers.
   class Catalog
     class Invalid < StandardError; end
 

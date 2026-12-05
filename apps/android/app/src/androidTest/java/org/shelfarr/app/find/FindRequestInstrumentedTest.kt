@@ -68,14 +68,6 @@ import org.shelfarr.app.reader.ReaderState
 import org.shelfarr.app.reader.ReaderViewModel
 import org.shelfarr.app.ui.MainActivity
 
-/**
- * Requesting through the real app process: the Keystore session, the live account
- * services and MainActivity, against an in-process fixture of the server contract.
- * Synthetic data only; nothing is searched for, bought or acquired. The acquired
- * publication carries a generated file, so opening it is proven by the production
- * player decoding and advancing a WAV and the production reader showing, turning and
- * saving a page of an EPUB, all driven from the visible UI.
- */
 @RunWith(AndroidJUnit4::class)
 class FindRequestInstrumentedTest {
     @get:Rule val compose = createEmptyComposeRule()
@@ -89,9 +81,6 @@ class FindRequestInstrumentedTest {
     @Before
     fun setUp() {
         signOut()
-        // Hiding the bars shows Android's one-time "Viewing full screen" hint; from Android 15
-        // that window takes input focus. A reader sees it once; this emulator is marked as having
-        // seen it, as FixedLayoutReaderTest does, and the setting is put back afterwards.
         fullScreenHint = shell("settings get secure $FULL_SCREEN_HINT").trim()
         shell("settings put secure $FULL_SCREEN_HINT confirmed")
     }
@@ -151,7 +140,6 @@ class FindRequestInstrumentedTest {
             compose.onNodeWithText("Listen now").performClick()
             compose.waitUntil(20_000) { compose.onAllNodesWithText("Listen now").fetchSemanticsNodes().isEmpty() }
 
-            // Listen now autoplays: the generated WAV is fetched from the server and decoded.
             awaitUi("the requested audiobook decoding and advancing") {
                 val now = playback.snapshot.value
                 now.publication?.id == publication && now.isPlaying && now.positionMs >= 1_500 && shown("Pause")
@@ -170,7 +158,6 @@ class FindRequestInstrumentedTest {
             awaitUi("the Pause button to stop playback") { !playback.snapshot.value.isPlaying && shown("Play") }
             val paused = playback.snapshot.value.positionMs
             assertTrue("paused at $paused", paused >= 1_500)
-            // Pausing saves the place at once; it reaches the server after the sync debounce.
             awaitUi("the paused place acknowledged by the server", 30_000) {
                 fixture.progressWrites.lastOrNull { it.first == publication }?.second?.let { write ->
                     write.assetId == wav && abs((write.positionSeconds ?: -1.0) * 1_000 - paused) <= 1_000
@@ -207,7 +194,6 @@ class FindRequestInstrumentedTest {
             assertTrue("the opening page shows the first paragraph: $openingParagraphs", "keeper-0" in openingParagraphs)
             readerScreenshot(reader, "request-read-opening.png")
 
-            // A finger on the right edge of the page, through the input system.
             val tappedAt = System.currentTimeMillis()
             tapRightEdge(reader)
             awaitCondition("the tap to turn to the next page") {
@@ -230,7 +216,6 @@ class FindRequestInstrumentedTest {
             evidence("opening ${opening.toJSON()} $openingParagraphs; turned ${turned.toJSON()} $turnedParagraphs; server ${fixture.progressWrites.last { it.first == publication }.second}")
             readerScreenshot(reader, "request-read-turned.png")
 
-            // Leave the book with the Back key and open it again from the same request.
             press(reader, KeyEvent.KEYCODE_BACK)
             awaitCondition("the reader closed") { resumedReader() == null }
             waitForText("Read now")
@@ -251,7 +236,6 @@ class FindRequestInstrumentedTest {
         container.sessions.signIn(Session(fixture.address, Me("u1", "Ada", scopes = scopes), fixture.issue(scopes), scopes))
     }
 
-    /** Finds, requests [format] once despite a second tap, follows it and returns the acquired publication's id. */
     private fun requestUntilReady(format: String, ready: String): String {
         waitForText("Find")
         compose.onAllNodesWithText("Find").onLast().performClick()
@@ -277,7 +261,6 @@ class FindRequestInstrumentedTest {
 
     private fun shown(description: String) = compose.onAllNodes(hasContentDescription(description)).fetchSemanticsNodes().isNotEmpty()
 
-    /** Waits on the UI, failing at once on a screen that says there is nothing to open. */
     private fun awaitUi(description: String, timeoutMs: Long = 20_000, condition: () -> Boolean) {
         try {
             compose.waitUntil(timeoutMs) {
@@ -304,8 +287,6 @@ class FindRequestInstrumentedTest {
         val bitmap = compose.onAllNodes(isRoot()).onLast().captureToImage().asAndroidBitmap()
         File(directory, name).outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
-
-    // The reader is its own activity, started by the app rather than by this test.
 
     private fun resumedReader(): ReaderActivity? {
         var found: ReaderActivity? = null
@@ -358,7 +339,6 @@ class FindRequestInstrumentedTest {
         if (view is ViewGroup) for (index in 0 until view.childCount) collectWebViews(view.getChildAt(index), found)
     }
 
-    /** Waits for the reader window to have input focus, so nothing else (a system hint) takes the key. */
     private fun awaitFocus(reader: ReaderActivity) =
         awaitCondition("the reader window to have input focus") {
             var focused = false
@@ -403,16 +383,6 @@ class FindRequestInstrumentedTest {
         return found.get()
     }
 
-    /**
-     * The reader open (not preparing), and a page of text both in the window's submitted
-     * buffer and on the display itself. Text rows must fill much of the page, so neither
-     * the "Opening…" screen nor a blank or stale frame passes. The display image is saved.
-     *
-     * Under this Compose test rule every Compose root in the process, the reader's own
-     * overlay included, runs on the test's frame clock, which advances only when the test
-     * synchronises with Compose. Each attempt lets it run, as it always does on a device;
-     * without that a real-server run held "Opening…" on screen for 90 seconds.
-     */
     private fun readerScreenshot(reader: ReaderActivity, name: String) {
         assertTrue("reader state ${readerState(reader)}", readerState(reader) is ReaderState.Ready)
         assertEquals("the preparing screen is gone", 0, compose.onAllNodesWithText("Opening", substring = true).fetchSemanticsNodes().size)
@@ -457,7 +427,6 @@ class FindRequestInstrumentedTest {
         return null
     }
 
-    /** The share of rows, between a tenth and nine tenths of the height, that carry dark text pixels. */
     private fun textRows(image: Bitmap): Double {
         var rows = 0
         var inked = 0
@@ -478,7 +447,6 @@ class FindRequestInstrumentedTest {
 
     private companion object {
         const val FULL_SCREEN_HINT = "immersive_mode_confirmations"
-        /** A page of the fixture's text inks well over half of its rows; "Opening…" inks about 3%. */
         const val MIN_TEXT_ROWS = 0.3
         const val VISIBLE_PARAGRAPHS =
             """JSON.stringify(Array.from(document.querySelectorAll('p[id]')).filter(p => { const r = p.getBoundingClientRect(); return r.right > 0 && r.left < innerWidth && r.bottom > 0 && r.top < innerHeight; }).map(p => p.id))"""

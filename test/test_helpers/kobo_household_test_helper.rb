@@ -3,9 +3,6 @@
 require_relative "kobo_account_test_helper"
 require_relative "kobo_test_helper"
 
-# Synthetic household fixtures: a connected owner account with one DRM-free
-# purchase, a recipient, a private cache directory and stubbed Kobo hosts.
-# No real Kobo host, account, title or signed URL is used.
 module KoboHouseholdTestHelper
   include KoboAccountTestHelper
   include KoboTestHelper
@@ -60,7 +57,6 @@ module KoboHouseholdTestHelper
     stub_request(:get, FILE_URL).to_return(body: bytes, headers: { "Content-Length" => length.to_s, "Content-Type" => "application/octet-stream" })
   end
 
-  # Runs a complete prepare as the given viewer, with stubbed Kobo hosts.
   def prepare_copy(book = @shared_book, viewer: @owner, bytes: synthetic_epub)
     stub_book_metadata(book)
     stub_book_download(bytes)

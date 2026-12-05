@@ -2,12 +2,6 @@
 import Foundation
 import ShelfarrCore
 
-/// A signed-in account for the simulator smoke test, and nothing else.
-///
-/// Only Debug builds contain this, and it does anything only when the UI test launches
-/// the app with `-shelfarr-ui-test` and a server, token and user in its environment. The
-/// session then lives in memory instead of the Keychain; everything after sign-in uses the
-/// app's ordinary code paths. Release builds never compile it.
 enum UITestFixture {
     static let argument = "-shelfarr-ui-test"
     static let resetArgument = "-shelfarr-ui-test-reset"
@@ -38,9 +32,6 @@ enum UITestFixture {
 
     static let comicPageDelaysKey = "SHELFARR_UITEST_COMIC_PAGE_DELAYS"
 
-    /// Comic pages the smoke test makes slow to decode, as `page:seconds` pairs
-    /// (`5:3,1:8`), so it can order decodes against layouts and the restore timeout the
-    /// way a slow device or a large scan would. Empty unless the UI test launched the app.
     static func comicPageDelays() -> [Int: TimeInterval] {
         let process = ProcessInfo.processInfo
         guard process.arguments.contains(argument), let value = process.environment[comicPageDelaysKey] else { return [:] }
@@ -53,9 +44,6 @@ enum UITestFixture {
         return delays
     }
 
-    /// A clean device: no downloads, cached books, metadata or saved places, and the
-    /// default page layout. Fit, two pages side by side and reading direction are
-    /// remembered on the device and would otherwise carry from one test case into the next.
     private static func reset() {
         let manager = FileManager.default
         let support = manager.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]

@@ -4,9 +4,6 @@ require "application_system_test_case"
 require_relative "../test_helpers/consumer_test_helper"
 require_relative "../support/consumer_reachability"
 
-# Deliberate offline reading and listening in a real browser, served under a
-# deployment subpath. "Offline" closes the server's connections, so the service
-# worker, the offline shell and the progress outbox meet genuine network errors.
 class ConsumerOfflineTest < ApplicationSystemTestCase
   include ConsumerTestHelper
 
@@ -19,8 +16,6 @@ class ConsumerOfflineTest < ApplicationSystemTestCase
     @previous_root = ActionController::Base.relative_url_root
     Capybara.app = APP
     ActionController::Base.relative_url_root = BASE
-    # Import map paths are computed once per process; this test's subpath
-    # must not reuse another test's root paths, nor leave its own behind.
     Rails.application.importmap.send(:clear_cache)
     page.current_window.resize_to(390, 844)
     prepare_consumer_library
@@ -65,7 +60,6 @@ class ConsumerOfflineTest < ApplicationSystemTestCase
     assert_selector "[data-consumer-reader-target=duration]", text: /0:0[89]/, wait: 15
     find("button[aria-label='Play audiobook']").click
     wait_until("offline audio plays") { page.evaluate_script("document.querySelector('audio').currentTime") > 1 }
-    # Seeking asks the worker for a byte range of the cached file.
     page.execute_script("const audio = document.querySelector('audio'); audio.currentTime = 6")
     wait_until("the seek lands") { page.evaluate_script("document.querySelector('audio').currentTime") >= 6 }
     find("button[aria-label='Pause audiobook']").click
@@ -208,7 +202,6 @@ class ConsumerOfflineTest < ApplicationSystemTestCase
 
   test "another account never sees these downloads, and the sign-in page forgets the offline account" do
     download_audiobook
-    # Signing out shows the sign-in page, which forgets the offline account.
     page.driver.browser.manage.delete_all_cookies
     visit at(new_session_path)
     wait_until("the offline account is forgotten") { offline_account.nil? }
@@ -328,7 +321,7 @@ class ConsumerOfflineTest < ApplicationSystemTestCase
       assert_text "Available offline", wait: 20
     end
     old = consumer_asset(@ebook)
-    sleep 1.1 # a later modification time, as a real replacement would have
+    sleep 1.1
     File.unlink(@epub_path)
     write_consumer_epub(@epub_path, chapter: "A revised edition for the journey. " * 600)
     current = consumer_asset(@ebook)
@@ -498,10 +491,6 @@ class ConsumerOfflineTest < ApplicationSystemTestCase
     assert_equal [ "b" * 64 ], media_entries.map { |url| url[/\h{64}\z/] }
   end
 
-  # Each test starts from this cleanup, so it must finish, and leave nothing,
-  # while Chrome is still checking the worker for an update: it starts that
-  # check after every navigation the worker controls, and unregister() from
-  # page script would wait for it.
   test "clearing offline state between tests does not wait for the worker's update check" do
     download_audiobook
     page.execute_script("localStorage.setItem('shelfarr-test', '1')")
@@ -511,7 +500,6 @@ class ConsumerOfflineTest < ApplicationSystemTestCase
     visit at("/read/offline")
     assert page.evaluate_script("Boolean(navigator.serviceWorker.controller)")
     wait_until("the update check asks for the worker") { Array.new(ConsumerReachability.requests.size) { ConsumerReachability.requests.pop }.any?(worker) }
-    # Leave the shell page, so nothing on the page writes again after the clear.
     visit at("/up")
     assert_equal({ "registrations" => 1, "caches" => 2, "databases" => 1, "local_storage" => 1 }, offline_storage_counts)
 
@@ -560,7 +548,6 @@ class ConsumerOfflineTest < ApplicationSystemTestCase
     items
   end
 
-  # Synthetic reads of this test origin's offline storage.
   def confirm_offline_account_for(seconds:)
     page.evaluate_async_script(<<~JS, "#{Capybara.current_session.server.base_url}#{BASE}", seconds)
       const [deployment, seconds, done] = arguments
@@ -622,7 +609,6 @@ class ConsumerOfflineTest < ApplicationSystemTestCase
     session = user.sessions.create!
     signed = ActionDispatch::TestRequest.create.cookie_jar.tap { |jar| jar.signed[:session_id] = session.id }[:session_id]
     clear_browser_offline_state if clear
-    # A page without scripts: nothing opens offline storage before the test does.
     visit at("/up")
     page.driver.browser.manage.add_cookie(name: "session_id", value: signed, path: "/")
   end

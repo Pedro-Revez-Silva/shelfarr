@@ -46,7 +46,6 @@ class RestoredPlaceTest {
     @Test
     fun `Readium reporting the opened place is not reading`() {
         assertTrue(isRestoredPlace(locator("OEBPS/c2.xhtml", 0.43), locator("OEBPS/c2.xhtml", 0.43, extra = "x")))
-        // It may land at the start of the page holding the saved progression.
         assertTrue(isRestoredPlace(locator("OEBPS/c2.xhtml", 0.437), locator("OEBPS/c2.xhtml", 0.42)))
         assertTrue(isRestoredPlace(locator("OEBPS/c2.xhtml"), locator("/OEBPS/c2.xhtml", 0.0)))
     }
@@ -54,7 +53,6 @@ class RestoredPlaceTest {
     @Test
     fun `moving to another page or chapter is reading`() {
         assertFalse(isRestoredPlace(locator("OEBPS/c2.xhtml", 0.43), locator("OEBPS/c2.xhtml", 0.5)))
-        // Even one short page forward in a long chapter.
         assertFalse(isRestoredPlace(locator("OEBPS/c2.xhtml", 0.43), locator("OEBPS/c2.xhtml", 0.436)))
         assertFalse(isRestoredPlace(locator("OEBPS/c2.xhtml"), locator("OEBPS/c2.xhtml", 0.01)))
         assertFalse(isRestoredPlace(locator("OEBPS/c2.xhtml", 0.43), locator("OEBPS/c2.xhtml", 0.3)))

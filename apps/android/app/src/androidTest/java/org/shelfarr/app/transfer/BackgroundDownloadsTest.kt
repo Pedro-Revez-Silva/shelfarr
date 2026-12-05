@@ -57,15 +57,6 @@ import org.shelfarr.app.core.ServerAddress
 import org.shelfarr.app.core.Session
 import org.shelfarr.app.ui.MainActivity
 
-/**
- * Drives the real app: Library → details → Download, then the OS host, the progress
- * notification and its Cancel and open actions, a system stop and forced re-run while
- * the UI is stopped, and offline Library browsing once the server is gone. Uses a
- * test-only account against a local fixture server; nothing here touches real data.
- *
- * The test process is the app process, so it can't show survival of a killed process;
- * the JVM tests cover reloading from disk. What it does show is the OS callbacks.
- */
 @RunWith(AndroidJUnit4::class)
 @OptIn(ExperimentalTestApi::class)
 class BackgroundDownloadsTest {
@@ -134,14 +125,10 @@ class BackgroundDownloadsTest {
 
     @Test
     fun downloadsFromTheLibraryKeepGoingInTheBackgroundAndBrowseOffline() {
-        // ActivityScenario matches lifecycle events to the launch intent. MainActivity
-        // adopts the notification intent in onNewIntent, so use its action from the
-        // start; otherwise the later STOPPED/RESUMED events are silently ignored.
         val launch = Intent(app, MainActivity::class.java).setAction(MainActivity.ACTION_OPEN_DOWNLOADS)
         ActivityScenario.launch<MainActivity>(launch).use { scenario ->
             waitForText("Nothing downloaded")
             scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-            // Library → details → Download.
             compose.waitUntil(15_000) { compose.onAllNodes(hasText("Library") and hasClickAction()).exists() }
             compose.onAllNodes(hasText("Library") and hasClickAction())[0].performClick()
             waitForText("Background audio")
@@ -150,12 +137,10 @@ class BackgroundDownloadsTest {
             compose.onAllNodesWithText("Download ·", substring = true)[0].performClick()
             awaitState("bg-audio", DownloadState.DOWNLOADING)
 
-            // Android was asked for a user-visible transfer while the app was on screen.
             val jobs = app.getSystemService(JobScheduler::class.java)
             val job = requireNotNull(jobs.getPendingJob(TransferScheduler.JOB_ID)) { "No download job was scheduled" }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) assertTrue("User-initiated transfer", job.isUserInitiated)
 
-            // The progress notification names the title and can cancel it.
             val notification = awaitProgressNotification()
             val title = notification.extras.getCharSequence("android.title").toString()
             assertTrue(title, title.contains("Background audio"))
@@ -165,12 +150,10 @@ class BackgroundDownloadsTest {
             awaitState("bg-audio", DownloadState.CANCELLED)
             assertEquals(0L, record("bg-audio").bytesDone)
 
-            // Tapping the notification opens Downloads.
             notification.contentIntent.send()
             waitForText("Download cancelled")
             capture("downloads-after-cancel.png")
 
-            // Start again, then leave the app: the OS host keeps it going.
             compose.onAllNodesWithText("Download again")[0].performClick()
             awaitState("bg-audio", DownloadState.DOWNLOADING)
             awaitProgressNotification()
@@ -178,13 +161,11 @@ class BackgroundDownloadsTest {
             scenario.moveToState(Lifecycle.State.CREATED)
             await("the app is no longer visible") { !container.isVisible }
 
-            // The system stops the job, as on a quota or timeout: bytes are kept, nothing is called ready.
             shell("cmd jobscheduler timeout ${app.packageName} ${TransferScheduler.JOB_ID}")
             await("the transfer paused for the next run") { record("bg-audio").state == DownloadState.QUEUED && record("bg-audio").bytesDone > 0 }
             assertTrue(container.currentAccount()!!.downloads.ready("bg-audio") == null)
             assertNotNull("The stopped job is rescheduled", jobs.getPendingJob(TransferScheduler.JOB_ID))
 
-            // The OS runs it again while the UI is still stopped: it resumes with a validated range.
             slow.set(false)
             val before = requests.count { it.target == "/files/track" }
             shell("cmd jobscheduler run -f ${app.packageName} ${TransferScheduler.JOB_ID}")
@@ -195,7 +176,6 @@ class BackgroundDownloadsTest {
             val file = container.currentAccount()!!.downloads.let { it.filesFor(it.ready("bg-audio")!!) }!!.values.single()
             assertTrue("The resumed file is byte-identical", file.readBytes().contentEquals(track))
 
-            // The server goes away. The library still browses from this device, and says so.
             web.close()
             scenario.moveToState(Lifecycle.State.RESUMED)
             scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
@@ -241,7 +221,6 @@ class BackgroundDownloadsTest {
             MockResponse.Builder().code(200).body(Buffer().write(bytes))
         }
         builder.addHeader("ETag", etag)
-        // Slow enough to observe and interrupt; a real phone would be on a real network.
         if (slow.get()) builder.throttleBody(16_000, 250, TimeUnit.MILLISECONDS)
         return builder.build()
     }

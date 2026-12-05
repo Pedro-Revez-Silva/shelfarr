@@ -38,21 +38,14 @@ import org.shelfarr.app.core.Publication
 import org.shelfarr.app.core.SavedPosition
 import org.shelfarr.app.core.ServerAddress
 
-/** Which read-along narration is queued: one ebook publication and manifest generation. */
 data class NarrationInfo(val publicationId: String, val generation: String)
 
-/**
- * Where listening checkpoints are saved. Each call happens with the time the place was
- * heard, captured before anything waited, and returns once the place is on this device.
- */
 interface ListeningSink {
     suspend fun record(trackIndex: Int, mediaId: String, positionMs: Long, observedAtEpochMs: Long)
 
-    /** Sends whatever is outstanding now. */
     suspend fun flush()
 }
 
-/** An audiobook's own place: the file and second heard. */
 class AudiobookSink(val sync: ProgressSync) : ListeningSink {
     override suspend fun record(trackIndex: Int, mediaId: String, positionMs: Long, observedAtEpochMs: Long) {
         sync.update(SavedPosition(assetId = mediaId, positionSeconds = positionMs.coerceAtLeast(0) / 1_000.0), observedAtEpochMs)
@@ -61,10 +54,8 @@ class AudiobookSink(val sync: ProgressSync) : ListeningSink {
     override suspend fun flush() = sync.flush()
 }
 
-/** One narration file to queue: where it plays from, and how it is announced. */
 data class NarrationSource(val mediaId: String, val uri: String, val title: String?)
 
-/** An ebook's read-along narration, queued like an audiobook in the one shared player. */
 class NarrationQueue(
     val publication: Publication,
     val info: NarrationInfo,
@@ -74,12 +65,10 @@ class NarrationQueue(
     val coverUri: String?,
 )
 
-/** Where narration starts. A resume restarts a little earlier and holds the saved place; a choice plays exactly there. */
 data class NarrationStart(val track: Int, val positionMs: Long, val resume: Boolean)
 
 enum class PlaybackProblem { CONNECTION, SIGN_IN, UNSUPPORTED, UNAVAILABLE }
 
-/** What the player is genuinely doing, read from Media3. */
 data class PlaybackSnapshot(
     val publication: Publication? = null,
     val tracks: List<Asset> = emptyList(),
@@ -93,9 +82,7 @@ data class PlaybackSnapshot(
     val chapters: List<AudioChapter> = emptyList(),
     val sleepTimerEndsAtMs: Long? = null,
     val problem: PlaybackProblem? = null,
-    /** Every track plays from a verified download on this device. */
     val fromDevice: Boolean = false,
-    /** Set while the queue is an ebook's read-along narration rather than an audiobook. */
     val narration: NarrationInfo? = null,
 ) {
     val isLoaded: Boolean get() = publication != null
@@ -115,19 +102,9 @@ data class PlaybackSnapshot(
 
 }
 
-/**
- * App-lifetime bridge to [PlaybackService]. It holds no UI, so the position keeps
- * being saved while the app is in the background or the screen is locked.
- *
- * While playing, a local checkpoint is written at most every
- * [ListeningCheckpoints.CHECKPOINT_INTERVAL_MS] (under five seconds); pause, stop,
- * seeks, natural track changes, errors and backgrounding write one at once. Each
- * checkpoint carries the wall-clock time it was taken, captured before any waiting.
- */
 class PlaybackController(
     private val context: Context,
     private val scope: CoroutineScope,
-    /** Supplies the player; by default a controller connected to [PlaybackService]. Tests pass their own. */
     private val connect: (suspend () -> Player)? = null,
     private val wallClock: () -> Long = System::currentTimeMillis,
     private val elapsed: () -> Long = SystemClock::elapsedRealtime,
@@ -140,22 +117,10 @@ class PlaybackController(
     private val chapters = HashMap<String, List<AudioChapter>>()
     private val checkpoints = ListeningCheckpoints()
 
-    /** Our own resume rewind or restoring seek, so it isn't mistaken for the listener's. */
     private var rewinding: Rewind? = null
 
-    /**
-     * The last point written as heard. A checkpoint of the same point again (paused, then
-     * backgrounded, stopped or switched away) is not new listening: it must not stamp that
-     * old audio with a fresh time over whatever was read meanwhile.
-     */
     private var lastRecorded: Pair<String, Long>? = null
 
-    /**
-     * Playback has stopped and its place is written; nothing has been heard since. A paused
-     * controller's position can still settle by some milliseconds once the service reports
-     * where it really stopped. That is not listening: until playback resumes or the listener
-     * moves, later checkpoints (backgrounding, stopping, switching away) record nothing.
-     */
     private var stillSinceStopped = false
 
     private data class Rewind(val index: Int, val positionMs: Long, val atElapsedMs: Long)
@@ -190,13 +155,10 @@ class PlaybackController(
             when (reason) {
                 Player.DISCONTINUITY_REASON_SEEK -> {
                     if (isOwnRewind(newPosition)) return
-                    // Lock screen, headset, notification or in-app: the listener chose this place.
                     checkpoints.movedDeliberately()
                     checkpoint(flush = false, chosen = true)
                 }
-                // A natural move into the next track.
                 Player.DISCONTINUITY_REASON_AUTO_TRANSITION -> checkpoint(flush = false)
-                // Queue changes, seek adjustments and skipped items are not the listener moving.
                 else -> Unit
             }
         }
@@ -239,14 +201,12 @@ class PlaybackController(
         playOnLoad: Boolean = false,
     ) {
         val tracks = publication.audioAssets
-        // Downloaded files are used only when every track is on the device.
         val local = localFiles?.takeIf { files -> tracks.all { files[it.id] != null } }
         val items = tracks.mapNotNull { asset -> mediaItem(publication, asset, server, local?.get(asset.id)) }
         check(items.size == tracks.size && items.isNotEmpty()) { "Audio asset outside the configured server" }
 
         val player = connected()
         val target = (sink as? AudiobookSink)?.takeIf { it.sync === sync } ?: AudiobookSink(sync)
-        // Switching books: the one being left gets its last place first.
         if (sink != null && sink !== target) checkpoint(flush = true)
         if (!playOnLoad) player.pause()
         this.sink = target
@@ -266,10 +226,6 @@ class PlaybackController(
         if (playOnLoad) player.play()
     }
 
-    /**
-     * Queues an ebook's read-along narration in the same player, session and notification
-     * as audiobooks, and plays it from [start]. Whatever was playing gets its last place first.
-     */
     suspend fun loadNarration(queue: NarrationQueue, start: NarrationStart, speed: Float? = null) {
         require(queue.sources.isNotEmpty() && start.track in queue.sources.indices)
         val player = connected()
@@ -283,7 +239,6 @@ class PlaybackController(
         val positionMs = if (start.resume) {
             checkpoints.open(SavedPosition(first.mediaId, positionSeconds = start.positionMs / 1_000.0), first.mediaId)
         } else {
-            // A place the reader chose: no rewind, and real listening from the first moment.
             checkpoints.open(null, first.mediaId)
             checkpoints.movedDeliberately()
             start.positionMs.coerceAtLeast(0)
@@ -327,10 +282,8 @@ class PlaybackController(
             .build()
     }
 
-    /** True while [info]'s narration is the queue, playing or not. */
     fun isNarrating(info: NarrationInfo): Boolean = state.value.narration == info
 
-    /** The narration point being heard now: file index and offset. Main thread only. */
     fun heardNow(): NarrationPoint? {
         val player = controller ?: return null
         if (state.value.narration == null) return null
@@ -338,7 +291,6 @@ class PlaybackController(
         return NarrationPoint(index, player.currentPosition.coerceAtLeast(0))
     }
 
-    /** Plays the queued narration from a place the reader chose: never rewound, saved at once. */
     fun playNarrationAt(track: Int, positionMs: Long) = deliberately {
         seekTo(track, positionMs.coerceAtLeast(0))
         play()
@@ -414,14 +366,12 @@ class PlaybackController(
         }
     }
 
-    /** Playing, or about to once buffered. Main thread only. */
     val isListening: Boolean
         get() = controller?.let { player ->
             player.isPlaying ||
                 (player.playWhenReady && player.playbackState != Player.STATE_IDLE && player.playbackState != Player.STATE_ENDED)
         } == true
 
-    /** Pauses without toggling; the place is saved as playback stops. Main thread only. */
     fun pause() {
         if (isListening) controller?.pause()
     }
@@ -444,7 +394,6 @@ class PlaybackController(
         play()
     }
 
-    /** A place the listener picked: never rewound, and saved at once. */
     private inline fun deliberately(action: Player.() -> Unit) {
         val player = controller ?: return
         checkpoints.movedDeliberately()
@@ -456,7 +405,6 @@ class PlaybackController(
         controller?.playbackParameters = PlaybackParameters(speed)
     }
 
-    /** Pauses after [minutes]; zero or null cancels. */
     fun setSleepTimer(minutes: Int?) {
         sleepTimer?.cancel()
         sleepTimer = null
@@ -473,13 +421,6 @@ class PlaybackController(
         }
     }
 
-    /**
-     * Moves to a place adopted from another device or the reader (a conflict choice, a later
-     * audiobook place). Like opening it, that is not listening: the player waits a little
-     * before it (the one resume rewind) and the place itself stays the saved one, with its own
-     * activity time, until playback passes it. Any later play, in the app or from the lock
-     * screen or a headset, starts there.
-     */
     fun restore(trackIndex: Int, positionMs: Long) {
         val player = controller ?: return
         val track = state.value.tracks.getOrNull(trackIndex) ?: return
@@ -490,20 +431,14 @@ class PlaybackController(
         controller?.let(::refresh)
     }
 
-    /** Moves to a place chosen after a conflict: restored, not listened to. */
     fun jumpTo(position: SavedPosition) {
         val index = state.value.tracks.indexOfFirst { it.id == position.assetId }
         if (index < 0) return
         restore(index, ((position.positionSeconds ?: 0.0) * 1_000).toLong())
     }
 
-    /**
-     * Writes the current place now, without waiting for the next periodic checkpoint.
-     * Call from the main thread, e.g. as the app goes to the background.
-     */
     fun checkpointNow(): Job? = checkpoint(flush = false)
 
-    /** Saves the final position, then stops and forgets the queue. */
     suspend fun stop() = withContext(Dispatchers.Main.immediate) {
         val observedAt = wallClock()
         val position = currentPosition()?.takeIf { heardSinceStopped() }?.takeIf(checkpoints::isActivity)
@@ -563,10 +498,6 @@ class PlaybackController(
         }
     }
 
-    /**
-     * Records the place reached now, unless it is only the replayed pre-roll, and
-     * optionally sends what is outstanding. The time is taken before anything waits.
-     */
     private fun checkpoint(flush: Boolean, chosen: Boolean = false): Job? {
         val observedAt = wallClock()
         val target = sink ?: return null
@@ -577,7 +508,6 @@ class PlaybackController(
             checkpoints.checkpointed(elapsed())
             lastRecorded = position.assetId to position.millis()
         }
-        // Stopped now: this was the last place heard until playback resumes.
         if (controller?.isPlaying != true) stillSinceStopped = true
         if (position == null && !flush) return null
         return scope.launch {
@@ -586,7 +516,6 @@ class PlaybackController(
         }
     }
 
-    /** False once a stopped place is written, until playback resumes. */
     private fun heardSinceStopped(): Boolean = controller?.isPlaying == true || !stillSinceStopped
 
     private fun SavedPosition.millis(): Long = Math.round((positionSeconds ?: 0.0) * 1_000).coerceAtLeast(0)
@@ -613,12 +542,10 @@ class PlaybackController(
     }
 
     companion object {
-        /** On a narration item's metadata: the ebook it reads along, so the notification can reopen it. */
         const val EXTRA_READ_ALONG_PUBLICATION = "org.shelfarr.readAlongPublication"
 
         private const val TICK_MS = 500L
 
-        /** How long our own rewind seek may take to be reported back. */
         private const val REWIND_ECHO_MS = 3_000L
     }
 }

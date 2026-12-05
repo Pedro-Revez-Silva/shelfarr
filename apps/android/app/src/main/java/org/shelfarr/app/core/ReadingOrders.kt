@@ -9,11 +9,6 @@ import kotlinx.serialization.encodeToString
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
-/**
- * Fetches a CBZ generation's reading order. The URL must resolve inside the configured
- * server (origin and subpath), the scoped HTTP stack refuses redirects that leave it,
- * and the body is read only up to 8 MiB.
- */
 class ReadingOrderClient(private val client: OkHttpClient) {
     suspend fun fetch(server: ServerAddress, asset: Asset): ReadingOrder = withContext(Dispatchers.IO) {
         val reference = asset.readingOrderUrl?.takeIf(String::isNotBlank) ?: throw UnreadableFile("This comic has no page list")
@@ -71,9 +66,7 @@ class ReadingOrderClient(private val client: OkHttpClient) {
     }
 }
 
-/** A verified reading order kept beside its archive, so the comic opens offline. */
 object ReadingOrderFile {
-    /** Atomic: an interrupted write never leaves a half-written order beside a ready archive. */
     fun write(file: File, order: ReadingOrder) {
         val temporary = File(file.path + ".tmp")
         temporary.writeText(ApiJson.encodeToString(order))
@@ -93,7 +86,6 @@ object ReadingOrderFile {
     }
 }
 
-/** True when a PDF header appears within the first KiB, as the server requires. */
 internal fun hasPdfHeader(file: File): Boolean {
     val head = ByteArray(1024)
     val count = file.inputStream().use { input ->
@@ -110,7 +102,6 @@ internal fun hasPdfHeader(file: File): Boolean {
     return at >= 0 && at + 8 <= count && text[at + 5].isDigit() && text[at + 6] == '.' && text[at + 7].isDigit()
 }
 
-/** Cheap format check before a file may be called complete. */
 internal fun looksLike(format: ReadingFormat?, file: File): Boolean = when (format) {
     ReadingFormat.EPUB, ReadingFormat.CBZ -> file.inputStream().use { it.read() == 'P'.code && it.read() == 'K'.code }
     ReadingFormat.PDF -> hasPdfHeader(file)

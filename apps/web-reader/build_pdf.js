@@ -1,16 +1,9 @@
-// Builds the self-hosted PDF.js engine, its worker and the binary resources it
-// fetches (standard fonts, CMaps, WebAssembly decoders) into an output folder,
-// by default the checked-in vendor/javascript. Usage: bun run build_pdf.js [outdir]
 import { mkdir, readdir, copyFile, rm, writeFile } from "node:fs/promises"
 import { join, resolve } from "node:path"
 
 const root = import.meta.dir
 const out = resolve(process.argv[2] || join(root, "../../vendor/javascript"))
 const dist = join(root, "node_modules/pdfjs-dist")
-// Resources PDF.js asks for by name through the reader's resource factory.
-// Not shipped: the scripting sandbox (QuickJS; scripting is disabled), the
-// colour-management module (PDF.js only loads it when its worker fetches
-// resources itself) and the no-WebAssembly fallbacks (imported by URL).
 const RESOURCES = {
   cmaps: name => name.endsWith(".bcmap") || name === "LICENSE",
   standard_fonts: name => /\.(pfb|ttf)$/.test(name) || name.startsWith("LICENSE"),

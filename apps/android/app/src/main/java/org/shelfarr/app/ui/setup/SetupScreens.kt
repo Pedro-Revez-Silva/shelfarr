@@ -52,7 +52,6 @@ import org.shelfarr.app.ui.components.ShelfarrIcons
 import org.shelfarr.app.ui.formatDuration
 import org.shelfarr.app.ui.theme.ShelfarrTheme
 
-/** Centres a narrow column on tablets, and fills the width on phones. */
 @Composable
 private fun SetupFrame(content: @Composable () -> Unit) {
     Surface(Modifier.fillMaxSize()) {

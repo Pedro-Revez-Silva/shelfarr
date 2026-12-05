@@ -10,42 +10,13 @@ import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import org.shelfarr.app.core.ServerAddress
 
-/** What a Shelfarr server says about app updates. */
 sealed interface ServerUpdates {
-    /** The server predates update discovery: it answered 404 or 410 for its description. */
     data object NotOffered : ServerUpdates
 
-    /**
-     * A server that describes itself. [source] is its feed for the asked-for channel, or
-     * null when it doesn't offer that channel.
-     */
     data class Described(val apiVersions: Set<Int>, val source: UpdateSource?) : ServerUpdates
 }
 
-/**
- * Reads `GET <server>/api/consumer/v1/server.json`, which needs no credential:
- *
- * ```
- * {
- *   "schema_version": 1,
- *   "server_version": "2026.11.1",
- *   "consumer_api_versions": [1],
- *   "android": {
- *     "release": { "feed_url": "/apps/android/release.json", "download_page_url": "/apps/android" },
- *     "development": { "feed_url": "/apps/android/development.json", "download_page_url": "/apps/android?channel=development" }
- *   }
- * }
- * ```
- *
- * It uses the updater's own HTTP client, which has no credential, cookies or cache.
- * The description and every redirect must stay on the server's HTTPS address. A
- * channel's feed may be relative or absolute but must resolve inside that address.
- */
 class ServerDiscovery(private val client: OkHttpClient) {
-    /**
-     * Throws [UpdateException] when the server couldn't be asked or answered something
-     * unusable; callers must then keep what they had rather than switch publishers.
-     */
     suspend fun discover(server: ServerAddress, channel: String): ServerUpdates {
         if (server.isCleartext) throw UpdateException(UpdateProblem.UNTRUSTED_LOCATION, "Updates need a secure https:// server")
         val url = server.api(PATH)

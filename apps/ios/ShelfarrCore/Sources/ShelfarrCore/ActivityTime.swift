@@ -1,23 +1,14 @@
 import Foundation
 
-/// When a reading or listening checkpoint actually happened: the wire's `observed_at`.
-///
-/// Times travel as ISO-8601 UTC with milliseconds and are compared as epoch
-/// milliseconds. A time is trusted for ordering only when it is well formed and
-/// plausible: not before `earliest` (a clock that was never set) and not more than
-/// `futureTolerance` ahead of this device, which matches the server's limit.
 public enum ActivityTime {
     public static let futureTolerance: Int64 = 5 * 60_000
 
-    /// 2000-01-01T00:00:00Z.
     public static let earliest: Int64 = 946_684_800_000
 
-    /// This device's wall clock, in epoch milliseconds.
     public static func now() -> Int64 {
         Int64((Date().timeIntervalSince1970 * 1000).rounded(.down))
     }
 
-    /// `2026-11-07T09:15:30.123Z`.
     public static func format(_ epochMs: Int64) -> String {
         let millis = Int(((epochMs % 1000) + 1000) % 1000)
         let seconds = (epochMs - Int64(millis)) / 1000
@@ -36,8 +27,6 @@ public enum ActivityTime {
             + "\(pad(rest / 3600, 2)):\(pad(rest % 3600 / 60, 2)):\(pad(rest % 60, 2)).\(pad(Int64(millis), 3))Z"
     }
 
-    /// Epoch milliseconds, or nil when `value` is missing or not a zoned ISO-8601 time
-    /// with seconds. Fractions beyond milliseconds are truncated.
     public static func parse(_ value: String?) -> Int64? {
         guard let value else { return nil }
         var scanner = Scanner(Array(value.utf8))
@@ -80,15 +69,11 @@ public enum ActivityTime {
         return seconds * 1000 + millis
     }
 
-    /// True when `epochMs` can be trusted to order activity against this device's `now`.
     public static func isPlausible(_ epochMs: Int64?, now: Int64) -> Bool {
         guard let epochMs else { return false }
         return epochMs >= earliest && epochMs <= now + futureTolerance
     }
 
-    /// The time to record for a new local observation. Activity on one device happens in
-    /// order, so a clock that stepped back a little (or an adopted place stamped by a
-    /// slightly fast clock elsewhere) must not make the newer place look older.
     public static func next(_ observed: Int64, after previous: Int64?) -> Int64 {
         if let previous, previous >= observed, previous <= observed + futureTolerance { return previous + 1 }
         return observed
@@ -102,7 +87,6 @@ public enum ActivityTime {
         }
     }
 
-    // Howard Hinnant's days-from-civil and its inverse, for the proleptic Gregorian calendar.
     private static func days(fromCivil year: Int64, _ month: Int64, _ day: Int64) -> Int64 {
         let y = month <= 2 ? year - 1 : year
         let era = (y >= 0 ? y : y - 399) / 400

@@ -58,30 +58,6 @@ import org.shelfarr.app.playback.PlaybackController
 import org.shelfarr.app.ui.MainActivity
 import org.shelfarr.app.ui.player.PlayerViewModel
 
-/**
- * Emulator-only durability probe for audiobook listening checkpoints. It is NOT part of
- * the app's test sources: `apps/android/tools/audio-durability-acceptance.py` documents
- * how a checkout temporarily compiles it into `androidTest` and then removes the copy.
- * Run only by that controller, one stage per instrumentation run:
- *
- *  - `play`: a fresh install signs in to a synthetic local fixture (the only fake),
- *    downloads an AAC file generated here with MediaCodec, and plays it through the
- *    production PlayerViewModel, PlaybackController, MediaController and
- *    PlaybackService (ExoPlayer decoding a real file) with MainActivity in front. It
- *    samples the production controller's position on the main thread against the
- *    real `progress.json` on disk and asserts the cadence. The fixture refuses progress
- *    (503), so places queue on the device. It then announces a kill window between two
- *    checkpoints and keeps sampling until the controller SIGKILLs this process from
- *    outside. Reaching the end of this stage is a failure: the process must die first.
- *  - `reopen`: a fresh process. It checks progress.json is byte-identical to what the
- *    controller pulled after the kill, restarts the fixture at the same origin and port
- *    (now accepting progress), brings the app to the foreground so it sends its queue,
- *    and checks each write carries the old listening time. It then reopens the book
- *    through PlayerViewModel and checks the single five-second resume rewind, that the
- *    replay is never saved as new activity, and the same once more after a pause.
- *
- * Synthetic data only. It refuses to run outside an emulator or over an existing session.
- */
 @RunWith(AndroidJUnit4::class)
 class AudioDurabilityProbe {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -100,7 +76,6 @@ class AudioDurabilityProbe {
     }
 
     private data class Sample(val heard: Heard, val disk: Disk) {
-        /** Listening that would be lost if the process died now. Nothing on disk reopens at the start. */
         val lag: Long get() = heard.pos - (disk.pos ?: 0)
         fun json(): JSONObject = JSONObject()
             .put("el", heard.el).put("wall", heard.wall).put("pos", heard.pos).put("playing", heard.playing)
@@ -109,12 +84,10 @@ class AudioDurabilityProbe {
             .put("diskPendingObs", disk.pendingObserved).put("diskDirty", disk.dirty).put("diskReadEl", disk.readEl)
     }
 
-    /** A position discontinuity reported by the production MediaController. */
     private data class Jump(val el: Long, val reason: Int, val from: Long, val to: Long) {
         fun json(): JSONObject = JSONObject().put("el", el).put("reason", reason).put("from", from).put("to", to)
     }
 
-    /** A received progress write, with when it arrived. */
     private data class Write(val receivedWall: Long, val body: JSONObject, val code: Int)
 
     @Test
@@ -130,9 +103,6 @@ class AudioDurabilityProbe {
             else -> fail("Only audio-durability-acceptance.py runs this probe (stage=$stage)")
         }
     }
-
-    // ---------------------------------------------------------------------------------
-    // Stage 1: listen, measure, die.
 
     private fun play() {
         assertEquals("Needs a fresh install, never a real session", SessionState.SignedOut, container.sessions.session.value)
@@ -162,14 +132,12 @@ class AudioDurabilityProbe {
             .put("progressFile", progressFile.path).put("audioSha256", sha256(bytes)).put("audioBytes", bytes.size)
             .put("pid", Process.myPid()))
 
-        // The app in front, as a listener with Shelfarr open; the kill comes while it is visible.
         ActivityScenario.launch(MainActivity::class.java)
         instrumentation.runOnMainSync { PlayerViewModel(container, BOOK_ID, playOnOpen = true) }
         val samples = Sampler("play", progressFile)
         val started = samples.awaitPlaying(START_DEADLINE_MS)
         log("playing", started.json())
 
-        // Steady state: at least STEADY_MS of real playback with checkpoints arriving.
         samples.runFor(STEADY_MS)
         val steady = samples.all()
         val checks = cadence(steady, label = "play")
@@ -178,7 +146,6 @@ class AudioDurabilityProbe {
         assertTrue("Fixture never saw a queued write attempt", writes.isNotEmpty())
         assertTrue("The fixture accepted a write during play", writes.all { it.code == 503 })
 
-        // Between checkpoints: wait for the next on-disk checkpoint, then killAfterCheckpointMs more.
         assertTrue("Kill offset must fall between checkpoints", killAfterCheckpointMs in 500L..3_500L)
         val before = samples.last().disk.place()
         samples.runUntil(15_000) { it.disk.place() != before }
@@ -186,14 +153,10 @@ class AudioDurabilityProbe {
         samples.runUntil(10_000) { it.heard.el - checkpointEl >= killAfterCheckpointMs }
         val window = samples.last()
         log("kill-window", window.json().put("checkpointEl", checkpointEl).put("pid", Process.myPid()))
-        // Keep listening and sampling. The controller SIGKILLs this process from outside.
         samples.runFor(KILL_DEADLINE_MS)
         web.close()
         fail("Still alive ${KILL_DEADLINE_MS}ms after the kill window: the controller never killed the process")
     }
-
-    // ---------------------------------------------------------------------------------
-    // Stage 2: a fresh process after SIGKILL.
 
     private fun reopen() {
         val run = JSONObject(File(work, "run.json").readText())
@@ -204,7 +167,6 @@ class AudioDurabilityProbe {
         val processStartWall = System.currentTimeMillis() - (SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime())
         assertTrue("This process started after the kill", processStartWall > killWall)
 
-        // Nothing has run but Application start-up: the file must be exactly what died with the process.
         val progressFile = File(run.getString("progressFile"))
         val startupBytes = progressFile.readBytes()
         assertEquals("progress.json changed between the kill and reopening", expectedSha, sha256(startupBytes))
@@ -231,7 +193,6 @@ class AudioDurabilityProbe {
             (ServerAddress.parse(web.url("/").toString(), allowLocalHttp = true) as ServerAddress.ParseResult.Valid).address.display)
         val fixtureUpWall = System.currentTimeMillis()
 
-        // Reopening the app sends what the dead process queued, with the time it was heard.
         ActivityScenario.launch(MainActivity::class.java)
         await("the queue to reach the fixture", 30_000) {
             val disk = readDisk(progressFile)
@@ -256,7 +217,6 @@ class AudioDurabilityProbe {
         assertEquals("Sending kept the place", savedPos, afterFlush.pos)
         assertEquals("Sending kept the activity time", savedObs, afterFlush.observed)
 
-        // Reopen the book: one rewind, and the replay is not saved.
         val reopenWall = System.currentTimeMillis()
         instrumentation.runOnMainSync { PlayerViewModel(container, BOOK_ID, playOnOpen = true) }
         val samples = Sampler("reopen", progressFile)
@@ -265,7 +225,6 @@ class AudioDurabilityProbe {
         val expectedStart = (savedPos - REWIND_MS).coerceAtLeast(0)
         assertTrue("Resumed at ${first.heard.pos}, not one rewind before $savedPos", first.heard.pos in expectedStart..expectedStart + START_SLACK_MS)
         samples.awaitPlaying(START_DEADLINE_MS)
-        // Through the replay and well past the saved place.
         samples.runUntil(20_000) { it.heard.pos >= savedPos + PAST_PLACE_MS }
         val firstLeg = samples.all()
         val replay = firstLeg.filter { it.heard.pos < savedPos }
@@ -277,7 +236,6 @@ class AudioDurabilityProbe {
         assertNotNull("No checkpoint once playback passed the saved place", resumedCheckpoint)
         assertTrue("The first new checkpoint is past the saved place: ${resumedCheckpoint!!.json()}", resumedCheckpoint.disk.pos!! > savedPos)
         assertTrue("…and stamped with new listening time", resumedCheckpoint.disk.observed!! >= reopenWall)
-        // Exactly one rewind: the open itself starts five seconds early. Nothing may seek again.
         val reopenSeeks = samples.seeks(0)
         assertTrue("reopen: the player sought after opening: ${reopenSeeks.map { it.json() }}", reopenSeeks.isEmpty())
         val reopenCorrection = noBackwardJump(firstLeg, "reopen")
@@ -292,8 +250,6 @@ class AudioDurabilityProbe {
         samples.runFor(PAUSE_HOLD_MS)
         val settled = samples.last()
         assertEquals("Paused, nothing more was written", pausedPlace, settled.disk.place())
-        // Going to the background while paused (what onBackground calls) is not listening,
-        // even if the paused controller's position has settled a few ms from the checkpoint.
         instrumentation.runOnMainSync { container.playback.checkpointNow() }
         samples.runFor(BACKGROUND_HOLD_MS)
         val backgrounded = samples.last()
@@ -318,7 +274,6 @@ class AudioDurabilityProbe {
         await("the final place to reach the fixture", 20_000) { readDisk(progressFile).let { it.pending == null && !it.dirty } }
         web.close()
 
-        // Every write the server got: places only ever move forward, each stamped no later than it arrived.
         val all = writes.toList()
         val positions = all.map { seconds(it.body) }
         val observed = all.map { ActivityTime.parse(it.body.getString("observed_at"))!! }
@@ -340,21 +295,12 @@ class AudioDurabilityProbe {
         log("result", result)
     }
 
-    // ---------------------------------------------------------------------------------
-    // Measurements.
-
-    /**
-     * Samples the production MediaController's position on the main thread, paired with
-     * the record in progress.json read just before it. The disk is read first, so a lag
-     * computed from a pair can only overstate what was at risk, never understate it.
-     */
     private inner class Sampler(private val name: String, private val file: File) {
         private val samples = ArrayList<Sample>()
         private val out = FileOutputStream(File(work, "$name-samples.jsonl"), true)
         private val controllerField = PlaybackController::class.java.getDeclaredField("controller").apply { isAccessible = true }
         private var watched: Player? = null
 
-        /** Every discontinuity the production controller reports, from when it first exists. Main thread writes. */
         val jumps = CopyOnWriteArrayList<Jump>()
         private val listener = object : Player.Listener {
             override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
@@ -364,7 +310,6 @@ class AudioDurabilityProbe {
             }
         }
 
-        /** Seeks (Media3 DISCONTINUITY_REASON_SEEK) at or after [sinceEl]. */
         fun seeks(sinceEl: Long): List<Jump> = jumps.filter { it.reason == Player.DISCONTINUITY_REASON_SEEK && it.el >= sinceEl }
 
         fun all(): List<Sample> = samples.toList()
@@ -390,7 +335,6 @@ class AudioDurabilityProbe {
             }
             val sample = Sample(heard!!, disk)
             samples += sample
-            // One write(2) per line: it survives SIGKILL of this process.
             out.write((sample.json().toString() + "\n").toByteArray())
             if (samples.size % 20 == 0) log("sample", sample.json())
             return sample
@@ -413,7 +357,6 @@ class AudioDurabilityProbe {
 
         fun awaitTrack(timeoutMs: Long): Sample = runUntil(timeoutMs) { it.heard.media == TRACK_ID }
 
-        /** Fails visibly unless real audio is playing and its position advancing. */
         fun awaitPlaying(timeoutMs: Long): Sample {
             val playing = runUntil(timeoutMs, { "Audio never started playing: ${container.playback.snapshot.value}" }) {
                 it.heard.playing && it.heard.pos > 0
@@ -424,12 +367,6 @@ class AudioDurabilityProbe {
         }
     }
 
-    /**
-     * Asserts the five-second bound over [samples] (all while playing) and returns the
-     * measurements: the lag between the position heard and the place on disk, the gaps
-     * between checkpoints, the playback rate and how each checkpoint's activity time
-     * compares with when its position was actually heard.
-     */
     private fun cadence(samples: List<Sample>, label: String, minWindowMs: Long = STEADY_MS - 1_000): JSONObject {
         val playing = samples.filter { it.heard.playing && it.heard.media == TRACK_ID }
         assertTrue("$label: too few playing samples", playing.size >= 20)
@@ -439,13 +376,11 @@ class AudioDurabilityProbe {
         assertTrue("$label: playback rate $rate is not real-time decoding", rate in 0.97..1.03)
         val worst = playing.maxBy { it.lag }
         assertTrue("$label: ${worst.lag}ms of listening was not on disk at ${worst.json()}", worst.lag <= LOSS_BOUND_MS)
-        // Each change of the on-disk place, as first seen.
         val changes = playing.zipWithNext().filter { (a, b) -> a.disk.place() != b.disk.place() && b.disk.pos != null }.map { it.second }
         val gapsEl = changes.zipWithNext().map { (a, b) -> b.disk.readEl - a.disk.readEl }
         val gapsPos = changes.zipWithNext().map { (a, b) -> b.disk.pos!! - a.disk.pos!! }
         gapsPos.forEach { assertTrue("$label: checkpoints $it ms of audio apart", it in 1..LOSS_BOUND_MS) }
         gapsEl.forEach { assertTrue("$label: checkpoints $it ms apart on disk", it <= LOSS_BOUND_MS + SAMPLE_MS) }
-        // When was each checkpoint's position actually heard, from the samples either side?
         val skew = changes.mapNotNull { change ->
             val target = change.disk.pos!!
             val pair = playing.zipWithNext().firstOrNull { (a, b) -> a.heard.pos <= target && b.heard.pos >= target } ?: return@mapNotNull null
@@ -464,12 +399,6 @@ class AudioDurabilityProbe {
             .put("observedSkewMs", JSONArray(skew)).put("maxAbsSkewMs", skew.maxOf { abs(it) })
     }
 
-    /**
-     * Backstop to the exact seek count: no backward step anywhere near a rewind. A
-     * MediaController extrapolates its position between session updates and can be
-     * corrected back by a few hundred milliseconds when playback starts (seen: 179ms after
-     * AudioTrack's stall correction). Returns the largest such correction.
-     */
     private fun noBackwardJump(samples: List<Sample>, label: String): Long {
         var worst = 0L
         samples.filter { it.heard.media == TRACK_ID }.zipWithNext().forEach { (a, b) ->
@@ -495,9 +424,6 @@ class AudioDurabilityProbe {
             readEl = readEl,
         )
     }
-
-    // ---------------------------------------------------------------------------------
-    // The synthetic server: the only fake in this probe.
 
     private class StoredProgress {
         @Volatile var progress: Progress? = null
@@ -528,7 +454,6 @@ class AudioDurabilityProbe {
                 }
             }
         }
-        // The same origin and port as before the kill; the dead process's socket may take a moment to go.
         val deadline = SystemClock.elapsedRealtime() + 15_000
         while (true) {
             try {
@@ -552,8 +477,6 @@ class AudioDurabilityProbe {
         }
         val current = stored!!.progress
         val version = current?.version ?: 0
-        // Accepted only when built on the current version, as a real server would. The test
-        // asserts every write was accepted, so a refusal here fails it visibly.
         if (body.getInt("expected_version") != version) {
             writes += Write(receivedWall, body, 409)
             log("fixture-stale", body)
@@ -574,9 +497,6 @@ class AudioDurabilityProbe {
     }
 
     private fun json(body: String) = MockResponse.Builder().code(200).addHeader("Content-Type", "application/json").body(body).build()
-
-    // ---------------------------------------------------------------------------------
-    // Generated audio: AAC-LC in MP4, encoded here with MediaCodec so ExoPlayer decodes a real file.
 
     private fun generateAac(file: File, seconds: Int) {
         val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, SAMPLE_RATE, 1).apply {
@@ -636,14 +556,11 @@ class AudioDurabilityProbe {
         assertTrue("Generated audio is empty", file.length() > seconds * 4_000L)
     }
 
-    /** A quiet tone whose pitch steps every second, so every second of the file differs. */
     private fun tone(sample: Long): Short {
         val second = sample / SAMPLE_RATE
         val frequency = 220.0 + 15.0 * (second % 24)
         return (0.2 * Short.MAX_VALUE * sin(2 * PI * frequency * sample / SAMPLE_RATE)).toInt().toShort()
     }
-
-    // ---------------------------------------------------------------------------------
 
     private fun writeRun(run: JSONObject) {
         File(work, "run.json").writeText(run.toString(2))
@@ -681,7 +598,6 @@ class AudioDurabilityProbe {
         private const val SAMPLE_RATE = 44_100
         private const val AUDIO_SECONDS = 240
 
-        /** The requirement: no more than five seconds of listening may be lost. */
         private const val LOSS_BOUND_MS = 5_000L
         private const val REWIND_MS = 5_000L
         private const val SAMPLE_MS = 50L
@@ -697,7 +613,6 @@ class AudioDurabilityProbe {
         private const val MAX_ESTIMATE_CORRECTION_MS = 500L
         private const val SEEK_ECHO_SLACK_MS = 50L
 
-        /** The controller waits longer than this between the kill and reopening. */
         private const val MIN_LISTEN_TO_SYNC_GAP_MS = 15_000L
     }
 }

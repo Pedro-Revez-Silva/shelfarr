@@ -3,8 +3,6 @@
 require "test_helper"
 require_relative "../test_helpers/kobo_household_test_helper"
 
-# A shared DRM-free copy reaching the recipient's own stock Kobo, and every
-# reader boundary refusing it once the grant no longer holds.
 class KoboHouseholdDeliveryTest < ActionDispatch::IntegrationTest
   include KoboHouseholdTestHelper
 
