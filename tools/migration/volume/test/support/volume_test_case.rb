@@ -12,6 +12,8 @@ require_relative "../../lib/scratch"
 module Migration
   module Volume
     module Shared
+      RELEASE_UMASK = 0o022
+
       module_function
 
       def scratch
@@ -32,13 +34,17 @@ module Migration
 
       def cleanup
         docker.cleanup
-        return if ENV["SHELFARR_MIGRATION_KEEP"]
+        return if @scratch.nil? || ENV["SHELFARR_MIGRATION_KEEP"]
 
-        docker.reclaim(scratch)
-        FileUtils.rm_rf(scratch)
+        reclaimed = docker.reclaim(@scratch)
+        FileUtils.rm_rf(@scratch)
+        return unless File.exist?(@scratch)
+
+        raise HarnessError, "#{@scratch} could not be removed: #{reclaimed.success? ? 'files remain' : reclaimed.error.strip}"
       end
     end
 
+    File.umask(Shared::RELEASE_UMASK)
     Minitest.after_run { Shared.cleanup }
 
     class VolumeTestCase < Minitest::Test
