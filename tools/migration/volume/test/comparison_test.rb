@@ -145,9 +145,9 @@ module Migration
       def test_key_files_are_compared_by_content_mode_and_inode
         rewritten = mutate do |copy|
           path = File.join(copy.storage, Layout::ENCRYPTION_KEYS)
-          content = File.binread(path)
-          File.delete(path)
-          File.binwrite(path, content, perm: 0o600)
+          replacement = "#{path}.replacement"
+          File.binwrite(replacement, File.binread(path), perm: 0o600)
+          File.rename(replacement, path)
         end
         assert rewritten.any? { |line| line.start_with?("files:.encryption_keys:changed:") && line.include?("inode") }, rewritten.inspect
         changed = mutate { |copy| File.open(File.join(copy.storage, Layout::SECRET_KEY_BASE), "a") { |file| file.write("x") } }
