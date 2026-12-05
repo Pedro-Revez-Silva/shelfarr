@@ -112,6 +112,7 @@ describe("the Requests page", () => {
     renderRequests(server);
     expect(await screen.findByRole("heading", { name: "Harbor Lights", level: 3 })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "My Requests", level: 1 })).toBeTruthy();
+    expect(document.querySelector(".requests .lede")?.textContent).toBe("The books and audiobooks you asked this server for, and where each one has got to. You can’t cancel or retry a request from this page.");
     expect(screen.getByRole("status").textContent).toBe("3 requests");
     const cards = screen.getAllByRole("article");
     expect(cards.map((card) => within(card).getByRole("heading", { level: 3 }).textContent)).toEqual(["Harbor Lights", "Missing Files", "Quiet Shelf"]);
