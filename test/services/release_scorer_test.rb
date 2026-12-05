@@ -69,6 +69,22 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     assert_includes result.detected_languages, "nl"
   end
 
+  test "does not score an author named Dan as the wrong language" do
+    book = Book.create!(
+      title: "Hyperion",
+      author: "Dan Simmons",
+      book_type: :ebook
+    )
+    request = Request.create!(book: book, user: @user, status: :pending, language: "en")
+    result = ReleaseScorer.score(
+      SearchResult.new(title: "Dan Simmons - Hyperion (epub)", seeders: 50),
+      request
+    )
+
+    refute_includes result.detected_languages, "da"
+    assert_equal 50, result.breakdown[:language]
+  end
+
   test "scores neutral when no language detected" do
     search_result = @request.search_results.create!(
       guid: "test-3",

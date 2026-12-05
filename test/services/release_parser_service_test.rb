@@ -69,6 +69,79 @@ class ReleaseParserServiceTest < ActiveSupport::TestCase
     end
   end
 
+  test "does not flag ordinary words or names as three-letter language codes" do
+    {
+      "Dan Simmons - Hyperion (epub)" => "da",
+      "Dan.Brown.Origin.2017.EPUB" => "da",
+      "dan.brown.origin.2017.epub" => "da",
+      "Nor Any Drop to Drink - Mindy McGinnis" => "no",
+      "Neither Borrower Nor Lender EPUB" => "no",
+      "nor any drop to drink epub" => "no",
+      "Fin Gall - James L. Nelson" => "fi",
+      "The Dorsal Fin EPUB" => "fi",
+      "Attila the Hun EPUB" => "hu",
+      "hun EPUB" => "hu",
+      "They Vie for the Crown EPUB" => "vi",
+      "La Vie en Rose EPUB" => "vi",
+      "Kievan Rus EPUB" => "ru",
+      "The Rus Before the Varangians EPUB" => "ru",
+      "Ger Ryan - A Life EPUB" => "de",
+      "Ita Buttrose - A Life EPUB" => "it",
+      "Hyperion (Dan Simmons) EPUB" => "da",
+      "Hyperion [Simmons, Dan] EPUB" => "da",
+      "Hyperion [Dan Simmons / EPUB]" => "da",
+      "Jordan Peterson - 12 Rules [EPUB / Jordan]" => "da"
+    }.each do |title, unexpected|
+      refute_includes ReleaseParserService.detect_languages(title), unexpected, title
+    end
+  end
+
+  test "detects uppercase three-letter language codes between separators" do
+    {
+      "Book.Title.DAN.EPUB" => "da",
+      "Dan Simmons - Hyperion.DAN.EPUB" => "da",
+      "Book Title [NOR] EPUB" => "no",
+      "Book.Title.FIN.EPUB" => "fi",
+      "Book.Title.HUN.EPUB" => "hu",
+      "Book.Title.VIE.EPUB" => "vi",
+      "Author - Title [RUS] EPUB" => "ru",
+      "Book.Title.GER.EPUB" => "de",
+      "Book.Title.ITA.EPUB" => "it",
+      "Book.Title.Danish.EPUB" => "da",
+      "Book.Title.Norwegian.EPUB" => "no",
+      "Book.Title.Finnish.EPUB" => "fi",
+      "Book.Title.Hungarian.EPUB" => "hu",
+      "Book.Title.Vietnamese.EPUB" => "vi",
+      "Book.Title.Russian.EPUB" => "ru",
+      "Book.Title.German.EPUB" => "de",
+      "Book.Title.Italian.EPUB" => "it",
+      "Book.Title.hundub.EPUB" => "hu"
+    }.each do |title, code|
+      languages = ReleaseParserService.detect_languages(title)
+
+      assert_equal [ code ], languages, title
+    end
+  end
+
+  test "detects bracketed three-letter language codes in any case" do
+    {
+      "Dan Simmons - Hyperion [Dan] (epub)" => "da",
+      "Book Title (nor) EPUB" => "no",
+      "Book Title [Fin] EPUB" => "fi",
+      "Book Title (Hun) EPUB" => "hu",
+      "Book Title [vie] EPUB" => "vi",
+      "Author - Title [Rus] M4B" => "ru",
+      "Book Title (Ger) EPUB" => "de",
+      "Book Title [ita] EPUB" => "it",
+      "Dan Simmons - Hyperion [Rus / EPUB]" => "ru",
+      "Dan Simmons - Hyperion (epub / dan)" => "da",
+      "Book Title [ Fin ] EPUB" => "fi",
+      "Book Title (nor | m4b)" => "no"
+    }.each do |title, code|
+      assert_equal [ code ], ReleaseParserService.detect_languages(title), title
+    end
+  end
+
   test "detects short delimited two-letter language codes" do
     {
       "Book.Title.FR.M4B" => "fr",
