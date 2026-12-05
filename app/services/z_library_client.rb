@@ -29,6 +29,9 @@ class ZLibraryClient
 
   AUTH_TTL_SECONDS = 30.minutes
   ALLOWED_DOWNLOAD_SCHEMES = %w[http https].freeze
+  SEARCH_ROW_TEXT_FIELDS = %w[name title author extension language].freeze
+  SEARCH_ROW_NUMBER_FIELDS = %w[year filesize].freeze
+  SEARCH_ROW_NUMBER_RANGE = (-(2**63))..((2**63) - 1)
   MAX_LOGIN_ERROR_LENGTH = 200
   MAX_LOGIN_REDIRECTS = 5
   LOGIN_REDIRECT_STATUSES = [ 301, 302, 303, 307, 308 ].freeze
@@ -98,6 +101,9 @@ class ZLibraryClient
 
       with_authenticated_retry(context: "download lookup", after_attempt: after_attempt) do |auth|
         exchange = get_file_exchange(auth, id: id, hash: hash, after_attempt: after_attempt)
+        mislabelled_link = mislabelled_eapi_download_url(exchange, eapi_file_url(auth, id: id, hash: hash))
+        return mislabelled_link if mislabelled_link
+
         response = usable_search_response(exchange)
         # Collect walled and eAPI-rejected alternates even when this exchange is not a wall.
         html_fallback_auths = []
@@ -305,6 +311,7 @@ class ZLibraryClient
       cookies = {}
       visited = {}
       redirects_followed = 0
+      hop_urls = [ url ]
 
       loop do
         # Replay a same-URL redirect when its cookies change, even if the body
@@ -329,9 +336,9 @@ class ZLibraryClient
         end
 
         if bot_wall_response?(response) && !replayable_same_url_challenge?(response, url, cookies)
-          return { bot_wall: true, error: "bot wall", response: response, url: url }
+          return { bot_wall: true, error: "bot wall", response: response, url: url, hop_urls: hop_urls }
         end
-        return { response: response, url: url } unless login_redirect?(response)
+        return { response: response, url: url, hop_urls: hop_urls } unless login_redirect?(response)
         return { error: "too many redirects", response: response, url: url } if redirects_followed >= MAX_LOGIN_REDIRECTS
 
         location = redirect_location(response)
@@ -350,6 +357,7 @@ class ZLibraryClient
         end
 
         url = target
+        hop_urls << url
         redirects_followed += 1
       end
     end
@@ -977,6 +985,12 @@ class ZLibraryClient
       payload << [ "languages[]", language ] if language.present?
 
       exchange = post_search_exchange(auth, payload, after_attempt: after_attempt)
+      mislabelled_results = mislabelled_eapi_search_results(exchange, auth, limit)
+      if mislabelled_results
+        remember_search_origin!(auth, exchange)
+        return mislabelled_results
+      end
+
       response = usable_search_response(exchange)
       primary_rejected = eapi_access_denied?(response) == true
       rejected_domains = primary_rejected ? [ URI.parse(exchange.fetch(:url)).host ] : []
@@ -1066,7 +1080,7 @@ class ZLibraryClient
 
     def post_search_exchange(auth, payload, after_attempt: nil)
       follow_exchange(
-        "#{auth[:base_url]}/eapi/book/search",
+        eapi_search_url(auth),
         method: :post,
         body: URI.encode_www_form(payload),
         after_attempt: after_attempt,
@@ -1077,7 +1091,7 @@ class ZLibraryClient
     # The file endpoint can 307 to the same bot wall search already follows.
     def get_file_exchange(auth, id:, hash:, after_attempt: nil)
       follow_exchange(
-        "#{auth[:base_url]}/eapi/book/#{id}/#{hash}/file",
+        eapi_file_url(auth, id: id, hash: hash),
         method: :get,
         after_attempt: after_attempt,
         seed_cookies: cookie_header(auth)
@@ -1126,6 +1140,13 @@ class ZLibraryClient
         reuse_session_when_probe_answers: true
       ) do |auth|
         exchange = post_search_exchange(auth, payload, after_attempt: after_attempt)
+        mislabelled_results = mislabelled_eapi_search_results(exchange, auth, limit)
+        if mislabelled_results
+          cache_auth(auth[:signature], auth)
+          remember_search_origin!(auth, exchange)
+          return mislabelled_results
+        end
+
         if search_exchange_walled?(exchange)
           walled_domains << auth[:domain]
           html_fallback_auths << auth
@@ -1157,6 +1178,9 @@ class ZLibraryClient
       each_alternate_auth(current_auth, after_attempt: after_attempt) do |auth|
         cache_auth(auth[:signature], auth)
         exchange = get_file_exchange(auth, id: id, hash: hash, after_attempt: after_attempt)
+        mislabelled_link = mislabelled_eapi_download_url(exchange, eapi_file_url(auth, id: id, hash: hash))
+        return mislabelled_link if mislabelled_link
+
         if search_exchange_walled?(exchange)
           html_fallback_auths << auth if html_fallback_auths
           next
@@ -1520,6 +1544,97 @@ class ZLibraryClient
 
       content_type.match?(%r{text/html|application/xhtml\+xml}i) ||
         body.start_with?("<!doctype", "<!DOCTYPE", "<html", "<HTML")
+    end
+
+    def eapi_search_url(auth)
+      "#{auth[:base_url]}/eapi/book/search"
+    end
+
+    def eapi_file_url(auth, id:, hash:)
+      "#{auth[:base_url]}/eapi/book/#{id}/#{hash}/file"
+    end
+
+    def mislabelled_eapi_search_results(exchange, auth, limit)
+      books = mislabelled_eapi_data(exchange, eapi_search_url(auth))&.fetch("books", nil)
+      return unless books.is_a?(Array)
+
+      parse_search_results(books.select { |book| usable_search_row?(book, auth) }, limit).presence
+    end
+
+    def usable_search_row?(book, auth)
+      book.is_a?(Hash) && search_row_id?(book["id"]) && search_row_key?(book["hash"]) &&
+        book.values_at(*SEARCH_ROW_TEXT_FIELDS).all? { |value| value.nil? || search_row_scalar?(value) } &&
+        book.values_at(*SEARCH_ROW_NUMBER_FIELDS).all? { |value| value.nil? || search_row_number?(value) } &&
+        requestable_file_url?(eapi_file_url(auth, id: book["id"], hash: book["hash"]))
+    end
+
+    def requestable_file_url?(url)
+      !bot_wall_url?(url) && parsed_download_uri(url).is_a?(URI::Generic)
+    end
+
+    def search_row_number?(value)
+      number = value.to_i if search_row_scalar?(value) || (value.is_a?(Float) && value.finite?)
+      SEARCH_ROW_NUMBER_RANGE.cover?(number)
+    end
+
+    def search_row_id?(value)
+      search_row_key?(value) && !value.to_s.include?(":")
+    end
+
+    def search_row_key?(value)
+      value.is_a?(Integer) ||
+        (search_row_scalar?(value) && value.present? && !value.match?(%r{[/?#]}) && !%w[. ..].include?(value))
+    end
+
+    def search_row_scalar?(value)
+      value.is_a?(Integer) || (value.is_a?(String) && value.valid_encoding?)
+    end
+
+    def mislabelled_eapi_download_url(exchange, url)
+      file = mislabelled_eapi_data(exchange, url)&.fetch("file", nil)
+      link = file["downloadLink"] if file.is_a?(Hash)
+      link if allowed_download_url?(link)
+    end
+
+    def mislabelled_eapi_data(exchange, url)
+      response = exchange[:response]
+      return unless response&.status == 200 && response_content_type(response).match?(%r{\Atext/html\s*(;|\z)}i)
+      hop_urls = exchange[:hop_urls]
+      return unless hop_urls.is_a?(Array) && hop_urls.all? { |hop_url| same_eapi_url?(hop_url, url) }
+
+      data = parsed_text_body(response)
+      data if data.is_a?(Hash) && data["success"] == 1
+    end
+
+    def same_eapi_url?(final_url, url)
+      final_key = eapi_url_key(final_url)
+      final_key.is_a?(Array) && final_key == eapi_url_key(url)
+    end
+
+    def eapi_url_key(url)
+      uri = URI.parse(url)
+      [ uri.scheme.to_s.downcase, uri.host.to_s.downcase, uri.port, uri.path.delete_suffix("/"), uri.query ]
+    rescue URI::InvalidURIError => error
+      RemoteResult::Failed.new(error)
+    end
+
+    def parsed_text_body(response)
+      JSON.parse(response.body.to_s)
+    rescue JSON::ParserError => error
+      RemoteResult::Failed.new(error)
+    end
+
+    def allowed_download_url?(url)
+      return false unless url.is_a?(String)
+
+      uri = parsed_download_uri(url)
+      uri.is_a?(URI::Generic) && ALLOWED_DOWNLOAD_SCHEMES.include?(uri.scheme) && uri.host.present?
+    end
+
+    def parsed_download_uri(url)
+      URI.parse(url)
+    rescue URI::InvalidURIError => error
+      RemoteResult::Failed.new(error)
     end
 
     def validate_download_url!(url)
