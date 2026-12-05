@@ -60,10 +60,12 @@ module Migration
       def boot(volume, role, environment: {}, wait: true, cpus: nil)
         @counter += 1
         container = @docker.start(image: image(role), role: "#{volume.name}-#{role}-#{@counter}", storage: volume.storage,
-                                  media: volume.media.mounts, environment: volume.environment.merge(environment), cpus: cpus)
+                                  media: volume.media.mounts, environment: host_owner.merge(volume.environment, environment), cpus: cpus)
         @docker.wait_ready(container) if wait
         container
       end
+
+      def host_owner = { "PUID" => Process.uid.to_s, "PGID" => Process.gid.to_s }
 
       def kill_when_applied(volume, container, count:, timeout: 120)
         deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout

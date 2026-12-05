@@ -39,6 +39,7 @@ bundle exec ruby -Itest tools/migration/volume/test/snapshot_manifest_test.rb
 bundle exec ruby -Itest tools/migration/volume/test/queue_upgrade_test.rb
 bundle exec ruby tools/migration/packaging/test/web_assets_test.rb
 bundle exec ruby tools/migration/packaging/test/image_builder_test.rb
+bundle exec ruby tools/migration/packaging/test/git_source_test.rb
 
 step "containers: build the stable, beta and candidate images from pinned git objects"
 bundle exec ruby tools/migration/packaging/build-images --scratch "$work/build" --report "$work/images.json"
