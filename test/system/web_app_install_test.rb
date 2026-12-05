@@ -33,14 +33,14 @@ module WebAppInstallSystemTest
       Rails.application.importmap.send(:clear_cache)
       page.current_window.resize_to(390, 844)
       prepare_consumer_library
-      @offers_script = page.driver.browser.execute_cdp("Page.addScriptToEvaluateOnNewDocument", source: OFFERS).fetch("identifier")
+      add_page_script(OFFERS)
       sign_in(users(:one))
     end
 
     teardown do
-      page.driver.browser.execute_cdp("Page.removeScriptToEvaluateOnNewDocument", identifier: @offers_script) if @offers_script
       ConsumerReachability.reset!
       clear_browser_offline_state
+      remove_page_scripts
     ensure
       Capybara.app = @previous_app
       ActionController::Base.relative_url_root = @previous_root
@@ -52,6 +52,16 @@ module WebAppInstallSystemTest
   private
 
   def at(path) = "#{BASE}#{path}"
+
+  def add_page_script(source)
+    (@page_scripts ||= []) << page.driver.browser.execute_cdp("Page.addScriptToEvaluateOnNewDocument", source: source).fetch("identifier")
+  end
+
+  def remove_page_scripts
+    while (identifier = @page_scripts&.pop)
+      page.driver.browser.execute_cdp("Page.removeScriptToEvaluateOnNewDocument", identifier: identifier)
+    end
+  end
 
   def sign_in(user)
     session = user.sessions.create!
@@ -181,7 +191,7 @@ class WebAppInstallChoiceTest < ApplicationSystemTestCase
   ONLY_TEST_OFFERS = "window.addEventListener('beforeinstallprompt', offer => { if (offer.isTrusted) offer.stopImmediatePropagation() }, true)"
 
   test "a declined install keeps the steps, and an accepted one waits for the browser to finish" do
-    page.driver.browser.execute_cdp("Page.addScriptToEvaluateOnNewDocument", source: ONLY_TEST_OFFERS)
+    add_page_script(ONLY_TEST_OFFERS)
     page.current_window.resize_to(1400, 1400)
     visit at(consumer_library_path)
     click_link "Add Shelfarr to your home screen"
