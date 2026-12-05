@@ -63,6 +63,7 @@ async function filters(page: Page) {
 
 async function compareWithRails(page: Page, origin: string, rails: RailsRequestPage, scope: "own" | "all") {
   const wanted = JSON.stringify(Object.entries(rails.query).sort());
+  await page.goto("about:blank");
   const answered = page.waitForResponse((response) => {
     const url = new URL(response.url());
     return url.pathname === "/preview/api/v1/requests" && JSON.stringify([...url.searchParams.entries()].sort()) === wanted;
