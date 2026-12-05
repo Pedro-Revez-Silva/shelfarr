@@ -40,7 +40,11 @@ module WebPreview
     end
 
     def retryable_requests
-      attention_requests.where(id: Download.completed.select(:request_id)).where(id: Download.recoverable_import.select(:request_id))
+      attention_requests.where(id: Download.completed.select(:request_id)).where(id: current_recoverable_imports.select(:request_id))
+    end
+
+    def current_recoverable_imports
+      Download.recoverable_import.where(search_result_id: nil).or(Download.recoverable_import.where(search_result_id: SearchResult.selected.select(:id)))
     end
 
     def retryable?(request)
