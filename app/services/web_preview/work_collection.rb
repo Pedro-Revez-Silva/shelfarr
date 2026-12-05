@@ -86,11 +86,17 @@ module WebPreview
     def hardcover_identity(source_id)
       return unless HardcoverClient.configured?
 
-      details = HardcoverClient.book(source_id)
+      details = hardcover_book(source_id)
+      return if RemoteResult.failed?(details)
+
       series = details&.series_id.to_s
       Identity.new(source: "hardcover", id: series, title: details.series_name) if series.match?(IDENTIFIER)
-    rescue HardcoverClient::NotFoundError
-      nil
+    end
+
+    def hardcover_book(source_id)
+      HardcoverClient.book(source_id)
+    rescue HardcoverClient::NotFoundError => error
+      RemoteResult::Failed.new(error)
     end
 
     def items

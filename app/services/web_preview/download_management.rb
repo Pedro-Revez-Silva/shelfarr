@@ -47,17 +47,17 @@ module WebPreview
 
     def parsed_address(url)
       URI.parse(url.to_s)
-    rescue URI::InvalidURIError
-      nil
+    rescue URI::InvalidURIError => error
+      RemoteResult::Failed.new(error)
     end
 
     def hidden_address_parts?(address)
-      address.nil? || address.userinfo.present? || address.query.present? || address.fragment.present? || address.opaque.present?
+      RemoteResult.failed?(address) || address.userinfo.present? || address.query.present? || address.fragment.present? || address.opaque.present?
     end
 
     def shown_address(url)
       address = parsed_address(url)
-      return "" if address.nil? || address.host.nil?
+      return "" if RemoteResult.failed?(address) || address.host.nil?
 
       address.class.new(address.scheme, nil, address.host, address.port, nil, address.path, nil, nil, nil).to_s
     end

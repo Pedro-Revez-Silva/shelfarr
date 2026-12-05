@@ -82,8 +82,8 @@ class WebPreview::Admin::AcquisitionProvidersController < WebPreview::Admin::Bas
 
   def read_body_without_debug_log
     quietly(request.logger) { request.request_parameters }
-  rescue ActionDispatch::Http::Parameters::ParseError
-    nil
+  rescue ActionDispatch::Http::Parameters::ParseError => error
+    RemoteResult::Failed.new(error)
   end
 
   def without_database_debug_log(&block)

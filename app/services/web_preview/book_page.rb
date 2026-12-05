@@ -157,13 +157,17 @@ module WebPreview
     end
 
     def catalogue_metadata
-      found = BookMetadataLookupService.call(work_ids)
-      return if found[:title].blank?
+      found = catalogue_lookup
+      return if RemoteResult.failed?(found) || found[:title].blank?
 
       { origin: "catalogue", title: found[:title], author: found[:author].presence, year: found[:year], description: found[:description].presence, cover_url: found[:cover_url] }
+    end
+
+    def catalogue_lookup
+      BookMetadataLookupService.call(work_ids)
     rescue *METADATA_ERRORS => error
       Rails.logger.warn("[WebPreview::BookPage] Details lookup failed for #{@work_id}: #{error.class}")
-      nil
+      RemoteResult::Failed.new(error)
     end
 
     def metadata_fields

@@ -22,7 +22,7 @@ module WebPreview
         version: self.class.version(provider),
         name: provider.name,
         url: shown_address(address),
-        url_hidden: address.nil? || address.query.present? || address.fragment.present? || address.userinfo.present?,
+        url_hidden: RemoteResult.failed?(address) || address.query.present? || address.fragment.present? || address.userinfo.present?,
         api_key_saved: provider.api_key.present?,
         enabled: provider.enabled?,
         allow_private_network: provider.allow_private_network?,
@@ -48,12 +48,12 @@ module WebPreview
 
     def parsed_address(url)
       URI.parse(url.to_s)
-    rescue URI::InvalidURIError
-      nil
+    rescue URI::InvalidURIError => error
+      RemoteResult::Failed.new(error)
     end
 
     def shown_address(address)
-      return "" if address.nil? || address.host.nil?
+      return "" if RemoteResult.failed?(address) || address.host.nil?
 
       address.class.new(address.scheme, nil, address.host, address.port, nil, address.path, nil, nil, nil).to_s
     end

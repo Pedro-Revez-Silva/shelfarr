@@ -8,11 +8,17 @@ module WebPreview
 
     def self.store(user:, details:)
       token = SecureRandom.urlsafe_base64(24)
-      token if Rails.cache.write(key(user, token), details.slice(*FIELDS), expires_in: TTL)
+      token if RemoteResult.succeeded?(write(key(user, token), details.slice(*FIELDS)))
+    end
+
+    def self.write(key, value)
+      Rails.cache.write(key, value, expires_in: TTL)
     rescue StandardError => error
       Rails.logger.warn("[WebPreview::BookHandoff] Cache write failed: #{error.class}")
-      nil
+      RemoteResult::Failed.new(error)
     end
+
+    private_class_method :write
 
     def self.fetch(user:, token:, work_id:)
       return {} unless token.is_a?(String) && token.match?(TOKEN)

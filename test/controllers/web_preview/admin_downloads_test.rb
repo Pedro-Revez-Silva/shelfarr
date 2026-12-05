@@ -493,6 +493,14 @@ class WebPreview::AdminDownloadsTest < ActionDispatch::IntegrationTest
     assert_equal "http://reader:url-secret-5150@sab.test:8085/sabnzbd?apikey=query-secret-7788", @sab.reload.url
   end
 
+  test "an address that cannot be read is hidden instead of shown or breaking the listing" do
+    sign_in_as(@admin)
+    @sab.update_column(:url, "http://sab test:8085/sabnzbd")
+    body = downloads_json
+    assert_response :success
+    assert_equal [ "", true ], client_json(body, @sab).values_at("url", "url_hidden")
+  end
+
   test "Test and health never echo what a client or library said, so no saved or short secret can appear" do
     sign_in_as(@admin)
     @second.update!(password: "abc")

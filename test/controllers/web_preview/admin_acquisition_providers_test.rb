@@ -169,6 +169,13 @@ class WebPreview::AdminAcquisitionProvidersTest < ActionDispatch::IntegrationTes
       body.fetch("defaults"))
   end
 
+  test "a provider address that cannot be read is hidden instead of shown or breaking the list" do
+    @comics.update_column(:url, "http://comics test/api")
+    body = providers_json
+    assert_response :success
+    assert_equal [ "", true ], body.fetch("providers").find { |provider| provider.fetch("id") == @comics.id.to_s }.values_at("url", "url_hidden")
+  end
+
   test "adding a provider saves what the classic form saves and takes the last place" do
     body = providers_json
     assert_response :success
