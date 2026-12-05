@@ -45,16 +45,23 @@ module Migration
         "CONSTRAINT \"fk_rails_8d80d6d133\"\nFOREIGN KEY (\"acquisition_provider_id\")\n  REFERENCES \"acquisition_providers\" (\"id\")\n, ",
         "CONSTRAINT \"fk_rails_a84ed21e08\"\nFOREIGN KEY (\"request_id\")\n  REFERENCES \"requests\" (\"id\")\n)"
       ].join.freeze
+      SOLID_QUEUE_JOBS_AFTER_UPGRADE = [
+        'CREATE TABLE "solid_queue_jobs" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "active_job_id" varchar, "arguments" text, "class_name" varchar NOT NULL, ',
+        '"concurrency_key" varchar, "created_at" datetime(6) NOT NULL, "finished_at" datetime(6), "priority" integer DEFAULT 0 NOT NULL, "queue_name" varchar NOT NULL, ',
+        '"scheduled_at" datetime(6), "updated_at" datetime(6) NOT NULL, "batch_id" bigint)'
+      ].join.freeze
       UPGRADE_ADDED_COLUMNS = {
         "api_tokens" => %w[issued_via replaces_api_token_id connection_key],
         "downloads" => %w[blocklisted_info_hash blocklisted_release_guid],
         "search_results" => %w[info_hash],
+        "solid_queue_jobs" => %w[batch_id],
         "users" => %w[hardcover_sign_in_generation]
       }.freeze
       UPGRADE_DEFINITIONS = {
         "api_tokens" => API_TOKENS_AFTER_UPGRADE,
         "downloads" => DOWNLOADS_AFTER_UPGRADE,
         "search_results" => SEARCH_RESULTS_AFTER_UPGRADE,
+        "solid_queue_jobs" => SOLID_QUEUE_JOBS_AFTER_UPGRADE,
         "users" => USERS_AFTER_UPGRADE
       }.freeze
 
