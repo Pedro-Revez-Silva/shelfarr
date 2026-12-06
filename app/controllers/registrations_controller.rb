@@ -41,7 +41,7 @@ class RegistrationsController < ApplicationController
   end
 
   def redirect_to_first_setup
-    if WebPreview::Access.current.allows?(@user) && WarmEntry.stylesheet_built?
+    if WebPreview::Access.current.allows?(@user) && WarmEntry.preview_built?
       redirect_to web_preview_server_setup_path
     else
       redirect_to admin_setup_wizard_path, notice: "Welcome! You are the admin. Let's set up Shelfarr."

@@ -27,7 +27,7 @@ module ServerSettings
       GoogleBooksClient.reset_connection! if starts_with?("google_books")
       OpenLibraryClient.reset_connection! if starts_with?("open_library")
       sync_telegram_transport if starts_with?("telegram")
-      run_health_check_now("output_paths") if starts_with?("audiobook_output_path") || starts_with?("ebook_output_path")
+      run_health_check_now("output_paths") if starts_with?("audiobook_output_path") || starts_with?("ebook_output_path") || starts_with?("comicbook_output_path")
       run_health_check_now("download_paths") if starts_with?("download_local_path") || starts_with?("download_remote_path")
       nil
     rescue StandardError => e

@@ -565,4 +565,14 @@ class WebPreview::AdminSettingsTest < ActionDispatch::IntegrationTest
     preview_get web_preview_api_session_path, user: @member
     assert_equal false, response.parsed_body.dig("capabilities", "can_upload")
   end
+
+  test "comicbook path and filename templates enforce template safety validation" do
+    result = ServerSettings::Change.new(lookup: SettingsService.method(:get)).apply([ [ "comicbook_path_template", "../escape/{title}" ] ])
+    assert result.rejected?
+    assert_equal [ "comicbook_path_template" ], result.rejections.map(&:key)
+
+    filename_result = ServerSettings::Change.new(lookup: SettingsService.method(:get)).apply([ [ "comicbook_filename_template", "" ] ])
+    assert filename_result.rejected?
+    assert_equal [ "comicbook_filename_template" ], filename_result.rejections.map(&:key)
+  end
 end

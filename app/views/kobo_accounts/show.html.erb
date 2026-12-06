@@ -67,7 +67,7 @@
             <%= form.select :recipient_id, @share_candidates.map { |user| [ "#{user.name} (#{user.username})", user.id ] },
               { prompt: "Choose a person" }, required: true, class: "w-full rounded-lg border border-gray-700 bg-gray-800 px-4 py-2 text-white" %>
           </div>
-          <%= form.submit "Share catalogue", class: "rounded-lg bg-blue-600 px-4 py-2 text-white hover:bg-blue-500 cursor-pointer" %>
+          <%= form.submit "Share catalogue", class: "max-w-full whitespace-normal rounded-lg bg-blue-600 px-4 py-2 text-white hover:bg-blue-500 cursor-pointer" %>
         <% end %>
       <% else %>
         <p class="text-sm text-gray-400">There are no other Shelfarr users to share with<%= " who don't already have access" if @shares.any? %>.</p>

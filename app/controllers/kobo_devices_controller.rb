@@ -12,7 +12,11 @@ class KoboDevicesController < ApplicationController
 
   def create
     @device, token = KoboDevice.issue(user: Current.user, **device_params.to_h.symbolize_keys)
-    if @device.save
+    if KoboDevice.carries_active_connection?(@device.base_url)
+      @device.errors.add(:base_url, "must be Shelfarr's own address, not a Kobo connection address")
+      @devices = Current.user.kobo_devices.order(:name)
+      render :index, status: :unprocessable_entity
+    elsif @device.save
       show_setup(token)
     else
       @devices = Current.user.kobo_devices.order(:name)
@@ -47,7 +51,7 @@ class KoboDevicesController < ApplicationController
     redirect_to kobo_device_path(device), alert: KoboDevicesHelper::KOBO_PLACE_REFUSALS.fetch(:nothing_to_choose)
   rescue Consumer::ProgressWriter::Conflict
     redirect_to kobo_device_path(device), alert: KoboDevicesHelper::KOBO_PLACE_REFUSALS.fetch(:conflict)
-  rescue Consumer::ProgressWriter::Invalid
+  rescue Consumer::ProgressWriter::Invalid, Consumer::LibraryAssets::Unavailable
     redirect_to kobo_device_path(device), alert: KoboDevicesHelper::KOBO_PLACE_REFUSALS.fetch(:invalid)
   end
 
@@ -62,7 +66,11 @@ class KoboDevicesController < ApplicationController
 
   def rotate
     @device = Current.user.kobo_devices.find(params[:id])
-    show_setup(@device.rotate_token!)
+    if KoboDevice.carries_active_connection?(@device.base_url)
+      redirect_to kobo_device_path(@device), alert: WebPreview::KoboReadersController::SAVED_CONNECTION_ADDRESS
+    else
+      show_setup(@device.rotate_token!)
+    end
   end
 
   def destroy
@@ -92,7 +100,7 @@ class KoboDevicesController < ApplicationController
   end
 
   def open_warm_page
-    return unless flash.empty? && WebPreview::Access.current.allows?(Current.user) && WarmEntry.stylesheet_built?
+    return unless request.format.html? && request.headers["Turbo-Frame"].blank? && flash.empty? && WebPreview::Access.current.allows?(Current.user) && WarmEntry.preview_built?
 
     if action_name == "index"
       redirect_to web_preview_account_section_path(section: "devices", anchor: "kobo-readers")

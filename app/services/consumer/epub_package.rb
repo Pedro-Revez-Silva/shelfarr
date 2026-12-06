@@ -17,6 +17,8 @@ class Consumer::EpubPackage
   TEXT_TYPES = %w[application/xhtml+xml text/html].freeze
   SMIL_TYPE = "application/smil+xml"
   REFUSED_TYPES = %w[application/javascript text/javascript application/ecmascript text/ecmascript].freeze
+  VALID_MEDIA_TYPE = /\A[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+\z/
+  MAX_MEDIA_TYPE_BYTES = 128
   OPF_NS = "http://www.idpf.org/2007/opf"
   CONTAINER_NS = "urn:oasis:names:tc:opendocument:xmlns:container"
 
@@ -49,6 +51,7 @@ class Consumer::EpubPackage
       href = node["href"].to_s
       media_type = node["media-type"].to_s.split(";").first.to_s.strip.downcase
       raise Invalid, "A manifest item is incomplete" if id.empty? || href.empty? || media_type.empty? || @items.key?(id)
+      raise Invalid, "A manifest item has an invalid media type" if media_type.bytesize > MAX_MEDIA_TYPE_BYTES || !media_type.match?(VALID_MEDIA_TYPE)
 
       path = resolve(href, from: @package_path)
       next if path.nil?

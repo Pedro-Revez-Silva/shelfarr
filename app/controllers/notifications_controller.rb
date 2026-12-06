@@ -32,7 +32,7 @@ class NotificationsController < ApplicationController
   private
 
   def warm_notifications?
-    request.format.html? && flash.empty? && WebPreview::Access.current.allows?(Current.user) && WarmEntry.stylesheet_built?
+    request.format.html? && request.headers["Turbo-Frame"].blank? && flash.empty? && WebPreview::Access.current.allows?(Current.user) && WarmEntry.preview_built?
   end
 
   def record_not_found

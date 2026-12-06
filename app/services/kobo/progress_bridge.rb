@@ -58,6 +58,7 @@ module Kobo
     def choose!
       bridge = @delivery.progress_bridge || {}
       raise NothingToChoose unless CHOICE_STATUSES.include?(bridge["status"]) && bridge["locator"]
+      raise Consumer::ProgressWriter::Invalid, "This book is no longer in the library" unless @book&.ebook? && @book.acquired?
 
       current = @user.consumer_progresses.find_by(book: @book)
       mutation = SecureRandom.uuid

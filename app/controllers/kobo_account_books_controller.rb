@@ -64,7 +64,7 @@ class KoboAccountBooksController < ApplicationController
   end
 
   def open_warm_page
-    return unless flash.empty? && WebPreview::Access.current.allows?(Current.user) && WarmEntry.stylesheet_built?
+    return unless request.format.html? && request.headers["Turbo-Frame"].blank? && flash.empty? && WebPreview::Access.current.allows?(Current.user) && WarmEntry.preview_built?
 
     redirect_to web_preview_kobo_book_path(@book)
   end

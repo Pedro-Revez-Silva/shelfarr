@@ -224,4 +224,16 @@ class Consumer::ReadAlongTest < ActiveSupport::TestCase
     assert_raises(Consumer::ReadAlong::Import::Invalid) { Consumer::ReadAlong::Import.new(ebook: @audiobook, audiobook: @ebook).call(base.to_json) }
     assert_equal 0, ReadAlongAlignment.count
   end
+
+  test "EPUB manifest items with invalid or CRLF media types are rejected" do
+    bad_epub = File.join(@root, "bad-media-type.epub")
+    write_read_along_epub(bad_epub, overlay: false, extra_entries: {
+      "OEBPS/content.opf" => '<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><manifest><item id="c1" href="chapter1.xhtml" media-type="application/xhtml+xml"/><item id="bad" href="img.png" media-type="image/png&#13;&#10;Set-Cookie: evil=1"/></manifest><spine><itemref idref="c1"/></spine></package>',
+      "OEBPS/img.png" => "png"
+    })
+    File.open(bad_epub, "rb") do |file|
+      error = assert_raises(Consumer::EpubPackage::Invalid) { Consumer::EpubPackage.open(file) }
+      assert_match(/invalid media type/, error.message)
+    end
+  end
 end

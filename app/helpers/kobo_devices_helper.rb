@@ -96,7 +96,7 @@ module KoboDevicesHelper
     return Notice.new(:info, "No Kobo reading place yet.", false) if bridge.blank? || bridge["status"] == "no_place"
 
     place = kobo_place_text(bridge)
-    choosable = Kobo::ProgressBridge::CHOICE_STATUSES.include?(bridge["status"]) && bridge["locator"].present?
+    choosable = Kobo::ProgressBridge::CHOICE_STATUSES.include?(bridge["status"]) && bridge["locator"].present? && delivery.book&.acquired? == true
     text =
       case [ bridge["status"], bridge["reason"] ]
       in [ "shared", "chosen" ] then "Shelfarr resumes at the Kobo place you chose (#{place})."

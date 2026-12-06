@@ -268,4 +268,43 @@ class KoboDevicesControllerTest < ActionDispatch::IntegrationTest
     assert_match(/no Shelfarr place waiting for a choice/, flash[:alert])
     assert_nil users(:one).consumer_progresses.sole.observed_at, "choosing never invents a Shelfarr reading time"
   end
+
+  test "choosing a Kobo place refuses cleanly when the book was removed or its file is missing" do
+    @device.update!(share_progress: true)
+    delivery = @device.send_book!(@book)
+    asset = Consumer::LibraryAssets.new(@book).list.sole.id
+    delivery.update_columns(progress_bridge: { "status" => "superseded", "percent" => 35.0, "observed_at" => 2.hours.ago.utc.iso8601(3),
+      "asset_id" => asset, "locator" => { "href" => "b.xhtml", "type" => "application/xhtml+xml", "locations" => { "totalProgression" => 0.35 } } })
+
+    File.unlink(@path)
+    post use_kobo_place_kobo_device_path(@device), params: { entitlement_id: delivery.entitlement_id }
+    assert_redirected_to kobo_device_path(@device)
+    assert_match(/belongs to an edition/, flash[:alert])
+
+    @book.destroy!
+    get kobo_device_path(@device)
+    assert_select "button", text: "Use Kobo place", count: 0
+    post use_kobo_place_kobo_device_path(@device), params: { entitlement_id: delivery.entitlement_id }
+    assert_redirected_to kobo_device_path(@device)
+    assert_match(/belongs to an edition/, flash[:alert])
+  end
+
+  test "classic create and rotate refuse saving or rotating an active Kobo connection address" do
+    other, token = KoboDevice.issue(user: users(:one), name: "Existing", base_url: "https://shelfarr.example")
+    other.save!
+    connection_url = other.endpoint(token)
+
+    assert_no_difference "KoboDevice.count" do
+      post kobo_devices_path, params: { kobo_device: { name: "Nested", base_url: connection_url } }
+    end
+    assert_response :unprocessable_entity
+    assert_select "[role=alert]", text: /not a Kobo connection address/
+
+    @device.update_column(:base_url, connection_url)
+    digest = @device.token_digest
+    post rotate_kobo_device_path(@device)
+    assert_redirected_to kobo_device_path(@device)
+    assert_match(/connection address/, flash[:alert])
+    assert_equal digest, @device.reload.token_digest
+  end
 end

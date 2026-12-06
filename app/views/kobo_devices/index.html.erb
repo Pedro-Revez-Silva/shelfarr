@@ -12,15 +12,15 @@
 
   <% @devices.each do |device| %>
     <div class="rounded-lg border border-gray-800 bg-gray-900 p-5 flex flex-wrap items-center justify-between gap-4">
-      <div>
-        <%= link_to device.name, kobo_device_path(device), class: "text-lg font-semibold text-white hover:text-blue-400" %>
-        <p class="mt-1 text-sm text-gray-400"><%= kobo_mode_label(device) %> · <%= device.last_sync_at ? "Last sync request #{time_ago_in_words(device.last_sync_at)} ago" : "Waiting for first sync" %></p>
+      <div class="min-w-0">
+        <%= link_to device.name, kobo_device_path(device), class: "text-lg font-semibold text-white hover:text-blue-400 break-words" %>
+        <p class="mt-1 text-sm text-gray-400 break-words"><%= kobo_mode_label(device) %> · <%= device.last_sync_at ? "Last sync request #{time_ago_in_words(device.last_sync_at)} ago" : "Waiting for first sync" %></p>
       </div>
       <%= link_to "Manage reader", kobo_device_path(device), class: "rounded-lg bg-gray-800 px-4 py-2 text-gray-200 hover:bg-gray-700" %>
     </div>
   <% end %>
 
-  <section class="rounded-lg border border-gray-800 bg-gray-900 p-6">
+  <section class="rounded-lg border border-gray-800 bg-gray-900 p-4 sm:p-6">
     <h2 class="text-xl font-semibold text-white mb-4">Connect a reader</h2>
     <% if @device.errors.any? %>
       <p role="alert" class="mb-4 text-red-400"><%= @device.errors.full_messages.to_sentence %></p>

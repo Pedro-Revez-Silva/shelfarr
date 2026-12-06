@@ -21,7 +21,7 @@ class KoboSharedLibrariesController < ApplicationController
   private
 
   def open_warm_page
-    return unless flash.empty? && WebPreview::Access.current.allows?(Current.user) && WarmEntry.stylesheet_built?
+    return unless request.format.html? && request.headers["Turbo-Frame"].blank? && flash.empty? && WebPreview::Access.current.allows?(Current.user) && WarmEntry.preview_built?
     return redirect_to(web_preview_account_section_path(section: "devices", anchor: "kobo-shared")) if action_name == "index"
 
     account = Kobo::HouseholdAccess.visible_accounts(Current.user).find(params[:id])

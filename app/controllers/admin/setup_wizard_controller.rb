@@ -52,7 +52,7 @@ module Admin
     end
 
     def warm_setup?
-      WebPreview::Access.current.allows?(Current.user) && WarmEntry.stylesheet_built?
+      request.format.html? && request.headers["Turbo-Frame"].blank? && WebPreview::Access.current.allows?(Current.user) && WarmEntry.preview_built?
     end
 
     def prepare_step

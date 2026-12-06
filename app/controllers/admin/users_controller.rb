@@ -56,7 +56,7 @@ module Admin
     def open_warm_page
       return open_web_app { warm_page } if WebPreview::Access.current.everyone?
 
-      return unless flash.empty? && WebPreview::Access.current.allows?(Current.user) && WarmEntry.stylesheet_built?
+      return unless request.format.html? && request.headers["Turbo-Frame"].blank? && flash.empty? && WebPreview::Access.current.allows?(Current.user) && WarmEntry.preview_built?
 
       target = warm_page
       redirect_to target if target

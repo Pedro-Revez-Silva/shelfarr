@@ -97,7 +97,7 @@ class WebPreview::KoboReadersController < WebPreview::APIController
     render_place_refusal(KoboDevicesHelper::KOBO_PLACE_REFUSALS.fetch(:nothing_to_choose))
   rescue Consumer::ProgressWriter::Conflict
     render_place_refusal(KoboDevicesHelper::KOBO_PLACE_REFUSALS.fetch(:conflict))
-  rescue Consumer::ProgressWriter::Invalid
+  rescue Consumer::ProgressWriter::Invalid, Consumer::LibraryAssets::Unavailable
     render_place_refusal(KoboDevicesHelper::KOBO_PLACE_REFUSALS.fetch(:invalid))
   end
 

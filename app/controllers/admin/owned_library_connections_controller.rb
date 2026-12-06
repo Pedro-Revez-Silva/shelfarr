@@ -200,7 +200,7 @@ module Admin
     end
 
     def open_warm_page
-      return unless request.format.html? && flash.empty? && WebPreview::Access.current.allows?(Current.user) && WarmEntry.stylesheet_built?
+      return unless request.format.html? && request.headers["Turbo-Frame"].blank? && flash.empty? && WebPreview::Access.current.allows?(Current.user) && WarmEntry.preview_built?
 
       address = WebPreview::AudibleBackupAddress.warm(params)
       redirect_to [ web_preview_server_category_path(category: "library"), address[:query].presence ].compact.join("?") + "##{address[:card]}" if address

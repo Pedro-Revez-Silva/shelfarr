@@ -14,8 +14,8 @@ module ServerSettings
       end
     end
 
-    PATH_TEMPLATE_SETTINGS = %w[audiobook_path_template ebook_path_template].freeze
-    FILENAME_TEMPLATE_SETTINGS = %w[audiobook_filename_template ebook_filename_template].freeze
+    PATH_TEMPLATE_SETTINGS = %w[audiobook_path_template ebook_path_template comicbook_path_template].freeze
+    FILENAME_TEMPLATE_SETTINGS = %w[audiobook_filename_template ebook_filename_template comicbook_filename_template].freeze
     INDEXER_URL_PROVIDERS = {
       "prowlarr_url" => IndexerClients::Prowlarr,
       "jackett_url" => IndexerClients::Jackett,
