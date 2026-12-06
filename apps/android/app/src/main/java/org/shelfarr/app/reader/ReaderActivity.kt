@@ -36,11 +36,8 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import org.readium.r2.navigator.Decoration
 import org.readium.r2.navigator.epub.EpubNavigatorFragment
-import org.readium.r2.navigator.epub.css.FontStyle
-import org.readium.r2.navigator.epub.css.FontWeight
 import org.readium.r2.navigator.input.InputListener
 import org.readium.r2.navigator.input.TapEvent
-import org.readium.r2.navigator.preferences.FontFamily
 import org.readium.r2.navigator.util.DirectionalNavigationAdapter
 import org.readium.r2.shared.ExperimentalReadiumApi
 import org.readium.r2.shared.publication.Locator
@@ -144,24 +141,7 @@ class ReaderActivity : FragmentActivity() {
                 }
             },
             configuration = EpubNavigatorFragment.Configuration {
-                servedAssets = listOf("fonts/.*")
-                addFontFamilyDeclaration(FontFamily("Newsreader")) {
-                    addFontFace {
-                        addSource("fonts/Newsreader-Regular.ttf")
-                        setFontStyle(FontStyle.NORMAL)
-                        setFontWeight(FontWeight.NORMAL)
-                    }
-                    addFontFace {
-                        addSource("fonts/Newsreader-Italic.ttf")
-                        setFontStyle(FontStyle.ITALIC)
-                        setFontWeight(FontWeight.NORMAL)
-                    }
-                    addFontFace {
-                        addSource("fonts/Newsreader-SemiBold.ttf")
-                        setFontStyle(FontStyle.NORMAL)
-                        setFontWeight(FontWeight.BOLD)
-                    }
-                }
+                declareReaderTypeface(bundledReaderFaces(assets::open))
             },
         )
         supportFragmentManager.commitNow {
