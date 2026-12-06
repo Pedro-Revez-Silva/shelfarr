@@ -11,8 +11,23 @@ module Migration
       LABEL = "org.shelfarr.m2.project"
       HELPER_IMAGE = Pins::RUBY_IMAGE
       EXEC_PREAMBLE = <<~SH
-        [ -n "$SECRET_KEY_BASE" ] || { [ -f /rails/storage/.secret_key_base ] && export SECRET_KEY_BASE="$(cat /rails/storage/.secret_key_base)"; }
-        [ -n "$ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY" ] || { [ -f /rails/storage/.encryption_keys ] && . /rails/storage/.encryption_keys; }
+        [ -n "$SECRET_KEY_BASE" ] || { [ -f /rails/storage/.secret_key_base ] && [ ! -L /rails/storage/.secret_key_base ] && export SECRET_KEY_BASE="$(cat /rails/storage/.secret_key_base)"; }
+        if [ -z "$ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY" ] && [ -f /rails/storage/.encryption_keys ] && [ ! -L /rails/storage/.encryption_keys ]; then
+          while IFS= read -r _line || [ -n "$_line" ]; do
+            case "$_line" in
+              'export ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY="'*'"'|'export ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY="'*'"'|'export ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT="'*'"')
+                _body="${_line#export }"
+                _key="${_body%%=*}"
+                _val="${_body#*=\"}"
+                _val="${_val%\"}"
+                case "$_val" in
+                  ""|*[!A-Za-z0-9+/=_-]*) ;;
+                  *) export "$_key=$_val" ;;
+                esac
+                ;;
+            esac
+          done < /rails/storage/.encryption_keys
+        fi
       SH
 
       attr_reader :project

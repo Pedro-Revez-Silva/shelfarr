@@ -141,8 +141,12 @@ if [ -z "${ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY_FILE:-}" ] && \
    [ -z "${ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY_FILE:-}" ] && \
    [ -z "${ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT_FILE:-}" ] && \
    [ -z "$ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY" ]; then
-  if [ -f "$ENCRYPTION_FILE" ]; then
-    source "$ENCRYPTION_FILE"
+  if [ -f "$ENCRYPTION_FILE" ] && [ ! -L "$ENCRYPTION_FILE" ]; then
+    while IFS= read -r line || [ -n "$line" ]; do
+      if [[ "$line" =~ ^export[[:space:]]+(ACTIVE_RECORD_ENCRYPTION_(PRIMARY_KEY|DETERMINISTIC_KEY|KEY_DERIVATION_SALT))=\"([A-Za-z0-9+/=_-]+)\"$ ]]; then
+        export "${BASH_REMATCH[1]}=${BASH_REMATCH[3]}"
+      fi
+    done < "$ENCRYPTION_FILE"
     echo "Using existing auto-generated encryption keys"
   else
     export ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY=$(openssl rand -base64 32)

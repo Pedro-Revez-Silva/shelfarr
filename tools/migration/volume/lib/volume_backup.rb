@@ -32,20 +32,27 @@ module Migration
       def snapshot(storage:, out:, environment_keys: false)
         @guard.assert_quiescent!(storage)
         @guard.assert_keys_present!(storage, environment_keys: environment_keys)
-        raise BackupRefused, "refusing: #{out} already exists" if File.exist?(out)
-        raise BackupRefused, "refusing: backup directory must be outside the volume" if out == storage || out.start_with?("#{storage}/")
+        raise BackupRefused, "refusing: backup directory must be an absolute path" unless out.is_a?(String) && out.start_with?("/")
+        raise BackupRefused, "refusing: #{out} already exists" if File.exist?(out) || File.symlink?(out)
 
-        FileUtils.mkdir_p(File.join(out, DATABASE_DIRECTORY), mode: 0o700)
+        canonical_storage = File.realpath(storage)
+        expanded_out = File.expand_path(out)
+        parent = File.dirname(expanded_out)
+        canonical_out = File.exist?(parent) ? File.join(File.realpath(parent), File.basename(expanded_out)) : expanded_out
+        raise BackupRefused, "refusing: #{out} already exists" if File.exist?(canonical_out) || File.symlink?(canonical_out)
+        raise BackupRefused, "refusing: backup directory must be outside the volume" if canonical_out == canonical_storage || canonical_out.start_with?("#{canonical_storage}/")
+
+        FileUtils.mkdir_p(File.join(canonical_out, DATABASE_DIRECTORY), mode: 0o700)
         begin
-          databases = copy_databases(storage, out)
-          archive_files(storage, out)
-          @guard.assert_quiescent!(storage)
-          write_manifest(storage, out, databases)
+          databases = copy_databases(canonical_storage, canonical_out)
+          archive_files(canonical_storage, canonical_out)
+          @guard.assert_quiescent!(canonical_storage)
+          write_manifest(canonical_storage, canonical_out, databases)
         rescue StandardError
-          FileUtils.rm_rf(out)
+          FileUtils.rm_rf(canonical_out)
           raise
         end
-        JSON.parse(File.read(File.join(out, MANIFEST)))
+        JSON.parse(File.read(File.join(canonical_out, MANIFEST)))
       end
 
       def restore(snapshot:, target:)
@@ -186,10 +193,15 @@ module Migration
         manifest.fetch("databases").each_key do |name|
           raise BackupRefused, "restored #{name} fails its integrity check" unless state.databases.fetch(name)&.integrity == [ "ok" ]
         end
+        expected_names = (manifest.fetch("files").keys + manifest.fetch("databases").keys).sort
+        actual_names = state.files.keys.sort
+        raise BackupRefused, "restored volume contains unexpected files: #{(actual_names - expected_names).join(', ')}" unless actual_names == expected_names
+
         manifest.fetch("files").each do |name, entry|
           restored = state.files[name]
           raise BackupRefused, "restored volume lacks #{name}" unless restored
-          raise BackupRefused, "restored #{name} differs from the snapshot" unless restored.digest == entry["digest"] && restored.kind == entry["kind"] && restored.mode == entry["mode"]
+          same_target = entry["kind"] != "symlink" || restored.target == entry["target"]
+          raise BackupRefused, "restored #{name} differs from the snapshot" unless restored.digest == entry["digest"] && restored.kind == entry["kind"] && restored.mode == entry["mode"] && same_target
         end
       end
     end

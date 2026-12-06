@@ -93,8 +93,10 @@ go vet -tags e2e ./...
 go test -race -count=1 ./...
 
 step "go: end-to-end executable tests, negative controls and mutants"
-SHELFARR_COMPAT_BUNDLE="$work/bundle-a" SHELFARR_COMPAT_UPGRADE_BUNDLE="$work/upgrade-a" go test -tags e2e -count=1 -timeout 20m -parallel 4 -v ./e2e/ | tee "$work/e2e.log" | grep -E '^(=== RUN|--- (PASS|FAIL)|PASS|FAIL|ok)' | grep -vE '^=== RUN' | grep -E 'FAIL|^ok|^PASS' || true
-grep -q '^ok' "$work/e2e.log" || { cat "$work/e2e.log" >&2; exit 1; }
+status=0
+SHELFARR_COMPAT_BUNDLE="$work/bundle-a" SHELFARR_COMPAT_UPGRADE_BUNDLE="$work/upgrade-a" go test -tags e2e -count=1 -timeout 20m -parallel 4 -v ./e2e/ > "$work/e2e.log" 2>&1 || status=$?
+grep -E '^(=== RUN|--- (PASS|FAIL)|PASS|FAIL|ok)' "$work/e2e.log" | grep -vE '^=== RUN' | grep -E 'FAIL|^ok|^PASS' || true
+if [ "$status" -ne 0 ] || ! grep -q $'^ok\t' "$work/e2e.log"; then cat "$work/e2e.log" >&2; exit $(( status != 0 ? status : 1 )); fi
 
 step "go: race-instrumented executable against every independent bundle, including the upgraded ones"
 CGO_ENABLED=1 go build -race -trimpath -o "$work/compat-race" ./cmd/shelfarr-compat

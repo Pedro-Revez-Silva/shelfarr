@@ -89,9 +89,11 @@ module Migration
 
         arguments = unreadable.map { |name| "./#{name}" }
         output = Command.run!("docker", "run", "--rm", "--network", "none", "--user", "0:0", "--volume", "#{root}:/volume:ro", "--workdir", "/volume",
-                              Docker::HELPER_IMAGE, "sha256sum", *arguments)
-        output.each_line do |line|
-          digest, name = line.chomp.split(/\s+/, 2)
+                              Docker::HELPER_IMAGE, "sha256sum", "-z", "--", *arguments)
+        output.split("\0").each do |record|
+          next if record.empty?
+
+          digest, name = record.split("  ", 2)
           relative = name.delete_prefix("./")
           entries[relative] = entries.fetch(relative).with(digest: digest)
         end

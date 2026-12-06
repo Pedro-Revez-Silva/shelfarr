@@ -146,6 +146,44 @@ module Migration
         error = assert_raises(BackupRefused) { @backup.verify_snapshot(@directory) }
         assert_match(/exceeds 16 MiB/, error.message)
       end
+
+      def test_snapshot_refuses_relative_and_nested_out_paths_with_trailing_slash
+        storage = File.join(@directory, "storage")
+        Dir.mkdir(storage)
+        guard = Object.new
+        guard.define_singleton_method(:assert_quiescent!) { |_| nil }
+        guard.define_singleton_method(:assert_keys_present!) { |_, **_| nil }
+        backup = VolumeBackup.new(docker: nil, guard: guard)
+
+        error = assert_raises(BackupRefused) { backup.snapshot(storage: storage, out: "relative-out") }
+        assert_match(/absolute path/, error.message)
+
+        nested = assert_raises(BackupRefused) { backup.snapshot(storage: "#{storage}/", out: File.join(storage, "nested")) }
+        assert_match(/outside the volume/, nested.message)
+      end
+
+      def test_verify_restored_refuses_unexpected_files_and_altered_symlink_targets
+        target = File.join(@directory, "restored")
+        Dir.mkdir(target)
+        db_path = File.join(target, Layout::PRIMARY)
+        SQLite3::Database.new(db_path) { |db| db.execute("CREATE TABLE items (id INTEGER PRIMARY KEY)") }
+        File.symlink("original", File.join(target, "link"))
+        File.write(File.join(target, "extra"), "unexpected")
+
+        manifest = {
+          "databases" => { Layout::PRIMARY => {} },
+          "files" => {
+            "link" => { "kind" => "symlink", "mode" => File.lstat(File.join(target, "link")).mode & 0o7777, "digest" => nil, "target" => "original" }
+          }
+        }
+        error = assert_raises(BackupRefused) { @backup.send(:verify_restored, manifest, target) }
+        assert_match(/unexpected files: extra/, error.message)
+
+        File.delete(File.join(target, "extra"))
+        manifest["files"]["link"]["target"] = "tampered"
+        symlink_error = assert_raises(BackupRefused) { @backup.send(:verify_restored, manifest, target) }
+        assert_match(/differs from the snapshot/, symlink_error.message)
+      end
     end
   end
 end

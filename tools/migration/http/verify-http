@@ -73,8 +73,10 @@ fixtures=(SHELFARR_HTTP_CASES_CURRENT="$work/http-current" SHELFARR_HTTP_CASES_U
 exported=("${fixtures[@]}" SHELFARR_HTTP_GO_ROWS_DIR="$work/go-rows")
 
 step "go: the real executable (race-instrumented) against Rails answers and the fault suite, on both fixtures"
-env "${exported[@]}" SHELFARR_HTTP_RACE=1 go test -tags e2e -count=1 -timeout 30m -v -skip TestMutantsAreDetected ./e2e/httpruntime/ | tee "$work/e2e.log" | grep -E '^(--- (PASS|FAIL|SKIP)|PASS|FAIL|ok)' || true
-grep -q '^ok' "$work/e2e.log" || { cat "$work/e2e.log" >&2; exit 1; }
+status=0
+env "${exported[@]}" SHELFARR_HTTP_RACE=1 go test -tags e2e -count=1 -timeout 30m -v -skip TestMutantsAreDetected ./e2e/httpruntime/ > "$work/e2e.log" 2>&1 || status=$?
+grep -E '^(--- (PASS|FAIL|SKIP)|PASS|FAIL|ok)' "$work/e2e.log" || true
+if [ "$status" -ne 0 ] || ! grep -q $'^ok\t' "$work/e2e.log"; then cat "$work/e2e.log" >&2; exit $(( status != 0 ? status : 1 )); fi
 if grep -q -- '--- SKIP' "$work/e2e.log"; then echo "a test was skipped" >&2; exit 1; fi
 
 step "ruby: the real Rails models and controllers read, project and continue every row Go wrote, with accounts isolated"
