@@ -68,23 +68,42 @@ enum FindRoute: Hashable {
 final class FindModel: ObservableObject {
     let flow: FindFlow
     @Published var path: [FindRoute] = []
+    @Published var requestsPath: [FindRoute] = []
     @Published private(set) var revision = 0
     @Published var opening = false
     @Published var openError: String?
+    private var routingToRequests = false
 
     init(app: AppModel) {
         flow = FindFlow(backend: AppFindBackend(app: app))
         flow.onChange = { [weak self] in self?.revision += 1 }
         flow.onShowRequest = { [weak self] id in
             guard let self else { return }
-            if self.path.last == .title { self.path.removeLast() }
-            self.path.append(.request(id))
+            if self.routingToRequests {
+                self.requestsPath.append(.request(id))
+            } else {
+                if self.path.last == .title { self.path.removeLast() }
+                self.path.append(.request(id))
+            }
         }
         let previous = app.requesting.onChange
         app.requesting.onChange = { [weak self] state in
             previous?(state)
             self?.revision += 1
+            if state == .allowed {
+                Task { @MainActor [weak self] in await self?.flow.accessChanged() }
+            }
         }
+    }
+
+    var activeRequestCount: Int {
+        flow.find.requests.filter { $0.stage.isOpen || $0.isReady }.count
+    }
+
+    func openInRequests(_ request: RequestItem) {
+        routingToRequests = true
+        defer { routingToRequests = false }
+        flow.openRequest(request)
     }
 
     func open(_ publicationId: String, app: AppModel, then start: @escaping (ShelfarrCore.Publication) -> Void) async {
@@ -102,13 +121,8 @@ final class FindModel: ObservableObject {
 }
 
 struct FindTab: View {
-    @StateObject private var model: FindModel
+    @ObservedObject var model: FindModel
     let open: (ShelfarrCore.Publication) -> Void
-
-    init(app: AppModel, open: @escaping (ShelfarrCore.Publication) -> Void) {
-        _model = StateObject(wrappedValue: FindModel(app: app))
-        self.open = open
-    }
 
     var body: some View {
         NavigationStack(path: $model.path) {
@@ -116,7 +130,28 @@ struct FindTab: View {
                 .navigationDestination(for: FindRoute.self) { route in
                     switch route {
                     case .title: FindTitleView(model: model)
-                    case let .request(id): RequestTrackView(model: model, requestId: id, open: open)
+                    case let .request(id):
+                        RequestTrackView(model: model, requestId: id, open: open) { model.path.append(.details($0)) }
+                    case let .details(id): DetailsView(publicationId: id, open: open)
+                    }
+                }
+        }
+    }
+}
+
+struct RequestsTab: View {
+    @ObservedObject var model: FindModel
+    let open: (ShelfarrCore.Publication) -> Void
+    let onGoToFind: () -> Void
+
+    var body: some View {
+        NavigationStack(path: $model.requestsPath) {
+            RequestsView(model: model, onGoToFind: onGoToFind)
+                .navigationDestination(for: FindRoute.self) { route in
+                    switch route {
+                    case .title: FindTitleView(model: model)
+                    case let .request(id):
+                        RequestTrackView(model: model, requestId: id, open: open) { model.requestsPath.append(.details($0)) }
                     case let .details(id): DetailsView(publicationId: id, open: open)
                     }
                 }
@@ -218,6 +253,15 @@ struct FindView: View {
                 .submitLabel(.search)
                 .onSubmit { model.flow.search() }
                 .accessibilityIdentifier("find-query")
+            if !state.query.isEmpty || state.searchedFor != nil {
+                Button { model.flow.clearQuery() } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(Palette.inkMuted)
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+                .accessibilityLabel("Clear search")
+                .accessibilityIdentifier("find-clear")
+            }
             Button { model.flow.search() } label: { Image(systemName: "arrow.right").frame(minWidth: 44, minHeight: 44) }
                 .accessibilityLabel("Search")
                 .accessibilityIdentifier("find-submit")
@@ -330,6 +374,9 @@ private struct RequestRow: View {
                 Text("\(request.bookType.label) · \(request.stageCopy.headline)")
                     .font(.footnote)
                     .foregroundStyle(request.isReady ? Palette.accent : Palette.inkMuted)
+                if request.stage == .downloading, let percent = request.downloadPercent {
+                    ProgressRule(fraction: Double(percent) / 100).padding(.top, 4)
+                }
             }
             Spacer(minLength: 0)
             Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Palette.inkMuted)
@@ -337,6 +384,164 @@ private struct RequestRow: View {
         .padding(.vertical, 8)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+    }
+}
+
+struct RequestsView: View {
+    @EnvironmentObject private var app: AppModel
+    @ObservedObject var model: FindModel
+    let onGoToFind: () -> Void
+    @Environment(\.openURL) private var openURL
+
+    private var host: String { app.session?.server.host ?? "your server" }
+
+    var body: some View {
+        let _ = model.revision
+        let state = model.flow.find
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Requests")
+                        .font(Typeface.display(34, relativeTo: .largeTitle))
+                        .foregroundStyle(Palette.ink)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    if model.flow.access == .allowed {
+                        Button(state.requestsRefreshing ? "Refreshing…" : "Refresh") {
+                            Task { await model.flow.loadRequests() }
+                        }
+                        .disabled(state.requestsRefreshing)
+                        .frame(minHeight: 44)
+                        .accessibilityIdentifier("requests-refresh")
+                    }
+                }
+                switch model.flow.access {
+                case .checking:
+                    ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
+                case .serverTooOld:
+                    explainer(
+                        title: "Requesting isn't available on \(host)",
+                        body: "This server's version of Shelfarr doesn't offer requesting from the app. Reading and listening work as usual, and you can still request books on the website.",
+                        action: "Open the website"
+                    ) { if let url = app.session?.server.baseURL { openURL(url) } }
+                case let .notAllowed(notice):
+                    explainer(
+                        title: "Track your book requests",
+                        body: "Request books in Find and follow their progress here as \(app.session?.user.displayName ?? "you"). You approve this once in your browser. Your library, downloads and saved places stay exactly as they are.",
+                        action: "Allow requesting",
+                        notice: notice
+                    ) {
+                        Task { if let url = await model.flow.allowRequesting() { openURL(url) } }
+                    }
+                case let .approving(code, verification, browser, expiresAt):
+                    approving(code: code, verification: verification, browser: browser, expiresAt: expiresAt)
+                case .allowed:
+                    list(state)
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 24)
+            .frame(maxWidth: 640, alignment: .leading)
+            .frame(maxWidth: .infinity)
+        }
+        .refreshable {
+            if model.flow.access == .allowed { await model.flow.loadRequests() }
+        }
+        .background(Palette.background.ignoresSafeArea())
+        .toolbar(.hidden, for: .navigationBar)
+        .task { await model.flow.onShown() }
+        .task(id: model.flow.find.requests.contains { $0.stage.isOpen }) {
+            while !Task.isCancelled, model.flow.find.requests.contains(where: { $0.stage.isOpen }) {
+                try? await Task.sleep(nanoseconds: 15_000_000_000)
+                await model.flow.loadRequests()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func list(_ state: FindState) -> some View {
+        if let error = state.requestsError {
+            HStack {
+                Text(error == .offline(certificate: false)
+                    ? (state.requests.isEmpty ? "You're offline. Your requests appear when \(host) can be reached." : "You're offline. These are from earlier.")
+                    : errorCopy(error, host: host).message)
+                    .font(.footnote).foregroundStyle(Palette.inkMuted)
+                Spacer()
+                Button("Retry") { Task { await model.flow.loadRequests() } }.frame(minHeight: 44)
+            }
+        }
+        if !state.requestsLoaded, state.requests.isEmpty {
+            ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
+        } else if state.requests.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("No requests yet")
+                    .font(Typeface.display(24, relativeTo: .title2))
+                    .foregroundStyle(Palette.ink)
+                    .accessibilityAddTraits(.isHeader)
+                Text("Books you request appear here while Shelfarr searches, downloads, and adds them to your library.")
+                    .font(.body)
+                    .foregroundStyle(Palette.inkMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Find a book", action: onGoToFind)
+                    .buttonStyle(PrimaryButtonStyle())
+                    .padding(.top, 4)
+                    .accessibilityIdentifier("requests-find-action")
+            }
+            .padding(.top, 8)
+        } else {
+            let inProgress = state.requests.filter { $0.stage.isOpen }
+            let ready = state.requests.filter { $0.isReady }
+            let past = state.requests.filter { !$0.stage.isOpen && !$0.isReady }
+            if !inProgress.isEmpty { section("In progress", requests: inProgress) }
+            if !ready.isEmpty { section("Ready to open", requests: ready) }
+            if !past.isEmpty { section("Past requests", requests: past) }
+        }
+    }
+
+    @ViewBuilder
+    private func section(_ title: String, requests: [RequestItem]) -> some View {
+        Text(title)
+            .font(Typeface.serifBold(19))
+            .foregroundStyle(Palette.ink)
+            .padding(.top, 6)
+            .accessibilityAddTraits(.isHeader)
+        ForEach(requests) { request in
+            Button {
+                model.openInRequests(request)
+            } label: { RequestRow(request: request) }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("request:\(request.id)")
+        }
+    }
+
+    private func explainer(title: String, body: String, action: String, notice: String? = nil, perform: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Image(systemName: "tray.full").font(.title2).foregroundStyle(Palette.inkMuted)
+            Text(title).font(Typeface.display(24, relativeTo: .title2)).foregroundStyle(Palette.ink).accessibilityAddTraits(.isHeader)
+            Text(body).font(.body).foregroundStyle(Palette.inkMuted).fixedSize(horizontal: false, vertical: true)
+            if let notice { NoticeView(text: notice) }
+            Button(action, action: perform).buttonStyle(PrimaryButtonStyle()).padding(.top, 4)
+                .accessibilityIdentifier("requests-explainer-action")
+        }
+    }
+
+    private func approving(code: String, verification: URL, browser: URL, expiresAt: Date) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Approve in your browser").font(Typeface.display(24, relativeTo: .title2)).foregroundStyle(Palette.ink).accessibilityAddTraits(.isHeader)
+            Text("Check that the page shows this code, then choose Allow requesting. Come back here when you're done.")
+                .foregroundStyle(Palette.inkMuted).fixedSize(horizontal: false, vertical: true)
+            Text(code)
+                .font(.system(.largeTitle, design: .monospaced))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+                .accessibilityLabel("Code \(code.map(String.init).joined(separator: " "))")
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                Text("Or open \(verification.absoluteString) and enter the code. It expires in \(formatDuration(max(expiresAt.timeIntervalSince(context.date), 0))).")
+                    .font(.footnote).foregroundStyle(Palette.inkMuted).fixedSize(horizontal: false, vertical: true)
+            }
+            Button("Open browser") { openURL(browser) }.buttonStyle(PrimaryButtonStyle())
+            Button("Cancel") { model.flow.cancelApproval() }.frame(maxWidth: .infinity, minHeight: 44)
+        }
     }
 }
 
@@ -450,6 +655,7 @@ struct RequestTrackView: View {
     @ObservedObject var model: FindModel
     let requestId: String
     let open: (ShelfarrCore.Publication) -> Void
+    let onDetails: (String) -> Void
     @State private var confirming = false
 
     var body: some View {
@@ -529,7 +735,7 @@ struct RequestTrackView: View {
             .disabled(model.opening)
             .padding(.top, 24)
             .accessibilityIdentifier("request-open")
-            Button("Details and download") { model.path.append(.details(publication)) }.frame(minHeight: 44)
+            Button("Details and download") { onDetails(publication) }.frame(minHeight: 44)
         } else if request.canCancel, request.stage.isOpen {
             Button(state.cancelling ? "Cancelling…" : "Cancel request") { confirming = true }
                 .disabled(state.cancelling)

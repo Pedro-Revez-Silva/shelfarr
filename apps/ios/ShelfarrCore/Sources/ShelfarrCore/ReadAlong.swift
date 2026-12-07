@@ -498,7 +498,7 @@ public struct ReadAlongManifest: Sendable, Equatable {
     }
 
     public func point(audiobookAsset assetId: String, seconds: Double) -> Point? {
-        guard seconds.isFinite, seconds >= 0, let track = audio.firstIndex(where: { $0.assetId == assetId }) else { return nil }
+        guard seconds.isFinite, seconds >= 0, seconds <= Double(Self.maxMs) / 1000, let track = audio.firstIndex(where: { $0.assetId == assetId }) else { return nil }
         let ms = Int64((seconds * 1000).rounded())
         guard let cue = cueReached(at: ms, audio: track) else { return nil }
         return Point(audio: track, ms: ms, cue: cue, exact: true)

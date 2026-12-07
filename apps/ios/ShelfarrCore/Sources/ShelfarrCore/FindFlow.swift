@@ -22,6 +22,7 @@ public struct FindState: Equatable, Sendable {
     public var searchError: APIError?
     public var requests: [RequestItem] = []
     public var requestsLoaded = false
+    public var requestsRefreshing = false
     public var requestsError: APIError?
 
     public init() {}
@@ -82,6 +83,20 @@ public final class FindFlow {
         if backend.access == .allowed { await loadRequests() }
     }
 
+    public func accessChanged() async {
+        changed()
+        if backend.access == .allowed { await loadRequests() }
+    }
+
+    public func clearQuery() {
+        searchTask?.cancel()
+        find.query = ""
+        find.searchedFor = nil
+        find.results = []
+        find.searchError = nil
+        find.searching = false
+    }
+
     public func allowRequesting() async -> URL? {
         let url = await backend.allowRequesting()
         changed()
@@ -128,6 +143,7 @@ public final class FindFlow {
 
     public func loadRequests() async {
         if let listTask { return await listTask.value }
+        find.requestsRefreshing = true
         let task = Task {
             do {
                 find.requests = try await backend.requests()
@@ -137,6 +153,7 @@ public final class FindFlow {
                 find.requestsError = error as? APIError ?? .protocolError
             }
             find.requestsLoaded = true
+            find.requestsRefreshing = false
         }
         listTask = task
         await task.value

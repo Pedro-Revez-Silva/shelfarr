@@ -4,7 +4,11 @@ import UIKit
 
 @MainActor
 final class CoverLoader: ObservableObject {
-    private static let cache = NSCache<NSURL, UIImage>()
+    private static let cache: NSCache<NSURL, UIImage> = {
+        let cache = NSCache<NSURL, UIImage>()
+        cache.totalCostLimit = 32 * 1024 * 1024
+        return cache
+    }()
 
     @Published private(set) var image: UIImage?
     private var loaded: URL?
@@ -16,8 +20,12 @@ final class CoverLoader: ObservableObject {
             image = cached
             return
         }
-        guard let data = try? await api.data(from: url), let decoded = UIImage(data: data) else { return }
-        Self.cache.setObject(decoded, forKey: url as NSURL)
+        guard let data = try? await api.data(from: url),
+              data.count <= 10 * 1024 * 1024,
+              (try? ImageProbe.withinLimits(data)) != nil,
+              let decoded = UIImage(data: data) else { return }
+        let cost = Int(decoded.size.width * decoded.size.height * decoded.scale * decoded.scale * 4)
+        Self.cache.setObject(decoded, forKey: url as NSURL, cost: cost)
         image = decoded
     }
 

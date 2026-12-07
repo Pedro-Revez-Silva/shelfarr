@@ -271,4 +271,33 @@ final class APITests: XCTestCase {
         XCTAssertEqual(value["locations"]?["totalProgression"]?.doubleValue, 0.5)
         XCTAssertEqual(JSONValue.parse(jsonString: try XCTUnwrap(value.jsonString())), value)
     }
+
+    func testPublicationRetriesWithoutReaderFeaturesHeaderAfter501() async throws {
+        guard case let .valid(goServer) = ServerAddress.parse("https://go-only.example.org/s") else { fatalError() }
+        let goAPI = ConsumerAPI(transport: transport, credential: { Credential(server: goServer, accessToken: "token") }) { _ in }
+        let pubJSON = #"{"id":"p1","title":"Book","book_type":"ebook","assets":[]}"#
+        transport.enqueue(501, #"{"error":"unsupported_reader_feature"}"#)
+        transport.enqueue(200, pubJSON)
+        transport.enqueue(200, pubJSON)
+
+        let first = try await goAPI.publication(server: goServer, id: "p1")
+        let second = try await goAPI.publication(server: goServer, id: "p1")
+
+        XCTAssertEqual(first.id, "p1")
+        XCTAssertEqual(second.id, "p1")
+        XCTAssertEqual(transport.requests.count, 3)
+        XCTAssertEqual(transport.requests[0].value(forHTTPHeaderField: "X-Shelfarr-Reader-Features"), "read-along")
+        XCTAssertNil(transport.requests[1].value(forHTTPHeaderField: "X-Shelfarr-Reader-Features"))
+        XCTAssertNil(transport.requests[2].value(forHTTPHeaderField: "X-Shelfarr-Reader-Features"))
+    }
+
+    func testDeviceCodeExchangeHandles429AsSlowDown() async throws {
+        transport.enqueue(429, #"{"error":"slow_down"}"#)
+        do {
+            _ = try await api.exchangeDeviceCode(server: server, deviceCode: "dev-1")
+            XCTFail("expected slow_down")
+        } catch {
+            XCTAssertEqual(error as? APIError, .authorization("slow_down"))
+        }
+    }
 }

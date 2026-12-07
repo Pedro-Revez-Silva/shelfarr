@@ -6,8 +6,12 @@ public struct ServerAddress: Hashable, Codable, Sendable {
     public let port: Int?
     public let basePath: String
 
+    private var formattedHost: String {
+        host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host
+    }
+
     public var display: String {
-        var value = "\(scheme)://\(host)"
+        var value = "\(scheme)://\(formattedHost)"
         if let port { value += ":\(port)" }
         return value + basePath
     }
@@ -67,7 +71,7 @@ public struct ServerAddress: Hashable, Codable, Sendable {
     }
 
     private var originString: String {
-        var value = "\(scheme)://\(host)"
+        var value = "\(scheme)://\(formattedHost)"
         if let port { value += ":\(port)" }
         return value
     }
@@ -92,10 +96,22 @@ public struct ServerAddress: Hashable, Codable, Sendable {
         else { return .malformed }
 
         let host = rawHost.lowercased()
+        if !Self.isValidHost(host) { return .malformed }
+        if let rawPort = components.port, !(1 ... 65535).contains(rawPort) { return .malformed }
         if scheme == "http", !(allowLocalHTTP && isLocalHost(host)) { return .cleartextNotAllowed }
         let path = normalised(path: components.percentEncodedPath)
         let port = components.port == defaultPort(scheme) ? nil : components.port
-        return .valid(ServerAddress(scheme: scheme, host: host, port: port, basePath: path))
+        let address = ServerAddress(scheme: scheme, host: host, port: port, basePath: path)
+        guard URL(string: address.display) != nil else { return .malformed }
+        return .valid(address)
+    }
+
+    private static func isValidHost(_ host: String) -> Bool {
+        guard !host.isEmpty else { return false }
+        return host.unicodeScalars.allSatisfy { scalar in
+            scalar.value > 0x20 && scalar.value < 0x7F &&
+                scalar != "/" && scalar != "\\" && scalar != "?" && scalar != "#" && scalar != "@" && scalar != "%"
+        }
     }
 
     private static func isScheme(_ value: String) -> Bool {

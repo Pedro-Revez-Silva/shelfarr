@@ -97,6 +97,8 @@ final class AppModel: ObservableObject {
         return access
     }()
 
+    private var applyGeneration = 0
+
     private func apply() {
         let newState = sessions.state
         let changed = state != newState
@@ -106,8 +108,12 @@ final class AppModel: ObservableObject {
         if case let .signedIn(before) = previousState, case .signedIn = newState, sessions.continuing(before) != nil {
             return
         }
+        applyGeneration += 1
+        let generation = applyGeneration
         readAlong.endPreparations()
         if sessions.signedIn == nil { requesting.detach() }
+        if let live = sessions.signedIn { pruneOtherAccounts(keeping: live.accountKey) }
+        CoverLoader.clearCache()
         let previous = registry
         registry = nil
         registrySession = nil
@@ -119,8 +125,25 @@ final class AppModel: ObservableObject {
             await readAlong.close()
             await previous?.stopAll()
             await previousDownloads?.close()
-            await downloads.attach(nil)
+            guard applyGeneration == generation else { return }
+            if downloadManager == nil { await downloads.attach(nil) }
             if sessions.signedIn != nil { _ = downloadsForSession() }
+        }
+    }
+
+    private func pruneOtherAccounts(keeping activeAccountKey: String) {
+        let accountsRoot = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("accounts", isDirectory: true)
+        if let entries = try? FileManager.default.contentsOfDirectory(at: accountsRoot, includingPropertiesForKeys: nil) {
+            for entry in entries where entry.lastPathComponent != activeAccountKey {
+                let key = entry.lastPathComponent
+                pageLayouts.forget(accountKey: key)
+                Task {
+                    await epubCache.clear(accountKey: key)
+                    await libraryCaches.removeValue(forKey: key)?.close()
+                }
+                try? FileManager.default.removeItem(at: entry)
+            }
         }
     }
 
@@ -154,7 +177,9 @@ final class AppModel: ObservableObject {
             switch await sessions.resolveRefusal(of: Credential(server: sent.server, accessToken: sent.accessToken), signIn: session) {
             case .replay: return try await work()
             case .unconfirmed: throw APIError.offline(certificate: false)
-            case .ended: throw APIError.unauthorized
+            case .ended:
+                sessions.markExpired(Credential(server: sent.server, accessToken: sent.accessToken))
+                throw APIError.unauthorized
             }
         }
     }
@@ -276,10 +301,11 @@ final class AppModel: ObservableObject {
     func disconnect() async {
         guard let session else {
             sessions.clear()
+            CoverLoader.clearCache()
             return
         }
         readAlong.endPreparations()
-        await playback.stop()
+        await playback.stop(flush: false)
         let registry = progressRegistry()
         let api = self.api(for: session)
         let network = Task {

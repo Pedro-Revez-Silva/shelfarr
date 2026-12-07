@@ -69,4 +69,14 @@ final class ServerAddressTests: XCTestCase {
         XCTAssertNil(server.resolve("javascript:alert(1)"))
         XCTAssertNil(server.resolve(""))
     }
+
+    func testIPv6FormattingAndHostValidation() throws {
+        let loopback = try valid("http://[::1]:3000/shelfarr", http: true)
+        XCTAssertEqual(loopback.display, "http://[::1]:3000/shelfarr")
+        XCTAssertEqual(loopback.baseURL.absoluteString, "http://[::1]:3000/shelfarr")
+        XCTAssertTrue(loopback.contains(URL(string: "http://[::1]:3000/shelfarr/api/x")!))
+        XCTAssertEqual(ServerAddress.parse("https://bad host.example.org"), .malformed)
+        XCTAssertEqual(ServerAddress.parse("https://example.org:0"), .malformed)
+        XCTAssertEqual(ServerAddress.parse("https://example.org:70000"), .malformed)
+    }
 }

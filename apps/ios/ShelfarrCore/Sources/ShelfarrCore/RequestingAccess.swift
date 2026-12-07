@@ -87,6 +87,8 @@ public final class RequestingAccess {
             let grant = try await backend.api.startDeviceAuthorization(server: session.server, clientName: clientName, scope: RequestScopes.all)
             guard let browser = session.server.resolve(grant.verificationUriComplete),
                   let verification = session.server.resolve(grant.verificationUri),
+                  browser.user == nil, browser.password == nil,
+                  verification.user == nil, verification.password == nil,
                   session.server.contains(browser), session.server.contains(verification)
             else {
                 state = .notAllowed(notice: "\(session.server.host) asked to approve this somewhere else, so nothing was opened.")
@@ -132,13 +134,23 @@ public final class RequestingAccess {
 
     private func poll(_ session: Session, _ pending: PendingUpgrade) {
         polling?.cancel()
+        let server = session.server
+        guard let verificationURL = server.resolve(pending.grant.verificationUri),
+              let browserURL = server.resolve(pending.grant.verificationUriComplete),
+              verificationURL.user == nil, verificationURL.password == nil,
+              browserURL.user == nil, browserURL.password == nil,
+              server.contains(verificationURL), server.contains(browserURL)
+        else {
+            backend.sessions.clearPendingUpgrade()
+            state = .notAllowed(notice: "\(server.host) asked to approve this somewhere else, so nothing was opened.")
+            return
+        }
         let id = UUID()
         pollingID = id
-        let server = session.server
         state = .approving(
             userCode: pending.grant.userCode,
-            verificationURL: server.resolve(pending.grant.verificationUri) ?? server.baseURL,
-            browserURL: server.resolve(pending.grant.verificationUriComplete) ?? server.baseURL,
+            verificationURL: verificationURL,
+            browserURL: browserURL,
             expiresAt: pending.expiresAt
         )
         let api = backend.api

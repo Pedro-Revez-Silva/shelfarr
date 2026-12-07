@@ -26,6 +26,8 @@ public actor EpubCache {
     private let authorize: @Sendable (URL) -> URLRequest
     private let maxBytes: Int64
     private let files = FileManager.default
+    private var clearGenerations: [String: Int] = [:]
+    private var activeObtains: [String: Task<CachedEpub, Error>] = [:]
 
     public init(root: URL, transport: HTTPTransport, authorize: @escaping @Sendable (URL) -> URLRequest, maxBytes: Int64 = 1 << 30) {
         self.root = root
@@ -46,6 +48,27 @@ public actor EpubCache {
         authorize: (@Sendable (URL) -> URLRequest)? = nil,
         onProgress: @escaping @Sendable (Double?) -> Void = { _ in }
     ) async throws -> CachedEpub {
+        let key = "\(accountKey)|\(asset.id)"
+        if let existing = activeObtains[key] {
+            return try await existing.value
+        }
+        let generation = clearGenerations[accountKey, default: 0]
+        let task = Task {
+            try await self.performObtain(accountKey: accountKey, generation: generation, server: server, asset: asset, authorize: authorize, onProgress: onProgress)
+        }
+        activeObtains[key] = task
+        defer { activeObtains.removeValue(forKey: key) }
+        return try await task.value
+    }
+
+    private func performObtain(
+        accountKey: String,
+        generation: Int,
+        server: ServerAddress,
+        asset: Asset,
+        authorize: (@Sendable (URL) -> URLRequest)? = nil,
+        onProgress: @escaping @Sendable (Double?) -> Void = { _ in }
+    ) async throws -> CachedEpub {
         let authorize = authorize ?? self.authorize
         guard let url = server.resolve(asset.contentUrl), server.contains(url) else { throw APIError.protocolError }
 
@@ -60,11 +83,11 @@ public actor EpubCache {
         if files.fileExists(atPath: book.path), let info = readInfo(infoFile) {
             var check = authorize(url)
             if let etag = info.etag { check.setValue(etag, forHTTPHeaderField: "If-None-Match") }
-            try? files.removeItem(at: partial)
             let response: HTTPURLResponse
             do {
                 response = try await transport.download(check, to: partial, onResponse: responseInfo(partialInfoFile, asset), onProgress: progress(asset, onProgress))
             } catch let APIError.offline(certificate) where !certificate {
+                if clearGenerations[accountKey, default: 0] != generation { throw CancellationError() }
                 if asset.readerFormat == .cbz {
                     guard let order = Self.storedOrder(orderFile, assetId: asset.id) else { throw APIError.offline(certificate: false) }
                     onProgress(1)
@@ -73,11 +96,17 @@ public actor EpubCache {
                 onProgress(1)
                 return CachedEpub(file: book, unverified: true)
             }
-            let sameTag = info.etag != nil && response.value(forHTTPHeaderField: "ETag") == info.etag
-            let sameSize = info.etag == nil && info.sizeBytes == asset.sizeBytes
-            if response.statusCode == 304 || ((200 ..< 300).contains(response.statusCode) && (sameTag || sameSize)) {
+            if clearGenerations[accountKey, default: 0] != generation {
                 try? files.removeItem(at: partial)
+                try? files.removeItem(at: partialInfoFile)
+                throw CancellationError()
+            }
+            let sameTag = info.etag != nil && response.value(forHTTPHeaderField: "ETag") == info.etag
+            if response.statusCode == 304 || ((200 ..< 300).contains(response.statusCode) && sameTag) {
+                try? files.removeItem(at: partial)
+                try? files.removeItem(at: partialInfoFile)
                 let order = try await readingOrder(for: asset, book: book, orderFile: orderFile, server: server, authorize: authorize)
+                if clearGenerations[accountKey, default: 0] != generation { throw CancellationError() }
                 onProgress(1)
                 return CachedEpub(file: book, unverified: false, readingOrder: order)
             }
@@ -86,16 +115,31 @@ public actor EpubCache {
             Self.writeInfo(partialInfoFile, Info(etag: response.value(forHTTPHeaderField: "ETag"), sizeBytes: asset.sizeBytes))
         } else {
             try await download(url, asset, partial, partialInfoFile, authorize, onProgress)
+            if clearGenerations[accountKey, default: 0] != generation {
+                try? files.removeItem(at: partial)
+                try? files.removeItem(at: partialInfoFile)
+                throw CancellationError()
+            }
         }
 
-        try verify(partial, asset)
+        do {
+            try verify(partial, asset)
+        } catch {
+            try? files.removeItem(at: partial)
+            try? files.removeItem(at: partialInfoFile)
+            throw error
+        }
         let finished = readInfo(partialInfoFile) ?? Info(etag: nil, sizeBytes: asset.sizeBytes)
-        try? files.removeItem(at: book)
         try? files.removeItem(at: orderFile)
-        try files.moveItem(at: partial, to: book)
-        Self.writeInfo(infoFile, finished)
+        if files.fileExists(atPath: book.path) {
+            _ = try files.replaceItemAt(book, withItemAt: partial)
+        } else {
+            try files.moveItem(at: partial, to: book)
+        }
         try? files.removeItem(at: partialInfoFile)
+        Self.writeInfo(infoFile, finished)
         let order = try await readingOrder(for: asset, book: book, orderFile: orderFile, server: server, authorize: authorize)
+        if clearGenerations[accountKey, default: 0] != generation { throw CancellationError() }
         trim(keeping: folder)
         return CachedEpub(file: book, unverified: false, readingOrder: order)
     }
@@ -212,7 +256,7 @@ public actor EpubCache {
         case 200 ..< 300: return
         case 401: throw APIError.unauthorized
         case 403: throw APIError.forbidden
-        case 404: throw APIError.notFound
+        case 404, 410: throw APIError.notFound
         case 500 ..< 600: throw APIError.server(response.statusCode)
         default: throw APIError.protocolError
         }
@@ -237,6 +281,11 @@ public actor EpubCache {
     }
 
     public func clear(accountKey: String) {
+        clearGenerations[accountKey, default: 0] += 1
+        let prefix = "\(accountKey)|"
+        for (key, task) in activeObtains where key.hasPrefix(prefix) {
+            task.cancel()
+        }
         try? files.removeItem(at: root.appendingPathComponent(accountKey, isDirectory: true))
     }
 

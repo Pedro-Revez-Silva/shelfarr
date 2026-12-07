@@ -74,7 +74,9 @@ public struct ListeningCheckpoints: Sendable {
     }
 
     private func millis(_ seconds: Double) -> Int64 {
-        max(0, Int64((seconds * 1000).rounded()))
+        guard seconds.isFinite, seconds > 0 else { return 0 }
+        let clamped = min(seconds, Double(Int64.max / 1000))
+        return Int64((clamped * 1000).rounded())
     }
 }
 

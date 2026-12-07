@@ -22,16 +22,20 @@ public protocol HTTPTransport: Sendable {
 }
 
 public final class URLSessionTransport: NSObject, HTTPTransport, URLSessionDataDelegate, @unchecked Sendable {
+    private static let maxBodyBytes = 32 * 1024 * 1024
+
     private final class Transfer {
         var body = Data()
         var file: FileHandle?
         var response: HTTPURLResponse?
         var blockedLocation: String?
+        var ioError: Error?
         var written: Int64 = 0
         var onProgress: (@Sendable (Int64) -> Void)?
         var onResponse: (@Sendable (HTTPURLResponse) -> Void)?
         var continuation: CheckedContinuation<(Data, HTTPURLResponse), Error>?
         var destination: URL?
+        var cancelled = false
     }
 
     private let lock = NSLock()
@@ -65,12 +69,34 @@ public final class URLSessionTransport: NSObject, HTTPTransport, URLSessionDataD
         let task = session.dataTask(with: request)
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                transfer.continuation = continuation
-                lock.withLock { transfers[task.taskIdentifier] = transfer }
-                task.resume()
+                let shouldStart = lock.withLock { () -> Bool in
+                    if transfer.cancelled || Task.isCancelled {
+                        transfer.cancelled = true
+                        return false
+                    }
+                    transfer.continuation = continuation
+                    transfers[task.taskIdentifier] = transfer
+                    return true
+                }
+                if shouldStart {
+                    task.resume()
+                } else {
+                    task.cancel()
+                    continuation.resume(throwing: CancellationError())
+                }
             }
         } onCancel: {
+            let early = lock.withLock { () -> CheckedContinuation<(Data, HTTPURLResponse), Error>? in
+                transfer.cancelled = true
+                if transfers.removeValue(forKey: task.taskIdentifier) != nil {
+                    let c = transfer.continuation
+                    transfer.continuation = nil
+                    return c
+                }
+                return nil
+            }
             task.cancel()
+            early?.resume(throwing: CancellationError())
         }
     }
 
@@ -107,11 +133,28 @@ public final class URLSessionTransport: NSObject, HTTPTransport, URLSessionDataD
             if let destination = transfer.destination, (200 ..< 300).contains(http.statusCode) {
                 let manager = FileManager.default
                 if http.statusCode == 200 || !manager.fileExists(atPath: destination.path) {
-                    _ = manager.createFile(atPath: destination.path, contents: nil)
+                    if !manager.createFile(atPath: destination.path, contents: nil) {
+                        transfer.ioError = CocoaError(.fileWriteUnknown)
+                        completionHandler(.cancel)
+                        return
+                    }
                 }
-                transfer.file = try? FileHandle(forWritingTo: destination)
-                if let handle = transfer.file { _ = try? handle.seekToEnd() }
-                transfer.written = (try? transfer.file?.offset()).flatMap { $0 }.map(Int64.init) ?? 0
+                do {
+                    let handle = try FileHandle(forWritingTo: destination)
+                    let offset = Int64(try handle.seekToEnd())
+                    if http.statusCode == 206, let start = Self.contentRangeStart(http), start != offset {
+                        try? handle.close()
+                        transfer.ioError = APIError.protocolError
+                        completionHandler(.cancel)
+                        return
+                    }
+                    transfer.file = handle
+                    transfer.written = offset
+                } catch {
+                    transfer.ioError = error
+                    completionHandler(.cancel)
+                    return
+                }
             }
         }
         completionHandler(.allow)
@@ -120,26 +163,54 @@ public final class URLSessionTransport: NSObject, HTTPTransport, URLSessionDataD
     public func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
         guard let transfer = transfer(for: dataTask) else { return }
         if let file = transfer.file {
-            try? file.write(contentsOf: data)
-            transfer.written += Int64(data.count)
-            transfer.onProgress?(transfer.written)
+            do {
+                try file.write(contentsOf: data)
+                transfer.written += Int64(data.count)
+                transfer.onProgress?(transfer.written)
+            } catch {
+                transfer.ioError = error
+                dataTask.cancel()
+            }
         } else if transfer.destination == nil {
+            if transfer.body.count + data.count > Self.maxBodyBytes {
+                transfer.ioError = APIError.protocolError
+                dataTask.cancel()
+                return
+            }
             transfer.body.append(data)
         }
     }
 
     public func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        guard let transfer = lock.withLock({ transfers.removeValue(forKey: task.taskIdentifier) }) else { return }
-        try? transfer.file?.close()
-        if let location = transfer.blockedLocation {
-            transfer.continuation?.resume(throwing: APIError.redirectBlocked(location))
-        } else if let error {
-            transfer.continuation?.resume(throwing: Self.mapped(error))
-        } else if let response = transfer.response {
-            transfer.continuation?.resume(returning: (transfer.body, response))
-        } else {
-            transfer.continuation?.resume(throwing: APIError.protocolError)
+        let (transfer, continuation) = lock.withLock { () -> (Transfer?, CheckedContinuation<(Data, HTTPURLResponse), Error>?) in
+            guard let found = transfers.removeValue(forKey: task.taskIdentifier) else { return (nil, nil) }
+            let c = found.continuation
+            found.continuation = nil
+            return (found, c)
         }
+        guard let transfer else { return }
+        try? transfer.file?.close()
+        guard let continuation else { return }
+        if let location = transfer.blockedLocation {
+            continuation.resume(throwing: APIError.redirectBlocked(location))
+        } else if let ioError = transfer.ioError {
+            continuation.resume(throwing: ioError)
+        } else if let error {
+            continuation.resume(throwing: Self.mapped(error))
+        } else if let response = transfer.response {
+            continuation.resume(returning: (transfer.body, response))
+        } else {
+            continuation.resume(throwing: APIError.protocolError)
+        }
+    }
+
+    private static func contentRangeStart(_ response: HTTPURLResponse) -> Int64? {
+        guard let header = response.value(forHTTPHeaderField: "Content-Range") else { return nil }
+        let trimmed = header.trimmingCharacters(in: .whitespaces)
+        guard trimmed.lowercased().hasPrefix("bytes ") else { return nil }
+        let span = trimmed.dropFirst(6).split(separator: "/").first ?? ""
+        let start = span.split(separator: "-").first ?? ""
+        return Int64(start)
     }
 
     private static func mapped(_ error: Error) -> Error {

@@ -63,6 +63,7 @@ final class PlaybackEngine: ObservableObject {
     private var localFiles: [String: URL] = [:]
     private var timeObserver: Any?
     private var observations: [NSKeyValueObservation] = []
+    private var itemStatusObservation: NSKeyValueObservation?
     private var notifications: [NSObjectProtocol] = []
     private var sleepTask: Task<Void, Never>?
     private var remoteConfigured = false
@@ -117,8 +118,12 @@ final class PlaybackEngine: ObservableObject {
             let item = note.object as? AVPlayerItem
             Task { @MainActor in self?.itemEnded(item) }
         })
-        notifications.append(center.addObserver(forName: .AVPlayerItemFailedToPlayToEndTime, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.failed(.connection) }
+        notifications.append(center.addObserver(forName: .AVPlayerItemFailedToPlayToEndTime, object: nil, queue: .main) { [weak self] note in
+            let item = note.object as? AVPlayerItem
+            Task { @MainActor in
+                guard let self, item == nil || item === self.player.currentItem else { return }
+                self.failed(.connection)
+            }
         })
         notifications.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
             let raw = note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
@@ -212,10 +217,16 @@ final class PlaybackEngine: ObservableObject {
     func stopReadAlong() async {
         guard program != nil else { return }
         recordAndFlush()
+        api = nil
+        server = nil
+        itemStatusObservation = nil
         player.pause()
         player.replaceCurrentItem(with: nil)
         loader?.cancelAll()
         loader = nil
+        fromDevice = false
+        position = 0
+        duration = 0
         endReadAlong()
         problem = nil
         setSleepTimer(minutes: nil)
@@ -288,10 +299,13 @@ final class PlaybackEngine: ObservableObject {
         }
         let item = AVPlayerItem(asset: asset)
         item.audioTimePitchAlgorithm = .timeDomain
-        observations.append(item.observe(\.status) { [weak self] item, _ in
+        itemStatusObservation = item.observe(\.status) { [weak self] item, _ in
             let failed = item.status == .failed
-            Task { @MainActor in if failed { self?.failed(.unsupported) } }
-        })
+            Task { @MainActor in
+                guard let self, item === self.player.currentItem else { return }
+                if failed { self.failed(.unsupported) }
+            }
+        }
 
         trackIndex = index
         position = seconds
@@ -307,7 +321,10 @@ final class PlaybackEngine: ObservableObject {
     }
 
     private func loadDetails(_ asset: AVURLAsset, track: Int) async {
-        if let length = try? await asset.load(.duration), trackIndex == track, length.isNumeric {
+        if let length = try? await asset.load(.duration),
+           trackIndex == track,
+           (player.currentItem?.asset as? AVURLAsset) === asset,
+           length.isNumeric {
             duration = length.seconds
             updateNowPlaying()
         }
@@ -320,7 +337,7 @@ final class PlaybackEngine: ObservableObject {
             let end = group.timeRange.end.seconds
             found.append(AudioChapter(id: index, title: title ?? nil, start: start, end: end.isFinite && end > start ? end : nil))
         }
-        if trackIndex == track, serverChapters(track).isEmpty { chapters = found }
+        if trackIndex == track, (player.currentItem?.asset as? AVURLAsset) === asset, serverChapters(track).isEmpty { chapters = found }
     }
 
     private func exactSeek(to seconds: Double) {
@@ -383,8 +400,10 @@ final class PlaybackEngine: ObservableObject {
     }
 
     private func interrupted(type: UInt?, options: UInt) {
-        guard type == AVAudioSession.InterruptionType.ended.rawValue else { return }
+        guard type == AVAudioSession.InterruptionType.ended.rawValue, isLoaded else { return }
         if AVAudioSession.InterruptionOptions(rawValue: options).contains(.shouldResume) {
+            if program != nil, listener?.narrationResumeRequested() == true { return }
+            configureSession()
             checkpoints.carriedOn()
             player.playImmediately(atRate: speed)
         }
@@ -497,13 +516,16 @@ final class PlaybackEngine: ObservableObject {
         recordAndFlush()
     }
 
-    func stop() async {
+    func stop(flush: Bool = true) async {
         if program != nil { return await stopReadAlong() }
         let observedAt = ActivityTime.now()
         let last = currentPosition().flatMap { checkpoints.isActivity($0) ? $0 : nil }
         let previousWrite = lastWrite
         let target = sync
         sync = nil
+        api = nil
+        server = nil
+        itemStatusObservation = nil
         player.pause()
         player.replaceCurrentItem(with: nil)
         loader?.cancelAll()
@@ -513,13 +535,15 @@ final class PlaybackEngine: ObservableObject {
         publication = nil
         tracks = []
         chapters = []
+        position = 0
+        duration = 0
         problem = nil
         setSleepTimer(minutes: nil)
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         await previousWrite?.value
         if let target {
             if let last { await target.update(last, observedAt: observedAt) }
-            await target.flush()
+            if flush { await target.flush() }
         }
     }
 

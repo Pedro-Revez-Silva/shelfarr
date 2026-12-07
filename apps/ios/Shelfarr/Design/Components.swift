@@ -89,7 +89,8 @@ func errorCopy(_ error: Error, host: String?) -> ErrorCopy {
 }
 
 func formatDuration(_ seconds: Double) -> String {
-    let total = max(Int(seconds), 0)
+    guard seconds.isFinite, seconds > 0 else { return "0:00" }
+    let total = Int(min(seconds, Double(Int.max / 2)))
     let hours = total / 3600, minutes = (total % 3600) / 60, rest = total % 60
     return hours > 0
         ? String(format: "%d:%02d:%02d", hours, minutes, rest)
@@ -98,20 +99,21 @@ func formatDuration(_ seconds: Double) -> String {
 
 func describePlace(locator: JSONValue?, seconds: Double?) -> String {
     if let type = locator?["type"]?.stringValue, type == ReaderFormat.pdfMediaType || type.hasPrefix("image/"),
-       let page = locator?["locations"]?["position"]?.doubleValue {
+       let page = locator?["locations"]?["position"]?.doubleValue, page.isFinite, page >= 0, page <= Double(Int.max / 2) {
         return "page \(Int(page))"
     }
-    if let total = locator?["locations"]?["totalProgression"]?.doubleValue {
-        return "\(Int((total * 100).rounded()))% through"
+    if let total = locator?["locations"]?["totalProgression"]?.doubleValue, total.isFinite {
+        let clamped = min(max(total, 0), 1)
+        return "\(Int((clamped * 100).rounded()))% through"
     }
-    if let seconds { return formatDuration(seconds) }
+    if let seconds, seconds.isFinite { return formatDuration(seconds) }
     return "Unknown place"
 }
 
 extension ShelfarrCore.Publication {
     var progressLabel: String? {
         guard let saved = progress else { return nil }
-        if let total = saved.totalProgression { return "\(Int((total * 100).rounded()))%" }
+        if let total = saved.totalProgression, total.isFinite { return "\(Int((min(max(total, 0), 1) * 100).rounded()))%" }
         guard let seconds = saved.positionSeconds else { return nil }
         let tracks = audioAssets
         if tracks.count > 1, let index = tracks.firstIndex(where: { $0.id == saved.assetId }) {

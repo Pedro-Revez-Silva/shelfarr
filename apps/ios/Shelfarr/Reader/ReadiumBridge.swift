@@ -298,5 +298,7 @@ extension ReadiumBook: EPUBNavigatorDelegate {
         ))
     }
 
+    func navigator(_ navigator: Navigator, presentExternalURL url: URL) {}
+
     func navigator(_ navigator: Navigator, presentError error: NavigatorError) {}
 }

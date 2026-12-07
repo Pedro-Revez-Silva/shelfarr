@@ -67,6 +67,11 @@ final class SetupModel: ObservableObject {
                     grant: grant,
                     expiresAt: Date().addingTimeInterval(TimeInterval(grant.expiresIn))
                 )
+                guard approvalStaysOnServer(pending) else {
+                    phase = .enterServer
+                    errorMessage = "\(server.host) asked to approve this device somewhere else. Check the address, then tap Continue to try again."
+                    return
+                }
                 app.sessions.savePendingAuthorization(pending)
                 waitForApproval(pending)
                 browserRequest = browserURL(pending)
@@ -77,15 +82,39 @@ final class SetupModel: ObservableObject {
         }
     }
 
+    deinit {
+        polling?.cancel()
+        countdown?.cancel()
+    }
+
+    private func approvalStaysOnServer(_ pending: PendingAuthorization) -> Bool {
+        [pending.grant.verificationUri, pending.grant.verificationUriComplete].allSatisfy { reference in
+            guard let url = pending.server.resolve(reference) else { return false }
+            return url.scheme?.lowercased() == pending.server.scheme &&
+                url.user == nil && url.password == nil &&
+                pending.server.contains(url)
+        }
+    }
+
     func browserURL(_ pending: PendingAuthorization) -> URL? {
-        pending.server.resolve(pending.grant.verificationUriComplete)
+        guard approvalStaysOnServer(pending) else { return nil }
+        return pending.server.resolve(pending.grant.verificationUriComplete)
     }
 
     func verificationAddress(_ pending: PendingAuthorization) -> String {
-        pending.server.resolve(pending.grant.verificationUri)?.absoluteString ?? pending.grant.verificationUri
+        guard approvalStaysOnServer(pending), let url = pending.server.resolve(pending.grant.verificationUri) else {
+            return pending.server.display
+        }
+        return url.absoluteString
     }
 
     private func waitForApproval(_ pending: PendingAuthorization) {
+        guard approvalStaysOnServer(pending) else {
+            app.sessions.clearPendingAuthorization()
+            phase = .enterServer
+            errorMessage = "\(pending.server.host) asked to approve this device somewhere else. Check the address, then tap Continue to try again."
+            return
+        }
         polling?.cancel()
         countdown?.cancel()
         address = pending.server.display
@@ -95,7 +124,8 @@ final class SetupModel: ObservableObject {
         countdown = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
-                self?.secondsLeft = max(Int(pending.expiresAt.timeIntervalSinceNow), 0)
+                guard let self else { break }
+                self.secondsLeft = max(Int(pending.expiresAt.timeIntervalSinceNow), 0)
             }
         }
 

@@ -23,11 +23,17 @@ final class KeychainStore: SecretStore, @unchecked Sendable {
     }
 
     func write(_ name: String, _ value: Data) {
-        SecItemDelete(query(name) as CFDictionary)
-        var item = query(name)
-        item[kSecValueData as String] = value
-        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        SecItemAdd(item as CFDictionary, nil)
+        let attributes: [String: Any] = [
+            kSecValueData as String: value,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+        ]
+        let status = SecItemUpdate(query(name) as CFDictionary, attributes as CFDictionary)
+        if status == errSecItemNotFound {
+            var item = query(name)
+            item[kSecValueData as String] = value
+            item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            SecItemAdd(item as CFDictionary, nil)
+        }
     }
 
     func delete(_ name: String) {

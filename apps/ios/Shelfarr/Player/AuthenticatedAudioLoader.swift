@@ -32,11 +32,13 @@ final class AuthenticatedAudioLoader: NSObject, AVAssetResourceLoaderDelegate, @
         shouldWaitForLoadingOfRequestedResource loadingRequest: AVAssetResourceLoadingRequest
     ) -> Bool {
         let key = ObjectIdentifier(loadingRequest)
-        let task = Task { [weak self] in
-            await self?.serve(loadingRequest)
-            self?.lock.withLock { self?.tasks[key] = nil }
+        lock.withLock {
+            let task = Task { [weak self] in
+                await self?.serve(loadingRequest)
+                self?.lock.withLock { _ = self?.tasks.removeValue(forKey: key) }
+            }
+            tasks[key] = task
         }
-        lock.withLock { tasks[key] = task }
         return true
     }
 
@@ -51,6 +53,19 @@ final class AuthenticatedAudioLoader: NSObject, AVAssetResourceLoaderDelegate, @
         }
     }
 
+    private func metadata() -> (length: Int64?, contentType: String?) {
+        lock.withLock { (totalLength, contentType) }
+    }
+
+    private func onLoaderQueue(_ work: @escaping () -> Void) async {
+        await withCheckedContinuation { continuation in
+            queue.async {
+                work()
+                continuation.resume()
+            }
+        }
+    }
+
     private func serve(_ request: AVAssetResourceLoadingRequest) async {
         do {
             if let information = request.contentInformationRequest {
@@ -59,23 +74,34 @@ final class AuthenticatedAudioLoader: NSObject, AVAssetResourceLoaderDelegate, @
             if let data = request.dataRequest {
                 try await stream(data)
             }
-            if !Task.isCancelled { request.finishLoading() }
+            if !Task.isCancelled {
+                await onLoaderQueue {
+                    if !request.isCancelled { request.finishLoading() }
+                }
+            }
         } catch {
-            if !Task.isCancelled { request.finishLoading(with: error) }
+            if !Task.isCancelled {
+                await onLoaderQueue {
+                    if !request.isCancelled { request.finishLoading(with: error) }
+                }
+            }
         }
     }
 
     private func fillInformation(_ information: AVAssetResourceLoadingContentInformationRequest) async throws {
-        if totalLength == nil { _ = try await fetch(0 ... 1) }
-        information.isByteRangeAccessSupported = true
-        information.contentLength = totalLength ?? 0
-        information.contentType = contentType
+        if metadata().length == nil { _ = try await fetch(0 ... 1) }
+        let current = metadata()
+        await onLoaderQueue {
+            information.isByteRangeAccessSupported = true
+            information.contentLength = current.length ?? 0
+            information.contentType = current.contentType
+        }
     }
 
     private func stream(_ request: AVAssetResourceLoadingDataRequest) async throws {
         var offset = request.currentOffset
-        if totalLength == nil { _ = try await fetch(0 ... 1) }
-        let total = totalLength ?? 0
+        if metadata().length == nil { _ = try await fetch(0 ... 1) }
+        let total = metadata().length ?? 0
         let end = request.requestsAllDataToEndOfResource
             ? total
             : min(request.requestedOffset + Int64(request.requestedLength), total)
@@ -85,23 +111,47 @@ final class AuthenticatedAudioLoader: NSObject, AVAssetResourceLoaderDelegate, @
             let last = min(offset + Self.chunkSize, end) - 1
             let data = try await fetch(offset ... last)
             if data.isEmpty { break }
-            request.respond(with: data)
+            await onLoaderQueue { request.respond(with: data) }
             offset += Int64(data.count)
         }
     }
 
     private func fetch(_ range: ClosedRange<Int64>) async throws -> Data {
         let (data, response) = try await api.bytes(at: source, range: range)
-        if totalLength == nil {
-            if let header = response.value(forHTTPHeaderField: "Content-Range"),
-               let total = header.split(separator: "/").last.flatMap({ Int64($0) }) {
-                totalLength = total
-            } else {
-                totalLength = Int64(data.count)
-            }
-            let mime = response.value(forHTTPHeaderField: "Content-Type")?.split(separator: ";").first.map(String.init)
-            contentType = mime.flatMap { UTType(mimeType: $0)?.identifier } ?? UTType.audio.identifier
+        let header = response.value(forHTTPHeaderField: "Content-Range")
+        let parsedRange = Self.parseContentRange(header)
+        let sliced: Data
+        if response.statusCode == 206 {
+            guard let parsedRange, parsedRange.start == range.lowerBound else { throw APIError.protocolError }
+            sliced = data
+        } else if response.statusCode == 200 {
+            let lower = Int(range.lowerBound)
+            let upper = min(Int(range.upperBound) + 1, data.count)
+            guard lower <= upper else { throw APIError.protocolError }
+            sliced = data.subdata(in: lower ..< upper)
+        } else {
+            throw APIError.protocolError
         }
-        return data
+        let mime = response.value(forHTTPHeaderField: "Content-Type")?.split(separator: ";").first.map(String.init)
+        let resolvedType = mime.flatMap { UTType(mimeType: $0)?.identifier } ?? UTType.audio.identifier
+        let resolvedLength = parsedRange?.total ?? Int64(data.count)
+        lock.withLock {
+            if totalLength == nil {
+                totalLength = resolvedLength
+                contentType = resolvedType
+            }
+        }
+        return sliced
+    }
+
+    private static func parseContentRange(_ header: String?) -> (start: Int64, total: Int64)? {
+        guard let header else { return nil }
+        let trimmed = header.trimmingCharacters(in: .whitespaces)
+        guard trimmed.lowercased().hasPrefix("bytes ") else { return nil }
+        let parts = trimmed.dropFirst(6).split(separator: "/")
+        guard parts.count == 2, let total = Int64(parts[1]) else { return nil }
+        let bounds = parts[0].split(separator: "-")
+        guard bounds.count == 2, let start = Int64(bounds[0]) else { return nil }
+        return (start, total)
     }
 }

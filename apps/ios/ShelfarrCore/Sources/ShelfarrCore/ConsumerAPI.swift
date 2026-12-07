@@ -143,9 +143,9 @@ public final class ConsumerAPI: Sendable {
     public func exchangeDeviceCode(server: ServerAddress, deviceCode: String) async throws -> TokenResponse {
         let body = try JSONEncoder().encode(["device_code": deviceCode])
         let (data, response) = try await send(authorized(server.api("auth/token"), method: "POST", body: body))
-        if response.statusCode == 400 {
+        if response.statusCode == 400 || response.statusCode == 429 {
             let code = (try? JSONDecoder().decode(ErrorBody.self, from: data))?.error
-            throw APIError.authorization(code ?? "invalid_request")
+            throw APIError.authorization(code ?? (response.statusCode == 429 ? "slow_down" : "invalid_request"))
         }
         try check(data, response)
         return try decode(data)
@@ -196,10 +196,25 @@ public final class ConsumerAPI: Sendable {
         return try await decode(perform(authorized(url, method: "POST", body: Data("{}".utf8))))
     }
 
+    private static let readerFeaturesLock = NSLock()
+    private nonisolated(unsafe) static var serversWithoutReaderFeatures: Set<String> = []
+
     public func publication(server: ServerAddress, id: String) async throws -> Publication {
-        var request = authorized(server.api("library/\(ServerAddress.pathSegment(id))"), readerFormats: true)
-        request.setValue(ReaderFeatures.declared, forHTTPHeaderField: ReaderFeatures.header)
-        return try await decode(perform(request))
+        let url = server.api("library/\(ServerAddress.pathSegment(id))")
+        let skipFeatures = Self.readerFeaturesLock.withLock { Self.serversWithoutReaderFeatures.contains(server.display) }
+        if !skipFeatures {
+            var request = authorized(url, readerFormats: true)
+            request.setValue(ReaderFeatures.declared, forHTTPHeaderField: ReaderFeatures.header)
+            let (data, response) = try await send(request)
+            if response.statusCode == 501,
+               (try? JSONDecoder().decode(ErrorBody.self, from: data))?.error == "unsupported_reader_feature" {
+                Self.readerFeaturesLock.withLock { _ = Self.serversWithoutReaderFeatures.insert(server.display) }
+            } else {
+                try check(data, response)
+                return try decode(data)
+            }
+        }
+        return try await decode(perform(authorized(url, readerFormats: true)))
     }
 
     public func saveProgress(server: ServerAddress, publicationId: String, update: ProgressUpdate) async throws -> ReadingProgress {
@@ -295,6 +310,8 @@ public final class ConsumerAPI: Sendable {
             throw APIError.progressConflict((try? JSONDecoder().decode(ErrorBody.self, from: data))?.progress)
         case 400, 422:
             throw APIError.rejected((try? JSONDecoder().decode(ErrorBody.self, from: data))?.error)
+        case 429:
+            throw APIError.server(429)
         case 500 ..< 600: throw APIError.server(response.statusCode)
         default: throw APIError.protocolError
         }

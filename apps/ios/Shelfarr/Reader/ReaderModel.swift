@@ -261,7 +261,10 @@ final class ReaderModel: ObservableObject {
                 let cache = app.epubCache
                 let cached = try await app.followingHandover(session) {
                     try await cache.obtain(accountKey: session.accountKey, server: session.server, asset: asset, authorize: { api.authorized($0) }) { [weak self] fraction in
-                        Task { @MainActor in self?.state = .preparing(fraction) }
+                        Task { @MainActor in
+                            guard let self, case .preparing = self.state else { return }
+                            self.state = .preparing(fraction)
+                        }
                     }
                 }
                 guard app.isCurrent(session) else { throw CancellationError() }

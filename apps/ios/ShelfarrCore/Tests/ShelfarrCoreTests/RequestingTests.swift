@@ -503,4 +503,26 @@ final class RequestingTests: XCTestCase {
         XCTAssertEqual(flow.access, .notAllowed(notice: nil))
         XCTAssertEqual(harness.sessions.signedIn?.accessToken, session.accessToken)
     }
+
+    func testClearQueryAndAccessChangedLoadRequests() async {
+        let harness = Harness()
+        harness.signIn(RequestScopes.base + RequestScopes.requesting)
+        let flow = FindFlow(backend: harness, pollIntervalNanoseconds: 1_000_000)
+        await harness.refreshAccess()
+        XCTAssertFalse(flow.find.requestsLoaded)
+        await flow.accessChanged()
+        XCTAssertTrue(flow.find.requestsLoaded)
+
+        flow.setQuery("light")
+        flow.search()
+        await flow.searchSettled()
+        XCTAssertFalse(flow.find.results.isEmpty)
+        XCTAssertEqual(flow.find.searchedFor, "light")
+
+        flow.clearQuery()
+        XCTAssertEqual(flow.find.query, "")
+        XCTAssertNil(flow.find.searchedFor)
+        XCTAssertTrue(flow.find.results.isEmpty)
+        XCTAssertNil(flow.find.searchError)
+    }
 }
