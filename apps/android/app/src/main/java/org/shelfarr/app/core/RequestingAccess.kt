@@ -87,7 +87,11 @@ class RequestingAccess(
             val grant = backend.api.startDeviceAuthorization(session.server, clientName, RequestScopes.ALL)
             val browser = session.server.resolve(grant.verificationUriComplete)
             val verification = session.server.resolve(grant.verificationUri)
-            if (browser == null || verification == null || !session.server.contains(browser) || !session.server.contains(verification)) {
+            if (browser == null || verification == null ||
+                browser.username.isNotEmpty() || browser.password.isNotEmpty() ||
+                verification.username.isNotEmpty() || verification.password.isNotEmpty() ||
+                !session.server.contains(browser) || !session.server.contains(verification)
+            ) {
                 mutableState.value = RequestAccess.NotAllowed("${session.server.host} asked to approve this somewhere else, so nothing was opened.")
                 return null
             }

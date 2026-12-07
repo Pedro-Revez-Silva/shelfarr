@@ -59,7 +59,7 @@ internal fun approvalStaysOnServer(pending: PendingAuthorization): Boolean = lis
     pending.grant.verificationUriComplete,
 ).all { reference ->
     val url = pending.server.resolve(reference)
-    url != null && url.isHttps && url.username.isEmpty() && url.password.isEmpty() && pending.server.contains(url)
+    url != null && url.scheme == pending.server.baseUrl.scheme && url.username.isEmpty() && url.password.isEmpty() && pending.server.contains(url)
 }
 
 class SetupViewModel(private val container: AppContainer) : ViewModel() {
@@ -121,7 +121,7 @@ class SetupViewModel(private val container: AppContainer) : ViewModel() {
             try {
                 val grant = container.api.startDeviceAuthorization(server, CLIENT_NAME)
                 val pending = PendingAuthorization(server, grant, System.currentTimeMillis() + grant.expiresIn * 1_000)
-                if (fromLink && !approvalStaysOnServer(pending)) {
+                if (!approvalStaysOnServer(pending)) {
                     mutableState.update {
                         it.copy(
                             phase = SetupPhase.EnterServer,
@@ -134,24 +134,35 @@ class SetupViewModel(private val container: AppContainer) : ViewModel() {
                 }
                 container.sessions.savePendingAuthorization(pending)
                 await(pending)
-                if (!fromLink) browserRequests.trySend(browserUri(pending))
+                if (!fromLink) browserUri(pending)?.let(browserRequests::trySend)
             } catch (error: ApiException) {
                 mutableState.update { it.copy(phase = SetupPhase.EnterServer, errorMessage = connectMessage(error, server)) }
             }
         }
     }
 
-    private fun browserUri(pending: PendingAuthorization): String =
-        pending.server.resolve(pending.grant.verificationUriComplete)?.toString() ?: pending.grant.verificationUriComplete
+    private fun browserUri(pending: PendingAuthorization): String? =
+        pending.server.resolve(pending.grant.verificationUriComplete)?.takeIf(pending.server::contains)?.toString()
 
     private fun await(pending: PendingAuthorization) {
+        if (!approvalStaysOnServer(pending)) {
+            container.sessions.clearPendingAuthorization()
+            mutableState.update {
+                it.copy(
+                    phase = SetupPhase.EnterServer,
+                    errorMessage = "${pending.server.host} asked to approve this device somewhere else. Check the address, then tap Continue to try again.",
+                )
+            }
+            return
+        }
         polling?.cancel()
-        val verification = pending.server.resolve(pending.grant.verificationUri)?.toString() ?: pending.grant.verificationUri
+        val verification = requireNotNull(pending.server.resolve(pending.grant.verificationUri)).toString()
+        val browser = requireNotNull(browserUri(pending))
         fun phase() = SetupPhase.Authorizing(
             server = pending.server,
             userCode = pending.grant.userCode,
             verificationUri = verification,
-            browserUri = browserUri(pending),
+            browserUri = browser,
             secondsLeft = ((pending.expiresAtEpochMs - System.currentTimeMillis()) / 1_000).coerceAtLeast(0),
         )
         mutableState.update { it.copy(phase = phase(), address = pending.server.display, errorMessage = null) }

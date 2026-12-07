@@ -28,6 +28,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import org.shelfarr.app.core.ApiException
 import org.shelfarr.app.core.Asset
 import org.shelfarr.app.core.AudioChapter
 import org.shelfarr.app.core.ChapterSpan
@@ -203,7 +204,7 @@ class PlaybackController(
         val tracks = publication.audioAssets
         val local = localFiles?.takeIf { files -> tracks.all { files[it.id] != null } }
         val items = tracks.mapNotNull { asset -> mediaItem(publication, asset, server, local?.get(asset.id)) }
-        check(items.size == tracks.size && items.isNotEmpty()) { "Audio asset outside the configured server" }
+        if (items.size != tracks.size || items.isEmpty()) throw ApiException.Protocol()
 
         val player = connected()
         val target = (sink as? AudiobookSink)?.takeIf { it.sync === sync } ?: AudiobookSink(sync)
@@ -330,20 +331,28 @@ class PlaybackController(
     private suspend fun connectToService(): MediaController {
         val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
         val future = MediaController.Builder(context, token).buildAsync()
-        val connected = suspendCancellableCoroutine { continuation ->
+        return suspendCancellableCoroutine { continuation ->
             future.addListener(
                 {
                     try {
-                        continuation.resume(future.get())
+                        val controller = future.get()
+                        if (continuation.isActive) {
+                            continuation.resume(controller)
+                        } else {
+                            controller.release()
+                        }
                     } catch (error: java.util.concurrent.ExecutionException) {
-                        continuation.resumeWithException(error.cause ?: error)
+                        if (continuation.isActive) continuation.resumeWithException(error.cause ?: error)
+                    } catch (error: java.util.concurrent.CancellationException) {
+                        if (continuation.isActive) continuation.cancel(error)
+                    } catch (error: InterruptedException) {
+                        if (continuation.isActive) continuation.resumeWithException(error)
                     }
                 },
                 ContextCompat.getMainExecutor(context),
             )
-            continuation.invokeOnCancellation { future.cancel(true) }
+            continuation.invokeOnCancellation { MediaController.releaseFuture(future) }
         }
-        return connected
     }
 
     fun togglePlay() {

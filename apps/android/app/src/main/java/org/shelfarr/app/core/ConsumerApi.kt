@@ -136,13 +136,29 @@ class ConsumerApi(
         return execute(request).parse()
     }
 
-    suspend fun publication(server: ServerAddress, id: String): Publication =
-        execute(
-            Request.Builder().url(server.api("library/${encodePath(id)}")).get()
+    private val serversWithoutReaderFeatures = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    suspend fun publication(server: ServerAddress, id: String): Publication {
+        val url = server.api("library/${encodePath(id)}")
+        if (server.identity !in serversWithoutReaderFeatures) {
+            val reply = execute(
+                Request.Builder().url(url).get()
+                    .header(READER_FORMATS_HEADER, READER_FORMATS)
+                    .header(READER_FEATURES_HEADER, READER_FEATURES)
+                    .build(),
+            )
+            if (reply.code == 501 && runCatching { ApiJson.decodeFromString<ErrorBody>(reply.body).error }.getOrNull() == "unsupported_reader_feature") {
+                serversWithoutReaderFeatures.add(server.identity)
+            } else {
+                return reply.parse()
+            }
+        }
+        return execute(
+            Request.Builder().url(url).get()
                 .header(READER_FORMATS_HEADER, READER_FORMATS)
-                .header(READER_FEATURES_HEADER, READER_FEATURES)
                 .build(),
         ).parse()
+    }
 
     suspend fun readAlong(server: ServerAddress, manifestUrl: String, ebookAssetId: String, generation: String?): ReadAlongFetch {
         val url = server.resolve(manifestUrl)?.takeIf(server::contains) ?: throw ApiException.Protocol()

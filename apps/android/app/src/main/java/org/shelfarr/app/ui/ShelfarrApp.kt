@@ -124,6 +124,7 @@ internal const val DETAILS = "details/{id}"
 internal const val PLAYER = "player/{id}"
 internal const val DOWNLOADS = "downloads"
 internal const val FIND = "find"
+internal const val REQUESTS = "requests"
 internal const val FIND_TITLE = "find/title"
 internal const val REQUEST = "request/{id}"
 
@@ -293,8 +294,12 @@ private fun SetupFlow(
 }
 
 private fun Context.openInBrowser(uri: String) {
+    val parsed = Uri.parse(uri)
+    val scheme = parsed.scheme?.lowercase()
+    val allowed = scheme == "https" || (BuildConfig.ALLOW_LOCAL_HTTP && scheme == "http")
+    if (!allowed || parsed.host.isNullOrBlank()) return
     try {
-        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uri)).addCategory(Intent.CATEGORY_BROWSABLE))
+        startActivity(Intent(Intent.ACTION_VIEW, parsed).addCategory(Intent.CATEGORY_BROWSABLE))
     } catch (_: ActivityNotFoundException) {
     }
 }
@@ -305,6 +310,7 @@ private val TABS = listOf(
     Tab(HOME, "Home", ShelfarrIcons.Home),
     Tab(LIBRARY, "Library", ShelfarrIcons.Library),
     Tab(FIND, "Find", ShelfarrIcons.Search),
+    Tab(REQUESTS, "Requests", ShelfarrIcons.Requests),
     Tab(SETTINGS, "Settings", ShelfarrIcons.Settings),
 )
 
@@ -371,12 +377,18 @@ private fun MainShell(container: AppContainer, session: Session, requestedScreen
     }
 
     val find: FindViewModel = viewModel { FindViewModel(container) }
+    val findState by find.find.collectAsStateWithLifecycle()
+    LaunchedEffect(find, session.accountKey) { find.onShown() }
     FindNavigation(find, navController, openBrowser = { context.openInBrowser(it) })
 
     val launch: ShellLaunch = viewModel { ShellLaunch() }
     val hadPlaybackAtEntry = remember { container.playback.snapshot.value.isLoaded }
+    val badges = buildSet {
+        if (update.hasUpdate) add(SETTINGS)
+        if (findState.requests.any { it.stage.isOpen || it.isReady }) add(REQUESTS)
+    }
     MainShellLayout(
-        navController, miniPlayer, badges = if (update.hasUpdate) setOf(SETTINGS) else emptySet(),
+        navController, miniPlayer, badges = badges,
         returnToHomeFromRestoredPlayer = { launch.consumeInitialNavigation() && !hadPlaybackAtEntry },
     ) {
         screen(HOME) {
@@ -414,6 +426,13 @@ private fun MainShell(container: AppContainer, session: Session, requestedScreen
             accountName = session.user.displayName,
             openWebsite = { context.openInBrowser(session.server.display) },
             openPublication = { start(it) },
+            openFind = {
+                navController.navigate(FIND) {
+                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                    launchSingleTop = true
+                    restoreState = true
+                }
+            },
         )
         screen(SETTINGS) {
             val appearance by container.appearance.collectAsState()
@@ -661,7 +680,12 @@ private fun TabBar(navController: NavHostController, route: String?, badges: Set
                             Icon(tab.icon, null)
                         }
                     },
-                    modifier = if (tab.route in badges) Modifier.semantics { stateDescription = "Update available" } else Modifier,
+                    modifier = if (tab.route in badges) {
+                        val badgeLabel = if (tab.route == REQUESTS) "Active requests" else "Update available"
+                        Modifier.semantics { stateDescription = badgeLabel }
+                    } else {
+                        Modifier
+                    },
                     label = { Text(tab.label, style = MaterialTheme.typography.labelSmall) },
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = MaterialTheme.colorScheme.primary,

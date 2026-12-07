@@ -39,6 +39,12 @@ class KeystoreSecureStore(context: Context) : SecureStore {
         } catch (_: java.security.GeneralSecurityException) {
             file.delete()
             null
+        } catch (_: java.security.ProviderException) {
+            file.delete()
+            null
+        } catch (_: java.io.IOException) {
+            file.delete()
+            null
         } catch (_: java.nio.BufferUnderflowException) {
             file.delete()
             null

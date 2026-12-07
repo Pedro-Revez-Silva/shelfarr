@@ -12,6 +12,7 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -431,5 +432,35 @@ class FindFlowTest {
         waitFor("downloading") { hasNode("Downloading ·") }
         compose.onRoot().captureRoboImage("build/screenshots/29-request-large-text.png")
         assertEquals(1, fixture.createRequests.get())
+    }
+
+    @Test
+    fun `the Requests tab shows request states and Find can clear a search`() {
+        signIn(RequestScopes.BASE + RequestScopes.REQUESTING)
+        render()
+        waitFor("search") { hasNode("Title or author") }
+        compose.onNodeWithTag("find-query").performTextInput("light")
+        compose.onNodeWithTag("find-submit").performClick()
+        waitFor("results") { hasNode("The Lighthouse Keeper") }
+        compose.onNodeWithTag("find-clear").performClick()
+        waitFor("cleared search") { find.find.value.searchedFor == null && find.find.value.query.isEmpty() }
+
+        compose.onNodeWithText("Requests").performClick()
+        waitFor("empty requests") { hasNode("No requests yet") }
+        compose.onNodeWithTag("requests-find-action").performClick()
+        waitFor("back on find") { hasNode("Title or author") }
+
+        compose.runOnIdle { find.setQuery("light"); find.search() }
+        waitFor("results again") { find.find.value.results.isNotEmpty() }
+        compose.runOnIdle {
+            find.choose(find.find.value.results.first())
+            find.toggleFormat(BookType.AUDIOBOOK)
+            find.submit(listOf(BookType.AUDIOBOOK))
+        }
+        waitFor("request screen") { compose.onAllNodes(hasTestTag("request-stage")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Back").performClick()
+        waitFor("back on find") { compose.onAllNodes(hasTestTag("find-query")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Requests").performClick()
+        waitFor("request in Requests tab") { hasNode("The Lighthouse Keeper") && (hasNode("In progress") || hasNode("Ready to open")) }
     }
 }

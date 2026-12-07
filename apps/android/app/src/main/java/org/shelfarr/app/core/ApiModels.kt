@@ -174,7 +174,10 @@ data class Progress(
     val observedAtEpochMs: Long? get() = ActivityTime.parse(observedAt)
 
     val totalProgression: Double?
-        get() = locator?.get("locations")?.jsonObject?.get("totalProgression")?.jsonPrimitive?.doubleOrNull
+        get() = ((locator?.get("locations") as? JsonObject)?.get("totalProgression") as? kotlinx.serialization.json.JsonPrimitive)
+            ?.takeUnless { it.isString }
+            ?.doubleOrNull
+            ?.takeIf(Double::isFinite)
             ?.coerceIn(0.0, 1.0)
 
     val isUsable: Boolean get() = locator != null || positionSeconds != null

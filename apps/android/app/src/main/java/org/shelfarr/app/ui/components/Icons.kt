@@ -99,4 +99,5 @@ object ShelfarrIcons {
     val Download by lazy { stroke("download", "M12 4v11", "M7.5 10.5L12 15l4.5-4.5", "M5 19.5h14") }
     val Downloaded by lazy { stroke("downloaded", "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z", "M8 12.5l2.8 2.8L16.2 9.6") }
     val Sort by lazy { stroke("sort", "M7 5v14M4 16l3 3 3-3", "M13 7h7M13 12h5M13 17h3") }
+    val Requests by lazy { stroke("requests", "M9 7h11M9 12h11M9 17h8", "M4.5 7h.01M4.5 12h.01M4.5 17h.01") }
 }

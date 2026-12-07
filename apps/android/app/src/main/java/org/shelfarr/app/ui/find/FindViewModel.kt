@@ -77,6 +77,7 @@ data class FindState(
     val searchError: Throwable? = null,
     val requests: List<RequestItem> = emptyList(),
     val requestsLoaded: Boolean = false,
+    val requestsRefreshing: Boolean = false,
     val requestsError: Throwable? = null,
 )
 
@@ -124,11 +125,26 @@ class FindViewModel(
     private var listJob: Job? = null
     private var titleVersion = 0
 
+    init {
+        viewModelScope.launch {
+            var previous: RequestAccess? = null
+            backend.access.collect { current ->
+                if (current == RequestAccess.Allowed && previous != RequestAccess.Allowed) loadRequests()
+                previous = current
+            }
+        }
+    }
+
     fun onShown() {
         viewModelScope.launch {
             backend.refreshAccess()
             if (backend.access.value == RequestAccess.Allowed) loadRequests()
         }
+    }
+
+    fun clearQuery() {
+        searchJob?.cancel()
+        findState.update { it.copy(query = "", searchedFor = null, results = emptyList(), searchError = null, searching = false) }
     }
 
     fun allowRequesting() {
@@ -168,13 +184,14 @@ class FindViewModel(
 
     fun loadRequests() {
         if (listJob?.isActive == true) return
+        findState.update { it.copy(requestsRefreshing = true) }
         listJob = viewModelScope.launch {
             try {
                 val items = backend.requests()
-                findState.update { it.copy(requests = items, requestsLoaded = true, requestsError = null) }
+                findState.update { it.copy(requests = items, requestsLoaded = true, requestsRefreshing = false, requestsError = null) }
             } catch (error: ApiException) {
                 if (error is ApiException.Forbidden) lostPermission()
-                findState.update { it.copy(requestsLoaded = true, requestsError = error) }
+                findState.update { it.copy(requestsLoaded = true, requestsRefreshing = false, requestsError = error) }
             }
         }
     }

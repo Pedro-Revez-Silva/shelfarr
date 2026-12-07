@@ -151,6 +151,19 @@ class PlaybackService : MediaSessionService() {
     }
 
     private object Callback : MediaSession.Callback {
+        override fun onConnect(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+        ): MediaSession.ConnectionResult {
+            val base = super.onConnect(session, controller)
+            if (controller.uid == android.os.Process.myUid()) return base
+            val commands = base.availablePlayerCommands.buildUpon()
+                .remove(Player.COMMAND_SET_MEDIA_ITEM)
+                .remove(Player.COMMAND_CHANGE_MEDIA_ITEMS)
+                .build()
+            return MediaSession.ConnectionResult.accept(base.availableSessionCommands, commands)
+        }
+
         override fun onSetMediaItems(
             mediaSession: MediaSession,
             controller: MediaSession.ControllerInfo,
@@ -159,7 +172,11 @@ class PlaybackService : MediaSessionService() {
             startPositionMs: Long,
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
             val query = mediaItems.singleOrNull()?.requestMetadata?.searchQuery
-                ?: return super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
+                ?: if (controller.uid != android.os.Process.myUid()) {
+                    return Futures.immediateFailedFuture(SecurityException("External controllers cannot set media items"))
+                } else {
+                    return super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
+                }
             val player = mediaSession.player
             if (!matchesCurrentBook(player, query)) {
                 return Futures.immediateFailedFuture(IllegalArgumentException("The requested book is not queued"))
@@ -175,6 +192,9 @@ class PlaybackService : MediaSessionService() {
             controller: MediaSession.ControllerInfo,
             mediaItems: MutableList<MediaItem>,
         ): ListenableFuture<MutableList<MediaItem>> {
+            if (controller.uid != android.os.Process.myUid()) {
+                return Futures.immediateFailedFuture(SecurityException("External controllers cannot add media items"))
+            }
             val restored = mediaItems.mapTo(ArrayList()) { item ->
                 item.buildUpon().setUri(item.requestMetadata.mediaUri).build()
             }

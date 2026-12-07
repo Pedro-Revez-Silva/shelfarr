@@ -85,7 +85,7 @@ class EpubCache(
             }
 
             verify(partial, asset, format)
-            val finished = readInfo(partialInfoFile) ?: EntryInfo(null, partial.length())
+            val finished = EntryInfo(readInfo(partialInfoFile)?.etag, partial.length())
             book.delete()
             File(directory, ORDER_FILE).delete()
             if (!partial.renameTo(book)) throw IOException("Could not finish download")
@@ -134,6 +134,7 @@ class EpubCache(
         partial: File,
         partialInfoFile: File,
         onProgress: (Float?) -> Unit,
+        allowRetry: Boolean = true,
     ) {
         val resumeInfo = readInfo(partialInfoFile)
         val offset = if (partial.exists() && resumeInfo?.etag != null) partial.length() else 0L
@@ -148,6 +149,7 @@ class EpubCache(
             }
         }.build()
 
+        var retryFromStart = false
         call(request).use { response ->
             when {
                 response.code == 206 && offset > 0 && contentRangeStart(response) == offset ->
@@ -155,6 +157,11 @@ class EpubCache(
                 response.code == 200 -> {
                     writeInfo(partialInfoFile, EntryInfo(response.header("ETag"), asset.sizeBytes))
                     write(response, partial, append = false, expected = asset.sizeBytes, onProgress = onProgress, limit = limit)
+                }
+                response.code == 416 && offset > 0 && allowRetry -> {
+                    partial.delete()
+                    partialInfoFile.delete()
+                    retryFromStart = true
                 }
                 response.code == 416 -> {
                     partial.delete()
@@ -164,6 +171,7 @@ class EpubCache(
                 else -> failFor(response)
             }
         }
+        if (retryFromStart) download(url, asset, partial, partialInfoFile, onProgress, allowRetry = false)
     }
 
     private fun contentRangeStart(response: Response): Long? =

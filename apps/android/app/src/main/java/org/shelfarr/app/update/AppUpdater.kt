@@ -478,10 +478,14 @@ class AppUpdater(
         val file = File(directory, "update-${release.versionCode}.apk")
         try {
             withContext(Dispatchers.IO) {
-                if (!file.isFile) throw UpdateException(UpdateProblem.INCOMPLETE, "The downloaded update is missing")
-                if (file.length() != release.sizeBytes) throw UpdateException(UpdateProblem.INCOMPLETE, "The downloaded update is incomplete")
-                if (sha256Of(file) != release.sha256) throw UpdateException(UpdateProblem.CHECKSUM, "The downloaded update has changed")
-                verify(file, release)
+                try {
+                    if (!file.isFile) throw UpdateException(UpdateProblem.INCOMPLETE, "The downloaded update is missing")
+                    if (file.length() != release.sizeBytes) throw UpdateException(UpdateProblem.INCOMPLETE, "The downloaded update is incomplete")
+                    if (sha256Of(file) != release.sha256) throw UpdateException(UpdateProblem.CHECKSUM, "The downloaded update has changed")
+                    verify(file, release)
+                } catch (error: java.io.IOException) {
+                    throw UpdateException(UpdateProblem.STORAGE, "Could not read the downloaded update", error)
+                }
             }
             beforeInstall()
             installer.commit(file) { sessionId ->

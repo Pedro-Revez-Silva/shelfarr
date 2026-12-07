@@ -6,6 +6,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -15,6 +16,7 @@ import org.shelfarr.app.ui.find.FindDestination
 import org.shelfarr.app.ui.find.FindScreen
 import org.shelfarr.app.ui.find.FindViewModel
 import org.shelfarr.app.ui.find.RequestScreen
+import org.shelfarr.app.ui.find.RequestsScreen
 import org.shelfarr.app.ui.find.TitleScreen
 
 @Composable
@@ -41,6 +43,13 @@ internal fun NavGraphBuilder.findScreens(
     openWebsite: () -> Unit,
     openPublication: (Publication) -> Unit,
     openDetails: (String) -> Unit = { id -> navController.navigate("details/${Uri.encode(id)}") },
+    openFind: () -> Unit = {
+        navController.navigate(FIND) {
+            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    },
 ) {
     screen(FIND) {
         val access by find.access.collectAsStateWithLifecycle()
@@ -56,6 +65,7 @@ internal fun NavGraphBuilder.findScreens(
             host = host,
             accountName = accountName,
             onQuery = find::setQuery,
+            onClearQuery = find::clearQuery,
             onSearch = find::search,
             onChoose = find::choose,
             onOpenRequest = find::openRequest,
@@ -64,6 +74,28 @@ internal fun NavGraphBuilder.findScreens(
             onCancelApproval = find::cancelApproval,
             onOpenWebsite = openWebsite,
             onRetryRequests = find::loadRequests,
+        )
+    }
+    screen(REQUESTS) {
+        val access by find.access.collectAsStateWithLifecycle()
+        val state by find.find.collectAsStateWithLifecycle()
+        LifecycleResumeEffect(find) {
+            find.onShown()
+            onPauseOrDispose {}
+        }
+        LaunchedEffect(find) { find.followRequests() }
+        RequestsScreen(
+            access = access,
+            state = state,
+            host = host,
+            accountName = accountName,
+            onOpenRequest = find::openRequest,
+            onRefresh = find::loadRequests,
+            onFind = openFind,
+            onAllow = find::allowRequesting,
+            onReopenBrowser = find::reopenApproval,
+            onCancelApproval = find::cancelApproval,
+            onOpenWebsite = openWebsite,
         )
     }
     screen(FIND_TITLE) {

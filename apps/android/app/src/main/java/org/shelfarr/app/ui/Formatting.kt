@@ -43,12 +43,16 @@ fun pageOf(locator: JsonObject?): Long? {
 }
 
 fun describePlace(locator: JsonObject?, positionSeconds: Double?): String {
-    val total = locator?.get("locations")?.jsonObject?.get("totalProgression")?.jsonPrimitive?.doubleOrNull
+    val total = ((locator?.get("locations") as? JsonObject)?.get("totalProgression") as? kotlinx.serialization.json.JsonPrimitive)
+        ?.takeUnless { it.isString }
+        ?.doubleOrNull
+        ?.takeIf(Double::isFinite)
+        ?.coerceIn(0.0, 1.0)
     val page = pageOf(locator)
     return when {
         page != null -> "page $page"
         total != null -> "${(total * 100).roundToInt()}% through"
-        positionSeconds != null -> formatDuration((positionSeconds * 1_000).toLong())
+        positionSeconds != null && positionSeconds.isFinite() -> formatDuration((positionSeconds.coerceAtLeast(0.0) * 1_000).toLong())
         else -> "Unknown place"
     }
 }

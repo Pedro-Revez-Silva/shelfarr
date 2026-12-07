@@ -42,7 +42,8 @@ class PlayerViewModel(
     }
 
     fun start() {
-        if (container.playback.snapshot.value.publication?.id == publicationId) {
+        val active = container.playback.snapshot.value
+        if (active.publication?.id == publicationId && active.narration == null) {
             mutableState.value = PlayerState.Active()
             return
         }
@@ -83,6 +84,10 @@ class PlayerViewModel(
                 }
             } catch (error: ApiException) {
                 mutableState.value = PlayerState.Failed(error)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                mutableState.value = PlayerState.Failed(ApiException.Protocol(error))
             }
         }
     }
@@ -91,10 +96,19 @@ class PlayerViewModel(
 
     fun chooseResume(keepLocal: Boolean) {
         val choice = mutableState.value as? PlayerState.ChooseResume ?: return
+        mutableState.value = PlayerState.Loading
         viewModelScope.launch {
-            val position = if (keepLocal) choice.local else SavedPosition.from(choice.server)
-            sync?.chooseAtOpen(position, choice.server, keepLocal)
-            openAudio(choice.publication, position, choice.server.version)
+            try {
+                val position = if (keepLocal) choice.local else SavedPosition.from(choice.server)
+                sync?.chooseAtOpen(position, choice.server, keepLocal)
+                openAudio(choice.publication, position, choice.server.version)
+            } catch (error: ApiException) {
+                mutableState.value = PlayerState.Failed(error)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                mutableState.value = PlayerState.Failed(ApiException.Protocol(error))
+            }
         }
     }
 

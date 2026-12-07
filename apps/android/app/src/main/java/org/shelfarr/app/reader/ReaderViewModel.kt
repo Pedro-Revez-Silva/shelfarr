@@ -300,6 +300,7 @@ class ReaderViewModel(application: Application, private val publicationId: Strin
         val locator = start?.locator?.let { json ->
             Locator.fromJSON(JSONObject(json.toString()))
         }
+        latestLocator = locator
         val positions = publication.positions()
         val openAsset = asset
         val book = details
@@ -387,9 +388,13 @@ class ReaderViewModel(application: Application, private val publicationId: Strin
             flatten(link.children, depth + 1)
     }
 
+    var latestLocator: Locator? = null
+        private set
+
     private var restoration = ReadingRestoration(null)
 
     fun onLocatorChanged(locator: Locator) {
+        latestLocator = locator
         val observedAt = System.currentTimeMillis()
         val atMs = SystemClock.elapsedRealtime()
         val total = locator.locations.totalProgression ?: locator.locations.progression ?: 0.0
@@ -488,7 +493,7 @@ class ReaderViewModel(application: Application, private val publicationId: Strin
         if (position.assetId != asset?.id) return null
         restoration = ReadingRestoration(position.locator)
         readAlong?.restoredTo(position.locator)
-        return position.locator?.let { Locator.fromJSON(JSONObject(it.toString())) }
+        return position.locator?.let { Locator.fromJSON(JSONObject(it.toString())) }?.also { latestLocator = it }
     }
 
     fun updateSettings(transform: (ReaderSettings) -> ReaderSettings) = container.readerSettings.update(transform)
@@ -499,6 +504,8 @@ class ReaderViewModel(application: Application, private val publicationId: Strin
                 block()
             } catch (error: ApiException) {
                 mutableState.value = ReaderState.Failed(error)
+            } catch (_: org.shelfarr.app.core.GenerationGone) {
+                mutableState.value = ReaderState.Damaged("This book changed on your server. Open it again to use the current edition.")
             } catch (error: UnreadableFile) {
                 mutableState.value = ReaderState.Damaged(error.message.orEmpty())
             } catch (error: java.io.IOException) {

@@ -253,7 +253,10 @@ class AppContainer(context: Context) {
                 val expired = state is SessionState.Expired && previous != null && state.server == previous.session.server
                 if (previous != null) previous.close(signedOut = expired)
                 if (live == null || previous != null) playback.stop()
-                if (live != null) account(live)
+                if (live != null) {
+                    pruneOtherAccounts(live.accountKey)
+                    account(live)
+                }
                 if (live == null) {
                     requesting.detach()
                     resumedUpgradeFor = null
@@ -420,6 +423,20 @@ class AppContainer(context: Context) {
         }
         imageLoader.memoryCache?.clear()
         imageLoader.diskCache?.clear()
+    }
+
+    private fun pruneOtherAccounts(activeAccountKey: String) {
+        var removed = false
+        File(appContext.filesDir, StorageLayout.ACCOUNTS_DIRECTORY).listFiles()?.forEach { child ->
+            if (child.name != activeAccountKey && child.deleteRecursively()) removed = true
+        }
+        File(appContext.cacheDir, StorageLayout.EPUB_CACHE_DIRECTORY).listFiles()?.forEach { child ->
+            if (child.name != activeAccountKey && child.deleteRecursively()) removed = true
+        }
+        if (removed) {
+            imageLoader.memoryCache?.clear()
+            imageLoader.diskCache?.clear()
+        }
     }
 
     private companion object {

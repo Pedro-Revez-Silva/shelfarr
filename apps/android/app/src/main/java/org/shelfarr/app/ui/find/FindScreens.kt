@@ -83,6 +83,7 @@ fun FindScreen(
     host: String,
     accountName: String,
     onQuery: (String) -> Unit,
+    onClearQuery: () -> Unit = {},
     onSearch: () -> Unit,
     onChoose: (DiscoverItem) -> Unit,
     onOpenRequest: (RequestItem) -> Unit,
@@ -116,7 +117,143 @@ fun FindScreen(
                 notice = access.notice,
             )
             is RequestAccess.Approving -> Approving(access, onReopenBrowser, onCancelApproval)
-            RequestAccess.Allowed -> Searchable(state, host, onQuery, onSearch, onChoose, onOpenRequest, onRetryRequests)
+            RequestAccess.Allowed -> Searchable(state, host, onQuery, onClearQuery, onSearch, onChoose, onOpenRequest, onRetryRequests)
+        }
+    }
+}
+
+@Composable
+fun RequestsScreen(
+    access: RequestAccess,
+    state: FindState,
+    host: String,
+    accountName: String,
+    onOpenRequest: (RequestItem) -> Unit,
+    onRefresh: () -> Unit,
+    onFind: () -> Unit,
+    onAllow: () -> Unit,
+    onReopenBrowser: () -> Unit,
+    onCancelApproval: () -> Unit,
+    onOpenWebsite: () -> Unit,
+) {
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "Requests",
+                style = MaterialTheme.typography.headlineLarge,
+                modifier = Modifier.weight(1f).semantics { heading() },
+            )
+            if (access == RequestAccess.Allowed) {
+                TextButton(
+                    onClick = onRefresh,
+                    enabled = !state.requestsRefreshing,
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("requests-refresh"),
+                ) {
+                    Text(if (state.requestsRefreshing) "Refreshing…" else "Refresh")
+                }
+            }
+        }
+        when (access) {
+            RequestAccess.Checking -> LoadingState(label = "Checking what this connection can do")
+            RequestAccess.ServerTooOld -> Explainer(
+                title = "Requests aren't available on $host",
+                body = "This server's version of Shelfarr doesn't offer request tracking in the app. Reading and listening work as usual, " +
+                    "and you can still follow your requests on the website.",
+                action = "Open the website",
+                onAction = onOpenWebsite,
+            )
+            is RequestAccess.NotAllowed -> Explainer(
+                title = "Follow your requests",
+                body = "Check the status of your book requests and request new ebooks and audiobooks as $accountName. " +
+                    "You approve this once in your browser. Your library, downloads and saved places stay exactly as they are.",
+                action = "Allow requesting",
+                onAction = onAllow,
+                notice = access.notice,
+            )
+            is RequestAccess.Approving -> Approving(access, onReopenBrowser, onCancelApproval)
+            RequestAccess.Allowed -> RequestsList(state, host, onOpenRequest, onRefresh, onFind)
+        }
+    }
+}
+
+@Composable
+private fun RequestsList(
+    state: FindState,
+    host: String,
+    onOpenRequest: (RequestItem) -> Unit,
+    onRefresh: () -> Unit,
+    onFind: () -> Unit,
+) {
+    if (!state.requestsLoaded && state.requests.isEmpty() && state.requestsError == null) {
+        LoadingState(label = "Loading your requests")
+        return
+    }
+    val active = state.requests.filter { it.stage.isOpen }
+    val ready = state.requests.filter { it.isReady }
+    val past = state.requests.filterNot { it.stage.isOpen || it.isReady }
+    LazyColumn(
+        Modifier.fillMaxSize().testTag("requests-list"),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 24.dp),
+    ) {
+        state.requestsError?.let { error ->
+            item {
+                val note = if (error is ApiException.Offline && !error.certificate) {
+                    if (state.requests.isEmpty()) "You're offline. Your requests appear when $host can be reached." else "You're offline. These are from earlier."
+                } else {
+                    errorCopy(error, host).message
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 8.dp)) {
+                    Text(note, style = MaterialTheme.typography.bodySmall, color = ShelfarrTheme.extended.inkMuted, modifier = Modifier.weight(1f))
+                    TextButton(onClick = onRefresh, modifier = Modifier.heightIn(min = 48.dp)) { Text("Retry") }
+                }
+            }
+        }
+        if (state.requests.isEmpty() && state.requestsError == null) {
+            item {
+                Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("No requests yet", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
+                    Text(
+                        "Books you request appear here so you can follow their progress and open them as soon as they're ready.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = ShelfarrTheme.extended.inkMuted,
+                    )
+                    PrimaryButton("Find a book", onFind, Modifier.fillMaxWidth().padding(top = 4.dp).testTag("requests-find-action"))
+                }
+            }
+        } else {
+            if (active.isNotEmpty()) {
+                item {
+                    Text(
+                        "In progress",
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(top = 4.dp, bottom = 4.dp).semantics { heading() },
+                    )
+                }
+                items(active, key = { "active:" + it.id }) { request -> RequestRow(request, onOpenRequest) }
+            }
+            if (ready.isNotEmpty()) {
+                item {
+                    Text(
+                        "Ready to open",
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(top = if (active.isNotEmpty()) 20.dp else 4.dp, bottom = 4.dp).semantics { heading() },
+                    )
+                }
+                items(ready, key = { "ready:" + it.id }) { request -> RequestRow(request, onOpenRequest) }
+            }
+            if (past.isNotEmpty()) {
+                item {
+                    Text(
+                        "Past requests",
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(top = if (active.isNotEmpty() || ready.isNotEmpty()) 20.dp else 4.dp, bottom = 4.dp).semantics { heading() },
+                    )
+                }
+                items(past, key = { "past:" + it.id }) { request -> RequestRow(request, onOpenRequest) }
+            }
         }
     }
 }
@@ -182,13 +319,14 @@ private fun Searchable(
     state: FindState,
     host: String,
     onQuery: (String) -> Unit,
+    onClearQuery: () -> Unit,
     onSearch: () -> Unit,
     onChoose: (DiscoverItem) -> Unit,
     onOpenRequest: (RequestItem) -> Unit,
     onRetryRequests: () -> Unit,
 ) {
-    FindField(state.query, onQuery, onSearch, Modifier.padding(horizontal = 20.dp))
     val showingResults = state.searchedFor != null || state.searching
+    FindField(state.query, showingResults || state.query.isNotEmpty(), onQuery, onClearQuery, onSearch, Modifier.padding(horizontal = 20.dp))
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 24.dp)) {
         if (showingResults) {
             if (state.searching) {
@@ -259,7 +397,14 @@ private fun SearchProblem(error: Throwable, host: String, onRetry: () -> Unit) {
 }
 
 @Composable
-private fun FindField(query: String, onChange: (String) -> Unit, onSearch: () -> Unit, modifier: Modifier = Modifier) {
+private fun FindField(
+    query: String,
+    canClear: Boolean,
+    onChange: (String) -> Unit,
+    onClear: () -> Unit,
+    onSearch: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Surface(
         color = ShelfarrTheme.extended.sunken,
         contentColor = MaterialTheme.colorScheme.onBackground,
@@ -282,6 +427,11 @@ private fun FindField(query: String, onChange: (String) -> Unit, onSearch: () ->
                     keyboardActions = KeyboardActions(onSearch = { onSearch() }),
                     modifier = Modifier.fillMaxWidth().testTag("find-query").semantics { contentDescription = "Find a title or author" },
                 )
+            }
+            if (canClear) {
+                IconButton(onClick = onClear, modifier = Modifier.testTag("find-clear")) {
+                    Icon(ShelfarrIcons.Close, "Clear search", modifier = Modifier.size(18.dp))
+                }
             }
             IconButton(onClick = onSearch, modifier = Modifier.testTag("find-submit")) {
                 Icon(ShelfarrIcons.ChevronRight, "Search", modifier = Modifier.size(20.dp))
@@ -357,6 +507,11 @@ private fun RequestRow(request: RequestItem, onOpen: (RequestItem) -> Unit) {
                 color = if (request.isReady) MaterialTheme.colorScheme.primary else ShelfarrTheme.extended.inkMuted,
                 modifier = Modifier.padding(top = 2.dp),
             )
+            if (request.stage == RequestStage.DOWNLOADING) {
+                request.downloadPercent?.let {
+                    ProgressRule(it / 100f, Modifier.padding(top = 6.dp))
+                }
+            }
         }
         Icon(ShelfarrIcons.ChevronRight, null, tint = ShelfarrTheme.extended.inkMuted, modifier = Modifier.size(18.dp))
     }

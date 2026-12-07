@@ -108,9 +108,9 @@ class ReaderActivity : FragmentActivity() {
         }
 
         lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.CREATED) {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 viewModel.state.collect { state ->
-                    if (state is ReaderState.Ready && navigator == null) attachNavigator(state)
+                    if (state is ReaderState.Ready && navigator == null && !supportFragmentManager.isStateSaved) attachNavigator(state)
                     updateBars()
                 }
             }
@@ -133,7 +133,7 @@ class ReaderActivity : FragmentActivity() {
     private fun attachNavigator(state: ReaderState.Ready) {
         val renderedLocations = MutableStateFlow<Locator?>(null)
         supportFragmentManager.fragmentFactory = state.navigatorFactory.createFragmentFactory(
-            initialLocator = state.initialLocator,
+            initialLocator = viewModel.latestLocator ?: state.initialLocator,
             initialPreferences = viewModel.settings.value.toPreferences(),
             paginationListener = object : EpubNavigatorFragment.PaginationListener {
                 override fun onPageChanged(pageIndex: Int, totalPages: Int, locator: Locator) {
