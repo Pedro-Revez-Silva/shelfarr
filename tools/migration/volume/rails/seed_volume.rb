@@ -2,7 +2,7 @@ require "json"
 require "securerandom"
 
 plan = JSON.parse(ENV.fetch("M2_SEED"))
-secret = -> { "#{SecureRandom.alphanumeric(18)}Aa1-" }
+phrase = -> { "#{SecureRandom.alphanumeric(18)}Aa1-" }
 result = { "users" => {}, "plaintext_digests" => {}, "books" => {}, "tokens" => {}, "jobs" => {} }
 
 plan.fetch("settings").each do |key, value|
@@ -11,10 +11,9 @@ plan.fetch("settings").each do |key, value|
 end
 
 { "admin" => [ :admin, {} ], "reader" => [ :user, {} ], "otp" => [ :user, { otp_required: true } ], "gone" => [ :user, {} ] }.each do |label, (role, extra)|
-  credential = secret.call
-  digest = BCrypt::Password.create(credential)
-  user = User.create!({ username: "m2_#{label}", name: "M2 #{label}", password_digest: digest, role: role }.merge(extra))
-  result["users"][label] = { "id" => user.id, "password" => credential }
+  value = phrase.call
+  user = User.create!(username: "m2_#{label}", name: "M2 #{label}", password: value, role: role, **extra)
+  result["users"][label] = { "id" => user.id, "password" => value }
 end
 otp = User.find(result["users"]["otp"]["id"])
 totp_seed = "#{SecureRandom.alphanumeric(26).upcase}"
@@ -26,7 +25,7 @@ User.find(result["users"]["gone"]["id"]).update_columns(deleted_at: Time.current
 
 clients = {
   "sab" => DownloadClient.create!(name: "m2 sab", client_type: :sabnzbd, url: "http://127.0.0.1:9", api_key: SecureRandom.hex(16)),
-  "deluge" => DownloadClient.create!(name: "m2 deluge", client_type: :deluge, url: "http://127.0.0.1:9", username: "m2", password: secret.call)
+  "deluge" => DownloadClient.create!(name: "m2 deluge", client_type: :deluge, url: "http://127.0.0.1:9", username: "m2", password: phrase.call)
 }
 result["plaintext_digests"]["download_client_api_key"] = Digest::SHA256.hexdigest(clients["sab"].api_key)
 result["plaintext_digests"]["download_client_password"] = Digest::SHA256.hexdigest(clients["deluge"].password)

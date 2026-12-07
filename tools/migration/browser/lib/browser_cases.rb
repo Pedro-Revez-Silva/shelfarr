@@ -271,9 +271,8 @@ module Migration
           "browser_admin" => { role: :admin }, "browser_member" => {}, "browser_oidc" => { oidc_provider: "synthetic", oidc_uid: SecureRandom.hex(8) },
           "browser_outsider" => {}, "browser_lockable" => {}, "browser_account" => {}, "browser_legacy" => {}
         }.each do |name, extra|
-          credential = password
-          digest = BCrypt::Password.create(credential)
-          @people[name] = { user: User.create!({ username: name, name: name.tr("_", " ").capitalize, password_digest: digest }.merge(extra)), password: credential }
+          phrase = "Browser-#{SecureRandom.hex(10)}-Aa1"
+          @people[name] = { user: User.create!(username: name, name: name.tr("_", " ").capitalize, password: phrase, **extra), password: phrase }
         end
         @people.each { |name, person| @secrets[name] = person.fetch(:password) }
       end

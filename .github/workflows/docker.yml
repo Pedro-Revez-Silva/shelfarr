@@ -68,7 +68,16 @@ jobs:
       - name: Checkout planned commit
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
         with:
-          ref: ${{ needs.plan.outputs.head_sha }}
+          ref: main
+          fetch-depth: 0
+
+      - name: Pin planned main commit
+        env:
+          HEAD_SHA: ${{ needs.plan.outputs.head_sha }}
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor "${HEAD_SHA}" HEAD
+          git checkout --detach "${HEAD_SHA}"
 
       - name: Install native dependencies
         run: sudo apt-get update && sudo apt-get install --no-install-recommends -y ffmpeg libvips iptables
@@ -77,9 +86,7 @@ jobs:
         uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199 # v1.338.0
         with:
           ruby-version: .ruby-version
-
-      - name: Install Ruby gems
-        run: bundle install --jobs 4 --retry 3
+          bundler-cache: true
 
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
@@ -160,7 +167,16 @@ jobs:
       - name: Checkout planned commit
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
         with:
-          ref: ${{ needs.plan.outputs.head_sha }}
+          ref: main
+          fetch-depth: 0
+
+      - name: Pin planned main commit
+        env:
+          HEAD_SHA: ${{ needs.plan.outputs.head_sha }}
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor "${HEAD_SHA}" HEAD
+          git checkout --detach "${HEAD_SHA}"
 
       - name: Install native dependencies
         run: sudo apt-get update && sudo apt-get install --no-install-recommends -y cifs-utils libvips
@@ -169,9 +185,7 @@ jobs:
         uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199 # v1.338.0
         with:
           ruby-version: .ruby-version
-
-      - name: Install Ruby gems
-        run: bundle install --jobs 4 --retry 3
+          bundler-cache: true
 
       - name: Prepare Shelfarr test database
         env:

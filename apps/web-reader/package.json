@@ -8,7 +8,7 @@
     "build:pdf": "bun run build_pdf.js"
   },
   "dependencies": {
-    "dompurify": "3.4.17",
+    "dompurify": "3.5.1",
     "epubjs": "0.3.93",
     "pdfjs-dist": "6.4.299"
   },
