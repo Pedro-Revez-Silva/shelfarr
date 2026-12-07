@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createServices } from "../src/services";
 import { ACCOUNT, boot, deferred, FakeServer, page, renderApp, session, standardServer, summary } from "./helpers";
@@ -199,7 +199,7 @@ describe("the library page", () => {
     const image = view.container.querySelector("img") as HTMLImageElement;
     expect(image.getAttribute("src")).toBe("https://covers.test/a.jpg");
     expect(image.getAttribute("referrerpolicy")).toBe("no-referrer");
-    image.dispatchEvent(new Event("error"));
+    fireEvent.error(image);
     await waitFor(() => expect(view.container.querySelector("img")).toBeNull());
     expect(view.container.querySelector(".cover--plum .cover-title")?.textContent).toBe("The Quiet Library");
   });

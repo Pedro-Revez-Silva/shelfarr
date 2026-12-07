@@ -46,6 +46,10 @@ class Consumer::OfflineControllerTest < ActionDispatch::IntegrationTest
     assert_select "[data-controller=consumer-offline-shell][data-consumer-offline-shell-base-value='/shelf']"
     assert_select "[data-consumer-offline-shell-account-url-value='/shelf/read/offline/account']"
     assert_select "a.consumer-wordmark[href='/shelf/read']"
+
+    get "/read-offline-worker.js", env: { "SCRIPT_NAME" => "" }
+    assert_response :success
+    assert worker_config.fetch("assets").all? { |path| path.start_with?("/assets/") }
   end
 
   test "the offline shell carries no session token, account or book data" do

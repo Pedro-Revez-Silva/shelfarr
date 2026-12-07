@@ -74,7 +74,7 @@ class Consumer::OfflineController < ApplicationController
   end
 
   def offline_asset_paths
-    imports = JSON.parse(Rails.application.importmap.to_json(resolver: helpers)).fetch("imports").values
+    imports = JSON.parse(Rails.application.importmap.to_json(resolver: helpers, cache_key: "json:#{request.script_name}")).fetch("imports").values
     pdf = Consumer::LibraryHelper.pdf_resource_paths.map { |path| helpers.asset_path(path) }
     [ helpers.stylesheet_path("consumer"), *OFFLINE_FONTS.map { |font| helpers.asset_path(font) }, *imports, *pdf ].uniq
   end
