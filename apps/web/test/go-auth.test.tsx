@@ -92,7 +92,7 @@ describe("signing in on the Go runtime", () => {
     expect(window.sessionStorage.length).toBe(0);
     expect(window.localStorage.length).toBe(0);
     expect(document.title).toBe("Library · Shelfarr");
-    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 }));
+    expect(document.activeElement === screen.getByRole("heading", { level: 1 })).toBe(true);
     const requests = server.called("GET", /\/api\/v1\/(library|continue|session)/);
     expect(requests.length).toBeGreaterThan(0);
     for (const request of requests) expect(request.headers["x-shelfarr-account"]).toBe(ACCOUNT);
@@ -106,7 +106,7 @@ describe("signing in on the Go runtime", () => {
     await user.click(screen.getByRole("button", { name: "Sign in" }));
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("were not accepted");
-    expect(document.activeElement).toBe(alert);
+    expect(document.activeElement === alert).toBe(true);
     const username = screen.getByLabelText("Username");
     expect(username.getAttribute("aria-invalid")).toBe("true");
     expect(username.getAttribute("aria-describedby")).toBe(alert.id);

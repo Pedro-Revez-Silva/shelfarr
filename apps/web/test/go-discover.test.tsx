@@ -97,7 +97,7 @@ describe("the Go Discover page", () => {
     const nav = await screen.findByRole("navigation", { name: "Primary" });
     await user.click(within(nav).getByRole("link", { name: "Find" }));
     const heading = await screen.findByRole("heading", { level: 1, name: "Find" });
-    await waitFor(() => expect(document.activeElement).toBe(heading));
+    await waitFor(() => expect(document.activeElement === heading).toBe(true));
     expect(document.title).toBe("Find · Shelfarr");
     expect(within(nav).getByRole("link", { name: "Find" }).getAttribute("aria-current")).toBe("page");
     await waitFor(() => expect(searches(server).map(queryOf)).toEqual([null]));
@@ -195,11 +195,11 @@ describe("the Go Discover page", () => {
     await user.click(input);
     await user.keyboard("dune{Enter}");
     await screen.findByText("2 results from Open Library for “dune”.");
-    expect(document.activeElement).toBe(input);
+    expect(document.activeElement === input).toBe(true);
     expect(field()).toBe(input);
     await user.keyboard("{Control>}a{/Control}emma{Enter}");
     await screen.findByText("2 results from Open Library for “emma”.");
-    expect(document.activeElement).toBe(input);
+    expect(document.activeElement === input).toBe(true);
     expect(searches(server).map(queryOf)).toEqual([null, "dune", "emma"]);
   });
 

@@ -1,3 +1,4 @@
+import ImageIO
 import ShelfarrCore
 import SwiftUI
 import UIKit
@@ -22,7 +23,11 @@ final class CoverLoader: ObservableObject {
         }
         guard let data = try? await api.data(from: url),
               data.count <= 10 * 1024 * 1024,
-              (try? ImageProbe.withinLimits(data)) != nil,
+              let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int,
+              let height = properties[kCGImagePropertyPixelHeight] as? Int,
+              ImageProbe.withinLimits(width: width, height: height),
               let decoded = UIImage(data: data) else { return }
         let cost = Int(decoded.size.width * decoded.size.height * decoded.scale * decoded.scale * 4)
         Self.cache.setObject(decoded, forKey: url as NSURL, cost: cost)

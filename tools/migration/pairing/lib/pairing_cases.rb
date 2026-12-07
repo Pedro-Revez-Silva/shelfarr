@@ -80,8 +80,9 @@ module Migration
 
       def seed_people
         { "pair_one" => {}, "pair_two" => {}, "pair_admin" => { role: :admin } }.each do |username, extra|
-          password = secret
-          @people[username] = { user: User.create!({ username: username, name: username.tr("_", " ").capitalize, password: password }.merge(extra)), password: password }
+          credential = secret
+          digest = BCrypt::Password.create(credential)
+          @people[username] = { user: User.create!({ username: username, name: username.tr("_", " ").capitalize, password_digest: digest }.merge(extra)), password: credential }
         end
       end
 

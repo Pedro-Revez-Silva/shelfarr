@@ -7,6 +7,7 @@ export default class extends Controller {
     const signedOutAt = Date.now()
     try {
       const offline = await import("consumer_offline")
+      if (typeof offline.hasWorker === "function") await offline.hasWorker(this.baseValue)
       await offline.clearAccount(this.baseValue)
     } catch (_) {}
     try {

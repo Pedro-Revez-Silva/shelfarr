@@ -71,7 +71,15 @@ jobs:
           ref: ${{ needs.plan.outputs.head_sha }}
 
       - name: Install native dependencies
-        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y libvips iptables
+        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y ffmpeg libvips iptables
+
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199 # v1.338.0
+        with:
+          ruby-version: .ruby-version
+
+      - name: Install Ruby gems
+        run: bundle install --jobs 4 --retry 3
 
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
@@ -90,12 +98,6 @@ jobs:
         run: |
           bun install --frozen-lockfile
           bun audit
-
-      - name: Set up Ruby
-        uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199 # v1.338.0
-        with:
-          ruby-version: .ruby-version
-          bundler-cache: true
 
       - name: Prepare Shelfarr test database
         env:
@@ -167,7 +169,9 @@ jobs:
         uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199 # v1.338.0
         with:
           ruby-version: .ruby-version
-          bundler-cache: true
+
+      - name: Install Ruby gems
+        run: bundle install --jobs 4 --retry 3
 
       - name: Prepare Shelfarr test database
         env:

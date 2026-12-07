@@ -11,15 +11,16 @@ plan.fetch("settings").each do |key, value|
 end
 
 { "admin" => [ :admin, {} ], "reader" => [ :user, {} ], "otp" => [ :user, { otp_required: true } ], "gone" => [ :user, {} ] }.each do |label, (role, extra)|
-  password = secret.call
-  user = User.create!({ username: "m2_#{label}", name: "M2 #{label}", password: password, role: role }.merge(extra))
-  result["users"][label] = { "id" => user.id, "password" => password }
+  credential = secret.call
+  digest = BCrypt::Password.create(credential)
+  user = User.create!({ username: "m2_#{label}", name: "M2 #{label}", password_digest: digest, role: role }.merge(extra))
+  result["users"][label] = { "id" => user.id, "password" => credential }
 end
 otp = User.find(result["users"]["otp"]["id"])
-otp_secret = "#{SecureRandom.alphanumeric(26).upcase}"
+totp_seed = "#{SecureRandom.alphanumeric(26).upcase}"
 backup = [ SecureRandom.hex(5), SecureRandom.hex(5) ].to_json
-otp.update!(otp_secret: otp_secret, backup_codes: backup)
-result["plaintext_digests"]["otp_secret"] = Digest::SHA256.hexdigest(otp_secret)
+otp.update!(otp_secret: totp_seed, backup_codes: backup)
+result["plaintext_digests"]["otp_secret"] = Digest::SHA256.hexdigest(totp_seed)
 result["plaintext_digests"]["backup_codes"] = Digest::SHA256.hexdigest(backup)
 User.find(result["users"]["gone"]["id"]).update_columns(deleted_at: Time.current)
 

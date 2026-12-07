@@ -72,7 +72,7 @@ describe("the Go Account page", () => {
     const nav = await screen.findByRole("navigation", { name: "Primary" });
     await user.click(within(nav).getByRole("link", { name: "Account" }));
     const heading = await screen.findByRole("heading", { level: 1, name: "Account" });
-    await waitFor(() => expect(document.activeElement).toBe(heading));
+    await waitFor(() => expect(document.activeElement === heading).toBe(true));
     expect(document.title).toBe("Account · Shelfarr");
     const identity = await screen.findByRole("region", { name: "Signed in as" });
     expect(within(identity).getByText("Ada Reader")).toBeTruthy();
@@ -169,7 +169,7 @@ describe("changing the display name", () => {
     await user.clear(input);
     await user.type(input, "　 ");
     await user.click(screen.getByRole("button", { name: "Save name" }));
-    expect(document.activeElement).toBe(input);
+    expect(document.activeElement === input).toBe(true);
     expect(input.getAttribute("aria-invalid")).toBe("true");
     const described = input.getAttribute("aria-describedby") ?? "";
     expect(document.getElementById(described)?.textContent).toContain("Enter a display name.");
@@ -327,7 +327,7 @@ describe("review regressions", () => {
     await fillPassword(user, CURRENT, "short");
     await user.click(screen.getByRole("button", { name: "Change password" }));
     const next = screen.getByLabelText("New password");
-    await waitFor(() => expect(document.activeElement).toBe(next));
+    await waitFor(() => expect(document.activeElement === next).toBe(true));
     expect(next.getAttribute("aria-invalid")).toBe("true");
     expect(within(next.closest("form") as HTMLElement).getByRole("status").textContent).toContain("Name can't be blank");
   });
@@ -404,7 +404,7 @@ describe("review regressions", () => {
     current.addEventListener("focus", () => described.push(current.getAttribute("aria-describedby")));
     await fillPassword(user, "Wrong-Passw0rd-1", NEXT);
     await user.click(screen.getByRole("button", { name: "Change password" }));
-    await waitFor(() => expect(document.activeElement).toBe(current));
+    await waitFor(() => expect(document.activeElement === current).toBe(true));
     const last = described[described.length - 1] ?? "";
     expect(document.getElementById(last)?.textContent).toContain("That is not your current password.");
     expect(within(current.closest("form") as HTMLElement).getByRole("status").textContent).toBe("The password was not changed. Check the marked fields.");
@@ -438,7 +438,7 @@ describe("changing the password", () => {
     await fillPassword(user, CURRENT, NEXT, `${NEXT}x`);
     await user.click(screen.getByRole("button", { name: "Change password" }));
     const confirmation = screen.getByLabelText("Confirm new password");
-    expect(document.activeElement).toBe(confirmation);
+    expect(document.activeElement === confirmation).toBe(true);
     expect(screen.getByText("This does not match the new password.")).toBeTruthy();
     expect(writes(server)).toHaveLength(0);
   });
@@ -496,7 +496,7 @@ describe("changing the password", () => {
     await fillPassword(user, "Wrong-Passw0rd-1", NEXT);
     await user.click(screen.getByRole("button", { name: "Change password" }));
     const current = screen.getByLabelText("Current password");
-    await waitFor(() => expect(document.activeElement).toBe(current));
+    await waitFor(() => expect(document.activeElement === current).toBe(true));
     expect(current.getAttribute("aria-invalid")).toBe("true");
     expect(document.getElementById(current.getAttribute("aria-describedby") ?? "")?.textContent).toContain("That is not your current password.");
     expect((screen.getByLabelText("New password") as HTMLInputElement).value).toBe(NEXT);
@@ -512,7 +512,7 @@ describe("changing the password", () => {
     await fillPassword(user, CURRENT, "short");
     await user.click(screen.getByRole("button", { name: "Change password" }));
     const next = screen.getByLabelText("New password");
-    await waitFor(() => expect(document.activeElement).toBe(next));
+    await waitFor(() => expect(document.activeElement === next).toBe(true));
     const described = (next.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent ?? "");
     expect(described[1]).toContain("Use at least 12 characters. Include a lowercase letter (a–z), an uppercase letter (A–Z) and a number (0–9).");
   });
@@ -541,7 +541,7 @@ describe("changing the password", () => {
     expect(await screen.findByText(/changed somewhere else while this was saving/)).toBeTruthy();
     const current = screen.getByLabelText("Current password") as HTMLInputElement;
     expect(current.value).toBe("");
-    expect(document.activeElement).toBe(current);
+    expect(document.activeElement === current).toBe(true);
   });
 
   test("an ended session locks the page instead of reporting a change", async () => {
