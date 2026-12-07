@@ -127,6 +127,16 @@ public enum ChapterTimeline {
         return position < end || atTrackEnd ? span : nil
     }
 
+    public static func bookPosition(trackDurations: [Double?], trackIndex: Int, position: Double) -> Double? {
+        guard trackDurations.indices.contains(trackIndex) else { return nil }
+        var before = 0.0
+        for duration in trackDurations[..<trackIndex] {
+            guard let duration, duration > 0 else { return nil }
+            before += duration
+        }
+        return before + max(position, 0)
+    }
+
     public static func bookRemaining(trackDurations: [Double?], trackIndex: Int, position: Double) -> Double? {
         guard trackDurations.indices.contains(trackIndex) else { return nil }
         var known: [Double] = []
@@ -135,6 +145,20 @@ public enum ChapterTimeline {
             known.append(duration)
         }
         return max(known[0] - position, 0) + known.dropFirst().reduce(0, +)
+    }
+
+    private static let audioExtensions: Set<String> = ["mp3", "m4b", "m4a", "flac", "ogg", "opus", "aac", "wav", "wma", "mp4"]
+
+    public static func trackTitle(_ filename: String) -> String {
+        let trimmed = filename.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        if let dot = trimmed.lastIndex(of: ".") {
+            let ext = trimmed[trimmed.index(after: dot)...].lowercased()
+            if audioExtensions.contains(ext) {
+                return String(trimmed[..<dot]).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+        return trimmed
     }
 }
 

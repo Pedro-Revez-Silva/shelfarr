@@ -90,6 +90,12 @@ final class PlaybackEngine: ObservableObject {
         ChapterTimeline.active(chapters, position: position, trackDuration: trackDuration)
     }
 
+    var bookPosition: Double? {
+        guard program == nil else { return nil }
+        let durations = tracks.indices.map { $0 == trackIndex ? trackDuration : tracks[$0].audioTimeline?.duration }
+        return ChapterTimeline.bookPosition(trackDurations: durations, trackIndex: trackIndex, position: position)
+    }
+
     var bookRemaining: Double? {
         guard program == nil else { return nil }
         let durations = tracks.indices.map { $0 == trackIndex ? trackDuration : tracks[$0].audioTimeline?.duration }

@@ -169,15 +169,28 @@ internal fun Scrubber(snapshot: PlaybackSnapshot, controls: PlayerControls, comp
         }
         if (segment?.chapterTitle != null || snapshot.activeChapter != null || snapshot.tracks.size > 1) {
             val bookPosition = ChapterTimeline.bookPositionMs(snapshot.trackDurationsMs, trackIndex, shown)
-            val position = bookPosition?.let { "Book position ${formatDuration(it)}" } ?: "File position ${formatDuration(shown)}"
+            val positionValue = formatDuration(bookPosition ?: shown)
+            val positionLabel = bookPosition?.let { "Book position $positionValue" } ?: "File position $positionValue"
             val durations = snapshot.trackDurationsMs.mapIndexed { index, length ->
                 length ?: snapshot.trackDurationMs.takeIf { index == snapshot.trackIndex }
             }
             val bookRemaining = ChapterTimeline.bookRemainingMs(durations, trackIndex, shown)
             Row(Modifier.fillMaxWidth().padding(top = if (compact) 2.dp else 6.dp)) {
-                Text(position, style = style, color = muted, modifier = Modifier.weight(1f))
+                Text(
+                    positionValue,
+                    style = style,
+                    color = muted,
+                    modifier = Modifier.weight(1f).semantics { contentDescription = positionLabel },
+                )
                 if (bookRemaining != null) {
-                    Text("${formatDuration(bookRemaining)} left in book", style = style, color = muted, textAlign = TextAlign.End)
+                    val remainingValue = formatDuration(bookRemaining)
+                    Text(
+                        "-$remainingValue",
+                        style = style,
+                        color = muted,
+                        textAlign = TextAlign.End,
+                        modifier = Modifier.semantics { contentDescription = "$remainingValue left in book" },
+                    )
                 }
             }
         }

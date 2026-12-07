@@ -83,11 +83,10 @@ class PlayerTimelineUiTest {
     fun `the scrubber and its times describe the current chapter and the whole book`() {
         show(inFirstChapter.copy(chapters = tracks[0].audioTimeline!!.chapters), RecordingControls())
         compose.onNodeWithText("The Vestibule").assertExists()
-        compose.onNodeWithText("2:30").assertExists()
         compose.onNodeWithText("-0:50").assertExists()
         compose.onNodeWithText("Chapter length 3:20").assertExists()
-        compose.onNodeWithText("Book position 2:30").assertExists()
-        compose.onNodeWithText("27:30 left in book").assertExists()
+        compose.onNodeWithContentDescription("Book position 2:30").assert(hasText("2:30"))
+        compose.onNodeWithContentDescription("27:30 left in book").assert(hasText("-27:30"))
         compose.onNodeWithContentDescription("Position")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "2:30 of 3:20 in The Vestibule"))
     }
@@ -97,7 +96,7 @@ class PlayerTimelineUiTest {
         val unknown = listOf(tracks[0], track("b", 1, null))
         show(inFirstChapter.copy(tracks = unknown, chapters = tracks[0].audioTimeline!!.chapters), RecordingControls())
         compose.onNodeWithText("-0:50").assertExists()
-        compose.onNodeWithText("left in book", substring = true).assertDoesNotExist()
+        compose.onNode(hasContentDescription("left in book", substring = true)).assertDoesNotExist()
     }
 
     @Test
@@ -107,8 +106,24 @@ class PlayerTimelineUiTest {
         compose.onNodeWithContentDescription("Next").assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals(listOf(1), controls.trackChanges) }
         compose.onNodeWithText("Chapters").performClick()
-        compose.onNodeWithText("b.m4b").performClick()
+        compose.onNodeWithText("b").performClick()
         compose.runOnIdle { assertEquals(listOf(1, 1), controls.trackChanges) }
+    }
+
+    @Test
+    fun `multi-track audio without embedded chapters shows the track title instead of track numbers`() {
+        val multi = listOf(
+            ApiJson.decodeFromString<Asset>("""{"id":"t1","filename":"Chapter 01 - The Boy Who Lived.mp3","media_type":"audio/mpeg","format":"mp3","content_url":"/c/t1","position":0,"audio_timeline":{"duration_seconds":1800,"chapters":[]}}"""),
+            ApiJson.decodeFromString<Asset>("""{"id":"t2","filename":"Chapter 02 - The Vanishing Glass.mp3","media_type":"audio/mpeg","format":"mp3","content_url":"/c/t2","position":1,"audio_timeline":{"duration_seconds":1200,"chapters":[]}}"""),
+        )
+        val multiBook = Publication("p2", "Philosopher's Stone", bookType = BookType.AUDIOBOOK, assets = multi)
+        show(PlaybackSnapshot(publication = multiBook, tracks = multi, positionMs = 72_000, durationMs = 1_800_000), RecordingControls())
+        compose.onNodeWithText("Chapter 01 - The Boy Who Lived").assertExists()
+        compose.onNodeWithText("Track 1 of 2").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Book position 1:12").assert(hasText("1:12"))
+        compose.onNodeWithContentDescription("48:48 left in book").assert(hasText("-48:48"))
+        compose.onNodeWithText("Tracks").performClick()
+        compose.onNodeWithText("Chapter 02 - The Vanishing Glass").assertExists()
     }
 
     @Test
@@ -177,7 +192,7 @@ class PlayerTimelineUiTest {
 
         compose.onNodeWithText("Precise seek", substring = true).assertDoesNotExist()
         assertTrue(controls.seeks.isEmpty())
-        compose.onNodeWithText("Book position 1:40").assertExists()
+        compose.onNodeWithContentDescription("Book position 1:40").assert(hasText("1:40"))
     }
 
     @Test

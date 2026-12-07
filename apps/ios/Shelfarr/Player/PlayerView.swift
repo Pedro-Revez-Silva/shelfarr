@@ -265,7 +265,13 @@ struct PlayerView: View {
 
     private var placeLine: String? {
         if let chapter = playback.activeChapter { return chapter.title }
-        if playback.tracks.count > 1 { return "Track \(playback.trackIndex + 1) of \(playback.tracks.count)" }
+        if playback.tracks.count > 1 {
+            if playback.tracks.indices.contains(playback.trackIndex) {
+                let name = ChapterTimeline.trackTitle(playback.tracks[playback.trackIndex].filename)
+                if !name.isEmpty { return name }
+            }
+            return "Track \(playback.trackIndex + 1) of \(playback.tracks.count)"
+        }
         return nil
     }
 }
@@ -346,14 +352,20 @@ private struct TimingDetails: View {
     let goTo: () -> Void
 
     var body: some View {
-        let chapterLength = playback.activeChapter?.duration
-        let bookRemaining = (playback.activeChapter != nil || playback.tracks.count > 1) ? playback.bookRemaining : nil
+        let showBook = playback.activeChapter != nil || playback.tracks.count > 1
+        let bookPosition = showBook ? (playback.bookPosition ?? playback.position) : nil
+        let hasWholeBookPosition = playback.bookPosition != nil
+        let bookRemaining = showBook ? playback.bookRemaining : nil
         VStack(spacing: 2) {
-            if chapterLength != nil || bookRemaining != nil {
+            if let bookPosition {
                 HStack {
-                    Text(chapterLength.map { "Chapter length \(formatDuration($0))" } ?? "")
+                    Text(formatDuration(bookPosition))
+                        .accessibilityLabel(hasWholeBookPosition ? "Book position \(formatDuration(bookPosition))" : "File position \(formatDuration(bookPosition))")
                     Spacer()
-                    Text(bookRemaining.map { "\(formatDuration($0)) left in book" } ?? "")
+                    if let bookRemaining {
+                        Text("-\(formatDuration(bookRemaining))")
+                            .accessibilityLabel("\(formatDuration(bookRemaining)) left in book")
+                    }
                 }
                 .font(.footnote.monospacedDigit())
                 .foregroundStyle(Palette.inkMuted)
@@ -544,7 +556,8 @@ private struct PlayerOptionsSheet: View {
                     if playback.chapters.isEmpty || playback.tracks.count > 1 {
                         Section {
                             ForEach(Array(playback.tracks.enumerated()), id: \.element.id) { index, asset in
-                                row(asset.filename.isEmpty ? "Track \(index + 1)" : asset.filename, selected: index == playback.trackIndex) {
+                                let name = ChapterTimeline.trackTitle(asset.filename)
+                                row(name.isEmpty ? "Track \(index + 1)" : name, selected: index == playback.trackIndex) {
                                     playback.playTrack(index)
                                 }
                             }

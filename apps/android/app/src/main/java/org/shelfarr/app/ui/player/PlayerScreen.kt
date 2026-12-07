@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -302,13 +303,16 @@ private fun speedLabel(speed: Float): String = String.format(Locale.getDefault()
     .trimEnd('.', ',')
     .let { if (it.contains('.') || it.contains(',')) it else "$it.0" } + "×"
 
+private val AUDIO_EXTENSION = Regex("\\.(mp3|m4b|m4a|flac|ogg|opus|aac|wav|wma|mp4)$", RegexOption.IGNORE_CASE)
+
+internal fun trackDisplayTitle(filename: String): String = filename.trim().replace(AUDIO_EXTENSION, "").trim()
+
 private fun placeLine(snapshot: PlaybackSnapshot): String? {
     val chapter = snapshot.activeChapter
-    return when {
-        chapter != null -> chapter.title
-        snapshot.tracks.size > 1 -> "Track ${snapshot.trackIndex + 1} of ${snapshot.tracks.size}"
-        else -> null
-    }
+    if (chapter != null) return chapter.title
+    if (snapshot.tracks.size <= 1) return null
+    val name = snapshot.tracks.getOrNull(snapshot.trackIndex)?.let { trackDisplayTitle(it.filename) }.orEmpty()
+    return name.ifEmpty { "Track ${snapshot.trackIndex + 1} of ${snapshot.tracks.size}" }
 }
 
 private fun problemCopy(problem: PlaybackProblem): String = when (problem) {
@@ -408,13 +412,13 @@ private fun SkipButton(icon: ImageVector, label: String, description: String, co
 private fun ContentsSheet(snapshot: PlaybackSnapshot, controls: PlayerControls, onDone: () -> Unit) {
     val chapters = snapshot.chapters
     val showTracks = chapters.isEmpty() || snapshot.tracks.size > 1
-    Column {
+    Column(Modifier.navigationBarsPadding()) {
         Text(
             if (chapters.isNotEmpty()) "Chapters" else "Tracks",
             style = MaterialTheme.typography.headlineSmall,
             modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp),
         )
-        LazyColumn {
+        LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
             if (chapters.isNotEmpty()) {
                 itemsIndexed(chapters) { index, chapter ->
                     SheetRow(
@@ -435,7 +439,7 @@ private fun ContentsSheet(snapshot: PlaybackSnapshot, controls: PlayerControls, 
                 }
                 itemsIndexed(snapshot.tracks) { index, asset ->
                     SheetRow(
-                        title = asset.filename.ifEmpty { "Track ${index + 1}" },
+                        title = trackDisplayTitle(asset.filename).ifEmpty { "Track ${index + 1}" },
                         trailing = null,
                         selected = index == snapshot.trackIndex,
                     ) {
@@ -456,7 +460,7 @@ private fun <T> ChoiceSheet(
     label: (T) -> String,
     onSelect: (T) -> Unit,
 ) {
-    Column(Modifier.padding(bottom = 16.dp)) {
+    Column(Modifier.navigationBarsPadding().padding(bottom = 16.dp)) {
         Text(
             title,
             style = MaterialTheme.typography.headlineSmall,
