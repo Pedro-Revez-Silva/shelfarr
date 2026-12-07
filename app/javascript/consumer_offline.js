@@ -497,7 +497,7 @@ function failure(response) {
 }
 
 async function storeFile(cache, { url, size, mediaType, etag, generation, asset }, signal, onBytes) {
-  const response = await fetch(url, { credentials: "same-origin", redirect: "manual", cache: "no-store", signal })
+  const response = await fetch(url, { credentials: "same-origin", redirect: "manual", cache: "no-store", signal, headers: { "X-Shelfarr-Offline-Bypass": "1" } })
   const failed = failure(response)
   if (failed) throw failed
   if (response.status !== 200 || !response.body) throw new OfflineError("verify")
@@ -523,7 +523,7 @@ const MAX_MANIFEST_BYTES = 32 * 1024 * 1024
 async function storeReadAlong(cache, asset, stored, signal, onBytes, onFiles) {
   const summary = asset.read_along
   const url = absolute(summary.manifest_url)
-  const response = await fetch(url, { credentials: "same-origin", redirect: "manual", cache: "no-store", signal, headers: { Accept: "application/json" } })
+  const response = await fetch(url, { credentials: "same-origin", redirect: "manual", cache: "no-store", signal, headers: { Accept: "application/json", "X-Shelfarr-Offline-Bypass": "1" } })
   const failed = failure(response)
   if (failed) throw failed
   if (response.status === 409 || response.status === 422) throw new OfflineError("changed")
@@ -556,7 +556,7 @@ async function storeReadAlong(cache, asset, stored, signal, onBytes, onFiles) {
 const MAX_ORDER_BYTES = 8 * 1024 * 1024
 async function storeOrder(cache, asset, signal) {
   const url = absolute(asset.reading_order_url)
-  const response = await fetch(url, { credentials: "same-origin", redirect: "manual", cache: "no-store", signal, headers: { Accept: "application/json" } })
+  const response = await fetch(url, { credentials: "same-origin", redirect: "manual", cache: "no-store", signal, headers: { Accept: "application/json", "X-Shelfarr-Offline-Bypass": "1" } })
   if (response.type === "opaqueredirect" || response.status === 401 || response.status === 403) throw new OfflineError("signin")
   if (response.status === 410) throw new OfflineError("changed")
   if (response.status === 404) throw new OfflineError("missing")

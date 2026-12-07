@@ -7,6 +7,9 @@ if [[ "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" != "1" && "$(adb shell 
   exit 2
 fi
 
+adb shell settings put global hide_error_dialogs 1 || true
+adb shell settings put secure anr_show_background 0 || true
+adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null 2>&1 || true
 adb logcat -c
 smoke_status=0
 ./gradlew --no-daemon :app:connectedDebugAndroidTest || smoke_status=$?

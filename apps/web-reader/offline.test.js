@@ -118,3 +118,62 @@ test("the worker leaves writes, other origins and unlisted routes to the network
   listeners.fetch({ request: { url: "https://elsewhere.example/shelf/read", method: "GET", mode: "navigate", headers: new Headers() }, respondWith: () => answered.push("other") })
   expect(answered).toEqual([])
 })
+
+test("the worker serves offline media for no-store reader requests and bypasses cache only with the bypass header", async () => {
+  const url = `https://reader.example/shelf/read/12/assets/${"a".repeat(64)}`
+  const saved = new Response("cached-bytes", { status: 200, headers: { "Content-Type": "application/epub+zip" } })
+  const network = new Response("fresh-bytes", { status: 200, headers: { "Content-Type": "application/epub+zip" } })
+  const prevFetch = globalThis.fetch
+  const prevCaches = globalThis.caches
+  const prevIDB = globalThis.indexedDB
+  let networkCalls = 0
+  globalThis.fetch = async () => { networkCalls += 1; return network.clone() }
+  globalThis.caches = {
+    match: async (target, opts) => target === url && opts?.cacheName === "shelfarr-offline-media.v1|https://reader.example/shelf|1" ? saved.clone() : undefined
+  }
+  globalThis.indexedDB = {
+    open: () => {
+      const req = {}
+      queueMicrotask(() => {
+        req.result = {
+          close() {},
+          transaction: () => ({
+            objectStore: () => ({
+              get: () => {
+                const read = {}
+                queueMicrotask(() => {
+                  read.result = { deployment: "https://reader.example/shelf", account: "1", confirmedAt: Date.now(), maxAgeDays: 30 }
+                  read.onsuccess?.()
+                })
+                return read
+              }
+            })
+          })
+        }
+        req.onsuccess?.()
+      })
+      return req
+    }
+  }
+  try {
+    let readerPromise
+    listeners.fetch({
+      request: { url, method: "GET", cache: "no-store", headers: new Headers() },
+      respondWith: response => { readerPromise = response }
+    })
+    expect(await (await readerPromise).text()).toBe("cached-bytes")
+    expect(networkCalls).toBe(0)
+
+    let downloaderPromise
+    listeners.fetch({
+      request: { url, method: "GET", cache: "no-store", headers: new Headers({ "X-Shelfarr-Offline-Bypass": "1" }) },
+      respondWith: response => { downloaderPromise = response }
+    })
+    expect(await (await downloaderPromise).text()).toBe("fresh-bytes")
+    expect(networkCalls).toBe(1)
+  } finally {
+    globalThis.fetch = prevFetch
+    globalThis.caches = prevCaches
+    globalThis.indexedDB = prevIDB
+  }
+})

@@ -390,39 +390,16 @@ export default class extends Controller {
       const bookOptions = { replacements: "blobUrl" }
       if (streamed) {
         const base = new URL(this.streamBase, window.location.href)
-        const prefix = base.pathname.endsWith("/") ? base.pathname : `${base.pathname}/`
-        bookOptions.requestMethod = async (target, type) => {
-          const resolved = new URL(target, base)
-          if (resolved.origin !== base.origin || !resolved.pathname.startsWith(prefix)) throw new Error("The book resource must stay inside this book.")
-          const response = await fetch(`${resolved.pathname}${resolved.search}`, { credentials: "same-origin", redirect: "error", signal: this.abort.signal })
-          if (!response.ok) throw new Error(`Resource request failed (${response.status})`)
-          if (type === "blob" || type === "binary") return response.blob()
-          if (type === "json") return response.json()
-          const text = await response.text()
-          if (type === "xml" || type === "opf" || type === "ncx") return new DOMParser().parseFromString(text, "application/xml")
-          if (type === "xhtml") return new DOMParser().parseFromString(text, "application/xhtml+xml")
-          if (type === "html") return new DOMParser().parseFromString(text, "text/html")
-          return text
-        }
+        bookOptions.requestMethod = places.streamedResourceRequest(base, { signal: this.abort.signal })
       }
       this.book = ePub(undefined, bookOptions)
       const sanitize = (html, section) => places.sanitizeSection(DOMPurify, html, { images: places.ownBookImages(this.book, window.location.origin), base: this.sectionBase(section.href) })
       if (streamed) {
         const base = new URL(this.streamBase, window.location.href)
-        const prefix = base.pathname.endsWith("/") ? base.pathname : `${base.pathname}/`
         const unpack = this.book.unpack.bind(this.book)
         this.book.unpack = packaging => {
           for (const [id, item] of Object.entries(packaging.manifest || {})) {
-            let outside = false
-            if (typeof item.href === "string" && item.href.length > 0) {
-              try {
-                const resolved = new URL(item.href, base)
-                outside = resolved.origin !== base.origin || !resolved.pathname.startsWith(prefix)
-              } catch (_) {
-                outside = true
-              }
-            }
-            if (outside || /^(?:audio|video)\//.test(item.type || "") || item.type === "application/smil+xml") delete packaging.manifest[id]
+            if (!places.insideStreamBase(this.book, item.href, base) || /^(?:audio|video)\//.test(item.type || "") || item.type === "application/smil+xml") delete packaging.manifest[id]
           }
           return unpack(packaging)
         }

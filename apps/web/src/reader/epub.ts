@@ -83,20 +83,7 @@ export class EpubSession {
     if (!(source instanceof ArrayBuffer)) {
       const base = new URL(source.directory, window.location.href);
       if (base.origin !== window.location.origin) throw new Error("The book must come from this server.");
-      const prefix = base.pathname.endsWith("/") ? base.pathname : `${base.pathname}/`;
-      options.requestMethod = async (target: string, type?: string) => {
-        const resolved = new URL(target, base);
-        if (resolved.origin !== base.origin || !resolved.pathname.startsWith(prefix)) throw new Error("The book resource must stay inside this book.");
-        const response = await fetch(`${resolved.pathname}${resolved.search}`, { credentials: "same-origin", redirect: "error" });
-        if (!response.ok) throw new Error(`Resource request failed (${response.status})`);
-        if (type === "blob" || type === "binary") return response.blob();
-        if (type === "json") return response.json();
-        const text = await response.text();
-        if (type === "xml" || type === "opf" || type === "ncx") return new DOMParser().parseFromString(text, "application/xml");
-        if (type === "xhtml") return new DOMParser().parseFromString(text, "application/xhtml+xml");
-        if (type === "html") return new DOMParser().parseFromString(text, "text/html");
-        return text;
-      };
+      options.requestMethod = places.streamedResourceRequest(base);
     }
     const book = ePub(undefined, options);
     this.book = book;
@@ -271,22 +258,11 @@ export class EpubSession {
   private async openStreamed(book: EpubBook, directory: string): Promise<void> {
     const base = new URL(directory, window.location.href);
     if (base.origin !== window.location.origin) throw new Error("The book must come from this server.");
-    const prefix = base.pathname.endsWith("/") ? base.pathname : `${base.pathname}/`;
     this.stream = base.href;
     const unpack = book.unpack.bind(book);
     book.unpack = (packaging) => {
       for (const [id, item] of Object.entries(packaging.manifest ?? {})) {
-        const href = (item as { href?: string }).href;
-        let outside = false;
-        if (typeof href === "string" && href.length > 0) {
-          try {
-            const resolved = new URL(href, base);
-            outside = resolved.origin !== base.origin || !resolved.pathname.startsWith(prefix);
-          } catch {
-            outside = true;
-          }
-        }
-        if (outside || STREAMED_OUT.test(item.type ?? "") || item.type === "application/smil+xml") delete packaging.manifest?.[id];
+        if (!places.insideStreamBase(book, item.href, base) || STREAMED_OUT.test(item.type ?? "") || item.type === "application/smil+xml") delete packaging.manifest?.[id];
       }
       return unpack(packaging);
     };

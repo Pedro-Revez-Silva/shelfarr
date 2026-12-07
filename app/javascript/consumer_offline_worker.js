@@ -79,7 +79,7 @@
   }
 
   async function media(request) {
-    if (request.cache === "no-store") return fetch(request)
+    if (request.headers.get("X-Shelfarr-Offline-Bypass") === "1") return fetch(request)
     const account = await activeAccount()
     if (account) {
       const cached = await caches.match(request.url, { cacheName: `${MEDIA_PREFIX}|${DEPLOYMENT}|${account}`, ignoreVary: true })

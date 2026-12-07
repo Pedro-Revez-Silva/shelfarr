@@ -19,6 +19,8 @@ export function sanitizeSection(DOMPurify, html, { images, base }) {
     clean = DOMPurify.sanitize(html, { WHOLE_DOCUMENT: true, SANITIZE_NAMED_PROPS: true, FORBID_TAGS: FORBIDDEN_TAGS, FORBID_ATTR: FORBIDDEN_ATTRS })
   } finally { DOMPurify.removeHook("uponSanitizeAttribute", ownImage) }
   const document = new DOMParser().parseFromString(clean, "text/html")
+  let baseOrigin = null
+  try { baseOrigin = base ? new URL(base, globalThis.location?.href).origin : null } catch (_) { baseOrigin = null }
   for (const node of document.querySelectorAll("[href], [xlink\\:href]")) {
     const tag = node.nodeName.toLowerCase()
     const isStylesheet = tag === "link" && (node.getAttribute("rel") || "").toLowerCase().split(/\s+/).includes("stylesheet")
@@ -27,7 +29,7 @@ export function sanitizeSection(DOMPurify, html, { images, base }) {
       if (raw === null) continue
       const normalized = raw.replace(/[\u0000-\u0020]+/g, "")
       if (BOOK_IMAGE_TAGS.has(tag) && images.has(raw)) continue
-      if (isStylesheet && attr === "href" && raw.startsWith(`blob:${new URL(base).origin}/`)) continue
+      if (isStylesheet && attr === "href" && baseOrigin && raw.startsWith(`blob:${baseOrigin}/`)) continue
       if (UNSAFE_HREF.test(normalized)) node.removeAttribute(attr)
     }
   }
@@ -122,4 +124,43 @@ export function pageProgression(start, spineLength) {
   const fraction = Math.max(0, (start.displayed.page - 1) / Math.max(1, start.displayed.total))
   const total = Math.min(1, (start.index + fraction) / Math.max(1, spineLength))
   return { fraction, total }
+}
+
+function resourceExtension(pathname) {
+  const leaf = pathname.slice(pathname.lastIndexOf("/") + 1)
+  const dot = leaf.lastIndexOf(".")
+  return dot > 0 ? leaf.slice(dot + 1).toLowerCase() : ""
+}
+
+export function insideStreamBase(book, href, base) {
+  if (typeof href !== "string" || href.length === 0) return true
+  const prefix = base.pathname.endsWith("/") ? base.pathname : `${base.pathname}/`
+  try {
+    const candidate = typeof book?.resolve === "function" ? book.resolve(href) : href
+    const resolved = new URL(candidate, base)
+    return resolved.origin === base.origin && resolved.pathname.startsWith(prefix)
+  } catch (_) {
+    return false
+  }
+}
+
+export function streamedResourceRequest(base, { signal, fetch: fetcher = globalThis.fetch } = {}) {
+  const prefix = base.pathname.endsWith("/") ? base.pathname : `${base.pathname}/`
+  return async (target, type) => {
+    const resolved = new URL(target, base)
+    if (resolved.origin !== base.origin || !resolved.pathname.startsWith(prefix)) throw new Error("The book resource must stay inside this book.")
+    const init = { credentials: "same-origin", redirect: "error" }
+    if (signal) init.signal = signal
+    const response = await fetcher(`${resolved.pathname}${resolved.search}`, init)
+    if (!response.ok) throw new Error(`Resource request failed (${response.status})`)
+    const kind = (type ? String(type) : resourceExtension(resolved.pathname)).toLowerCase()
+    if (kind === "blob") return response.blob()
+    if (kind === "binary") return response.arrayBuffer()
+    if (kind === "json") return response.json()
+    const text = await response.text()
+    if (kind === "xml" || kind === "opf" || kind === "ncx") return new DOMParser().parseFromString(text, "application/xml")
+    if (kind === "xhtml") return new DOMParser().parseFromString(text, "application/xhtml+xml")
+    if (kind === "html" || kind === "htm") return new DOMParser().parseFromString(text, "text/html")
+    return text
+  }
 }

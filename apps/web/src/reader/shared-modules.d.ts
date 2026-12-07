@@ -41,7 +41,7 @@ declare module "*/app/javascript/consumer_epub_places.js" {
     render(...args: unknown[]): Promise<string>;
   }
 
-  export type EpubPackaging = { manifest?: Record<string, { type?: string }> };
+  export type EpubPackaging = { manifest?: Record<string, { type?: string; href?: string }> };
 
   export interface EpubBook {
     open(input: ArrayBuffer): Promise<unknown>;
@@ -75,6 +75,8 @@ declare module "*/app/javascript/consumer_epub_places.js" {
   export function pageCfi(rendition: EpubRendition, viewport: Element, location: EpubLocation | undefined): string | undefined;
   export function textOnPage(range: Range | null, onPage: (rect: DOMRect) => boolean): boolean;
   export function pageProgression(start: EpubPoint, spineLength: number): { fraction: number; total: number };
+  export function insideStreamBase(book: EpubBook | null | undefined, href: string | undefined, base: URL): boolean;
+  export function streamedResourceRequest(base: URL, options?: { signal?: AbortSignal; fetch?: typeof fetch }): (target: string, type?: string) => Promise<unknown>;
 }
 
 declare module "*/app/javascript/consumer_progress_sync.js" {
