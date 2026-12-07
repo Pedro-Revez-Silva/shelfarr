@@ -283,7 +283,6 @@ export async function markEvicted(record) {
 const events = new EventTarget()
 const channels = new Map()
 const running = new Map()
-let progressTimer = null
 
 function channel(deployment) {
   if (typeof BroadcastChannel !== "function") return null
@@ -465,8 +464,8 @@ function run(key) {
       }
     } finally {
       running.delete(key)
-      clearTimeout(progressTimer)
-      progressTimer = null
+      clearTimeout(job.progressTimer)
+      job.progressTimer = null
       notify(key)
     }
     return restart
@@ -476,9 +475,9 @@ function run(key) {
 }
 
 function reportProgress(key, job) {
-  if (progressTimer) return
-  progressTimer = setTimeout(() => {
-    progressTimer = null
+  if (job.progressTimer) return
+  job.progressTimer = setTimeout(() => {
+    job.progressTimer = null
     const message = { type: "progress", key, received: job.received, running: true }
     emit("progress", message)
     broadcast(key.split("|")[0], message)
@@ -547,7 +546,7 @@ async function storeReadAlong(cache, asset, stored, signal, onBytes, onFiles) {
   await onFiles(files.map(file => ({ url: file.url, size_bytes: file.size_bytes })))
   for (const file of files) {
     const target = absolute(file.url)
-    if (stored.has(target)) continue
+    if (!file.generation && stored.has(target)) continue
     await storeFile(cache, { url: target, size: file.size_bytes, mediaType: file.media_type, etag: file.etag, generation: file.generation, asset: asset.id }, signal, onBytes)
   }
   await cache.put(url, new Response(text, { status: 200, headers: { "Content-Type": "application/json", "X-Shelfarr-Asset": asset.id } }))

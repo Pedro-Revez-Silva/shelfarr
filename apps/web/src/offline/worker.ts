@@ -60,5 +60,8 @@ export async function retireWorker(offline: Pick<OfflineBoot, "scope" | "worker"
   const registration = await navigator.serviceWorker.getRegistration(offline.scope).catch(() => undefined);
   if (!registration || !sameScope(registration, offline.scope) || !runs(registration, offline.worker)) return;
   await registration.unregister().catch(() => false);
-  for (const name of await caches.keys()) if (name.startsWith(WORKER_CACHE_PREFIX)) await caches.delete(name);
+  const scopedPrefix = `shelfarr-go-preview-offline.v1@${offline.scope}|`;
+  for (const name of await caches.keys()) {
+    if (name.startsWith(WORKER_CACHE_PREFIX) || name.startsWith(scopedPrefix)) await caches.delete(name);
+  }
 }

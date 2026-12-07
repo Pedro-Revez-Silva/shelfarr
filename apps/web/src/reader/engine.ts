@@ -1,7 +1,7 @@
 import type { EpubBook, Purifier } from "./shared";
 
 export type ReaderEngine = {
-  ePub: (input: undefined, options: { replacements: "blobUrl" }) => EpubBook;
+  ePub: (input: undefined, options: { replacements: "blobUrl"; requestMethod?: (url: string, type?: string, withCredentials?: boolean, headers?: Record<string, string>) => Promise<unknown> }) => EpubBook;
   DOMPurify: Purifier;
 };
 

@@ -32,7 +32,7 @@ export async function fetchBook(address: string, guard: AccountGuard, signal: Ab
   let response: Response;
   const askedAt = Date.now();
   try {
-    response = await fetch(url.pathname, { credentials: "same-origin", cache: "no-store", redirect: "error", referrerPolicy: "no-referrer", signal });
+    response = await fetch(`${url.pathname}${url.search}`, { credentials: "same-origin", cache: "no-store", redirect: "error", referrerPolicy: "no-referrer", signal });
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") throw error;
     throw new ReaderFailure("The book could not be downloaded. Check your connection, then try again.");

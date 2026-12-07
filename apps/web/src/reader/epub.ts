@@ -79,7 +79,26 @@ export class EpubSession {
 
   async open(source: EpubSource, locator: Locator | null, colors: EpubColors): Promise<Chapter[]> {
     const { ePub, DOMPurify } = this.engine;
-    const book = ePub(undefined, { replacements: "blobUrl" });
+    const options: { replacements: "blobUrl"; requestMethod?: (url: string, type?: string) => Promise<unknown> } = { replacements: "blobUrl" };
+    if (!(source instanceof ArrayBuffer)) {
+      const base = new URL(source.directory, window.location.href);
+      if (base.origin !== window.location.origin) throw new Error("The book must come from this server.");
+      const prefix = base.pathname.endsWith("/") ? base.pathname : `${base.pathname}/`;
+      options.requestMethod = async (target: string, type?: string) => {
+        const resolved = new URL(target, base);
+        if (resolved.origin !== base.origin || !resolved.pathname.startsWith(prefix)) throw new Error("The book resource must stay inside this book.");
+        const response = await fetch(`${resolved.pathname}${resolved.search}`, { credentials: "same-origin", redirect: "error" });
+        if (!response.ok) throw new Error(`Resource request failed (${response.status})`);
+        if (type === "blob" || type === "binary") return response.blob();
+        if (type === "json") return response.json();
+        const text = await response.text();
+        if (type === "xml" || type === "opf" || type === "ncx") return new DOMParser().parseFromString(text, "application/xml");
+        if (type === "xhtml") return new DOMParser().parseFromString(text, "application/xhtml+xml");
+        if (type === "html") return new DOMParser().parseFromString(text, "text/html");
+        return text;
+      };
+    }
+    const book = ePub(undefined, options);
     this.book = book;
     if (source instanceof ArrayBuffer) await book.open(source);
     else await this.openStreamed(book, source.directory);
@@ -201,6 +220,7 @@ export class EpubSession {
     this.active = false;
     this.narration = null;
     this.ready = false;
+    revokeBookBlobs(this.book);
     this.book?.destroy();
     this.book = null;
     this.rendition = null;
@@ -251,11 +271,22 @@ export class EpubSession {
   private async openStreamed(book: EpubBook, directory: string): Promise<void> {
     const base = new URL(directory, window.location.href);
     if (base.origin !== window.location.origin) throw new Error("The book must come from this server.");
+    const prefix = base.pathname.endsWith("/") ? base.pathname : `${base.pathname}/`;
     this.stream = base.href;
     const unpack = book.unpack.bind(book);
     book.unpack = (packaging) => {
       for (const [id, item] of Object.entries(packaging.manifest ?? {})) {
-        if (STREAMED_OUT.test(item.type ?? "") || item.type === "application/smil+xml") delete packaging.manifest?.[id];
+        const href = (item as { href?: string }).href;
+        let outside = false;
+        if (typeof href === "string" && href.length > 0) {
+          try {
+            const resolved = new URL(href, base);
+            outside = resolved.origin !== base.origin || !resolved.pathname.startsWith(prefix);
+          } catch {
+            outside = true;
+          }
+        }
+        if (outside || STREAMED_OUT.test(item.type ?? "") || item.type === "application/smil+xml") delete packaging.manifest?.[id];
       }
       return unpack(packaging);
     };
@@ -454,16 +485,18 @@ export class EpubSession {
     const frame = contents.window.frameElement;
     frame?.setAttribute("title", "Book text");
     document.addEventListener("keydown", (event) => this.callbacks.key(event));
-    for (const link of document.querySelectorAll<HTMLAnchorElement>("a[href]")) {
-      link.onclick = (event) => {
+    for (const link of document.querySelectorAll("a[href], a[xlink\\:href]")) {
+      const anchor = link as HTMLAnchorElement;
+      anchor.onclick = (event) => {
         event.preventDefault();
-        const target = this.linkTarget(link.href);
+        const raw = anchor.getAttribute("href") ?? anchor.getAttribute("xlink:href") ?? "";
+        const target = raw ? this.linkTarget(new URL(raw, document.baseURI).href) : null;
         if (target) void this.move(() => this.showTarget(target), "This link couldn't be opened.");
         return false;
       };
     }
     document.addEventListener("click", (event) => {
-      if ((event.target as Element | null)?.closest?.("a[href]")) return;
+      if ((event.target as Element | null)?.closest?.("a[href], a[xlink\\:href]")) return;
       if (this.swiped) {
         this.swiped = false;
         return;
@@ -505,4 +538,13 @@ export class EpubSession {
       { passive: true },
     );
   }
+}
+
+function revokeBookBlobs(book: EpubBook | null): void {
+  if (!book) return;
+  const internal = book as unknown as { resources?: { replacementUrls?: unknown[] }; archive?: { urlCache?: Record<string, unknown> } };
+  const urls = new Set<string>();
+  for (const url of internal.resources?.replacementUrls ?? []) if (typeof url === "string" && url.startsWith("blob:")) urls.add(url);
+  for (const url of Object.values(internal.archive?.urlCache ?? {})) if (typeof url === "string" && url.startsWith("blob:")) urls.add(url);
+  for (const url of urls) URL.revokeObjectURL(url);
 }

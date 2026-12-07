@@ -687,11 +687,11 @@ export const serverOverviewSchema = z
         series: z.string(),
         image: z.string(),
         image_tag: z.string(),
-        guide_url: z.string().url(),
+        guide_url: httpsUrl,
         latest: z.object({
           state: z.enum(["unchecked", "available", "current", "failed"]),
           version: z.string().optional(),
-          release_url: z.string().nullable().optional(),
+          release_url: httpsUrl.nullable().optional().catch(null),
           message: z.string().optional(),
         }),
       })

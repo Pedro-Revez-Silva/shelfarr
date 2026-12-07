@@ -7,7 +7,10 @@ export default class extends Controller {
     const signedOutAt = Date.now()
     try {
       const offline = await import("consumer_offline")
-      if (await offline.hasWorker(this.baseValue)) await offline.clearAccount(this.baseValue)
+      await offline.clearAccount(this.baseValue)
+    } catch (_) {}
+    try {
+      window.localStorage.removeItem(`shelfarr.read.continuity|${window.location.origin}${this.baseValue}`)
     } catch (_) {}
     await import("web_preview_offline_release").then(preview => preview.releasePreviewAccount(this.baseValue, signedOutAt)).catch(() => false)
   }

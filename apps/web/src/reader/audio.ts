@@ -88,6 +88,10 @@ export class AudioSession {
   }
 
   async play(resume = true): Promise<void> {
+    if (!this.snapshot.ready && (this.snapshot.problem === "load" || this.snapshot.problem === "failed")) {
+      this.open(true);
+      return;
+    }
     const audio = this.audio;
     const before = { source: this.source, time: audio.currentTime, floor: this.checkpoints.floor, skipRewind: this.checkpoints.skipRewind, active: this.checkpoints.active };
     if (resume && audio.paused && !audio.ended && this.snapshot.ready) {
@@ -125,7 +129,7 @@ export class AudioSession {
   }
 
   chooseTrack(index: number, autoplay = !this.audio.paused): void {
-    if (!this.tracks[index] || index === this.snapshot.track) return;
+    if (!this.tracks[index] || (index === this.snapshot.track && this.snapshot.ready)) return;
     if (this.snapshot.ready) this.checkpoints.settle(this.audio.currentTime, this.current.id);
     this.restore = null;
     this.awaitingTransition = false;

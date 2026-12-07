@@ -79,6 +79,7 @@
   }
 
   async function media(request) {
+    if (request.cache === "no-store") return fetch(request)
     const account = await activeAccount()
     if (account) {
       const cached = await caches.match(request.url, { cacheName: `${MEDIA_PREFIX}|${DEPLOYMENT}|${account}`, ignoreVary: true })

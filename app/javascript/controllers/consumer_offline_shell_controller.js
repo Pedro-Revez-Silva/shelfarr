@@ -134,6 +134,7 @@ export default class extends Controller {
     if (!this.active) return
     if (response.status === 401 || response.type === "opaqueredirect") {
       await this.offline.clearAccount(this.baseValue).catch(() => {})
+      this.readerTarget.replaceChildren()
       return this.banner("You're online, but signed out. Sign in to sync your place; it is kept on this device.", "Sign in", this.signInUrlValue, true)
     }
     if (!body?.account) { this.retryTimer = setTimeout(() => this.reconnect(), 30_000); return }

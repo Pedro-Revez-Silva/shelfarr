@@ -9,6 +9,11 @@ import { useDocumentTitle } from "../title";
 import { AuthFrame } from "./AuthFrame";
 import { useGoSession } from "./session";
 
+function connectPath(): string {
+  const path = window.location.pathname;
+  return path.endsWith(CONNECT_PATH) ? path : CONNECT_PATH;
+}
+
 const CONNECT_PATH = "/consumer/connect";
 const MAX_CODE_CHARACTERS = 32;
 
@@ -145,7 +150,7 @@ export function ConnectPage() {
   }, [inspect]);
 
   useEffect(() => {
-    if (state.kind === "done") window.history.replaceState(null, "", CONNECT_PATH);
+    if (state.kind === "done") window.history.replaceState(null, "", connectPath());
   }, [state.kind]);
 
   const decide = useCallback(
@@ -177,7 +182,7 @@ export function ConnectPage() {
   );
 
   const open = (code: string) => {
-    window.history.pushState(null, "", `${CONNECT_PATH}?user_code=${encodeURIComponent(code)}`);
+    window.history.pushState(null, "", `${connectPath()}?user_code=${encodeURIComponent(code)}`);
     inspect(code);
   };
 

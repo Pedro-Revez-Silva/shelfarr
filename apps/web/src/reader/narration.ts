@@ -82,7 +82,7 @@ export async function loadManifest(
   const askedAt = Date.now();
   let response: Response;
   try {
-    response = await fetcher(url.pathname, { credentials: "same-origin", cache: "no-store", redirect: "error", referrerPolicy: "no-referrer", signal, headers: { Accept: "application/json" } });
+    response = await fetcher(`${url.pathname}${url.search}`, { credentials: "same-origin", cache: "no-store", redirect: "error", referrerPolicy: "no-referrer", signal, headers: { Accept: "application/json" } });
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") throw error;
     throw new NarrationUnavailable("This book's narration couldn't be loaded. Check your connection, then reload the page.");

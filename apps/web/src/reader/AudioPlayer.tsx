@@ -12,9 +12,10 @@ type Props = {
   flush: () => void;
   registerPlace: (show: ((progress: StoredProgress) => void) | null) => void;
   registerLeave: (leave: (() => void) | null) => void;
+  registerSettle?: (settle: (() => void) | null) => void;
 };
 
-export function AudioPlayer({ publication, record, flush, registerPlace, registerLeave }: Props) {
+export function AudioPlayer({ publication, record, flush, registerPlace, registerLeave, registerSettle }: Props) {
   const { revalidate } = useServices();
   const audio = useRef<HTMLAudioElement>(null);
   const [session, setSession] = useState<AudioSession | null>(null);
@@ -49,15 +50,17 @@ export function AudioPlayer({ publication, record, flush, registerPlace, registe
   useEffect(() => {
     if (!session) return;
     registerPlace((progress) => session.showRemote(progress));
+    registerSettle?.(() => session.settle());
     registerLeave(() => {
       session.settle();
       session.pause();
     });
     return () => {
       registerPlace(null);
+      registerSettle?.(null);
       registerLeave(null);
     };
-  }, [registerPlace, registerLeave, session]);
+  }, [registerPlace, registerLeave, registerSettle, session]);
 
   return (
     <section className="player" aria-label="Audiobook player">
@@ -174,7 +177,7 @@ function PlayerControls({ session, publication }: { session: AudioSession; publi
         <button type="button" className="button" disabled={!state.ready} onClick={() => session.skipBack()}>
           Back 15 s
         </button>
-        <button type="button" className="button button--primary button--large player-play" disabled={!state.ready && state.problem !== "load"} onClick={() => session.toggle()}>
+        <button type="button" className="button button--primary button--large player-play" disabled={!state.ready && state.problem !== "load" && state.problem !== "failed"} onClick={() => session.toggle()}>
           {state.playing ? "Pause" : "Play"}
         </button>
         <button type="button" className="button" disabled={!state.ready} onClick={() => session.skipForward()}>

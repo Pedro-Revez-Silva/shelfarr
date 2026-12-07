@@ -88,6 +88,7 @@ export default class extends Controller {
     this.statusAbort?.abort()
     clearTimeout(this.tapTimer)
     this.closeReadAlong()
+    this.revokeBookBlobs()
     this.book?.destroy()
     this.pageReader?.destroy()
     if (this.hasAudioTarget) {
@@ -103,6 +104,14 @@ export default class extends Controller {
     }
     document.removeEventListener("visibilitychange", this.visibilityHandler)
     window.removeEventListener("pagehide", this.pageHandler)
+  }
+
+  revokeBookBlobs() {
+    if (!this.book) return
+    const urls = new Set()
+    for (const url of this.book.resources?.replacementUrls || []) if (typeof url === "string" && url.startsWith("blob:")) urls.add(url)
+    for (const url of Object.values(this.book.archive?.urlCache || {})) if (typeof url === "string" && url.startsWith("blob:")) urls.add(url)
+    for (const url of urls) URL.revokeObjectURL(url)
   }
 
   get currentAsset() { return this.publication.assets[this.assetIndex] }
@@ -263,6 +272,7 @@ export default class extends Controller {
   switchAsset(index, progress) {
     this.abort?.abort()
     this.closeReadAlong()
+    this.revokeBookBlobs()
     this.book?.destroy()
     this.book = null
     this.rendition = null
@@ -377,13 +387,42 @@ export default class extends Controller {
       }
       const { ePub, DOMPurify } = await engine
       if (!this.active || this.currentAsset !== asset) return
-      this.book = ePub(undefined, { replacements: "blobUrl" })
+      const bookOptions = { replacements: "blobUrl" }
+      if (streamed) {
+        const base = new URL(this.streamBase, window.location.href)
+        const prefix = base.pathname.endsWith("/") ? base.pathname : `${base.pathname}/`
+        bookOptions.requestMethod = async (target, type) => {
+          const resolved = new URL(target, base)
+          if (resolved.origin !== base.origin || !resolved.pathname.startsWith(prefix)) throw new Error("The book resource must stay inside this book.")
+          const response = await fetch(`${resolved.pathname}${resolved.search}`, { credentials: "same-origin", redirect: "error", signal: this.abort.signal })
+          if (!response.ok) throw new Error(`Resource request failed (${response.status})`)
+          if (type === "blob" || type === "binary") return response.blob()
+          if (type === "json") return response.json()
+          const text = await response.text()
+          if (type === "xml" || type === "opf" || type === "ncx") return new DOMParser().parseFromString(text, "application/xml")
+          if (type === "xhtml") return new DOMParser().parseFromString(text, "application/xhtml+xml")
+          if (type === "html") return new DOMParser().parseFromString(text, "text/html")
+          return text
+        }
+      }
+      this.book = ePub(undefined, bookOptions)
       const sanitize = (html, section) => places.sanitizeSection(DOMPurify, html, { images: places.ownBookImages(this.book, window.location.origin), base: this.sectionBase(section.href) })
       if (streamed) {
+        const base = new URL(this.streamBase, window.location.href)
+        const prefix = base.pathname.endsWith("/") ? base.pathname : `${base.pathname}/`
         const unpack = this.book.unpack.bind(this.book)
         this.book.unpack = packaging => {
           for (const [id, item] of Object.entries(packaging.manifest || {})) {
-            if (/^(?:audio|video)\//.test(item.type || "") || item.type === "application/smil+xml") delete packaging.manifest[id]
+            let outside = false
+            if (typeof item.href === "string" && item.href.length > 0) {
+              try {
+                const resolved = new URL(item.href, base)
+                outside = resolved.origin !== base.origin || !resolved.pathname.startsWith(prefix)
+              } catch (_) {
+                outside = true
+              }
+            }
+            if (outside || /^(?:audio|video)\//.test(item.type || "") || item.type === "application/smil+xml") delete packaging.manifest[id]
           }
           return unpack(packaging)
         }
@@ -538,16 +577,16 @@ export default class extends Controller {
     const doc = contents.document
     const frame = contents.window.frameElement
     doc.addEventListener("keydown", event => this.readerKey(event))
-    for (const link of doc.querySelectorAll("a[href]")) {
+    for (const link of doc.querySelectorAll("a[href], a[xlink\\:href]")) {
       const follow = link.onclick
-      if (!follow) continue
       link.onclick = event => {
-        this.moveEbook(() => follow.call(link, event), "This link couldn't be opened.")
+        event.preventDefault()
+        if (follow) this.moveEbook(() => follow.call(link, event), "This link couldn't be opened.")
         return false
       }
     }
     doc.addEventListener("click", event => {
-      if (event.target.closest?.("a[href]")) return
+      if (event.target.closest?.("a[href], a[xlink\\:href]")) return
       if (this.swiped) { this.swiped = false; return }
       const selection = contents.window.getSelection?.()
       if (selection && !selection.isCollapsed) return

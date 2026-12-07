@@ -145,6 +145,7 @@ function OpenReader({ publication, engine, pageEngine }: { publication: ReaderPu
     window.addEventListener("pagehide", leave);
     return () => {
       window.removeEventListener("pagehide", leave);
+      settling.current?.();
       session.flush({ keepalive: true });
       session.stop();
     };
@@ -194,7 +195,7 @@ function OpenReader({ publication, engine, pageEngine }: { publication: ReaderPu
     publication.assets.length === 0 ? (
       <Unreadable publication={publication} />
     ) : listening ? (
-      <AudioPlayer publication={publication} record={record} flush={flush} registerPlace={registerPlace} registerLeave={registerLeave} />
+      <AudioPlayer publication={publication} record={record} flush={flush} registerPlace={registerPlace} registerLeave={registerLeave} registerSettle={registerSettle} />
     ) : asset && isPageAsset(asset) ? (
       <PagesReader key={asset.id} asset={asset} start={opening.start} savedElsewhere={opening.savedElsewhere} pageEngine={pageEngine} record={record} registerPlace={registerPlace} />
     ) : asset?.format === "epub" ? (

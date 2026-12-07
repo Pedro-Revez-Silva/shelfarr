@@ -1,9 +1,9 @@
 const BOOK_IMAGE_TAGS = new Set(["img", "image"])
 const BOOK_IMAGE_ATTRS = new Set(["src", "href", "xlink:href"])
 const SECTION_POLICY = "default-src 'none'; script-src 'none'; style-src 'unsafe-inline' blob:; img-src data: blob:; font-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'self'"
-const FORBIDDEN_TAGS = ["script", "iframe", "frame", "form", "input", "button", "object", "embed", "base", "meta", "audio", "video", "source"]
+const FORBIDDEN_TAGS = ["script", "iframe", "frame", "form", "input", "button", "object", "embed", "base", "meta", "audio", "video", "source", "area"]
 const FORBIDDEN_ATTRS = ["srcset", "action", "formaction"]
-const UNSAFE_HREF = /^(?:https?:|javascript:|file:|data:|\/\/)/i
+const UNSAFE_HREF = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i
 
 export function ownBookImages(book, origin) {
   return new Set((book.resources?.replacementUrls || []).filter(url => typeof url === "string" && url.startsWith(`blob:${origin}/`)))
@@ -19,8 +19,17 @@ export function sanitizeSection(DOMPurify, html, { images, base }) {
     clean = DOMPurify.sanitize(html, { WHOLE_DOCUMENT: true, SANITIZE_NAMED_PROPS: true, FORBID_TAGS: FORBIDDEN_TAGS, FORBID_ATTR: FORBIDDEN_ATTRS })
   } finally { DOMPurify.removeHook("uponSanitizeAttribute", ownImage) }
   const document = new DOMParser().parseFromString(clean, "text/html")
-  for (const link of document.querySelectorAll("[href]")) {
-    if (UNSAFE_HREF.test(link.getAttribute("href") || "")) link.removeAttribute("href")
+  for (const node of document.querySelectorAll("[href], [xlink\\:href]")) {
+    const tag = node.nodeName.toLowerCase()
+    const isStylesheet = tag === "link" && (node.getAttribute("rel") || "").toLowerCase().split(/\s+/).includes("stylesheet")
+    for (const attr of ["href", "xlink:href"]) {
+      const raw = node.getAttribute(attr)
+      if (raw === null) continue
+      const normalized = raw.replace(/[\u0000-\u0020]+/g, "")
+      if (BOOK_IMAGE_TAGS.has(tag) && images.has(raw)) continue
+      if (isStylesheet && attr === "href" && raw.startsWith(`blob:${new URL(base).origin}/`)) continue
+      if (UNSAFE_HREF.test(normalized)) node.removeAttribute(attr)
+    }
   }
   const policy = document.createElement("meta")
   policy.httpEquiv = "Content-Security-Policy"

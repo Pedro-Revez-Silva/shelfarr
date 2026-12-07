@@ -16,10 +16,15 @@ export function RailsOffline({ services, store = offlineStoreFor("rails", servic
   const worker = boot.offline?.worker;
   const scope = boot.offline?.scope;
   const downloads = boot.offline?.downloads;
+  const continuityCookie = boot.offline?.continuity_cookie;
 
   useEffect(() => {
     if (!worker || !scope || !downloads) return;
-    const target = { mount: boot.mount, api: boot.api, offline: { worker, scope, downloads } };
+    const target = {
+      mount: boot.mount,
+      api: boot.api,
+      offline: { worker, scope, downloads, ...(continuityCookie !== undefined ? { continuity_cookie: continuityCookie } : {}) },
+    };
     let current = true;
     const stopRefusals = guard.subscribeRefusals((refusedAt) => void store.release(refusedAt).catch(() => undefined));
     const stopLocks = guard.subscribe(() => void refreshOfflineAccount(target.offline, auth, store).catch(() => undefined));
@@ -40,7 +45,7 @@ export function RailsOffline({ services, store = offlineStoreFor("rails", servic
       stopRefusals();
       stopLocks();
     };
-  }, [auth, boot.api, boot.mount, worker, scope, downloads, guard, store, fetcher]);
+  }, [auth, boot.api, boot.mount, worker, scope, downloads, continuityCookie, guard, store, fetcher]);
 
   useEffect(() => runOfflineSync(offline, guard), [offline, guard]);
 

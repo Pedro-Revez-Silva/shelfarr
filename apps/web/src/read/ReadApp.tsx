@@ -238,8 +238,8 @@ function Signed({ boot, route, initial }: { boot: ReadBoot; route: ReadRoute; in
       if (answer.kind === "signed_out") {
         await forgetAccount(boot, askedAt).catch(() => undefined);
         if (stopped) return;
+        services.guard.lock("signed_out", askedAt);
         if (connection.kind === "offline") setConnection({ ...connection, connected: "signed_out" });
-        else services.guard.lock("signed_out", askedAt);
         return;
       }
       timer = setTimeout(() => void reconnect(), RECONNECT_MS);

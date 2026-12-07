@@ -3,6 +3,22 @@ import { z } from "zod";
 const identifier = z.string().regex(/^[1-9]\d{0,18}$/);
 const timestamp = z.iso.datetime({ offset: true });
 
+const httpsUrl = z.string().refine((value) => {
+  try {
+    return new URL(value).protocol === "https:";
+  } catch {
+    return false;
+  }
+}, "Expected an https URL");
+const webUrl = z.string().refine((value) => {
+  try {
+    const protocol = new URL(value).protocol;
+    return protocol === "https:" || protocol === "http:";
+  } catch {
+    return false;
+  }
+}, "Expected an http or https URL");
+
 export const serverCategoryIds = ["policy", "sources", "downloads", "library", "notifications", "people", "system"] as const;
 export type ServerCategoryId = (typeof serverCategoryIds)[number];
 
@@ -79,7 +95,7 @@ export const serverSettingsSchema = z.object({
   categories: z.array(settingCategorySchema),
   notes: z.object({
     path_variables: z.string(),
-    hardcover_app: z.object({ create_url: z.string().url(), scopes: z.string(), redirect_uri: z.string(), redirect_uri_acceptable: z.boolean() }),
+    hardcover_app: z.object({ create_url: httpsUrl, scopes: z.string(), redirect_uri: z.string(), redirect_uri_acceptable: z.boolean() }),
   }),
   roles: z.array(roleRowSchema),
 });
@@ -111,7 +127,7 @@ export const libraryInventorySchema = z.object({
     available: z.number().int().nonnegative(),
     missing: z.number().int().nonnegative(),
     last_synced_at: timestamp.nullable(),
-    recent: z.array(z.object({ id: z.string(), title: z.string(), author: z.string().nullable(), url: z.string().nullable(), missing: z.boolean(), details: z.array(z.string()) })),
+    recent: z.array(z.object({ id: z.string(), title: z.string(), author: z.string().nullable(), url: webUrl.nullable().catch(null), missing: z.boolean(), details: z.array(z.string()) })),
   }),
 });
 export type LibraryInventory = z.infer<typeof libraryInventorySchema>;

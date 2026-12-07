@@ -381,8 +381,8 @@ class ComicSource {
     return { width: page.width, height: page.height }
   }
 
-  async render(position, element, scale, signal) {
-    const page = await this.pages.page(position - 1, signal)
+  async render(position, element, scale) {
+    const page = await this.pages.page(position - 1)
     const image = new Image()
     const url = URL.createObjectURL(page.blob)
     image.alt = `Page ${position} of ${this.count}`

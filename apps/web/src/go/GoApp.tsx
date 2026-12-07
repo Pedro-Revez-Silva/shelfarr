@@ -38,12 +38,15 @@ type AuthState =
 
 type Load = { notice?: string; focus?: boolean };
 
-const RETIRED_WORKER = { scope: "/preview/library/", worker: "/preview/offline-worker.js" };
+function retiredWorker(mount: string): { scope: string; worker: string } {
+  const base = mount.replace(/\/+$/, "");
+  return { scope: `${base}/library/`, worker: `${base}/offline-worker.js` };
+}
 const SAVED_VIEWS: readonly GoBoot["view"][] = ["reader", "downloads"];
 
-async function retireOffline(store: OfflineStore): Promise<void> {
+async function retireOffline(store: OfflineStore, mount: string): Promise<void> {
   await store.forget().catch(() => undefined);
-  await retireWorker(RETIRED_WORKER);
+  await retireWorker(retiredWorker(mount));
 }
 
 async function offlineFallback(boot: GoBoot, store: OfflineStore, error: unknown): Promise<AuthState | null> {
@@ -68,7 +71,7 @@ export function GoApp({ boot, fetcher, store = offlineStoreFor(boot.runtime, boo
   const load = useCallback(
     async (options: Load = {}) => {
       setState({ kind: "loading" });
-      if (!boot.offline) void retireOffline(store).catch(() => undefined);
+      if (!boot.offline) void retireOffline(store, boot.mount).catch(() => undefined);
       const sentAt = Date.now();
       try {
         const result = await auth.bootstrap();
