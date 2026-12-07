@@ -454,6 +454,9 @@ func exchangeIn(ctx context.Context, tx *sql.Tx, row grantRow, source GrantSourc
 		_, err := tx.ExecContext(ctx, `UPDATE consumer_device_grants SET last_polled_at = ?, updated_at = ? WHERE id = ?`, stamp, stamp, row.id)
 		return ExchangePending, ExchangeResult{}, err
 	}
+	if !row.userID.Valid {
+		return consumeDenied(ctx, tx, row.id, stamp)
+	}
 	var origin replacedToken
 	if row.replaces.Valid {
 		origin, err = readReplaced(ctx, tx, row.replaces.Int64)
@@ -491,7 +494,7 @@ func ownerDeleted(ctx context.Context, tx *sql.Tx, row grantRow) (bool, error) {
 	var deleted sql.NullString
 	err := tx.QueryRowContext(ctx, `SELECT CAST(deleted_at AS TEXT) FROM users WHERE id = ?`, row.userID.Int64).Scan(&deleted)
 	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
+		return true, nil
 	}
 	return deleted.Valid, err
 }

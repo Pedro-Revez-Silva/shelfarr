@@ -49,6 +49,10 @@ func (w *Workflow) publish(ctx context.Context, active run) (string, error) {
 			}
 			libraries = append(libraries, entry)
 		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return err
+		}
 		if err := rows.Close(); err != nil {
 			return err
 		}

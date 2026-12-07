@@ -23,6 +23,8 @@ const (
 	deviceWindow    = 3 * time.Minute
 	tokenAttempts   = 120
 	tokenWindow     = time.Minute
+	connectAttempts = 60
+	connectWindow   = 3 * time.Minute
 	maxConsentBody  = 4096
 	verificationURI = "/consumer/connect"
 )
@@ -266,11 +268,24 @@ type connectGrant struct {
 	ExpiresAt  string   `json:"expires_at,omitempty"`
 }
 
+func (a *App) connectThrottled(w http.ResponseWriter, r *http.Request, session browserSession, result *outcome) bool {
+	allowed, wait := a.connectLimiter.Allow(session.account()+":"+clientIP(r), a.now())
+	if allowed {
+		return false
+	}
+	w.Header().Set("Retry-After", strconv.Itoa(int(wait/time.Second)+1))
+	problem(w, result, http.StatusTooManyRequests, "rate_limited")
+	return true
+}
+
 func (a *App) connectInspect(w http.ResponseWriter, r *http.Request, session browserSession, result *outcome) {
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	var grant *connectGrant
 	values := r.URL.Query()["user_code"]
 	if len(values) > 0 {
+		if a.connectThrottled(w, r, session, result) {
+			return
+		}
 		if digest, ok := a.connectCode(values[len(values)-1]); ok {
 			view, err := a.db.InspectGrant(r.Context(), digest, session.user.ID, a.now())
 			if err != nil {
@@ -297,6 +312,9 @@ func describeGrant(view live.GrantView) *connectGrant {
 
 func (a *App) connectDecide(w http.ResponseWriter, r *http.Request, session browserSession, result *outcome) {
 	w.Header().Set("Referrer-Policy", "no-referrer")
+	if a.connectThrottled(w, r, session, result) {
+		return
+	}
 	object, ok := a.readObject(w, r, result, maxConsentBody)
 	if !ok {
 		return

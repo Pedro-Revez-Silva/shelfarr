@@ -22,27 +22,28 @@ import (
 var errRootNotAllowed = errors.New("library root is outside the configured roots")
 
 type App struct {
-	config        Config
-	db            *live.DB
-	auth          bearer.Authenticator
-	catalogue     catalogue.Catalogue
-	explicitRoots []string
-	metadata      chan struct{}
-	streams       chan struct{}
-	logger        *slog.Logger
-	now           func() time.Time
-	cookies       railsmsg.Verifier
-	tokens        csrf.Tokens
-	limiter       *loginlimit.Limiter
-	deviceLimiter *loginlimit.Limiter
-	tokenLimiter  *loginlimit.Limiter
-	grants        live.GrantSource
-	transfers     transfergrant.Grants
-	previewIDs    map[string]bool
-	web           *webUI
-	openLibrary   *openlibrary.Client
-	discover      chan struct{}
-	acquisition   *acquisitionService
+	config         Config
+	db             *live.DB
+	auth           bearer.Authenticator
+	catalogue      catalogue.Catalogue
+	explicitRoots  []string
+	metadata       chan struct{}
+	streams        chan struct{}
+	logger         *slog.Logger
+	now            func() time.Time
+	cookies        railsmsg.Verifier
+	tokens         csrf.Tokens
+	limiter        *loginlimit.Limiter
+	deviceLimiter  *loginlimit.Limiter
+	tokenLimiter   *loginlimit.Limiter
+	connectLimiter *loginlimit.Limiter
+	grants         live.GrantSource
+	transfers      transfergrant.Grants
+	previewIDs     map[string]bool
+	web            *webUI
+	openLibrary    *openlibrary.Client
+	discover       chan struct{}
+	acquisition    *acquisitionService
 }
 
 func NewApp(config Config, database *live.DB, explicitRoots []string, logger *slog.Logger, now func() time.Time) (*App, error) {
@@ -88,26 +89,27 @@ func NewApp(config Config, database *live.DB, explicitRoots []string, logger *sl
 		search = openlibrary.New("Shelfarr/"+config.ServerVersion, transport, now)
 	}
 	return &App{
-		openLibrary:   search,
-		discover:      make(chan struct{}, maxDiscoverRequests),
-		config:        config,
-		db:            database,
-		auth:          bearer.Authenticator{DB: database, Now: now},
-		catalogue:     listing,
-		explicitRoots: explicitRoots,
-		metadata:      make(chan struct{}, config.MaxMetadataRequests),
-		streams:       make(chan struct{}, config.MaxMediaStreams),
-		logger:        logger,
-		now:           now,
-		cookies:       cookies,
-		tokens:        tokens,
-		limiter:       loginlimit.New(config.LoginAttempts, config.LoginWindow, config.MaxLoginWorkers),
-		deviceLimiter: loginlimit.New(deviceAttempts, deviceWindow, 1),
-		tokenLimiter:  loginlimit.New(tokenAttempts, tokenWindow, 1),
-		grants:        newGrantSource(),
-		transfers:     transfers,
-		previewIDs:    previewIDs,
-		web:           web,
+		openLibrary:    search,
+		discover:       make(chan struct{}, maxDiscoverRequests),
+		config:         config,
+		db:             database,
+		auth:           bearer.Authenticator{DB: database, Now: now},
+		catalogue:      listing,
+		explicitRoots:  explicitRoots,
+		metadata:       make(chan struct{}, config.MaxMetadataRequests),
+		streams:        make(chan struct{}, config.MaxMediaStreams),
+		logger:         logger,
+		now:            now,
+		cookies:        cookies,
+		tokens:         tokens,
+		limiter:        loginlimit.New(config.LoginAttempts, config.LoginWindow, config.MaxLoginWorkers),
+		deviceLimiter:  loginlimit.New(deviceAttempts, deviceWindow, 1),
+		tokenLimiter:   loginlimit.New(tokenAttempts, tokenWindow, 1),
+		connectLimiter: loginlimit.New(connectAttempts, connectWindow, 1),
+		grants:         newGrantSource(),
+		transfers:      transfers,
+		previewIDs:     previewIDs,
+		web:            web,
 	}, nil
 }
 

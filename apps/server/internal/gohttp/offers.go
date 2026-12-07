@@ -29,6 +29,9 @@ func newOfferedWorks(now func() time.Time) *offeredWorks {
 }
 
 func (o *offeredWorks) remember(accountID int64, works []openlibrary.Work) {
+	if len(works) == 0 {
+		return
+	}
 	o.mutex.Lock()
 	defer o.mutex.Unlock()
 	now := o.now()

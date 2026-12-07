@@ -485,6 +485,7 @@ func (a *App) complete(w http.ResponseWriter, r *http.Request, credentials live.
 		problem(w, result, http.StatusInternalServerError, "internal_error")
 		return
 	}
+	stripSetCookie(w.Header(), sessionCookieName)
 	http.SetCookie(w, &http.Cookie{Name: sessionCookieName, Value: url.QueryEscape(cookie), Path: "/", Expires: expires.Truncate(time.Second), HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: a.secureCookies()})
 	a.clearNonce(w)
 	user := browserSession{row: created.Session, user: live.BrowserUser{ID: credentials.ID}}
@@ -511,4 +512,23 @@ func (a *App) logout(w http.ResponseWriter, r *http.Request, result *outcome) {
 	a.security("logout", session.user.ID)
 	result.set(http.StatusOK, "")
 	writeJSON(w, http.StatusOK, map[string]any{"authenticated": false})
+}
+
+func stripSetCookie(header http.Header, name string) {
+	prefix := name + "="
+	existing := header.Values("Set-Cookie")
+	if len(existing) == 0 {
+		return
+	}
+	kept := existing[:0]
+	for _, value := range existing {
+		if !strings.HasPrefix(value, prefix) {
+			kept = append(kept, value)
+		}
+	}
+	if len(kept) == 0 {
+		header.Del("Set-Cookie")
+		return
+	}
+	header["Set-Cookie"] = kept
 }

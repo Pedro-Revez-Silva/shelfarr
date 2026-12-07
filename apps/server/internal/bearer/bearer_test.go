@@ -203,3 +203,18 @@ func TestExpiryDuringAdoptionIsDecidedByTheClockAfterTheWait(t *testing.T) {
 		t.Fatal("an adoption of an expired parent changed the credential")
 	}
 }
+
+func TestTokenExpiryEnforcesParsedTimestamps(t *testing.T) {
+	f := newFixture(t)
+	f.add(t, 1, "iso-expired", 1, `["library:read"]`, "expires_at = '2026-11-15T09:00:00Z'")
+	f.add(t, 2, "boundary-micros", 1, `["library:read"]`, "expires_at = '2026-11-15 09:30:15.000000'")
+	f.add(t, 3, "malformed-expiry", 1, `["library:read"]`, "expires_at = 'expired'")
+	if principal, err := f.authenticator.Authenticate(context.Background(), "Bearer boundary-micros"); err != nil || principal != nil {
+		t.Fatalf("boundary-micros: expected expired refusal, got %+v %v", principal, err)
+	}
+	for _, raw := range []string{"iso-expired", "malformed-expiry"} {
+		if principal, err := f.authenticator.Authenticate(context.Background(), "Bearer "+raw); err == nil || principal != nil {
+			t.Fatalf("%s: expected parse error, got %+v %v", raw, principal, err)
+		}
+	}
+}

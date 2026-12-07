@@ -2,16 +2,29 @@ package bearer
 
 import (
 	"context"
+	"database/sql"
 	"time"
 
 	"github.com/Pedro-Revez-Silva/shelfarr/apps/server/internal/account"
 	"github.com/Pedro-Revez-Silva/shelfarr/apps/server/internal/live"
+	"github.com/Pedro-Revez-Silva/shelfarr/apps/server/internal/store"
 	"github.com/Pedro-Revez-Silva/shelfarr/apps/server/internal/transfergrant"
 )
 
 type Authenticator struct {
 	DB  *live.DB
 	Now func() time.Time
+}
+
+func tokenActive(expiresAt sql.NullString, now time.Time) (bool, error) {
+	if !expiresAt.Valid {
+		return true, nil
+	}
+	expiry, err := store.ParseTimestamp(expiresAt.String)
+	if err != nil {
+		return false, err
+	}
+	return expiry.After(now), nil
 }
 
 func (a Authenticator) Authenticate(ctx context.Context, authorization string) (*account.Principal, error) {
@@ -22,6 +35,10 @@ func (a Authenticator) Authenticate(ctx context.Context, authorization string) (
 	now := a.Now()
 	token, err := a.DB.ActiveTokenByDigest(ctx, account.TokenDigest(raw), live.TimestampText(now))
 	if err != nil || token == nil {
+		return nil, err
+	}
+	active, err := tokenActive(token.ExpiresAt, now)
+	if err != nil || !active {
 		return nil, err
 	}
 	var user *live.User
@@ -51,8 +68,13 @@ func (a Authenticator) Authenticate(ctx context.Context, authorization string) (
 }
 
 func (a Authenticator) AuthorizeGrant(ctx context.Context, claims transfergrant.Claims) (bool, error) {
-	token, err := a.DB.ActiveTokenByID(ctx, claims.TokenID, live.TimestampText(a.Now()))
+	now := a.Now()
+	token, err := a.DB.ActiveTokenByID(ctx, claims.TokenID, live.TimestampText(now))
 	if err != nil || token == nil || !token.UserID.Valid || token.UserID.Int64 != claims.UserID {
+		return false, err
+	}
+	active, err := tokenActive(token.ExpiresAt, now)
+	if err != nil || !active {
 		return false, err
 	}
 	user, err := a.DB.UserByID(ctx, claims.UserID)

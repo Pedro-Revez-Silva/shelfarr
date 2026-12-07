@@ -61,6 +61,10 @@ func SelectableCandidates(ctx context.Context, store *wfstore.Store, requestID i
 			}
 			ids = append(ids, id)
 		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return err
+		}
 		if err := rows.Close(); err != nil {
 			return err
 		}

@@ -270,11 +270,20 @@ func (w *Workflow) pollAll(ctx context.Context, candidates []candidate) (Totals,
 		group  sync.WaitGroup
 		slots  = make(chan struct{}, workers)
 	)
+loop:
 	for _, entry := range candidates {
 		if ctx.Err() != nil {
 			break
 		}
-		slots <- struct{}{}
+		select {
+		case <-ctx.Done():
+			break loop
+		case slots <- struct{}{}:
+		}
+		if ctx.Err() != nil {
+			<-slots
+			break
+		}
 		group.Add(1)
 		go func(entry candidate) {
 			defer func() {

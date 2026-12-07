@@ -344,9 +344,14 @@ func (s *acquisitionService) remember(job *selectionJob) {
 	for len(s.order) > maxRememberedJobs {
 		oldest := s.order[0]
 		s.order = s.order[1:]
-		if s.active == nil || s.active.requestID != oldest {
-			delete(s.jobs, oldest)
+		if s.active != nil && s.active.requestID == oldest {
+			s.order = append(s.order, oldest)
+			if len(s.order) == 1 {
+				break
+			}
+			continue
 		}
+		delete(s.jobs, oldest)
 	}
 }
 

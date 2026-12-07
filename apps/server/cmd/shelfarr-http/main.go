@@ -84,6 +84,10 @@ func run(args []string, stderr *os.File) int {
 		fmt.Fprintln(stderr, "warning: preview-user-ids-malformed; the browser preview stays off")
 	}
 	config.PreviewUserIDs = ids
+	if root := strings.TrimSpace(os.Getenv("RAILS_RELATIVE_URL_ROOT")); root != "" && root != "/" {
+		fmt.Fprintln(stderr, "refused: relative-url-root-unsupported")
+		return exitUsage
+	}
 	config.PasswordlessEnv = strings.EqualFold(os.Getenv("DISABLE_AUTH"), "true")
 	config.LibraryRoots = roots
 	config.AndroidChannels = gohttp.ParseAndroidChannels(channels)

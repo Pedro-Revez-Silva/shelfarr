@@ -219,9 +219,13 @@ func status(workdir string, out *reporter) int {
 		for rows.Next() {
 			var key string
 			var count int
-			if rows.Scan(&key, &count) == nil {
-				found[key] = count
+			if err := rows.Scan(&key, &count); err != nil {
+				return
 			}
+			found[key] = count
+		}
+		if rows.Err() != nil {
+			return
 		}
 		report[name] = found
 	}

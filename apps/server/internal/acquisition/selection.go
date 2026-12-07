@@ -277,6 +277,10 @@ func verifyColumns(ctx context.Context, tx *sql.Tx, required map[string][]string
 			}
 			present[name] = true
 		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return err
+		}
 		if err := rows.Close(); err != nil {
 			return err
 		}

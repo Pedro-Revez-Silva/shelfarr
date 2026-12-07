@@ -169,9 +169,10 @@ func (a *App) discoverReach(settings live.MetadataSettings) discoverReach {
 	case settings.DiscoverErr != nil:
 		reach.Search = discoverSettingsUnusable
 	default:
+		now := a.now()
 		state, pausedUntil := settings.Discover.State, settings.Discover.PausedUntil
 		pauseEnds := state == live.OpenLibraryAvailable || state == live.OpenLibraryPaused && !pausedUntil.IsZero()
-		if upstream := a.openLibrary.PausedUntil(); pauseEnds && settings.Discover.Limit > 0 && upstream.After(a.now()) {
+		if upstream := a.openLibrary.PausedUntil(); pauseEnds && settings.Discover.Limit > 0 && upstream.After(now) {
 			state = live.OpenLibraryPaused
 			if upstream.After(pausedUntil) {
 				pausedUntil = upstream
@@ -182,8 +183,8 @@ func (a *App) discoverReach(settings live.MetadataSettings) discoverReach {
 			limit := settings.Discover.Limit
 			reach.ResultLimit = &limit
 		}
-		if !pausedUntil.IsZero() {
-			seconds := int(math.Ceil(pausedUntil.Sub(a.now()).Seconds()))
+		if !pausedUntil.IsZero() && pausedUntil.After(now) {
+			seconds := max(int(math.Ceil(pausedUntil.Sub(now).Seconds())), 1)
 			reach.RetryAfter = &seconds
 		}
 	}

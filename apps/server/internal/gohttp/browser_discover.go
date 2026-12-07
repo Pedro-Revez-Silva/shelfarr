@@ -100,9 +100,10 @@ func (a *App) webDiscover(w http.ResponseWriter, r *http.Request, session browse
 		mapFailure(w, result, err)
 		return
 	}
+	now := a.now()
 	answer.Search = string(settings.State)
-	if !settings.PausedUntil.IsZero() {
-		seconds := int(math.Ceil(settings.PausedUntil.Sub(a.now()).Seconds()))
+	if !settings.PausedUntil.IsZero() && settings.PausedUntil.After(now) {
+		seconds := max(int(math.Ceil(settings.PausedUntil.Sub(now).Seconds())), 1)
 		answer.RetryAfter = &seconds
 	}
 	if answer.Query == nil || settings.State != live.OpenLibraryAvailable {
