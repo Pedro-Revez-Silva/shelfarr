@@ -467,7 +467,10 @@ describe("the Go online EPUB reader", () => {
     await page.goto(`${server.origin}/preview/library?type=ebook&sort=title`);
     const resume = page.locator(`a.resume-link[href="/preview/library/${books.text}/read"]`);
     await resume.waitFor();
-    await page.locator(".book-card").nth(4).scrollIntoViewIfNeeded();
+    await page.locator(".book-card").nth(4).waitFor();
+    const box = await resume.boundingBox();
+    const target = Math.max(220, Math.floor((box?.y ?? 300) - 80));
+    await page.evaluate((y) => window.scrollTo(0, y), target);
     await Bun.sleep(300);
     const scrolled = await page.evaluate(() => window.scrollY);
     expect(scrolled).toBeGreaterThan(200);

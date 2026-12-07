@@ -38,7 +38,7 @@ export function LibraryPage() {
   const libraryPath = `${boot.mount}/library`;
 
   const persist = useListRestoration({
-    isSuccess: library.isSuccess,
+    isSuccess: library.isSuccess && (!showContinue || !reading.isPending),
     pageCount: library.data?.pages.length ?? 0,
     hasNextPage: library.hasNextPage,
     isFetchingNextPage: library.isFetchingNextPage,
@@ -72,7 +72,7 @@ export function LibraryPage() {
         ) : null}
       </header>
 
-      {showContinue && reading.data ? <ContinueShelf items={reading.data.items} /> : null}
+      {showContinue && reading.data ? <ContinueShelf items={reading.data.items} onNavigate={persist} /> : null}
 
       <section aria-labelledby="shelf-heading" className="shelf">
         <h2 id="shelf-heading">{filters.q ? "Search results" : "On your shelf"}</h2>

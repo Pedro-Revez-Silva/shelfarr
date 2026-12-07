@@ -206,7 +206,13 @@ struct PlayerView: View {
                         Text(author).font(.subheadline).foregroundStyle(Palette.inkMuted).lineLimit(1)
                     }
                     if let line = placeLine {
-                        Text(line).font(.footnote.weight(.medium)).foregroundStyle(Palette.accent).lineLimit(1).padding(.top, 8)
+                        Text(line)
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(Palette.accent)
+                            .lineLimit(1)
+                            .padding(.top, 8)
+                            .accessibilityIdentifier("player-place-line")
+                            .accessibilityValue(playback.tracks.count > 1 ? "Track \(playback.trackIndex + 1) of \(playback.tracks.count)" : "")
                     }
                     if notice == nil, playback.fromDevice {
                         Label("Playing the download on this device", systemImage: "checkmark.circle")

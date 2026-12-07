@@ -572,8 +572,19 @@ final class RuntimeSmokeTests: XCTestCase {
     }
 
     private func trackNumber(_ app: XCUIApplication) -> Int? {
+        let identified = app.staticTexts["player-place-line"]
+        if identified.waitForExistence(timeout: wait) {
+            if let value = identified.value as? String, value.hasPrefix("Track "),
+               let number = value.split(separator: " ").dropFirst().first.flatMap({ Int($0) }) {
+                return number
+            }
+            if identified.label.hasPrefix("Track "),
+               let number = identified.label.split(separator: " ").dropFirst().first.flatMap({ Int($0) }) {
+                return number
+            }
+        }
         let line = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Track ")).firstMatch
-        guard line.waitForExistence(timeout: wait) else { return nil }
+        guard line.waitForExistence(timeout: 2) else { return nil }
         return line.label.split(separator: " ").dropFirst().first.flatMap { Int($0) }
     }
 

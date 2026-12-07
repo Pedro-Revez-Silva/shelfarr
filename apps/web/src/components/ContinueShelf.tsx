@@ -4,10 +4,10 @@ import { summaryReaderHref } from "../reader/links";
 import { useServices } from "../services";
 import { Cover } from "./Cover";
 
-export function ContinueShelf({ items }: { items: PublicationSummary[] }) {
+export function ContinueShelf({ items, onNavigate }: { items: PublicationSummary[]; onNavigate?: () => void }) {
   if (items.length === 0) return null;
   return (
-    <section className="continue" aria-labelledby="continue-heading">
+    <section className="continue" aria-labelledby="continue-heading" onClickCapture={onNavigate}>
       <h2 id="continue-heading">Keep going</h2>
       <ul className="continue-list">
         {items.map((item) => (
