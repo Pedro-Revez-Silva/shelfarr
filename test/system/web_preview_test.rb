@@ -342,9 +342,10 @@ module WebPreviewFlows
 
   def open_from_search(title)
     visit at("/preview/library")
+    assert_selector "article.book-card", minimum: 1, wait: 15
     fill_in "Search your library", with: title.split.first(2).join(" ")
     click_button "Search"
-    click_link title
+    click_link title, wait: 15
   end
 
   def record_policy_violations
