@@ -257,14 +257,19 @@ public final class FindFlow {
 
     public func cancelRequest() async {
         guard let request = track.request, !track.cancelling else { return }
+        let wasTracking = trackTask != nil
+        trackTask?.cancel()
+        trackTask = nil
         track.cancelling = true
         track.cancelMessage = nil
         do {
             let updated = try await backend.cancel(request.id)
             track.request = updated
             replaceInList(updated)
+            if wasTracking, updated.stage.isOpen, track.request?.id == request.id { startTracking(request.id) }
         } catch {
             track.cancelMessage = requestFailureMessage(error)
+            if wasTracking, track.request?.id == request.id { startTracking(request.id) }
         }
         track.cancelling = false
     }

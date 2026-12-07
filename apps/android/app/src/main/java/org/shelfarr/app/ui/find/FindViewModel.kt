@@ -305,18 +305,23 @@ class FindViewModel(
     fun cancelRequest() {
         val request = trackState.value.request ?: return
         if (trackState.value.cancelling) return
+        val wasTracking = trackJob != null
+        trackJob?.cancel()
+        trackJob = null
         trackState.update { it.copy(cancelling = true, cancelMessage = null) }
         viewModelScope.launch {
             try {
                 val updated = backend.cancel(request.id)
                 trackState.update { it.copy(request = updated, cancelling = false) }
                 replaceInList(updated)
+                if (wasTracking && updated.stage.isOpen && trackState.value.request?.id == request.id) startTracking(request.id)
             } catch (error: ApiException) {
                 val message = when (error) {
                     is ApiException.Rejected -> error.detail ?: "This request can't be cancelled now."
                     else -> requestFailure(error)
                 }
                 trackState.update { it.copy(cancelling = false, cancelMessage = message) }
+                if (wasTracking && trackState.value.request?.id == request.id) startTracking(request.id)
             }
         }
     }

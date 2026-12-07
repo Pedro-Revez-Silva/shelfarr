@@ -115,11 +115,18 @@ class DockerWorkflowTest < ActiveSupport::TestCase
 
   test "every release job uses the commit selected by the planner" do
     %w[validate filesystem-contracts docker publish-release].each do |job_name|
-      checkout = @jobs.fetch(job_name).fetch("steps").find do |step|
-        step["name"] == "Checkout planned commit"
+      steps = @jobs.fetch(job_name).fetch("steps")
+      checkout = steps.find { |step| step["name"] == "Checkout planned commit" }
+      ref = checkout.dig("with", "ref")
+      if ref == "main"
+        pin = steps.find { |step| step["name"] == "Pin planned main commit" }
+        assert pin, "#{job_name} must pin the planned main commit after checking out main"
+        assert_equal "${{ needs.plan.outputs.head_sha }}", pin.dig("env", "HEAD_SHA")
+        assert_includes pin.fetch("run"), 'git merge-base --is-ancestor "${HEAD_SHA}" HEAD'
+        assert_includes pin.fetch("run"), 'git checkout --detach "${HEAD_SHA}"'
+      else
+        assert_equal "${{ needs.plan.outputs.head_sha }}", ref
       end
-
-      assert_equal "${{ needs.plan.outputs.head_sha }}", checkout.dig("with", "ref")
     end
   end
 
