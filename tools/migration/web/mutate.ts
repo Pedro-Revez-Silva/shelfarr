@@ -131,7 +131,11 @@ for (const mutant of mutants) {
     const typecheck = Bun.spawnSync(["bun", "x", "tsc", "--noEmit"], { cwd: work });
     const compiles = typecheck.exitCode === 0;
     const run = Bun.spawnSync(["bun", "test", ...mutant.tests], { cwd: work, env: { ...process.env, CI: "1" } });
-    const output = run.stdout.subarray(0, 1_000_000).toString() + run.stderr.subarray(0, 1_000_000).toString();
+    const excerpt = (buffer: Uint8Array) =>
+      buffer.byteLength <= 512_000
+        ? Buffer.from(buffer).toString("utf8")
+        : `${Buffer.from(buffer.subarray(0, 256_000)).toString("utf8")}\n${Buffer.from(buffer.subarray(buffer.byteLength - 256_000)).toString("utf8")}`;
+    const output = excerpt(run.stdout) + excerpt(run.stderr);
     const assertion = /\(fail\)/.test(output) && /error:|expect\(|Expected|TestingLibraryElementError/.test(output);
     if (!compiles) {
       console.log(`INVALID  ${mutant.name}: the mutant does not typecheck, which proves nothing`);

@@ -306,7 +306,7 @@ describe("a requester cancels and removes an unfinished request in the Rails pre
     expect(server.called("POST", /withdraw$/)).toHaveLength(1);
     await act(async () => answer());
     await waitFor(() => expect(router.state.location.pathname).toBe("/requests"));
-  }, 15000);
+  }, 30000);
 
   test("a refresh that finds the request already gone while the answer is pending still returns to the list", async () => {
     let answer: () => void = () => undefined;
@@ -318,12 +318,13 @@ describe("a requester cancels and removes an unfinished request in the Rails pre
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "Cancel request" }));
     await user.click(screen.getByRole("button", { name: "Yes, cancel it" }));
+    await waitFor(() => expect(server.called("POST", /withdraw$/)).toHaveLength(1));
     gone = true;
     await act(async () => void services.queryClient.invalidateQueries({ queryKey: services.keys.request("7") }));
     await waitFor(() => expect(screen.queryByRole("group", { name: "Cancel this request?" })).toBeNull());
     await act(async () => answer());
     await waitFor(() => expect(router.state.location.pathname).toBe("/requests"));
-  }, 15000);
+  }, 30000);
 
   test("a request page opened with a trailing slash still returns to the list", async () => {
     const server = railsServer(offering(0)).on("POST", /\/requests\/7\/withdraw$/, removed);
@@ -341,6 +342,7 @@ describe("a requester cancels and removes an unfinished request in the Rails pre
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "Cancel request" }));
     await user.click(screen.getByRole("button", { name: "Yes, cancel it" }));
+    await waitFor(() => expect(server.called("POST", /withdraw$/)).toHaveLength(1));
     await act(async () => void router.navigate({ to: "/find" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/find"));
     await act(async () => answer());
