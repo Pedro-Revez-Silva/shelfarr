@@ -326,12 +326,63 @@ class FindRequestsStateTest {
             assertEquals(cancelAt, RequestStage.FAILED, find.track.value.request?.stage)
             assertFalse(cancelAt, showsRequestsBadge(find.find.value, RequestAccess.Allowed, a.accountKey))
 
-            backend.stored[0] = queued
-            find.startTracking("r1")
-            assertEquals(cancelAt, listOf(RequestStage.FAILED), find.find.value.requests.map { it.stage })
-            assertEquals(cancelAt, RequestStage.FAILED, find.track.value.request?.stage)
-            assertFalse(cancelAt, showsRequestsBadge(find.find.value, RequestAccess.Allowed, a.accountKey))
+            if (cancelAt == "2026-12-08T10:00:06Z") {
+                backend.stored[0] = queued
+                find.startTracking("r1")
+                assertEquals(cancelAt, listOf(RequestStage.FAILED), find.find.value.requests.map { it.stage })
+                assertEquals(cancelAt, RequestStage.FAILED, find.track.value.request?.stage)
+                assertFalse(cancelAt, showsRequestsBadge(find.find.value, RequestAccess.Allowed, a.accountKey))
+            }
         }
+    }
+
+    @Test
+    fun `a cancellation stops a resumed by id detail poll outside the list`() {
+        val backend = PausableFindBackend()
+        val queued = open("old-outside", RequestStage.QUEUED).copy(updatedAt = "2026-12-08T10:00:05Z")
+        val other = open("other", RequestStage.DOWNLOADING).copy(updatedAt = "2026-12-08T10:00:05Z")
+        backend.stored += other
+        backend.cancelUpdatedAt = "2026-12-08T10:00:06Z"
+        val find = FindViewModel(backend, pollIntervalMs = 60_000)
+        val a = backend.signIn("A")
+        find.useAccount(a)
+
+        backend.stored += queued
+        find.follow(queued)
+        val cancel = CompletableDeferred<Unit>().also { backend.cancelGate = it }
+        find.cancelRequest()
+
+        find.follow(other)
+        find.followId(queued.id)
+        assertEquals(null, find.track.value.request)
+        val detail = CompletableDeferred<Unit>().also { backend.detailGate = it }
+        find.startTracking(queued.id)
+
+        cancel.complete(Unit)
+        assertEquals(queued.id, find.track.value.request?.id)
+        assertEquals(RequestStage.FAILED, find.track.value.request?.stage)
+        assertEquals(listOf(other.id), find.find.value.requests.map { it.id })
+
+        detail.complete(Unit)
+        assertEquals(RequestStage.FAILED, find.track.value.request?.stage)
+    }
+
+    @Test
+    fun `a fresh detail read accepts a same second retry from failed to queued`() {
+        val backend = PausableFindBackend()
+        val failed = open("r1", RequestStage.FAILED).copy(updatedAt = "2026-12-08T10:00:05Z")
+        backend.stored += failed
+        val find = FindViewModel(backend, pollIntervalMs = 60_000)
+        val a = backend.signIn("A")
+        find.useAccount(a)
+        find.follow(failed)
+
+        backend.stored[0] = open("r1", RequestStage.QUEUED).copy(updatedAt = "2026-12-08T10:00:05Z")
+        find.startTracking("r1")
+        find.stopTracking()
+        assertEquals(RequestStage.QUEUED, find.track.value.request?.stage)
+        assertEquals(listOf(RequestStage.QUEUED), find.find.value.requests.map { it.stage })
+        assertTrue(showsRequestsBadge(find.find.value, RequestAccess.Allowed, a.accountKey))
     }
 
     @Test

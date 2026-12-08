@@ -141,6 +141,9 @@ class FindViewModel(
     private var titleVersion = 0
     private var accountVersion = 0
     private var listVersion = 0
+    private var stateVersion = 0
+    private var trackingRun = 0
+    private var trackingId: String? = null
     private var signIn: Session? = null
 
     init {
@@ -170,6 +173,8 @@ class FindViewModel(
         refreshJob?.cancel()
         searchJob = null
         trackJob = null
+        trackingRun += 1
+        trackingId = null
         listJob = null
         refreshJob = null
         findState.value = FindState(accountKey = session.accountKey)
@@ -237,6 +242,7 @@ class FindViewModel(
                 if (account != accountVersion) return@launch
                 if (fresh != null) {
                     findState.update { it.copy(requests = fresh) }
+                    stateVersion += 1
                 }
                 findState.update { it.copy(requestsLoaded = true, requestsRefreshing = false, requestsError = null) }
             } catch (error: ApiException) {
@@ -351,33 +357,43 @@ class FindViewModel(
 
     fun startTracking(id: String) {
         trackJob?.cancel()
+        trackingRun += 1
+        val run = trackingRun
+        trackingId = id
         trackJob = viewModelScope.launch {
-            var seen: RequestItem? = null
-            while (isActive) {
-                val owner = backend.signedIn()
-                try {
-                    val fresh = backend.request(id)
-                    val applied = observe(fresh, seen)
-                    seen = fresh
-                    if (applied != null) {
-                        trackState.update { it.copy(request = applied, loading = false, error = null) }
-                        if (!applied.stage.isOpen) break
-                    } else {
-                        val current = knownRequest(id)
-                        trackState.update { it.copy(request = current ?: it.request, loading = false, error = null) }
-                        if (current?.stage?.isOpen == false) break
+            try {
+                var seen: RequestItem? = null
+                while (isActive) {
+                    val owner = backend.signedIn()
+                    try {
+                        val started = stateVersion
+                        val fresh = backend.request(id)
+                        val applied = observe(fresh, seen, concurrent = stateVersion != started)
+                        seen = fresh
+                        if (applied != null) {
+                            trackState.update { it.copy(request = applied, loading = false, error = null) }
+                            if (!applied.stage.isOpen) break
+                        } else {
+                            val current = knownRequest(id)
+                            trackState.update { it.copy(request = current ?: it.request, loading = false, error = null) }
+                            if (current?.stage?.isOpen == false) break
+                        }
+                    } catch (error: ApiException) {
+                        react(error, owner)
+                        trackState.update { it.copy(loading = false, error = error) }
+                        if (!error.isRetryable) break
                     }
-                } catch (error: ApiException) {
-                    react(error, owner)
-                    trackState.update { it.copy(loading = false, error = error) }
-                    if (!error.isRetryable) break
+                    delay(pollIntervalMs)
                 }
-                delay(pollIntervalMs)
+            } finally {
+                if (trackingRun == run) trackingId = null
             }
         }
     }
 
     fun stopTracking() {
+        trackingRun += 1
+        trackingId = null
         trackJob?.cancel()
         trackJob = null
     }
@@ -395,8 +411,8 @@ class FindViewModel(
                 val updated = backend.cancel(request.id)
                 if (account != accountVersion) return@launch
                 acknowledge(updated)
-                if (trackState.value.request?.id == request.id) {
-                    trackState.update { it.copy(request = updated, cancelling = false) }
+                if (trackState.value.request?.id == request.id || trackingId == request.id) {
+                    trackState.update { it.copy(request = updated, loading = false, error = null, cancelling = false) }
                     if (!updated.stage.isOpen) {
                         stopTracking()
                     } else if (wasTracking) {
@@ -409,7 +425,7 @@ class FindViewModel(
                     is ApiException.Rejected -> error.detail ?: "This request can't be cancelled now."
                     else -> requestFailure(error)
                 }
-                if (trackState.value.request?.id == request.id) {
+                if (trackState.value.request?.id == request.id || trackingId == request.id) {
                     trackState.update { it.copy(cancelling = false, cancelMessage = message) }
                     if (wasTracking) startTracking(request.id)
                 }
@@ -451,6 +467,7 @@ class FindViewModel(
         updateFormat(item, format) { it.copy(state = FormatState.REQUESTED, request = request) }
         findState.update { state -> state.copy(requests = listOf(request) + state.requests.filterNot { it.id == request.id }) }
         listVersion += 1
+        stateVersion += 1
     }
 
     private fun updateFormat(item: DiscoverItem, format: BookType, change: (FormatOption) -> FormatOption) {
@@ -466,15 +483,15 @@ class FindViewModel(
     private fun knownRequest(id: String): RequestItem? =
         findState.value.requests.firstOrNull { it.id == id } ?: trackState.value.request?.takeIf { it.id == id }
 
-    private fun observe(request: RequestItem, lastObserved: RequestItem?): RequestItem? {
+    private fun observe(request: RequestItem, lastObserved: RequestItem?, concurrent: Boolean): RequestItem? {
         val tracked = trackState.value.request
-        if (tracked != null && tracked.id == request.id && request.isStaleAgainst(tracked)) return null
+        if (tracked != null && tracked.id == request.id && request.isStaleAgainst(tracked, concurrent)) return null
         val existing = findState.value.requests.firstOrNull { it.id == request.id }
         if (existing == null) {
             if (lastObserved != request) listVersion += 1
             return request
         }
-        if (request.isStaleAgainst(existing)) return null
+        if (request.isStaleAgainst(existing, concurrent)) return null
         if (existing != request) {
             findState.update { state -> state.copy(requests = state.requests.map { if (it.id == request.id) request else it }) }
             listVersion += 1
@@ -485,6 +502,7 @@ class FindViewModel(
     private fun acknowledge(request: RequestItem) {
         findState.update { state -> state.copy(requests = state.requests.map { if (it.id == request.id) request else it }) }
         listVersion += 1
+        stateVersion += 1
     }
 }
 
@@ -496,8 +514,8 @@ internal fun RequestItem.isNewerThan(other: RequestItem): Boolean {
     return if (left != null && right != null) left > right else mine > theirs
 }
 
-internal fun RequestItem.isStaleAgainst(current: RequestItem): Boolean =
-    current.isNewerThan(this) || (!current.stage.isOpen && stage.isOpen && !isNewerThan(current))
+internal fun RequestItem.isStaleAgainst(current: RequestItem, concurrent: Boolean): Boolean =
+    current.isNewerThan(this) || (concurrent && !current.stage.isOpen && stage.isOpen && !isNewerThan(current))
 
 private fun requestInstant(value: String): Instant? = try {
     OffsetDateTime.parse(value).toInstant()

@@ -37,9 +37,9 @@ func isNewer(_ candidate: RequestItem, than other: RequestItem) -> Bool {
     return mine > theirs
 }
 
-func isStale(_ candidate: RequestItem, against current: RequestItem) -> Bool {
+func isStale(_ candidate: RequestItem, against current: RequestItem, concurrent: Bool) -> Bool {
     if isNewer(current, than: candidate) { return true }
-    return !current.stage.isOpen && candidate.stage.isOpen && !isNewer(candidate, than: current)
+    return concurrent && !current.stage.isOpen && candidate.stage.isOpen && !isNewer(candidate, than: current)
 }
 
 private func requestTimestamp(_ value: String) -> Date? {
@@ -90,6 +90,9 @@ public final class FindFlow {
     private var submitTask: Task<Void, Never>?
     private var titleVersion = 0
     private var listVersion = 0
+    private var stateVersion = 0
+    private var trackingRun = 0
+    private var trackingId: String?
 
     public init(backend: FindBackend, pollIntervalNanoseconds: UInt64 = 5_000_000_000) {
         self.backend = backend
@@ -170,6 +173,7 @@ public final class FindFlow {
             do {
                 if let fresh = try await unchangedRequests() {
                     find.requests = fresh
+                    stateVersion += 1
                 }
                 find.requestsError = nil
             } catch is RequestingUnavailable {
@@ -226,6 +230,7 @@ public final class FindFlow {
                         updateFormat(item, format) { $0.state = .requested; $0.request = request }
                         find.requests = [request] + find.requests.filter { $0.id != request.id }
                         listVersion += 1
+                        stateVersion += 1
                         accepted.append(request)
                     case let .inLibrary(publicationId, _):
                         updateFormat(item, format) { $0.state = .inLibrary; $0.publicationId = publicationId }
@@ -262,14 +267,19 @@ public final class FindFlow {
 
     public func startTracking(_ id: String) {
         if track.request?.id != id { track = TrackState(loading: true) }
+        trackingRun += 1
+        let run = trackingRun
+        trackingId = id
         trackTask?.cancel()
         trackTask = Task {
+            defer { if trackingRun == run { trackingId = nil } }
             var seen: RequestItem?
             while !Task.isCancelled {
                 do {
+                    let started = stateVersion
                     let fresh = try await backend.request(id)
                     guard !Task.isCancelled else { return }
-                    let applied = observe(fresh, lastObserved: seen)
+                    let applied = observe(fresh, lastObserved: seen, concurrent: stateVersion != started)
                     seen = fresh
                     track.loading = false
                     track.error = nil
@@ -294,6 +304,8 @@ public final class FindFlow {
     }
 
     public func stopTracking() {
+        trackingRun += 1
+        trackingId = nil
         trackTask?.cancel()
         trackTask = nil
     }
@@ -310,8 +322,10 @@ public final class FindFlow {
         do {
             let updated = try await backend.cancel(request.id)
             acknowledge(updated)
-            if track.request?.id == request.id {
+            if track.request?.id == request.id || trackingId == request.id {
                 track.request = updated
+                track.loading = false
+                track.error = nil
                 track.cancelling = false
                 if !updated.stage.isOpen {
                     stopTracking()
@@ -320,7 +334,7 @@ public final class FindFlow {
                 }
             }
         } catch {
-            if track.request?.id == request.id {
+            if track.request?.id == request.id || trackingId == request.id {
                 track.cancelMessage = requestFailureMessage(error)
                 track.cancelling = false
                 if wasTracking { startTracking(request.id) }
@@ -352,14 +366,14 @@ public final class FindFlow {
         return nil
     }
 
-    private func observe(_ request: RequestItem, lastObserved: RequestItem?) -> RequestItem? {
-        if let current = track.request, current.id == request.id, isStale(request, against: current) { return nil }
+    private func observe(_ request: RequestItem, lastObserved: RequestItem?, concurrent: Bool) -> RequestItem? {
+        if let current = track.request, current.id == request.id, isStale(request, against: current, concurrent: concurrent) { return nil }
         guard let index = find.requests.firstIndex(where: { $0.id == request.id }) else {
             if lastObserved != request { listVersion += 1 }
             return request
         }
         let existing = find.requests[index]
-        if isStale(request, against: existing) { return nil }
+        if isStale(request, against: existing, concurrent: concurrent) { return nil }
         if existing != request {
             find.requests[index] = request
             listVersion += 1
@@ -370,6 +384,7 @@ public final class FindFlow {
     private func acknowledge(_ request: RequestItem) {
         find.requests = find.requests.map { $0.id == request.id ? request : $0 }
         listVersion += 1
+        stateVersion += 1
     }
 
     private func react(_ error: Error) async {
