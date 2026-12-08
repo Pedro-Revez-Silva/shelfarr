@@ -46,13 +46,14 @@ class RequestFixtureApi(
     fun start(): RequestFixtureApi {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
+                val response = synchronized(this@RequestFixtureApi) { handle(request) }
                 if (request.url.encodedPath.endsWith("/server.json")) {
                     factsGate?.let { gate ->
                         factsReached.countDown()
                         gate.await(10, java.util.concurrent.TimeUnit.SECONDS)
                     }
                 }
-                return synchronized(this@RequestFixtureApi) { handle(request) }
+                return response
             }
         }
         server.start()

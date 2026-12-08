@@ -380,8 +380,8 @@ private fun MainShell(container: AppContainer, session: Session, requestedScreen
     val find: FindViewModel = viewModel { FindViewModel(container) }
     val findState by find.find.collectAsStateWithLifecycle()
     val requestAccess by find.access.collectAsStateWithLifecycle()
-    LaunchedEffect(find, session.accountKey) {
-        find.useAccount(session.accountKey)
+    LaunchedEffect(find, session) {
+        find.useAccount(session)
         find.onShown()
     }
     FindNavigation(find, navController, openBrowser = { context.openInBrowser(it) })

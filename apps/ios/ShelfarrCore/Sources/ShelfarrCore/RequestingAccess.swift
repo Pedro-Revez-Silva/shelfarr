@@ -46,8 +46,11 @@ public final class RequestingAccess {
     public func refresh(_ session: Session) async {
         if case .approving = state { return }
         let started = epoch
-        let offered = await offersRequesting(session.server)
+        let key = session.server.display
+        let fetched = facts[key] == true ? true : await fetchOffersRequesting(session.server)
         guard epoch == started, isCurrent(session) else { return }
+        if let fetched { facts[key] = fetched }
+        let offered = facts[key]
         if case .approving = state { return }
         if session.canRequest {
             state = offered == false ? .serverTooOld : .allowed
@@ -70,22 +73,17 @@ public final class RequestingAccess {
     }
 
     private func isCurrent(_ session: Session) -> Bool {
-        backend.sessions.signedIn?.accountKey == session.accountKey
+        backend.sessions.signedIn == session
     }
 
-    private func offersRequesting(_ server: ServerAddress) async -> Bool? {
-        if facts[server.display] == true { return true }
-        let offered: Bool?
+    private func fetchOffersRequesting(_ server: ServerAddress) async -> Bool? {
         do {
-            offered = try await backend.api.serverFacts(server: server).offersRequesting
+            return try await backend.api.serverFacts(server: server).offersRequesting
         } catch APIError.notFound {
-            offered = false
+            return false
         } catch {
-            offered = nil
+            return nil
         }
-        guard let offered else { return facts[server.display] }
-        facts[server.display] = offered
-        return offered
     }
 
     public func resume(_ session: Session) {

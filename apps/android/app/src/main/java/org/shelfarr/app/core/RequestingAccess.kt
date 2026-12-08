@@ -51,8 +51,11 @@ class RequestingAccess(
     suspend fun refresh(session: Session) {
         if (mutableState.value is RequestAccess.Approving) return
         val started = epoch
-        val offered = offersRequesting(session.server)
+        val key = session.server.identity
+        val fetched = if (facts[key] == true) true else fetchOffersRequesting(session.server)
         if (epoch != started || !isCurrent(session)) return
+        if (fetched != null) facts[key] = fetched
+        val offered = facts[key]
         if (mutableState.value is RequestAccess.Approving) return
         if (session.canRequest) {
             mutableState.value = if (offered == false) RequestAccess.ServerTooOld else RequestAccess.Allowed
@@ -72,19 +75,14 @@ class RequestingAccess(
         if (mutableState.value !is RequestAccess.Approving) mutableState.value = RequestAccess.ServerTooOld
     }
 
-    private fun isCurrent(session: Session) = backend.sessions.signedIn?.accountKey == session.accountKey
+    private fun isCurrent(session: Session) = backend.sessions.signedIn == session
 
-    private suspend fun offersRequesting(server: ServerAddress): Boolean? {
-        if (facts[server.identity] == true) return true
-        val offered = try {
-            backend.api.serverFacts(server).offersRequesting
-        } catch (_: ApiException.NotFound) {
-            false
-        } catch (_: ApiException) {
-            return facts[server.identity]
-        }
-        facts[server.identity] = offered
-        return offered
+    private suspend fun fetchOffersRequesting(server: ServerAddress): Boolean? = try {
+        backend.api.serverFacts(server).offersRequesting
+    } catch (_: ApiException.NotFound) {
+        false
+    } catch (_: ApiException) {
+        null
     }
 
     fun resume(session: Session) {

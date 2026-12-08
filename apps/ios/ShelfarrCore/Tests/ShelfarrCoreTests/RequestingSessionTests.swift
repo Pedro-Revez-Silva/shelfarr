@@ -31,15 +31,15 @@ private final class TwoServers: HTTPTransport, @unchecked Sendable {
         lock.withLock { if offered { withoutRequests.remove(host) } else { withoutRequests.insert(host) } }
     }
     func setOffline(_ value: Bool) { lock.withLock { offline = value } }
+    func runGo(_ host: String, _ go: Bool) {
+        lock.withLock { if go { goHosts.insert(host) } else { goHosts.remove(host) } }
+    }
 
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let url = request.url!
         let host = url.host ?? ""
         let path = url.path.replacingOccurrences(of: "/s/api/consumer/v1/", with: "")
         let key = "\(host) \(path)"
-        if lock.withLock({ heldPaths.remove(key) != nil }) {
-            await withCheckedContinuation { continuation in lock.withLock { waiting[key] = continuation } }
-        }
         if lock.withLock({ offline }) { throw APIError.offline(certificate: false) }
         let (status, body) = lock.withLock { () -> (Int, String) in
             let go = goHosts.contains(host)
@@ -52,6 +52,9 @@ private final class TwoServers: HTTPTransport, @unchecked Sendable {
             default:
                 return (404, #"{"error":"not_found"}"#)
             }
+        }
+        if lock.withLock({ heldPaths.remove(key) != nil }) {
+            await withCheckedContinuation { continuation in lock.withLock { waiting[key] = continuation } }
         }
         return (Data(body.utf8), HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: [:])!)
     }
@@ -83,18 +86,18 @@ private final class World {
         )
     }
 
-    func signIn(_ host: String) -> Session {
+    func signIn(_ host: String, token: String? = nil) -> Session {
         guard case let .valid(server) = ServerAddress.parse("https://\(host)/s") else { fatalError() }
         let scopes = RequestScopes.base + RequestScopes.requesting
-        let session = Session(server: server, user: Me(id: "u1", name: "Ada", scopes: scopes), accessToken: "tok-\(host)", grantedScopes: scopes)
+        let session = Session(server: server, user: Me(id: "u1", name: "Ada", scopes: scopes), accessToken: token ?? "tok-\(host)", grantedScopes: scopes)
         sessions.signIn(session)
         return session
     }
 
-    func switchAccount(to host: String) -> Session {
+    func switchAccount(to host: String, token: String? = nil) -> Session {
         requesting.detach()
         sessions.clear()
-        return signIn(host)
+        return signIn(host, token: token)
     }
 
     func waitUntilWaiting(_ host: String, _ path: String) async {
@@ -115,11 +118,13 @@ private final class OwnedBackend: FindBackend {
         self.owner = owner
     }
 
+    private var current: Session? { world.sessions.continuing(owner) }
+
     var access: RequestAccess { world.requesting.state }
-    func refreshAccess() async { await world.requesting.refresh(owner) }
+    func refreshAccess() async { if let current { await world.requesting.refresh(current) } }
     func allowRequesting() async -> URL? { nil }
     func cancelApproval() {}
-    func serverLacksRequesting() { world.requesting.serverLacksRequesting(owner) }
+    func serverLacksRequesting() { if let current { world.requesting.serverLacksRequesting(current) } }
     func refreshScopes() async {}
     func discover(_ query: String) async throws -> [DiscoverItem] { [] }
     func requests() async throws -> [RequestItem] { try await world.api.requests(server: owner.server) }
@@ -163,6 +168,52 @@ final class RequestingSessionTests: XCTestCase {
         world.transport.release("go.example", "requests")
         await load.value
         XCTAssertEqual(world.requesting.state, .allowed)
+        await world.requesting.refresh(next)
+        XCTAssertEqual(world.requesting.state, .allowed)
+    }
+
+    func testALateNotImplementedNeverDisablesANewSignInToTheSameAccount() async {
+        let world = World()
+        world.transport.runGo("same.example", true)
+        let old = world.signIn("same.example", token: "tok-1")
+        let flow = FindFlow(backend: OwnedBackend(world, owner: old), pollIntervalNanoseconds: 1_000_000)
+        world.transport.hold("same.example", "requests")
+        let load = Task { await flow.loadRequests() }
+        await world.waitUntilWaiting("same.example", "requests")
+
+        world.transport.runGo("same.example", false)
+        let next = world.switchAccount(to: "same.example", token: "tok-2")
+        XCTAssertEqual(next.accountKey, old.accountKey)
+        await world.requesting.refresh(next)
+        XCTAssertEqual(world.requesting.state, .allowed)
+
+        world.transport.release("same.example", "requests")
+        await load.value
+        XCTAssertEqual(world.requesting.state, .allowed)
+        world.requesting.serverLacksRequesting(old)
+        XCTAssertEqual(world.requesting.state, .allowed)
+        world.transport.setOffline(true)
+        await world.requesting.refresh(next)
+        XCTAssertEqual(world.requesting.state, .allowed)
+    }
+
+    func testACapabilityAnswerHeldPastSignOutNeverPoisonsTheNextSignInOffline() async {
+        let world = World()
+        world.transport.advertise("rails.example", false)
+        let old = world.signIn("rails.example", token: "tok-1")
+        world.transport.hold("rails.example", "server.json")
+        let late = Task { await world.requesting.refresh(old) }
+        await world.waitUntilWaiting("rails.example", "server.json")
+
+        world.transport.advertise("rails.example", true)
+        let next = world.switchAccount(to: "rails.example", token: "tok-2")
+        await world.requesting.refresh(next)
+        XCTAssertEqual(world.requesting.state, .allowed)
+
+        world.transport.release("rails.example", "server.json")
+        await late.value
+        XCTAssertEqual(world.requesting.state, .allowed)
+        world.transport.setOffline(true)
         await world.requesting.refresh(next)
         XCTAssertEqual(world.requesting.state, .allowed)
     }

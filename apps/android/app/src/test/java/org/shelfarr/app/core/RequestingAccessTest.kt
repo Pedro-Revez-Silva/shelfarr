@@ -232,6 +232,57 @@ class RequestingAccessTest {
     }
 
     @Test
+    fun `a late not implemented answer never disables a new sign-in to the same account`() = runBlocking {
+        fixture.goRuntime = true
+        val scopes = RequestScopes.BASE + RequestScopes.REQUESTING
+        val old = Session(fixture.address, Me("u1", "Ada", "ada", scopes), fixture.issue(scopes), scopes)
+        sessions.signIn(old)
+
+        access.detach()
+        sessions.clear()
+        fixture.goRuntime = false
+        val next = Session(fixture.address, Me("u1", "Ada", "ada", scopes), fixture.issue(scopes), scopes)
+        sessions.signIn(next)
+        assertEquals(old.accountKey, next.accountKey)
+        access.refresh(next)
+        assertEquals(RequestAccess.Allowed, access.state.value)
+
+        access.serverLacksRequesting(old)
+        assertEquals(RequestAccess.Allowed, access.state.value)
+        fixture.shutdown()
+        access.refresh(next)
+        assertEquals(RequestAccess.Allowed, access.state.value)
+    }
+
+    @Test
+    fun `a capability answer held past sign-out never poisons the next sign-in offline`() = runBlocking {
+        fixture.goRuntime = true
+        val held = CountDownLatch(1)
+        fixture.factsGate = held
+        val scopes = RequestScopes.BASE + RequestScopes.REQUESTING
+        val old = Session(fixture.address, Me("u1", "Ada", "ada", scopes), fixture.issue(scopes), scopes)
+        sessions.signIn(old)
+        val late = launch { access.refresh(old) }
+        withTimeout(10_000) { while (fixture.factsReached.count > 0) delay(10) }
+
+        access.detach()
+        sessions.clear()
+        fixture.factsGate = null
+        fixture.goAdvertisesRequests = true
+        val next = Session(fixture.address, Me("u1", "Ada", "ada", scopes), fixture.issue(scopes), scopes)
+        sessions.signIn(next)
+        access.refresh(next)
+        assertEquals(RequestAccess.Allowed, access.state.value)
+
+        held.countDown()
+        late.join()
+        assertEquals(RequestAccess.Allowed, access.state.value)
+        fixture.shutdown()
+        access.refresh(next)
+        assertEquals(RequestAccess.Allowed, access.state.value)
+    }
+
+    @Test
     fun `a server that restores requesting is rechecked on the same session`() = runBlocking {
         fixture.goRuntime = true
         val scopes = RequestScopes.BASE + RequestScopes.REQUESTING

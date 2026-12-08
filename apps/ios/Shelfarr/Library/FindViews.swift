@@ -4,16 +4,15 @@ import SwiftUI
 @MainActor
 final class AppFindBackend: FindBackend {
     private let app: AppModel
-    private let accountKey: String?
+    private let signIn: Session?
 
     init(app: AppModel) {
         self.app = app
-        accountKey = app.session?.accountKey
+        signIn = app.session
     }
 
     private var current: Session? {
-        guard let session = app.session, session.accountKey == accountKey else { return nil }
-        return session
+        signIn.flatMap(app.sessions.continuing)
     }
 
     private func session() throws -> Session {

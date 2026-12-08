@@ -31,26 +31,6 @@ public struct FindState: Equatable, Sendable {
     public var openRequestCount: Int { requests.filter { $0.stage.isOpen }.count }
 }
 
-struct LocalRequestChange: Equatable {
-    let request: RequestItem
-    let added: Bool
-}
-
-func mergeRequests(_ fresh: [RequestItem], _ changes: [LocalRequestChange]) -> [RequestItem] {
-    let latest = Dictionary(changes.map { ($0.request.id, $0.request) }, uniquingKeysWith: { _, last in last })
-    let known = Set(fresh.map(\.id))
-    let added = changes.filter { $0.added && !known.contains($0.request.id) }.map(\.request).reversed()
-    return Array(added) + fresh.map { latest[$0.id] ?? $0 }
-}
-
-func keepingNewer(_ fresh: [RequestItem], _ shown: [RequestItem]) -> [RequestItem] {
-    let known = Dictionary(shown.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-    return fresh.map { row in
-        guard let current = known[row.id], isNewer(current, than: row) else { return row }
-        return current
-    }
-}
-
 func isNewer(_ candidate: RequestItem, than other: RequestItem) -> Bool {
     guard let mine = candidate.updatedAt, let theirs = other.updatedAt, !mine.isEmpty, !theirs.isEmpty else { return false }
     if let left = requestTimestamp(mine), let right = requestTimestamp(theirs) { return left > right }
@@ -104,8 +84,8 @@ public final class FindFlow {
     private var listTask: Task<Void, Never>?
     private var submitTask: Task<Void, Never>?
     private var titleVersion = 0
-    private var mutations = 0
-    private var changedWhileLoading: [LocalRequestChange] = []
+    private var listVersion = 0
+    private var listCompletedVersion = 0
 
     public init(backend: FindBackend, pollIntervalNanoseconds: UInt64 = 5_000_000_000) {
         self.backend = backend
@@ -182,12 +162,12 @@ public final class FindFlow {
     public func loadRequests() async {
         if let listTask { return await listTask.value }
         find.requestsRefreshing = true
-        changedWhileLoading = []
-        let started = mutations
         let task = Task {
             do {
-                let fresh = keepingNewer(try await backend.requests(), find.requests)
-                find.requests = mutations == started ? fresh : mergeRequests(fresh, changedWhileLoading)
+                if let fresh = try await unchangedRequests() {
+                    find.requests = fresh
+                    listCompletedVersion += 1
+                }
                 find.requestsError = nil
             } catch is RequestingUnavailable {
                 backend.serverLacksRequesting()
@@ -197,13 +177,21 @@ public final class FindFlow {
                 if error as? APIError == .forbidden { await backend.refreshScopes() }
                 find.requestsError = error as? APIError ?? .protocolError
             }
-            changedWhileLoading = []
             find.requestsLoaded = true
             find.requestsRefreshing = false
         }
         listTask = task
         await task.value
         listTask = nil
+    }
+
+    private func unchangedRequests() async throws -> [RequestItem]? {
+        for _ in 0 ..< 2 {
+            let started = listVersion
+            let fresh = try await backend.requests()
+            if listVersion == started { return fresh }
+        }
+        return nil
     }
 
     public func choose(_ item: DiscoverItem) {
@@ -234,7 +222,7 @@ public final class FindFlow {
                     case let .created(request), let .existing(request):
                         updateFormat(item, format) { $0.state = .requested; $0.request = request }
                         find.requests = [request] + find.requests.filter { $0.id != request.id }
-                        noteChange(request, added: true)
+                        listVersion += 1
                         accepted.append(request)
                     case let .inLibrary(publicationId, _):
                         updateFormat(item, format) { $0.state = .inLibrary; $0.publicationId = publicationId }
@@ -275,12 +263,13 @@ public final class FindFlow {
         trackTask = Task {
             while !Task.isCancelled {
                 do {
+                    let completed = listCompletedVersion
                     let fresh = try await backend.request(id)
                     guard !Task.isCancelled else { return }
                     track.request = fresh
                     track.loading = false
                     track.error = nil
-                    observe(fresh)
+                    observe(fresh, listCompletedSince: completed)
                     if !fresh.stage.isOpen { return }
                 } catch {
                     guard !Task.isCancelled else { return }
@@ -339,21 +328,19 @@ public final class FindFlow {
         find.results = find.results.map { $0.id == item.id ? updated($0) : $0 }
     }
 
-    private func observe(_ request: RequestItem) {
-        find.requests = find.requests.map { $0.id == request.id && !isNewer($0, than: request) ? request : $0 }
+    private func observe(_ request: RequestItem, listCompletedSince completed: Int) {
+        guard let index = find.requests.firstIndex(where: { $0.id == request.id }) else { return }
+        let existing = find.requests[index]
+        guard existing != request else { return }
+        if listCompletedVersion != completed,
+           isNewer(existing, than: request) || (!existing.stage.isOpen && request.stage.isOpen) { return }
+        find.requests[index] = request
+        listVersion += 1
     }
 
     private func acknowledge(_ request: RequestItem) {
         find.requests = find.requests.map { $0.id == request.id ? request : $0 }
-        noteChange(request, added: false)
-    }
-
-    private func noteChange(_ request: RequestItem, added: Bool) {
-        mutations += 1
-        guard listTask != nil else { return }
-        let earlier = changedWhileLoading.first { $0.request.id == request.id }
-        changedWhileLoading.removeAll { $0.request.id == request.id }
-        changedWhileLoading.append(LocalRequestChange(request: request, added: added || earlier?.added == true))
+        listVersion += 1
     }
 
     private func react(_ error: Error) async {

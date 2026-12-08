@@ -27,14 +27,16 @@ import org.shelfarr.app.core.Publication
 import org.shelfarr.app.core.RequestAccess
 import org.shelfarr.app.core.RequestItem
 import org.shelfarr.app.core.RequestOutcome
+import org.shelfarr.app.core.Session
 
 interface FindBackend {
     val access: StateFlow<RequestAccess>
-    fun accountKey(): String?
+    fun signedIn(): Session?
+    fun continuing(earlier: Session): Session?
     suspend fun refreshAccess()
     suspend fun allowRequesting(): String?
     fun cancelApproval()
-    fun serverLacksRequesting(accountKey: String?)
+    fun serverLacksRequesting(session: Session)
     suspend fun refreshScopes()
     suspend fun discover(query: String): List<DiscoverItem>
     suspend fun requests(): List<RequestItem>
@@ -49,7 +51,9 @@ class ContainerFindBackend(private val container: AppContainer) : FindBackend {
 
     override val access: StateFlow<RequestAccess> get() = container.requesting.state
 
-    override fun accountKey(): String? = container.sessions.signedIn?.accountKey
+    override fun signedIn(): Session? = container.sessions.signedIn
+
+    override fun continuing(earlier: Session): Session? = container.sessions.continuing(earlier)
 
     override suspend fun refreshAccess() {
         container.sessions.signedIn?.let { container.requesting.refresh(it) }
@@ -59,9 +63,7 @@ class ContainerFindBackend(private val container: AppContainer) : FindBackend {
 
     override fun cancelApproval() = container.requesting.cancel()
 
-    override fun serverLacksRequesting(accountKey: String?) {
-        container.sessions.signedIn?.takeIf { it.accountKey == accountKey }?.let { container.requesting.serverLacksRequesting(it) }
-    }
+    override fun serverLacksRequesting(session: Session) = container.requesting.serverLacksRequesting(session)
 
     override suspend fun refreshScopes() {
         val account = account()
@@ -138,8 +140,9 @@ class FindViewModel(
     private var refreshJob: Job? = null
     private var titleVersion = 0
     private var accountVersion = 0
-    private var mutations = 0
-    private val changedWhileLoading = LinkedHashMap<String, LocalChange>()
+    private var listVersion = 0
+    private var listCompletedVersion = 0
+    private var signIn: Session? = null
 
     init {
         viewModelScope.launch {
@@ -152,13 +155,14 @@ class FindViewModel(
         }
     }
 
-    fun useAccount(accountKey: String) {
-        val bound = findState.value.accountKey
-        if (bound == accountKey) return
+    fun useAccount(session: Session) {
+        val bound = signIn
+        signIn = session
         if (bound == null) {
-            findState.update { it.copy(accountKey = accountKey) }
+            findState.update { it.copy(accountKey = session.accountKey) }
             return
         }
+        if (backend.continuing(bound) == session) return
         accountVersion += 1
         titleVersion += 1
         searchJob?.cancel()
@@ -169,8 +173,7 @@ class FindViewModel(
         trackJob = null
         listJob = null
         refreshJob = null
-        changedWhileLoading.clear()
-        findState.value = FindState(accountKey = accountKey)
+        findState.value = FindState(accountKey = session.accountKey)
         titleState.value = TitleState()
         trackState.value = TrackState()
     }
@@ -213,7 +216,7 @@ class FindViewModel(
         searchJob?.cancel()
         findState.update { it.copy(searching = true, searchError = null) }
         searchJob = viewModelScope.launch {
-            val owner = backend.accountKey()
+            val owner = backend.signedIn()
             try {
                 val items = backend.discover(query)
                 findState.update { it.copy(searching = false, searchedFor = query, results = items) }
@@ -227,30 +230,37 @@ class FindViewModel(
     fun loadRequests() {
         if (listJob?.isActive == true) return
         findState.update { it.copy(requestsRefreshing = true) }
-        changedWhileLoading.clear()
         val account = accountVersion
-        val started = mutations
         listJob = viewModelScope.launch {
-            val owner = backend.accountKey()
+            val owner = backend.signedIn()
             try {
-                val fresh = keepingNewer(backend.requests(), findState.value.requests)
+                val fresh = unchangedRequests()
                 if (account != accountVersion) return@launch
-                val items = if (mutations == started) fresh else mergeRequests(fresh, changedWhileLoading.values.toList())
-                changedWhileLoading.clear()
-                findState.update { it.copy(requests = items, requestsLoaded = true, requestsRefreshing = false, requestsError = null) }
+                if (fresh != null) {
+                    listCompletedVersion += 1
+                    findState.update { it.copy(requests = fresh) }
+                }
+                findState.update { it.copy(requestsLoaded = true, requestsRefreshing = false, requestsError = null) }
             } catch (error: ApiException) {
                 if (account != accountVersion) return@launch
-                changedWhileLoading.clear()
                 findState.update { it.copy(requestsLoaded = true, requestsRefreshing = false, requestsError = error) }
                 react(error, owner)
             }
         }
     }
 
+    private suspend fun unchangedRequests(): List<RequestItem>? {
+        repeat(2) {
+            val started = listVersion
+            val fresh = backend.requests()
+            if (listVersion == started) return fresh
+        }
+        return null
+    }
+
     private fun dropRequests() {
         listJob?.cancel()
         listJob = null
-        changedWhileLoading.clear()
         findState.update { it.copy(requests = emptyList(), requestsLoaded = false, requestsRefreshing = false, requestsError = null) }
     }
 
@@ -282,7 +292,7 @@ class FindViewModel(
         val account = accountVersion
         titleState.value = current.copy(submitting = true, message = null)
         viewModelScope.launch {
-            val owner = backend.accountKey()
+            val owner = backend.signedIn()
             val accepted = mutableListOf<RequestItem>()
             val messages = mutableListOf<String>()
             try {
@@ -345,11 +355,12 @@ class FindViewModel(
         trackJob?.cancel()
         trackJob = viewModelScope.launch {
             while (isActive) {
-                val owner = backend.accountKey()
+                val owner = backend.signedIn()
                 try {
+                    val completed = listCompletedVersion
                     val fresh = backend.request(id)
                     trackState.update { it.copy(request = fresh, loading = false, error = null) }
-                    observe(fresh)
+                    observe(fresh, completed)
                     if (!fresh.stage.isOpen) break
                 } catch (error: ApiException) {
                     react(error, owner)
@@ -406,10 +417,10 @@ class FindViewModel(
         }
     }
 
-    private fun react(error: ApiException, owner: String?) {
+    private fun react(error: ApiException, owner: Session?) {
         when (error) {
             is ApiException.Forbidden -> lostPermission()
-            is ApiException.Unsupported -> backend.serverLacksRequesting(owner)
+            is ApiException.Unsupported -> owner?.let(backend::continuing)?.let(backend::serverLacksRequesting)
             else -> Unit
         }
     }
@@ -426,14 +437,7 @@ class FindViewModel(
     private fun markRequested(item: DiscoverItem, format: BookType, request: RequestItem) {
         updateFormat(item, format) { it.copy(state = FormatState.REQUESTED, request = request) }
         findState.update { state -> state.copy(requests = listOf(request) + state.requests.filterNot { it.id == request.id }) }
-        noteChange(request, added = true)
-    }
-
-    private fun noteChange(request: RequestItem, added: Boolean) {
-        mutations += 1
-        if (listJob?.isActive != true) return
-        val earlier = changedWhileLoading.remove(request.id)
-        changedWhileLoading[request.id] = LocalChange(request, added || earlier?.added == true)
+        listVersion += 1
     }
 
     private fun updateFormat(item: DiscoverItem, format: BookType, change: (FormatOption) -> FormatOption) {
@@ -446,30 +450,20 @@ class FindViewModel(
         findState.update { state -> state.copy(results = state.results.map { if (it.id == item.id) it.withUpdatedFormat() else it }) }
     }
 
-    private fun observe(request: RequestItem) {
-        findState.update { state ->
-            state.copy(requests = state.requests.map { if (it.id == request.id && !it.isNewerThan(request)) request else it })
-        }
+    private fun observe(request: RequestItem, completed: Int) {
+        val existing = findState.value.requests.firstOrNull { it.id == request.id } ?: return
+        if (existing == request) return
+        if (listCompletedVersion != completed &&
+            (existing.isNewerThan(request) || (!existing.stage.isOpen && request.stage.isOpen))
+        ) return
+        findState.update { state -> state.copy(requests = state.requests.map { if (it.id == request.id) request else it }) }
+        listVersion += 1
     }
 
     private fun acknowledge(request: RequestItem) {
         findState.update { state -> state.copy(requests = state.requests.map { if (it.id == request.id) request else it }) }
-        noteChange(request, added = false)
+        listVersion += 1
     }
-}
-
-internal data class LocalChange(val request: RequestItem, val added: Boolean)
-
-internal fun mergeRequests(fresh: List<RequestItem>, changes: List<LocalChange>): List<RequestItem> {
-    val latest = changes.associate { it.request.id to it.request }
-    val known = fresh.mapTo(HashSet()) { it.id }
-    val added = changes.filter { it.added && it.request.id !in known }.map { it.request }.asReversed()
-    return added + fresh.map { latest[it.id] ?: it }
-}
-
-internal fun keepingNewer(fresh: List<RequestItem>, shown: List<RequestItem>): List<RequestItem> {
-    val known = shown.associateBy { it.id }
-    return fresh.map { row -> known[row.id]?.takeIf { it.isNewerThan(row) } ?: row }
 }
 
 internal fun RequestItem.isNewerThan(other: RequestItem): Boolean {

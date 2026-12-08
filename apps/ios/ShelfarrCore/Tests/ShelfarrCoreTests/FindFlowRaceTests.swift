@@ -210,19 +210,46 @@ final class FindFlowRaceTests: XCTestCase {
         XCTAssertEqual(backend.lacked, 2)
     }
 
-    func testMergeKeepsLocalChangesAndNewestAdditionsFirst() {
-        let fresh = [open("a"), open("b")]
-        let changes = [
-            LocalRequestChange(request: open("n1", .queued), added: true),
-            LocalRequestChange(request: open("b", .failed), added: false),
-            LocalRequestChange(request: open("n2", .queued), added: true),
-            LocalRequestChange(request: open("gone", .failed), added: false),
-        ]
-        let merged = mergeRequests(fresh, changes)
-        XCTAssertEqual(merged.map(\.id), ["n2", "n1", "a", "b"])
-        XCTAssertEqual(merged.last?.stage, .failed)
-        XCTAssertEqual(mergeRequests(fresh, []), fresh)
-        XCTAssertEqual(mergeRequests([open("n1", .downloading)], [LocalRequestChange(request: open("n1", .queued), added: true)]).map(\.stage), [.queued])
+    func testASubmittedRequestADetailReadFinishedStaysFinishedWhenAnOlderListLands() async throws {
+        let backend = PausableBackend()
+        let flow = FindFlow(backend: backend, pollIntervalNanoseconds: 60_000_000_000)
+        let load = await pausedList(backend, flow)
+
+        flow.choose(try title())
+        flow.toggleFormat(.audiobook)
+        flow.submit([.audiobook])
+        await flow.submitSettled()
+        XCTAssertEqual(flow.find.requests.map(\.stage), [.queued])
+
+        backend.stored = [open("new-1", .available, at: "2026-12-08T10:00:09Z")]
+        flow.startTracking("new-1")
+        await flow.trackingSettled()
+        XCTAssertEqual(flow.find.requests.map(\.stage), [.available])
+
+        backend.release()
+        await load.value
+        XCTAssertEqual(flow.find.requests.map(\.id), ["new-1"])
+        XCTAssertEqual(flow.find.requests.map(\.stage), [.available])
+        XCTAssertEqual(flow.find.openRequestCount, 0)
+    }
+
+    func testAListHeldAcrossADetailReadInTheSameSecondNeverRevivesAFinishedRequest() async {
+        let backend = PausableBackend()
+        backend.stored = [open("r1", at: "2026-12-08T10:00:00Z")]
+        let flow = FindFlow(backend: backend, pollIntervalNanoseconds: 60_000_000_000)
+        await flow.loadRequests()
+
+        backend.stored = [open("r1", at: "2026-12-08T10:00:05Z")]
+        let load = await pausedList(backend, flow)
+        backend.stored = [open("r1", .available, at: "2026-12-08T10:00:05Z")]
+        flow.startTracking("r1")
+        await flow.trackingSettled()
+        XCTAssertEqual(flow.find.requests.map(\.stage), [.available])
+
+        backend.release()
+        await load.value
+        XCTAssertEqual(flow.find.requests.map(\.stage), [.available])
+        XCTAssertEqual(flow.find.openRequestCount, 0)
     }
 
     func testTheRequestsBadgeCountsOnlyOpenStages() throws {
