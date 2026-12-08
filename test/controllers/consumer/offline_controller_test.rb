@@ -46,10 +46,22 @@ class Consumer::OfflineControllerTest < ActionDispatch::IntegrationTest
     assert_select "[data-controller=consumer-offline-shell][data-consumer-offline-shell-base-value='/shelf']"
     assert_select "[data-consumer-offline-shell-account-url-value='/shelf/read/offline/account']"
     assert_select "a.consumer-wordmark[href='/shelf/read']"
+  end
 
-    get "/read-offline-worker.js", env: { "SCRIPT_NAME" => "" }
-    assert_response :success
-    assert worker_config.fetch("assets").all? { |path| path.start_with?("/assets/") }
+  test "each subpath precaches its own asset addresses from one running process" do
+    with_an_asset_host_per_subpath do
+      get "/read-offline-worker.js", env: { "SCRIPT_NAME" => "/shelf" }
+      assert_response :success
+      shelf = worker_config.fetch("assets")
+      assert shelf.all? { |path| path.start_with?("https://assets.example.test/shelf/assets/") }, shelf.inspect
+      assert shelf.any? { |path| path.include?("consumer_offline-") }, shelf.inspect
+
+      get "/read-offline-worker.js", env: { "SCRIPT_NAME" => "" }
+      assert_response :success
+      root = worker_config.fetch("assets")
+      assert root.all? { |path| path.start_with?("https://assets.example.test/assets/") }, root.inspect
+      assert_equal shelf.map { |path| path.sub("/shelf/assets/", "/assets/") }, root
+    end
   end
 
   test "the offline shell carries no session token, account or book data" do
@@ -160,6 +172,17 @@ class Consumer::OfflineControllerTest < ActionDispatch::IntegrationTest
   end
 
   private
+
+  def with_an_asset_host_per_subpath
+    config = ActionController::Base.config
+    asset_host = config.asset_host
+    config.asset_host = proc { |_source, request| "https://assets.example.test#{request&.script_name}" }
+    Rails.application.importmap.send(:clear_cache)
+    yield
+  ensure
+    config.asset_host = asset_host
+    Rails.application.importmap.send(:clear_cache)
+  end
 
   def worker_config
     JSON.parse(response.body[/\Aself\.SHELFARR_OFFLINE = (.+?);\n/, 1])

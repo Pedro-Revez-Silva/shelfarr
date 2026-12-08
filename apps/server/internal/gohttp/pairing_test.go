@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -17,6 +18,7 @@ import (
 	"github.com/Pedro-Revez-Silva/shelfarr/apps/server/internal/devicegrant"
 	"github.com/Pedro-Revez-Silva/shelfarr/apps/server/internal/live"
 	"github.com/Pedro-Revez-Silva/shelfarr/apps/server/internal/livetest"
+	"github.com/Pedro-Revez-Silva/shelfarr/apps/server/internal/loginlimit"
 )
 
 type pairing struct {
@@ -774,5 +776,36 @@ func TestABusyDatabaseIsServiceUnavailableNeverUnauthorizedAndWritesNothing(t *t
 	}
 	if polled := livetest.Query(t, p.path, `SELECT last_polled_at FROM consumer_device_grants`)[0][0]; polled != nil {
 		t.Fatal("a busy poll left a trace")
+	}
+}
+
+func TestAThrottledConsentAnswersRetryAfterWithoutReachingTheGrants(t *testing.T) {
+	p := newPairing(t)
+	_, body := p.device(`{"client_name":"Reader"}`, nil)
+	user := body["user_code"].(string)
+	client := p.client()
+	token := client.signIn("alice", alicePassword)
+	p.app.connectLimiter = loginlimit.New(1, connectWindow, 1)
+	if first := client.get("/preview/api/v1/connect?user_code=" + user); first.Code != http.StatusOK || !strings.Contains(first.Body.String(), `"decidable":true`) {
+		t.Fatalf("first inspect %d %s", first.Code, first.Body.String())
+	}
+	grants := `SELECT user_id, approved_at, denied_at, consumed_at FROM consumer_device_grants`
+	before := livetest.Query(t, p.path, grants)
+	livetest.Exec(t, p.path, `ALTER TABLE consumer_device_grants RENAME TO parked_device_grants`)
+	for name, recorder := range map[string]*httptest.ResponseRecorder{
+		"inspect": client.get("/preview/api/v1/connect?user_code=" + user),
+		"decide":  p.consent(user, "allow", client, token),
+	} {
+		if recorder.Code != http.StatusTooManyRequests || errorCode(t, recorder) != "rate_limited" || recorder.Header().Get("Retry-After") != "181" {
+			t.Errorf("%s: %d %q %s", name, recorder.Code, recorder.Header().Get("Retry-After"), recorder.Body.String())
+		}
+	}
+	livetest.Exec(t, p.path, `ALTER TABLE parked_device_grants RENAME TO consumer_device_grants`)
+	if after := livetest.Query(t, p.path, grants); !reflect.DeepEqual(before, after) {
+		t.Fatalf("a throttled request changed the grant: %v -> %v", before, after)
+	}
+	p.clock.Advance(connectWindow)
+	if allowed := p.consent(user, "allow", client, token); allowed.Code != http.StatusOK {
+		t.Fatalf("the window did not reopen: %d %s", allowed.Code, allowed.Body.String())
 	}
 }

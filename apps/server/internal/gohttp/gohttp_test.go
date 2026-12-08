@@ -389,3 +389,49 @@ func TestAClientThatNeverReadsAMetadataResponseDoesNotHoldItsSlot(t *testing.T) 
 		t.Fatal("a client that never reads kept its metadata slot")
 	}
 }
+
+func TestADisconnectedMediaClientReturnsItsSlotAtOnce(t *testing.T) {
+	h := newHarness(t, func(c *Config) { c.MaxMediaStreams = 1; c.StreamWriteStall = time.Minute })
+	path := h.file("Big.mp3", strings.Repeat("0123456789abcdef", 4<<20))
+	h.addBook(1, "Big", store.BookTypeAudiobook, path)
+	var listing struct {
+		Items []struct {
+			Assets []struct{ ID string } `json:"assets"`
+		} `json:"items"`
+	}
+	json.Unmarshal(h.do(http.MethodGet, "/api/consumer/v1/library", authorised()).Body.Bytes(), &listing)
+	target := "/api/consumer/v1/library/1/assets/" + listing.Items[0].Assets[0].ID
+	server := httptest.NewUnstartedServer(h.app)
+	server.Config.WriteTimeout = 0
+	server.Start()
+	defer server.Close()
+	connection, err := net.Dial("tcp", server.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tcp, ok := connection.(*net.TCPConn); ok {
+		tcp.SetReadBuffer(4096)
+	}
+	io.WriteString(connection, "GET "+target+" HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer "+rawToken+"\r\n\r\n")
+	started := time.Now().Add(5 * time.Second)
+	for len(h.app.streams) == 0 && time.Now().Before(started) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if len(h.app.streams) != 1 {
+		t.Fatal("the stream never started")
+	}
+	if recorder := h.do(http.MethodGet, target, authorised()); recorder.Code != http.StatusServiceUnavailable {
+		t.Fatalf("a second stream fit beside the first: %d", recorder.Code)
+	}
+	connection.Close()
+	released := time.Now().Add(5 * time.Second)
+	for len(h.app.streams) != 0 && time.Now().Before(released) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if len(h.app.streams) != 0 {
+		t.Fatal("a disconnected client kept its media slot")
+	}
+	if recorder := h.do(http.MethodGet, target, map[string]string{"Authorization": "Bearer " + rawToken, "Range": "bytes=0-15"}); recorder.Code != http.StatusPartialContent || recorder.Body.String() != "0123456789abcdef" {
+		t.Fatalf("the returned slot could not be used: %d", recorder.Code)
+	}
+}

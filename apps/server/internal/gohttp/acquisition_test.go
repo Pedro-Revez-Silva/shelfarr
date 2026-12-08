@@ -306,3 +306,32 @@ func TestTheWorkerFindsAClaimableRequestBehindAPageOfParkedOnes(t *testing.T) {
 		t.Errorf("an Open Library ebook request from the consumer path is out of scope")
 	}
 }
+
+func TestRememberingKeepsTheActiveChoiceAndDropsTheNextOldest(t *testing.T) {
+	service := &acquisitionService{jobs: map[int64]*selectionJob{}}
+	active := &selectionJob{requestID: 1, state: selectionDownloading}
+	service.active = active
+	service.remember(active)
+	for id := int64(2); id <= maxRememberedJobs+2; id++ {
+		service.remember(&selectionJob{requestID: id, state: selectionCompleted})
+		if len(service.order) > maxRememberedJobs || len(service.jobs) > maxRememberedJobs {
+			t.Fatalf("after job %d the service remembered %d jobs in an order of %d", id, len(service.jobs), len(service.order))
+		}
+	}
+	if len(service.jobs) != maxRememberedJobs || len(service.order) != maxRememberedJobs {
+		t.Fatalf("remembered %d jobs in an order of %d", len(service.jobs), len(service.order))
+	}
+	if job, found := service.selection(1); !found || job.state != selectionDownloading {
+		t.Fatalf("the active choice was forgotten: %+v %t", job, found)
+	}
+	for _, id := range []int64{2, 3} {
+		if _, found := service.selection(id); found {
+			t.Errorf("job %d outlived the bound", id)
+		}
+	}
+	for _, id := range []int64{4, maxRememberedJobs + 2} {
+		if _, found := service.selection(id); !found {
+			t.Errorf("job %d was evicted early", id)
+		}
+	}
+}

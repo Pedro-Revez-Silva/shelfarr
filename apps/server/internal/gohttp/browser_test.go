@@ -732,3 +732,28 @@ func TestUsernamesLongerThanOneHundredTwentyEightCharactersStillSignIn(t *testin
 		t.Fatalf("answered %d %s", recorder.Code, recorder.Body.String())
 	}
 }
+
+func TestASessionCookieReplacesOnlyEarlierSessionCookies(t *testing.T) {
+	recorder := httptest.NewRecorder()
+	header := recorder.Header()
+	for _, value := range []string{"theme=dark; Path=/", sessionCookieName + "=old; Path=/", sessionCookieName + "_hint=1; Path=/", "csrf=abc; Path=/", sessionCookieName + "=older; Path=/"} {
+		header.Add("Set-Cookie", value)
+	}
+	stripSetCookie(header, sessionCookieName)
+	http.SetCookie(recorder, &http.Cookie{Name: sessionCookieName, Value: "fresh", Path: "/"})
+	want := []string{"theme=dark; Path=/", sessionCookieName + "_hint=1; Path=/", "csrf=abc; Path=/", sessionCookieName + "=fresh; Path=/"}
+	if got := header.Values("Set-Cookie"); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("cookies %q, want %q", got, want)
+	}
+	only := http.Header{}
+	only.Add("Set-Cookie", sessionCookieName+"=old; Path=/")
+	stripSetCookie(only, sessionCookieName)
+	if _, present := only["Set-Cookie"]; present {
+		t.Fatalf("a stripped header kept %q", only.Values("Set-Cookie"))
+	}
+	empty := http.Header{}
+	stripSetCookie(empty, sessionCookieName)
+	if len(empty) != 0 {
+		t.Fatalf("stripping an empty header added %v", empty)
+	}
+}

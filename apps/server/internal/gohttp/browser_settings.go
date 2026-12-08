@@ -2,7 +2,6 @@ package gohttp
 
 import (
 	"errors"
-	"math"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -183,10 +182,7 @@ func (a *App) discoverReach(settings live.MetadataSettings) discoverReach {
 			limit := settings.Discover.Limit
 			reach.ResultLimit = &limit
 		}
-		if !pausedUntil.IsZero() && pausedUntil.After(now) {
-			seconds := max(int(math.Ceil(pausedUntil.Sub(now).Seconds())), 1)
-			reach.RetryAfter = &seconds
-		}
+		reach.RetryAfter = pauseRemaining(pausedUntil, now)
 	}
 	return reach
 }

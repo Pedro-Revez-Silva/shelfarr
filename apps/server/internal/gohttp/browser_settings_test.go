@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Pedro-Revez-Silva/shelfarr/apps/server/internal/live"
 	"github.com/Pedro-Revez-Silva/shelfarr/apps/server/internal/livetest"
 )
 
@@ -517,5 +518,39 @@ func TestASaveRechecksTheRoleAndSessionInsideTheWriteTransaction(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestOnlyAPauseThatHasNotEndedAsksTheBrowserToRetry(t *testing.T) {
+	now := time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC)
+	for name, test := range map[string]struct {
+		until time.Time
+		want  int
+	}{
+		"never paused":     {time.Time{}, 0},
+		"ended long ago":   {now.Add(-time.Hour), 0},
+		"ended just now":   {now.Add(-time.Nanosecond), 0},
+		"ending this tick": {now, 0},
+		"a moment left":    {now.Add(time.Nanosecond), 1},
+		"part of a second": {now.Add(1500 * time.Millisecond), 2},
+		"whole seconds":    {now.Add(90 * time.Second), 90},
+	} {
+		got := pauseRemaining(test.until, now)
+		if test.want == 0 && got != nil || test.want != 0 && (got == nil || *got != test.want) {
+			t.Errorf("%s: got %v, want %d", name, got, test.want)
+		}
+	}
+	h, _ := newDiscoverHarness(t, true)
+	ended := h.app.discoverReach(live.MetadataSettings{Discover: live.OpenLibrarySettings{State: live.OpenLibraryAvailable, Limit: 20, PausedUntil: h.clock.Now().Add(-time.Second)}})
+	if ended.Search != string(live.OpenLibraryAvailable) || ended.RetryAfter != nil {
+		t.Fatalf("an ended pause %+v", ended)
+	}
+	lapsed := h.app.discoverReach(live.MetadataSettings{Discover: live.OpenLibrarySettings{State: live.OpenLibraryPaused, Limit: 20, PausedUntil: h.clock.Now().Add(-time.Second)}})
+	if lapsed.RetryAfter != nil {
+		t.Fatalf("a lapsed pause asked for a retry %+v", lapsed)
+	}
+	pending := h.app.discoverReach(live.MetadataSettings{Discover: live.OpenLibrarySettings{State: live.OpenLibraryPaused, Limit: 20, PausedUntil: h.clock.Now().Add(90 * time.Second)}})
+	if pending.Search != string(live.OpenLibraryPaused) || pending.RetryAfter == nil || *pending.RetryAfter != 90 {
+		t.Fatalf("a pending pause %+v", pending)
 	}
 }

@@ -346,9 +346,6 @@ func (s *acquisitionService) remember(job *selectionJob) {
 		s.order = s.order[1:]
 		if s.active != nil && s.active.requestID == oldest {
 			s.order = append(s.order, oldest)
-			if len(s.order) == 1 {
-				break
-			}
 			continue
 		}
 		delete(s.jobs, oldest)

@@ -1,6 +1,11 @@
 package media
 
-import "testing"
+import (
+	"math"
+	"strconv"
+	"strings"
+	"testing"
+)
 
 func TestRangesFollowTheRailsRules(t *testing.T) {
 	const size = 100
@@ -51,4 +56,43 @@ func TestContentDispositionMatchesRailsForAsciiAndUnicodeNames(t *testing.T) {
 			t.Errorf("%q:\n got %s\nwant %s", name, got, want)
 		}
 	}
+}
+
+func FuzzParseRange(f *testing.F) {
+	for _, header := range []string{"bytes=0-0", "bytes=-0", "bytes=-5", "bytes=-500", "bytes=10-", "bytes=10-19", "bytes=9-3", "bytes=0-1,3-4", "bytes=-9999999999999999999999", "bytes=", ""} {
+		for _, size := range []int64{0, 1, 100, math.MaxInt64} {
+			f.Add(header, size)
+		}
+	}
+	f.Fuzz(func(t *testing.T, header string, size int64) {
+		got, ok := ParseRange(header, size)
+		if !ok {
+			if got != (Span{}) {
+				t.Fatalf("%q of %d was refused but answered %v", header, size, got)
+			}
+			if header == "bytes=0-0" && size > 0 {
+				t.Fatalf("the first byte of %d was refused", size)
+			}
+			return
+		}
+		if size <= 0 || got.First < 0 || got.First > got.Last || got.Last >= size || got.Length() != got.Last-got.First+1 {
+			t.Fatalf("%q of %d answered %v", header, size, got)
+		}
+		if header == "bytes=-0" {
+			t.Fatalf("an empty suffix of %d was accepted as %v", size, got)
+		}
+		if header == "bytes=0-0" && got != (Span{0, 0}) {
+			t.Fatalf("the first byte of %d answered %v", size, got)
+		}
+		if suffix, isSuffix := strings.CutPrefix(header, "bytes=-"); isSuffix {
+			if got.Last != size-1 {
+				t.Fatalf("suffix %q of %d does not end the file: %v", suffix, size, got)
+			}
+			if length, err := strconv.ParseInt(suffix, 10, 64); err == nil && length < size && got.Length() != length {
+				t.Fatalf("suffix %q of %d answered %v", suffix, size, got)
+			} else if (err != nil || length >= size) && got.First != 0 {
+				t.Fatalf("an oversized suffix %q of %d did not clamp to the start: %v", suffix, size, got)
+			}
+		}
+	})
 }

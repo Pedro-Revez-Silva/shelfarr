@@ -4,6 +4,10 @@ require "test_helper"
 
 class KoboDevicesHelperTest < ActionView::TestCase
   Delivery = Struct.new(:progress_bridge, :progress_outbound)
+  LibraryDelivery = Struct.new(:progress_bridge, :progress_outbound, :book)
+  Book = Struct.new(:acquired) do
+    def acquired? = acquired
+  end
   Device = Struct.new(:store_status, :store_checked_at, :store_coexistence) do
     def store_coexistence? = store_coexistence
   end
@@ -52,6 +56,16 @@ class KoboDevicesHelperTest < ActionView::TestCase
       assert_match text, notice.text, bridge.inspect
     end
     assert_match(/Kept a newer place from another device\. Kobo place/, kobo_place_notice(Delivery.new(place.merge("status" => "superseded")), nil).text)
+  end
+
+  test "a Kobo place can be chosen only while its book is still in the library" do
+    bridge = { "status" => "needs_choice", "reason" => "concurrent", "percent" => 35.0, "locator" => { "href" => "a" } }
+    cases = { Book.new(true) => [ :choice, true ], Book.new(false) => [ :warning, false ], nil => [ :warning, false ] }
+    cases.each do |book, (tone, choosable)|
+      notice = kobo_place_notice(LibraryDelivery.new(bridge, nil, book), nil)
+      assert_equal [ tone, choosable ], [ notice.tone, notice.choosable ], book.inspect
+      assert_match(/while this one arrived/, notice.text, book.inspect)
+    end
   end
 
   test "every Shelfarr place status for a Kobo says why, and only comparable places can be sent by choice" do

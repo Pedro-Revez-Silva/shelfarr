@@ -102,10 +102,7 @@ func (a *App) webDiscover(w http.ResponseWriter, r *http.Request, session browse
 	}
 	now := a.now()
 	answer.Search = string(settings.State)
-	if !settings.PausedUntil.IsZero() && settings.PausedUntil.After(now) {
-		seconds := max(int(math.Ceil(settings.PausedUntil.Sub(now).Seconds())), 1)
-		answer.RetryAfter = &seconds
-	}
+	answer.RetryAfter = pauseRemaining(settings.PausedUntil, now)
 	if answer.Query == nil || settings.State != live.OpenLibraryAvailable {
 		result.set(http.StatusOK, "")
 		writeJSON(w, http.StatusOK, answer)
@@ -137,6 +134,14 @@ func (a *App) webDiscover(w http.ResponseWriter, r *http.Request, session browse
 	answer.Items = items
 	result.set(http.StatusOK, "")
 	writeJSON(w, http.StatusOK, answer)
+}
+
+func pauseRemaining(until, now time.Time) *int {
+	if !until.After(now) {
+		return nil
+	}
+	seconds := int(math.Ceil(until.Sub(now).Seconds()))
+	return &seconds
 }
 
 func (a *App) discoverSettings(ctx context.Context) (live.OpenLibrarySettings, error) {
