@@ -8,18 +8,27 @@ private final class PausableBackend: FindBackend {
     var stored: [RequestItem] = []
     var pauseNextList = false
     var pauseNextDetail = false
+    var pauseNextCancel = false
+    var cancelUpdatedAt: String?
     var listFailure: Error?
     private(set) var lacked = 0
     private var gate: CheckedContinuation<Void, Never>?
     private var detailGate: CheckedContinuation<Void, Never>?
+    private var cancelGate: CheckedContinuation<Void, Never>?
     private var counter = 0
 
     var listPaused: Bool { gate != nil }
     var detailPaused: Bool { detailGate != nil }
+    var cancelPaused: Bool { cancelGate != nil }
 
     func releaseDetail() {
         detailGate?.resume()
         detailGate = nil
+    }
+
+    func releaseCancel() {
+        cancelGate?.resume()
+        cancelGate = nil
     }
 
     func release() {
@@ -71,9 +80,13 @@ private final class PausableBackend: FindBackend {
     }
 
     func cancel(_ id: String) async throws -> RequestItem {
+        if pauseNextCancel {
+            pauseNextCancel = false
+            await withCheckedContinuation { cancelGate = $0 }
+        }
         guard let index = stored.firstIndex(where: { $0.id == id }) else { throw APIError.notFound }
         let current = stored[index]
-        let cancelled = RequestItem(id: current.id, stage: .failed, title: current.title, bookType: current.bookType)
+        let cancelled = RequestItem(id: current.id, stage: .failed, title: current.title, bookType: current.bookType, updatedAt: cancelUpdatedAt ?? current.updatedAt)
         stored[index] = cancelled
         return cancelled
     }
@@ -250,6 +263,69 @@ final class FindFlowRaceTests: XCTestCase {
         await load.value
         XCTAssertEqual(flow.find.requests.map(\.stage), [.available])
         XCTAssertEqual(flow.find.openRequestCount, 0)
+    }
+
+    func testAFirstListHeldAcrossADetailReadRefetchesTheFinishedRow() async {
+        let backend = PausableBackend()
+        backend.stored = [open("r1", at: "2026-12-08T10:00:05Z")]
+        let flow = FindFlow(backend: backend, pollIntervalNanoseconds: 60_000_000_000)
+
+        let load = await pausedList(backend, flow)
+        XCTAssertTrue(flow.find.requests.isEmpty)
+
+        backend.stored = [open("r1", .available, at: "2026-12-08T10:00:05Z")]
+        flow.openRequest(open("r1", at: "2026-12-08T10:00:05Z"))
+        flow.startTracking("r1")
+        await flow.trackingSettled()
+        XCTAssertEqual(flow.track.request?.stage, .available)
+
+        backend.release()
+        await load.value
+        XCTAssertEqual(flow.find.requests.map(\.id), ["r1"])
+        XCTAssertEqual(flow.find.requests.map(\.stage), [.available])
+        XCTAssertEqual(flow.find.openRequestCount, 0)
+    }
+
+    func testAnOlderDetailPollNeverRevivesAnAcknowledgedCancellation() async {
+        for cancelAt in ["2026-12-08T10:00:06Z", "2026-12-08T10:00:05Z"] {
+            let backend = PausableBackend()
+            let queued = open("r1", .queued, at: "2026-12-08T10:00:05Z")
+            backend.stored = [queued]
+            backend.cancelUpdatedAt = cancelAt
+            let flow = FindFlow(backend: backend, pollIntervalNanoseconds: 60_000_000_000)
+            await flow.loadRequests()
+
+            flow.openRequest(queued)
+            backend.pauseNextCancel = true
+            let cancelling = Task { await flow.cancelRequest() }
+            for _ in 0 ..< 1_000 where !backend.cancelPaused { await Task.yield() }
+            XCTAssertTrue(backend.cancelPaused)
+
+            flow.stopTracking()
+            flow.openRequest(queued)
+            backend.pauseNextDetail = true
+            flow.startTracking("r1")
+            for _ in 0 ..< 1_000 where !backend.detailPaused { await Task.yield() }
+            XCTAssertTrue(backend.detailPaused)
+
+            backend.releaseCancel()
+            await cancelling.value
+            XCTAssertEqual(flow.find.requests.map(\.stage), [.failed])
+            XCTAssertEqual(flow.track.request?.stage, .failed)
+
+            backend.releaseDetail()
+            await flow.trackingSettled()
+            XCTAssertEqual(flow.find.requests.map(\.stage), [.failed], cancelAt)
+            XCTAssertEqual(flow.track.request?.stage, .failed, cancelAt)
+            XCTAssertEqual(flow.find.openRequestCount, 0, cancelAt)
+
+            backend.stored = [queued]
+            flow.startTracking("r1")
+            await flow.trackingSettled()
+            XCTAssertEqual(flow.find.requests.map(\.stage), [.failed], cancelAt)
+            XCTAssertEqual(flow.track.request?.stage, .failed, cancelAt)
+            XCTAssertEqual(flow.find.openRequestCount, 0, cancelAt)
+        }
     }
 
     func testTheRequestsBadgeCountsOnlyOpenStages() throws {

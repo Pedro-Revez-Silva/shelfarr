@@ -141,7 +141,6 @@ class FindViewModel(
     private var titleVersion = 0
     private var accountVersion = 0
     private var listVersion = 0
-    private var listCompletedVersion = 0
     private var signIn: Session? = null
 
     init {
@@ -237,7 +236,6 @@ class FindViewModel(
                 val fresh = unchangedRequests()
                 if (account != accountVersion) return@launch
                 if (fresh != null) {
-                    listCompletedVersion += 1
                     findState.update { it.copy(requests = fresh) }
                 }
                 findState.update { it.copy(requestsLoaded = true, requestsRefreshing = false, requestsError = null) }
@@ -354,14 +352,21 @@ class FindViewModel(
     fun startTracking(id: String) {
         trackJob?.cancel()
         trackJob = viewModelScope.launch {
+            var seen: RequestItem? = null
             while (isActive) {
                 val owner = backend.signedIn()
                 try {
-                    val completed = listCompletedVersion
                     val fresh = backend.request(id)
-                    trackState.update { it.copy(request = fresh, loading = false, error = null) }
-                    observe(fresh, completed)
-                    if (!fresh.stage.isOpen) break
+                    val applied = observe(fresh, seen)
+                    seen = fresh
+                    if (applied != null) {
+                        trackState.update { it.copy(request = applied, loading = false, error = null) }
+                        if (!applied.stage.isOpen) break
+                    } else {
+                        val current = knownRequest(id)
+                        trackState.update { it.copy(request = current ?: it.request, loading = false, error = null) }
+                        if (current?.stage?.isOpen == false) break
+                    }
                 } catch (error: ApiException) {
                     react(error, owner)
                     trackState.update { it.copy(loading = false, error = error) }
@@ -389,17 +394,25 @@ class FindViewModel(
             try {
                 val updated = backend.cancel(request.id)
                 if (account != accountVersion) return@launch
-                trackState.update { it.copy(request = updated, cancelling = false) }
                 acknowledge(updated)
-                if (wasTracking && updated.stage.isOpen && trackState.value.request?.id == request.id) startTracking(request.id)
+                if (trackState.value.request?.id == request.id) {
+                    trackState.update { it.copy(request = updated, cancelling = false) }
+                    if (!updated.stage.isOpen) {
+                        stopTracking()
+                    } else if (wasTracking) {
+                        startTracking(request.id)
+                    }
+                }
             } catch (error: ApiException) {
                 if (account != accountVersion) return@launch
                 val message = when (error) {
                     is ApiException.Rejected -> error.detail ?: "This request can't be cancelled now."
                     else -> requestFailure(error)
                 }
-                trackState.update { it.copy(cancelling = false, cancelMessage = message) }
-                if (wasTracking && trackState.value.request?.id == request.id) startTracking(request.id)
+                if (trackState.value.request?.id == request.id) {
+                    trackState.update { it.copy(cancelling = false, cancelMessage = message) }
+                    if (wasTracking) startTracking(request.id)
+                }
             }
         }
     }
@@ -450,14 +463,23 @@ class FindViewModel(
         findState.update { state -> state.copy(results = state.results.map { if (it.id == item.id) it.withUpdatedFormat() else it }) }
     }
 
-    private fun observe(request: RequestItem, completed: Int) {
-        val existing = findState.value.requests.firstOrNull { it.id == request.id } ?: return
-        if (existing == request) return
-        if (listCompletedVersion != completed &&
-            (existing.isNewerThan(request) || (!existing.stage.isOpen && request.stage.isOpen))
-        ) return
-        findState.update { state -> state.copy(requests = state.requests.map { if (it.id == request.id) request else it }) }
-        listVersion += 1
+    private fun knownRequest(id: String): RequestItem? =
+        findState.value.requests.firstOrNull { it.id == id } ?: trackState.value.request?.takeIf { it.id == id }
+
+    private fun observe(request: RequestItem, lastObserved: RequestItem?): RequestItem? {
+        val tracked = trackState.value.request
+        if (tracked != null && tracked.id == request.id && request.isStaleAgainst(tracked)) return null
+        val existing = findState.value.requests.firstOrNull { it.id == request.id }
+        if (existing == null) {
+            if (lastObserved != request) listVersion += 1
+            return request
+        }
+        if (request.isStaleAgainst(existing)) return null
+        if (existing != request) {
+            findState.update { state -> state.copy(requests = state.requests.map { if (it.id == request.id) request else it }) }
+            listVersion += 1
+        }
+        return request
     }
 
     private fun acknowledge(request: RequestItem) {
@@ -473,6 +495,9 @@ internal fun RequestItem.isNewerThan(other: RequestItem): Boolean {
     val right = requestInstant(theirs)
     return if (left != null && right != null) left > right else mine > theirs
 }
+
+internal fun RequestItem.isStaleAgainst(current: RequestItem): Boolean =
+    current.isNewerThan(this) || (!current.stage.isOpen && stage.isOpen && !isNewerThan(current))
 
 private fun requestInstant(value: String): Instant? = try {
     OffsetDateTime.parse(value).toInstant()

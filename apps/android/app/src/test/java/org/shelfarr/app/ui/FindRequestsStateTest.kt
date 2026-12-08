@@ -40,6 +40,8 @@ private class PausableFindBackend(initial: RequestAccess = RequestAccess.Allowed
     val stored = mutableListOf<RequestItem>()
     var gate: CompletableDeferred<Unit>? = null
     var detailGate: CompletableDeferred<Unit>? = null
+    var cancelGate: CompletableDeferred<Unit>? = null
+    var cancelUpdatedAt: String? = null
     var refreshGate: CompletableDeferred<Unit>? = null
     var listFailure: ApiException? = null
     var lacked = 0
@@ -112,8 +114,13 @@ private class PausableFindBackend(initial: RequestAccess = RequestAccess.Allowed
     }
 
     override suspend fun cancel(id: String): RequestItem {
+        cancelGate?.let {
+            cancelGate = null
+            it.await()
+        }
         val index = stored.indexOfFirst { it.id == id }
-        val cancelled = stored[index].copy(stage = RequestStage.FAILED, canCancel = false)
+        val current = stored[index]
+        val cancelled = current.copy(stage = RequestStage.FAILED, canCancel = false, updatedAt = cancelUpdatedAt ?: current.updatedAt)
         stored[index] = cancelled
         return cancelled
     }
@@ -267,6 +274,64 @@ class FindRequestsStateTest {
         list.complete(Unit)
         assertEquals(listOf(RequestStage.AVAILABLE), find.find.value.requests.map { it.stage })
         assertFalse(showsRequestsBadge(find.find.value, RequestAccess.Allowed, a.accountKey))
+    }
+
+    @Test
+    fun `a first list held across a detail read refetches the finished row`() {
+        val backend = PausableFindBackend()
+        backend.stored += open("r1").copy(updatedAt = "2026-12-08T10:00:05Z")
+        val list = CompletableDeferred<Unit>().also { backend.gate = it }
+        val find = FindViewModel(backend, pollIntervalMs = 60_000)
+        val a = backend.signIn("A")
+        find.useAccount(a)
+        assertTrue(find.find.value.requests.isEmpty())
+
+        backend.stored[0] = open("r1", RequestStage.AVAILABLE).copy(updatedAt = "2026-12-08T10:00:05Z")
+        find.follow(open("r1").copy(updatedAt = "2026-12-08T10:00:05Z"))
+        find.startTracking("r1")
+        assertEquals(RequestStage.AVAILABLE, find.track.value.request?.stage)
+
+        list.complete(Unit)
+        assertEquals(listOf("r1"), find.find.value.requests.map { it.id })
+        assertEquals(listOf(RequestStage.AVAILABLE), find.find.value.requests.map { it.stage })
+        assertFalse(showsRequestsBadge(find.find.value, RequestAccess.Allowed, a.accountKey))
+    }
+
+    @Test
+    fun `an older detail poll never revives an acknowledged cancellation`() {
+        for (cancelAt in listOf("2026-12-08T10:00:06Z", "2026-12-08T10:00:05Z")) {
+            val backend = PausableFindBackend()
+            val queued = open("r1", RequestStage.QUEUED).copy(updatedAt = "2026-12-08T10:00:05Z")
+            backend.stored += queued
+            backend.cancelUpdatedAt = cancelAt
+            val find = FindViewModel(backend, pollIntervalMs = 60_000)
+            val a = backend.signIn("A")
+            find.useAccount(a)
+
+            find.follow(queued)
+            val cancel = CompletableDeferred<Unit>().also { backend.cancelGate = it }
+            find.cancelRequest()
+
+            find.stopTracking()
+            find.follow(queued)
+            val detail = CompletableDeferred<Unit>().also { backend.detailGate = it }
+            find.startTracking("r1")
+
+            cancel.complete(Unit)
+            assertEquals(listOf(RequestStage.FAILED), find.find.value.requests.map { it.stage })
+            assertEquals(RequestStage.FAILED, find.track.value.request?.stage)
+
+            detail.complete(Unit)
+            assertEquals(cancelAt, listOf(RequestStage.FAILED), find.find.value.requests.map { it.stage })
+            assertEquals(cancelAt, RequestStage.FAILED, find.track.value.request?.stage)
+            assertFalse(cancelAt, showsRequestsBadge(find.find.value, RequestAccess.Allowed, a.accountKey))
+
+            backend.stored[0] = queued
+            find.startTracking("r1")
+            assertEquals(cancelAt, listOf(RequestStage.FAILED), find.find.value.requests.map { it.stage })
+            assertEquals(cancelAt, RequestStage.FAILED, find.track.value.request?.stage)
+            assertFalse(cancelAt, showsRequestsBadge(find.find.value, RequestAccess.Allowed, a.accountKey))
+        }
     }
 
     @Test
