@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { bootSchema, libraryFiltersSchema, librarySchema, publicationDetailSchema, sessionSchema } from "../src/contract";
 import { readBoot, readCsrfToken, BootError } from "../src/boot";
+import { libraryInventorySchema, serverSettingsSchema } from "../src/server/contract";
 import { ACCOUNT, boot, detail, page, session, summary } from "./helpers";
 
 describe("the browser contract", () => {
@@ -78,5 +79,36 @@ describe("the browser contract", () => {
     expect(() => readBoot(document)).toThrow(BootError);
     document.head.innerHTML = "";
     expect(readCsrfToken(document)).toBeNull();
+  });
+});
+
+describe("the server settings contract", () => {
+  const settings = (createUrl: string) => ({
+    account: ACCOUNT,
+    categories: [],
+    notes: { path_variables: "", hardcover_app: { create_url: createUrl, scopes: "", redirect_uri: "", redirect_uri_acceptable: true } },
+    roles: [],
+  });
+  const inventory = (url: string | null) => ({
+    account: ACCOUNT,
+    platform: "audiobookshelf",
+    configured: true,
+    libraries: null,
+    inventory: { count: 1, available: 1, missing: 0, last_synced_at: null, recent: [{ id: "1", title: "A Book", author: null, url, missing: false, details: [] }] },
+  });
+
+  test("accepts only plain https addresses for links the browser opens", () => {
+    expect(serverSettingsSchema.parse(settings("https://hardcover.app/account/api")).notes.hardcover_app.create_url).toBe("https://hardcover.app/account/api");
+    for (const bad of ["https://user:pass@hardcover.app/account/api", "https://user@hardcover.app/", "https://:pass@hardcover.app/", "http://hardcover.app/", "javascript:alert(1)", "not a url"]) {
+      expect([bad, serverSettingsSchema.safeParse(settings(bad)).success]).toEqual([bad, false]);
+    }
+  });
+
+  test("drops credentialed or non-web library links instead of showing them", () => {
+    const recent = (url: string | null) => libraryInventorySchema.parse(inventory(url)).inventory.recent[0]?.url;
+    expect(recent("https://abs.example/item/1")).toBe("https://abs.example/item/1");
+    expect(recent("http://abs.local/item/1")).toBe("http://abs.local/item/1");
+    for (const bad of ["https://user:pass@abs.example/item/1", "http://user@abs.local/item/1", "ftp://abs.example/item/1", "javascript:alert(1)"]) expect([bad, recent(bad)]).toEqual([bad, null]);
+    expect(recent(null)).toBeNull();
   });
 });

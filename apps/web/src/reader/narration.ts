@@ -317,11 +317,6 @@ export class NarrationSession implements NarrationHooks {
     void this.followCue(cue, true);
   }
 
-  settle(): void {
-    this.session.settle();
-    this.flush();
-  }
-
   leave(): void {
     this.session.settle();
     this.options.paired?.session.flush({ keepalive: true });

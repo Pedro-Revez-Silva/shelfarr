@@ -51,7 +51,10 @@ export const streamedReadAlong = asset => asset?.read_along?.status === "availab
 export const assetUrls = asset => streamedReadAlong(asset)
   ? [asset.read_along.manifest_url, ...(asset.read_along.files || []).map(file => file.url)].map(absolute)
   : [asset.content_url, asset.reading_order_url].filter(Boolean).map(absolute)
-const isStored = (stored, asset) => (!streamedReadAlong(asset) || Array.isArray(asset.read_along.files)) && assetUrls(asset).every(url => stored.has(url))
+const READ_ALONG_HEADER = "X-Shelfarr-Read-Along"
+const isStored = ({ urls, generations }, asset) => (!streamedReadAlong(asset) ||
+  (Array.isArray(asset.read_along.files) && generations.get(absolute(asset.read_along.manifest_url)) === asset.read_along.generation)) &&
+  assetUrls(asset).every(url => urls.has(url))
 export const sizeOf = asset => streamedReadAlong(asset)
   ? (Array.isArray(asset.read_along.files) ? asset.read_along.files.reduce((sum, file) => sum + (file.size_bytes || 0), 0) : (asset.read_along.text_bytes || 0) + (asset.read_along.audio_bytes || 0))
   : asset.size_bytes || 0
@@ -268,8 +271,27 @@ export async function verify(record) {
   if (!record?.publication) return false
   if (!await caches.has(mediaCacheName(record.scope))) return false
   const cache = await caches.open(mediaCacheName(record.scope))
-  const stored = new Set((await cache.keys()).map(entry => entry.url))
+  const stored = await storedState(cache, record.publication.assets)
   return record.publication.assets.every(asset => isStored(stored, asset))
+}
+
+async function storedState(cache, assets) {
+  const urls = new Set((await cache.keys()).map(entry => entry.url))
+  const generations = new Map()
+  for (const asset of assets) {
+    if (!streamedReadAlong(asset)) continue
+    const url = absolute(asset.read_along.manifest_url)
+    if (urls.has(url) && !generations.has(url)) generations.set(url, await manifestGeneration(cache, url))
+  }
+  return { urls, generations }
+}
+
+async function manifestGeneration(cache, url) {
+  const response = await cache.match(url)
+  if (!response) return null
+  const tagged = response.headers.get(READ_ALONG_HEADER)
+  if (tagged) return tagged
+  try { return (await response.json())?.generation ?? null } catch (_) { return null }
 }
 
 export async function markEvicted(record) {
@@ -362,7 +384,7 @@ export async function download(publication) {
     notify(key)
     return key
   }
-  const stored = await storedUrls(scope)
+  const stored = await storedForScope(scope, next.assets)
   const done = next.assets.filter(asset => isStored(stored, asset)).map(asset => asset.id)
   const needed = next.assets.filter(asset => !done.includes(asset.id)).reduce((sum, asset) => sum + sizeOf(asset), 0)
   await checkSpace(scope, needed, key)
@@ -379,10 +401,9 @@ function newerProgress(left, right) {
   return (right.version || 0) > (left.version || 0) ? right : left
 }
 
-async function storedUrls(scope) {
-  if (!await caches.has(mediaCacheName(scope))) return new Set()
-  const cache = await caches.open(mediaCacheName(scope))
-  return new Set((await cache.keys()).map(entry => entry.url))
+async function storedForScope(scope, assets) {
+  if (!await caches.has(mediaCacheName(scope))) return { urls: new Set(), generations: new Map() }
+  return storedState(await caches.open(mediaCacheName(scope)), assets)
 }
 
 export async function resume(key) {
@@ -415,7 +436,7 @@ function run(key) {
         return change(stored)
       })
       cache = await caches.open(mediaCacheName(record.scope))
-      const stored = new Set((await cache.keys()).map(entry => entry.url))
+      const stored = await storedState(cache, record.pending.assets)
       record = await current(saved => ({ ...saved, done: saved.pending.assets.filter(asset => isStored(stored, asset)).map(asset => asset.id) }))
       await checkSpace(record.scope, record.pending.assets.filter(asset => !record.done.includes(asset.id)).reduce((sum, asset) => sum + sizeOf(asset), 0), key)
       for (const asset of record.pending.assets) {
@@ -423,7 +444,7 @@ function run(key) {
         if (streamedReadAlong(asset)) {
           const active = await activeAccount(record.deployment.slice(globalThis.location.origin.length))
           if (!active || active.expired || active.account !== record.account) throw new OfflineError("account")
-          await storeReadAlong(cache, asset, stored, controller.signal, bytes => { job.received += bytes; reportProgress(key, job) }, async files => {
+          await storeReadAlong(cache, asset, stored.urls, controller.signal, bytes => { job.received += bytes; reportProgress(key, job) }, async files => {
             record = await current(saved => ({ ...saved,
               pending: { ...saved.pending, assets: saved.pending.assets.map(item => item.id === asset.id ? { ...item, read_along: { ...item.read_along, files } } : item) } }))
             pending = record.pending
@@ -433,12 +454,12 @@ function run(key) {
           notify(key)
           continue
         }
-        if (!stored.has(absolute(asset.content_url))) {
+        if (!stored.urls.has(absolute(asset.content_url))) {
           const active = await activeAccount(record.deployment.slice(globalThis.location.origin.length))
           if (!active || active.expired || active.account !== record.account) throw new OfflineError("account")
           await store(cache, asset, controller.signal, bytes => { job.received += bytes; reportProgress(key, job) })
         }
-        if (asset.reading_order_url && !stored.has(absolute(asset.reading_order_url))) await storeOrder(cache, asset, controller.signal)
+        if (asset.reading_order_url && !stored.urls.has(absolute(asset.reading_order_url))) await storeOrder(cache, asset, controller.signal)
         job.received = 0
         record = await current(saved => ({ ...saved, done: [...new Set([...saved.done, asset.id])] }))
         notify(key)
@@ -503,7 +524,7 @@ async function storeFile(cache, { url, size, mediaType, etag, generation, asset 
   if (response.status !== 200 || !response.body) throw new OfflineError("verify")
   const tag = response.headers.get("ETag")
   if (etag && tag && tag !== etag) throw new OfflineError("changed")
-  if (generation && response.headers.get("X-Shelfarr-Read-Along") !== generation) throw new OfflineError("changed")
+  if (generation && response.headers.get(READ_ALONG_HEADER) !== generation) throw new OfflineError("changed")
   const length = response.headers.get("Content-Length")
   if (length !== null && Number(length) !== size) throw new OfflineError("changed")
   let received = 0
@@ -512,6 +533,7 @@ async function storeFile(cache, { url, size, mediaType, etag, generation, asset 
   }), { signal })
   const headers = { "Content-Type": mediaType || response.headers.get("Content-Type") || "application/octet-stream", "Content-Length": String(size), "X-Shelfarr-Asset": asset }
   if (tag) headers.ETag = tag
+  if (generation) headers[READ_ALONG_HEADER] = generation
   await cache.put(url, new Response(counted, { status: 200, headers }))
   if (received !== size) {
     await cache.delete(url)
@@ -547,9 +569,10 @@ async function storeReadAlong(cache, asset, stored, signal, onBytes, onFiles) {
   for (const file of files) {
     const target = absolute(file.url)
     if (!file.generation && stored.has(target)) continue
+    if (file.generation && stored.has(target) && (await cache.match(target))?.headers.get(READ_ALONG_HEADER) === file.generation) continue
     await storeFile(cache, { url: target, size: file.size_bytes, mediaType: file.media_type, etag: file.etag, generation: file.generation, asset: asset.id }, signal, onBytes)
   }
-  await cache.put(url, new Response(text, { status: 200, headers: { "Content-Type": "application/json", "X-Shelfarr-Asset": asset.id } }))
+  await cache.put(url, new Response(text, { status: 200, headers: { "Content-Type": "application/json", "X-Shelfarr-Asset": asset.id, [READ_ALONG_HEADER]: manifest.generation } }))
   return files.map(file => ({ url: file.url, size_bytes: file.size_bytes }))
 }
 

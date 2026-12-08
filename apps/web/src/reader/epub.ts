@@ -207,7 +207,7 @@ export class EpubSession {
     this.active = false;
     this.narration = null;
     this.ready = false;
-    revokeBookBlobs(this.book);
+    places.revokeBookBlobs(this.book);
     this.book?.destroy();
     this.book = null;
     this.rendition = null;
@@ -461,18 +461,17 @@ export class EpubSession {
     const frame = contents.window.frameElement;
     frame?.setAttribute("title", "Book text");
     document.addEventListener("keydown", (event) => this.callbacks.key(event));
-    for (const link of document.querySelectorAll("a[href], a[xlink\\:href]")) {
-      const anchor = link as HTMLAnchorElement;
+    for (const anchor of places.bookLinks(document)) {
       anchor.onclick = (event) => {
         event.preventDefault();
-        const raw = anchor.getAttribute("href") ?? anchor.getAttribute("xlink:href") ?? "";
+        const raw = places.linkHref(anchor) ?? "";
         const target = raw ? this.linkTarget(new URL(raw, document.baseURI).href) : null;
         if (target) void this.move(() => this.showTarget(target), "This link couldn't be opened.");
         return false;
       };
     }
     document.addEventListener("click", (event) => {
-      if ((event.target as Element | null)?.closest?.("a[href], a[xlink\\:href]")) return;
+      if (places.linkAround(event.target)) return;
       if (this.swiped) {
         this.swiped = false;
         return;
@@ -514,13 +513,4 @@ export class EpubSession {
       { passive: true },
     );
   }
-}
-
-function revokeBookBlobs(book: EpubBook | null): void {
-  if (!book) return;
-  const internal = book as unknown as { resources?: { replacementUrls?: unknown[] }; archive?: { urlCache?: Record<string, unknown> } };
-  const urls = new Set<string>();
-  for (const url of internal.resources?.replacementUrls ?? []) if (typeof url === "string" && url.startsWith("blob:")) urls.add(url);
-  for (const url of Object.values(internal.archive?.urlCache ?? {})) if (typeof url === "string" && url.startsWith("blob:")) urls.add(url);
-  for (const url of urls) URL.revokeObjectURL(url);
 }

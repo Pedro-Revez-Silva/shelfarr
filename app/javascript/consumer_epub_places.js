@@ -3,7 +3,10 @@ const BOOK_IMAGE_ATTRS = new Set(["src", "href", "xlink:href"])
 const SECTION_POLICY = "default-src 'none'; script-src 'none'; style-src 'unsafe-inline' blob:; img-src data: blob:; font-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'self'"
 const FORBIDDEN_TAGS = ["script", "iframe", "frame", "form", "input", "button", "object", "embed", "base", "meta", "audio", "video", "source", "area"]
 const FORBIDDEN_ATTRS = ["srcset", "action", "formaction"]
-const UNSAFE_HREF = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i
+const HREF_SCHEME = /^[a-z][a-z0-9+.-]*:/i
+const HREF_ESCAPE = /^[\\/]{2}/
+const XLINK = "http://www.w3.org/1999/xlink"
+const KNOWN_KINDS = new Set(["blob", "binary", "json", "xml", "opf", "ncx", "xhtml", "html", "htm"])
 
 export function ownBookImages(book, origin) {
   return new Set((book.resources?.replacementUrls || []).filter(url => typeof url === "string" && url.startsWith(`blob:${origin}/`)))
@@ -19,18 +22,18 @@ export function sanitizeSection(DOMPurify, html, { images, base }) {
     clean = DOMPurify.sanitize(html, { WHOLE_DOCUMENT: true, SANITIZE_NAMED_PROPS: true, FORBID_TAGS: FORBIDDEN_TAGS, FORBID_ATTR: FORBIDDEN_ATTRS })
   } finally { DOMPurify.removeHook("uponSanitizeAttribute", ownImage) }
   const document = new DOMParser().parseFromString(clean, "text/html")
-  let baseOrigin = null
-  try { baseOrigin = base ? new URL(base, globalThis.location?.href).origin : null } catch (_) { baseOrigin = null }
-  for (const node of document.querySelectorAll("[href], [xlink\\:href]")) {
+  let baseUrl = null
+  try { baseUrl = base ? new URL(base, globalThis.location?.href) : null } catch (_) { baseUrl = null }
+  const baseOrigin = baseUrl?.origin ?? null
+  for (const node of document.querySelectorAll("*")) {
     const tag = node.nodeName.toLowerCase()
     const isStylesheet = tag === "link" && (node.getAttribute("rel") || "").toLowerCase().split(/\s+/).includes("stylesheet")
-    for (const attr of ["href", "xlink:href"]) {
-      const raw = node.getAttribute(attr)
-      if (raw === null) continue
-      const normalized = raw.replace(/[\u0000-\u0020]+/g, "")
+    for (const attr of [...node.attributes]) {
+      if (attr.localName !== "href" && attr.name !== "xlink:href") continue
+      const raw = attr.value
       if (BOOK_IMAGE_TAGS.has(tag) && images.has(raw)) continue
-      if (isStylesheet && attr === "href" && baseOrigin && raw.startsWith(`blob:${baseOrigin}/`)) continue
-      if (UNSAFE_HREF.test(normalized)) node.removeAttribute(attr)
+      if (isStylesheet && attr.name === "href" && baseOrigin && raw.startsWith(`blob:${baseOrigin}/`)) continue
+      if (!safeHref(raw, baseUrl)) node.removeAttributeNode(attr)
     }
   }
   const policy = document.createElement("meta")
@@ -41,6 +44,35 @@ export function sanitizeSection(DOMPurify, html, { images, base }) {
   document.head.prepend(anchor)
   document.head.prepend(policy)
   return document.documentElement.outerHTML
+}
+
+function safeHref(raw, baseUrl) {
+  const normalized = raw.replace(/[\u0000-\u0020]+/g, "")
+  if (HREF_SCHEME.test(normalized)) return false
+  if (!baseUrl) return !HREF_ESCAPE.test(normalized)
+  try { return new URL(normalized, baseUrl).origin === baseUrl.origin } catch (_) { return false }
+}
+
+export function linkHref(node) {
+  if (node?.localName !== "a") return null
+  return node.getAttribute("href") ?? node.getAttributeNS(XLINK, "href")
+}
+
+export function bookLinks(root) {
+  return [...root.querySelectorAll("a")].filter(node => linkHref(node) !== null)
+}
+
+export function linkAround(target) {
+  const node = target?.closest?.("a")
+  return node && linkHref(node) !== null ? node : null
+}
+
+export function revokeBookBlobs(book) {
+  if (!book) return
+  const urls = new Set()
+  for (const url of book.resources?.replacementUrls || []) if (typeof url === "string" && url.startsWith("blob:")) urls.add(url)
+  for (const url of Object.values(book.archive?.urlCache || {})) if (typeof url === "string" && url.startsWith("blob:")) urls.add(url)
+  for (const url of urls) URL.revokeObjectURL(url)
 }
 
 export function sectionBase(book, href, origin) {
@@ -126,6 +158,15 @@ export function pageProgression(start, spineLength) {
   return { fraction, total }
 }
 
+function contentKind(header) {
+  const media = (header || "").split(";")[0].trim().toLowerCase()
+  if (media === "application/xhtml+xml" || media === "image/svg+xml") return "xhtml"
+  if (media === "text/xml" || media === "application/xml" || media.endsWith("+xml")) return "xml"
+  if (media === "text/html") return "html"
+  if (media === "application/json") return "json"
+  return ""
+}
+
 function resourceExtension(pathname) {
   const leaf = pathname.slice(pathname.lastIndexOf("/") + 1)
   const dot = leaf.lastIndexOf(".")
@@ -153,7 +194,8 @@ export function streamedResourceRequest(base, { signal, fetch: fetcher = globalT
     if (signal) init.signal = signal
     const response = await fetcher(`${resolved.pathname}${resolved.search}`, init)
     if (!response.ok) throw new Error(`Resource request failed (${response.status})`)
-    const kind = (type ? String(type) : resourceExtension(resolved.pathname)).toLowerCase()
+    const extension = resourceExtension(resolved.pathname)
+    const kind = type ? String(type).toLowerCase() : KNOWN_KINDS.has(extension) ? extension : contentKind(response.headers.get("Content-Type"))
     if (kind === "blob") return response.blob()
     if (kind === "binary") return response.arrayBuffer()
     if (kind === "json") return response.json()

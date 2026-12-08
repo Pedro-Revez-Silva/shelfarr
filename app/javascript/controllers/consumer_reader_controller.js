@@ -88,7 +88,7 @@ export default class extends Controller {
     this.statusAbort?.abort()
     clearTimeout(this.tapTimer)
     this.closeReadAlong()
-    this.revokeBookBlobs()
+    places.revokeBookBlobs(this.book)
     this.book?.destroy()
     this.pageReader?.destroy()
     if (this.hasAudioTarget) {
@@ -104,14 +104,6 @@ export default class extends Controller {
     }
     document.removeEventListener("visibilitychange", this.visibilityHandler)
     window.removeEventListener("pagehide", this.pageHandler)
-  }
-
-  revokeBookBlobs() {
-    if (!this.book) return
-    const urls = new Set()
-    for (const url of this.book.resources?.replacementUrls || []) if (typeof url === "string" && url.startsWith("blob:")) urls.add(url)
-    for (const url of Object.values(this.book.archive?.urlCache || {})) if (typeof url === "string" && url.startsWith("blob:")) urls.add(url)
-    for (const url of urls) URL.revokeObjectURL(url)
   }
 
   get currentAsset() { return this.publication.assets[this.assetIndex] }
@@ -272,7 +264,7 @@ export default class extends Controller {
   switchAsset(index, progress) {
     this.abort?.abort()
     this.closeReadAlong()
-    this.revokeBookBlobs()
+    places.revokeBookBlobs(this.book)
     this.book?.destroy()
     this.book = null
     this.rendition = null
@@ -554,7 +546,7 @@ export default class extends Controller {
     const doc = contents.document
     const frame = contents.window.frameElement
     doc.addEventListener("keydown", event => this.readerKey(event))
-    for (const link of doc.querySelectorAll("a[href], a[xlink\\:href]")) {
+    for (const link of places.bookLinks(doc)) {
       const follow = link.onclick
       link.onclick = event => {
         event.preventDefault()
@@ -563,7 +555,7 @@ export default class extends Controller {
       }
     }
     doc.addEventListener("click", event => {
-      if (event.target.closest?.("a[href], a[xlink\\:href]")) return
+      if (places.linkAround(event.target)) return
       if (this.swiped) { this.swiped = false; return }
       const selection = contents.window.getSelection?.()
       if (selection && !selection.isCollapsed) return

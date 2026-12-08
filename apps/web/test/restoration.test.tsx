@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { screen, waitFor } from "@testing-library/react";
 import { MAX_RESTORED_PAGES, readSavedList, writeSavedList } from "../src/restoration";
-import { FakeServer, page, renderApp, standardServer, summary } from "./helpers";
+import { ACCOUNT, deferred, FakeServer, page, renderApp, standardServer, summary } from "./helpers";
 
 function pagedServer(total: number) {
   const server: FakeServer = standardServer().on("GET", /\/api\/v1\/library(\?|$)/, (request) => {
@@ -29,6 +29,28 @@ describe("restoring a list after the page was left and reopened", () => {
       expect(server.called("GET", /\/library/).map((request) => new URL(request.path, "http://shelf.test").searchParams.get("cursor"))).toEqual([null, "1", "2"]);
       expect(screen.getAllByRole("link", { name: /^Book \d+$/ })).toHaveLength(6);
       expect(screen.queryByRole("button", { name: "Load more books" })?.textContent).toBe("Load more books");
+    } finally {
+      window.scrollTo = original;
+    }
+  });
+
+  test("waits for the Keep going shelf before scrolling back, so the list does not move under the reader", async () => {
+    writeSavedList({ pages: 1, scrollY: 250 });
+    const scrolls: number[] = [];
+    const original = window.scrollTo;
+    window.scrollTo = ((_x: number, y: number) => {
+      scrolls.push(y);
+    }) as typeof window.scrollTo;
+    const reading = deferred<{ body: unknown }>();
+    try {
+      const server = pagedServer(1).on("GET", /\/api\/v1\/continue/, () => reading.promise);
+      renderApp({ server });
+      await screen.findByRole("link", { name: "Book 2" });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(scrolls).not.toContain(250);
+      reading.resolve({ body: { account: ACCOUNT, items: [summary({ id: "9", title: "Half read" })] } });
+      await screen.findByRole("heading", { name: "Keep going" });
+      await waitFor(() => expect(scrolls).toContain(250));
     } finally {
       window.scrollTo = original;
     }

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
-import { ACCOUNT_LIMIT_BYTES, RESERVE_BYTES, bytesOf, editionOf, formatBytes, mediaCacheName, recordKey, remainingBytes, scopeOf,
-  snapshot, spaceProblem, stateOf, storedBytes, support } from "../../app/javascript/consumer_offline.js"
+import { ACCOUNT_LIMIT_BYTES, RESERVE_BYTES, bytesOf, confirmAccount, download, editionOf, formatBytes, getRecord, isRunning, mediaCacheName,
+  recordKey, remainingBytes, resume, scopeOf, snapshot, spaceProblem, stateOf, storedBytes, support, verify } from "../../app/javascript/consumer_offline.js"
 
 const listeners = {}
 globalThis.self = { location: { origin: "https://reader.example", href: "https://reader.example/shelf/read-offline-worker.js" },
@@ -176,4 +176,257 @@ test("the worker serves offline media for no-store reader requests and bypasses 
     globalThis.caches = prevCaches
     globalThis.indexedDB = prevIDB
   }
+})
+
+const ORIGIN = "https://reader.example"
+const SCOPE = scopeOf(`${ORIGIN}/shelf`, "1")
+const BOOK = "e".repeat(64)
+const NARRATED = "f".repeat(64)
+
+function fakeIndexedDB() {
+  const stores = { accounts: new Map(), downloads: new Map() }
+  const keys = { accounts: "deployment", downloads: "key" }
+  const db = {
+    objectStoreNames: { contains: name => name in stores },
+    close() {},
+    transaction(name) {
+      let pending = 0
+      let finished = false
+      const tx = { error: null, abort() { if (!finished) { finished = true; setTimeout(() => tx.onabort?.()) } } }
+      const settle = () => setTimeout(() => { if (!finished && pending === 0) { finished = true; tx.oncomplete?.() } })
+      const ask = compute => {
+        pending += 1
+        const asked = {}
+        queueMicrotask(() => { asked.result = compute(); pending -= 1; asked.onsuccess?.(); settle() })
+        return asked
+      }
+      const data = stores[name]
+      tx.objectStore = () => ({
+        get: key => ask(() => structuredClone(data.get(key))),
+        put: value => ask(() => { data.set(value[keys[name]], structuredClone(value)); return value[keys[name]] }),
+        delete: key => ask(() => { data.delete(key) }),
+        index: () => ({ getAll: value => ask(() => [...data.values()].filter(row => row.deployment === value).map(row => structuredClone(row))) })
+      })
+      settle()
+      return tx
+    }
+  }
+  return { open: () => { const opening = {}; queueMicrotask(() => { opening.result = db; opening.onsuccess?.() }); return opening } }
+}
+
+function fakeCaches() {
+  const named = new Map([[`shelfarr-offline-shell.v1|${ORIGIN}/shelf|v1`, new Map()]])
+  const cacheOf = entries => ({
+    keys: async () => [...entries.keys()].map(url => ({ url })),
+    match: async url => {
+      const entry = entries.get(String(url))
+      return entry ? new Response(entry.bytes.slice(), { status: 200, headers: entry.headers }) : undefined
+    },
+    put: async (url, response) => {
+      const bytes = new Uint8Array(await response.arrayBuffer())
+      entries.set(String(url), { bytes, headers: new Headers(response.headers) })
+    },
+    delete: async url => entries.delete(String(url))
+  })
+  return {
+    entries: name => named.get(name),
+    keys: async () => [...named.keys()],
+    has: async name => named.has(name),
+    open: async name => { if (!named.has(name)) named.set(name, new Map()); return cacheOf(named.get(name)) },
+    delete: async name => named.delete(name)
+  }
+}
+
+const database = fakeIndexedDB()
+const storage = fakeCaches()
+
+function readAlongBook(id) {
+  const along = `/shelf/read/${id}/assets/${BOOK}/read_along`
+  const urls = { manifest: along, one: `${along}/resources/OEBPS/one.xhtml`, style: `${along}/resources/OEBPS/style.css`,
+    voice: `${along}/audio/${"c".repeat(64)}`, narrated: `/shelf/read/${id}/assets/${NARRATED}` }
+  const publication = generation => ({ id, title: "Narrated", book_type: "ebook", progress_scope: { account: "1", base: "/shelf" },
+    assets: [{ id: BOOK, filename: "book.epub", format: "epub", media_type: "application/epub+zip", size_bytes: 100, position: 0, content_url: `/shelf/read/${id}/assets/${BOOK}`,
+      read_along: { status: "available", generation, manifest_url: urls.manifest, text_bytes: 30, audio_bytes: 90 } }] })
+  const manifest = generation => ({ version: 1, generation, ebook_asset_id: BOOK,
+    resources: [{ url: urls.one, size_bytes: 10, media_type: "application/xhtml+xml" }, { url: urls.style, size_bytes: 20, media_type: "text/css" }],
+    audio: [{ kind: "generated", url: urls.voice, size_bytes: 40, media_type: "audio/mpeg" },
+      { kind: "publication_asset", asset_id: NARRATED, url: urls.narrated, size_bytes: 50, media_type: "audio/mpeg" }] })
+  return { key: recordKey(SCOPE, id), urls, publication, manifest }
+}
+
+function fakeServer(book) {
+  const server = { generation: "g1", failing: new Set(), log: [] }
+  const sizes = { [book.urls.one]: 10, [book.urls.style]: 20, [book.urls.voice]: 40 }
+  server.fetch = async (url, init) => {
+    const path = new URL(url).pathname
+    server.log.push({ path, bypass: new Headers(init.headers).get("X-Shelfarr-Offline-Bypass") })
+    if (server.failing.has(path)) { server.failing.delete(path); throw new TypeError("network down") }
+    if (path === book.urls.manifest) return new Response(JSON.stringify(book.manifest(server.generation)), { status: 200, headers: { "X-Shelfarr-Read-Along": server.generation } })
+    if (path === book.urls.narrated) return new Response(new Uint8Array(50), { status: 200, headers: { "Content-Length": "50", ETag: `"${NARRATED}"` } })
+    const size = sizes[path]
+    if (!size) return new Response("", { status: 404 })
+    return new Response(new Uint8Array(size).fill(server.generation === "g1" ? 1 : 2), { status: 200, headers: { "Content-Length": String(size), "X-Shelfarr-Read-Along": server.generation } })
+  }
+  return server
+}
+
+async function offlineWorld(server, work) {
+  const saved = { location: globalThis.location, isSecureContext: globalThis.isSecureContext, navigator: globalThis.navigator, caches: globalThis.caches,
+    indexedDB: globalThis.indexedDB, fetch: globalThis.fetch, BroadcastChannel: globalThis.BroadcastChannel }
+  globalThis.location = { origin: ORIGIN, href: `${ORIGIN}/shelf/read/downloads` }
+  globalThis.isSecureContext = true
+  globalThis.navigator = { serviceWorker: { register: async () => ({ active: {}, unregister: async () => true }) } }
+  globalThis.caches = storage
+  globalThis.indexedDB = database
+  globalThis.fetch = (url, init) => server.fetch(url, init)
+  globalThis.BroadcastChannel = undefined
+  try {
+    await confirmAccount({ base: "/shelf", account: "1" })
+    return await work()
+  } finally {
+    Object.assign(globalThis, saved)
+  }
+}
+
+async function idle(key) {
+  for (let tries = 0; tries < 2000; tries += 1) {
+    if (!await isRunning(key)) return getRecord(key)
+    await new Promise(resolve => setTimeout(resolve, 1))
+  }
+  throw new Error("the download never stopped")
+}
+
+const cached = url => storage.entries(mediaCacheName(SCOPE)).get(`${ORIGIN}${url}`)
+const fetched = server => server.log.splice(0).map(entry => entry.path)
+
+test("an interrupted read-along update is never ready until every file and the manifest reach the new generation", async () => {
+  const book = readAlongBook("21")
+  const server = fakeServer(book)
+  const { urls } = book
+  await offlineWorld(server, async () => {
+    await download(book.publication("g1"))
+    let record = await idle(book.key)
+    expect(editionOf(record.publication)).toBe(`${BOOK}@g1`)
+    expect(record.pending).toBeNull()
+    expect(await verify(record)).toBe(true)
+    expect(cached(urls.manifest).headers.get("X-Shelfarr-Read-Along")).toBe("g1")
+    expect(cached(urls.one).headers.get("X-Shelfarr-Read-Along")).toBe("g1")
+    expect(cached(urls.narrated).headers.get("X-Shelfarr-Read-Along")).toBeNull()
+    expect(fetched(server)).toEqual([urls.manifest, urls.one, urls.style, urls.voice, urls.narrated])
+
+    server.generation = "g2"
+    server.failing.add(urls.style)
+    await download(book.publication("g2"))
+    record = await idle(book.key)
+    expect(record.error.kind).toBe("network")
+    expect(editionOf(record.pending)).toBe(`${BOOK}@g2`)
+    expect(editionOf(record.publication)).toBe(`${BOOK}@g1`)
+    expect(stateOf(record)).toMatchObject({ kind: "paused", update: true })
+    expect(record.done).toEqual([])
+    expect(await verify({ scope: record.scope, publication: record.pending })).toBe(false)
+    expect(cached(urls.one).headers.get("X-Shelfarr-Read-Along")).toBe("g2")
+    expect(cached(urls.style).headers.get("X-Shelfarr-Read-Along")).toBe("g1")
+    expect(cached(urls.manifest).headers.get("X-Shelfarr-Read-Along")).toBe("g1")
+    expect(fetched(server)).toEqual([urls.manifest, urls.one, urls.style])
+
+    server.failing.add(urls.voice)
+    await resume(book.key)
+    record = await idle(book.key)
+    expect(record.error.kind).toBe("network")
+    expect(record.done).toEqual([])
+    expect(await verify({ scope: record.scope, publication: record.pending })).toBe(false)
+    expect(fetched(server)).toEqual([urls.manifest, urls.style, urls.voice])
+
+    await resume(book.key)
+    record = await idle(book.key)
+    expect(record.error).toBeNull()
+    expect(record.pending).toBeNull()
+    expect(editionOf(record.publication)).toBe(`${BOOK}@g2`)
+    expect(stateOf(record).kind).toBe("ready")
+    expect(await verify(record)).toBe(true)
+    expect(fetched(server)).toEqual([urls.manifest, urls.voice])
+    for (const url of [urls.manifest, urls.one, urls.style, urls.voice]) expect([url, cached(url).headers.get("X-Shelfarr-Read-Along")]).toEqual([url, "g2"])
+    expect(cached(urls.style).bytes[0]).toBe(2)
+  })
+})
+
+test("a download interrupted at the same generation resumes without fetching files it already holds", async () => {
+  const book = readAlongBook("22")
+  const server = fakeServer(book)
+  const { urls } = book
+  await offlineWorld(server, async () => {
+    server.failing.add(urls.narrated)
+    await download(book.publication("g1"))
+    let record = await idle(book.key)
+    expect(record.error.kind).toBe("network")
+    expect(stateOf(record)).toMatchObject({ kind: "paused", update: false })
+    expect(await verify({ scope: record.scope, publication: record.pending })).toBe(false)
+    expect(fetched(server)).toEqual([urls.manifest, urls.one, urls.style, urls.voice, urls.narrated])
+
+    await resume(book.key)
+    record = await idle(book.key)
+    expect(record.pending).toBeNull()
+    expect(await verify(record)).toBe(true)
+    expect(fetched(server)).toEqual([urls.manifest, urls.narrated])
+
+    await download(book.publication("g1"))
+    record = await idle(book.key)
+    expect(record.pending).toBeNull()
+    expect(fetched(server)).toEqual([])
+  })
+})
+
+test("a manifest cached before generations were recorded is checked by the generation inside it", async () => {
+  const book = readAlongBook("23")
+  const server = fakeServer(book)
+  const { urls } = book
+  await offlineWorld(server, async () => {
+    await download(book.publication("g1"))
+    const record = await idle(book.key)
+    const entries = storage.entries(mediaCacheName(SCOPE))
+    const legacy = text => entries.set(`${ORIGIN}${urls.manifest}`, { bytes: new TextEncoder().encode(text), headers: new Headers({ "Content-Type": "application/json" }) })
+    legacy(JSON.stringify(book.manifest("g1")))
+    expect(await verify(record)).toBe(true)
+    legacy(JSON.stringify(book.manifest("g0")))
+    expect(await verify(record)).toBe(false)
+    legacy(JSON.stringify({ version: 1 }))
+    expect(await verify(record)).toBe(false)
+    legacy("not json")
+    expect(await verify(record)).toBe(false)
+    entries.set(`${ORIGIN}${urls.manifest}`, { bytes: new TextEncoder().encode(JSON.stringify(book.manifest("g1"))), headers: new Headers({ "X-Shelfarr-Read-Along": "g0" }) })
+    expect(await verify(record)).toBe(false)
+    entries.delete(`${ORIGIN}${urls.manifest}`)
+    expect(await verify(record)).toBe(false)
+  })
+})
+
+test("every offline download request asks the worker to bypass its cache", async () => {
+  const pages = "d".repeat(64)
+  const comic = { id: "24", title: "Pictures", book_type: "ebook", progress_scope: { account: "1", base: "/shelf" },
+    assets: [{ id: pages, filename: "pictures.cbz", format: "cbz", media_type: "application/vnd.comicbook+zip", size_bytes: 30, position: 0,
+      content_url: `/shelf/read/24/assets/${pages}`, page_count: 2, reading_order_url: `/shelf/read/24/assets/${pages}/reading_order` }] }
+  const book = readAlongBook("25")
+  const server = fakeServer(book)
+  const narrated = server.fetch
+  server.fetch = async (url, init) => {
+    const path = new URL(url).pathname
+    if (path === comic.assets[0].content_url) {
+      server.log.push({ path, bypass: new Headers(init.headers).get("X-Shelfarr-Offline-Bypass") })
+      return new Response(new Uint8Array(30), { status: 200, headers: { "Content-Length": "30", ETag: `"${pages}"` } })
+    }
+    if (path === comic.assets[0].reading_order_url) {
+      server.log.push({ path, bypass: new Headers(init.headers).get("X-Shelfarr-Offline-Bypass") })
+      return new Response(JSON.stringify({ asset_id: pages, format: "cbz", items: [{ href: "1.png" }, { href: "2.png" }] }), { status: 200 })
+    }
+    return narrated(url, init)
+  }
+  await offlineWorld(server, async () => {
+    await download(comic)
+    expect((await idle(recordKey(SCOPE, "24"))).pending).toBeNull()
+    await download(book.publication("g1"))
+    expect((await idle(book.key)).pending).toBeNull()
+    const log = server.log.splice(0)
+    expect(log.map(entry => entry.path)).toEqual([comic.assets[0].content_url, comic.assets[0].reading_order_url, book.urls.manifest, book.urls.one, book.urls.style, book.urls.voice, book.urls.narrated])
+    expect(log.every(entry => entry.bypass === "1")).toBe(true)
+  })
 })

@@ -562,7 +562,8 @@ function fakeEngine(options: { now: { value: number }; contents?: () => unknown[
     destroy: () => undefined,
   };
   const purifier = Object.assign(() => undefined, { sanitize: (html: string) => html, addHook: () => undefined, removeHook: () => undefined });
-  return { engine: { ePub: () => book, DOMPurify: purifier } as unknown as ReaderEngine, displayed, hooks, opened, unpacked };
+  const created: unknown[][] = [];
+  return { engine: { ePub: (...input: unknown[]) => (created.push(input), book), DOMPurify: purifier } as unknown as ReaderEngine, book, created, displayed, hooks, opened, unpacked };
 }
 
 const progressionOf = (value: unknown) => (value as { locator: { locations: { cfi: string } } }).locator.locations.cfi;
@@ -898,5 +899,49 @@ describe("EPUB session with read-along narration", () => {
     await session.changeTextSize(10);
     expect(displayed.at(-1)).toBe("epubcfi(/6/2!/4[c3]/1:0)");
     session.destroy();
+  });
+});
+
+describe("EPUB session boundaries", () => {
+  const callbacks = { position: () => undefined, moved: () => undefined, key: () => undefined, failed: () => undefined };
+
+  test("a streamed book from another origin is refused before the engine is touched", async () => {
+    const { engine, created, opened } = fakeEngine({ now: { value: 0 } });
+    const session = new EpubSession(engine, document.createElement("div"), ASSET, callbacks);
+    await expect(session.open({ directory: "https://elsewhere.example/sub/read/8/assets/a/read_along/resources/" }, null, { ink: "#000", surface: "#fff" })).rejects.toThrow("The book must come from this server.");
+    await expect(session.open({ directory: "//elsewhere.example/resources/" }, null, { ink: "#000", surface: "#fff" })).rejects.toThrow("The book must come from this server.");
+    expect(created).toEqual([]);
+    expect(opened).toEqual([]);
+    await session.open({ directory: "/sub/read/8/assets/a/read_along/resources/" }, null, { ink: "#000", surface: "#fff" });
+    expect(created).toHaveLength(1);
+    expect(opened).toHaveLength(1);
+    session.destroy();
+  });
+
+  test("closing the book revokes every blob URL it made, once, and leaves other URLs alone", async () => {
+    const { engine, book } = fakeEngine({ now: { value: 0 } });
+    const destroyed: string[] = [];
+    Object.assign(book, {
+      destroy: () => destroyed.push("book"),
+      resources: { replacementUrls: ["blob:http://shelf.test/one", "http://shelf.test/plain.png", "blob:http://shelf.test/two"] },
+      archive: { urlCache: { a: "blob:http://shelf.test/two", b: "blob:http://shelf.test/three", c: "data:image/png;base64,AA" } },
+    });
+    const revoked: string[] = [];
+    const original = URL.revokeObjectURL;
+    URL.revokeObjectURL = (url: string) => {
+      revoked.push(url);
+      destroyed.push("blob");
+    };
+    try {
+      const session = new EpubSession(engine, document.createElement("div"), ASSET, callbacks);
+      await session.open(new ArrayBuffer(1), null, { ink: "#000", surface: "#fff" });
+      session.destroy();
+      expect(revoked).toEqual(["blob:http://shelf.test/one", "blob:http://shelf.test/two", "blob:http://shelf.test/three"]);
+      expect(destroyed).toEqual(["blob", "blob", "blob", "book"]);
+      session.destroy();
+      expect(revoked).toHaveLength(3);
+    } finally {
+      URL.revokeObjectURL = original;
+    }
   });
 });

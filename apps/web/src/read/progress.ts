@@ -93,10 +93,6 @@ export class ClassicProgress implements ProgressPort {
     return this.sync.waiting;
   }
 
-  get durable(): boolean {
-    return this.sync.durable;
-  }
-
   getState = (): SaveState => this.saveState;
 
   getStatus = (): PlaceStatus => this.status;

@@ -1,23 +1,8 @@
 import { z } from "zod";
+import { httpsUrl, webUrl } from "../contract";
 
 const identifier = z.string().regex(/^[1-9]\d{0,18}$/);
 const timestamp = z.iso.datetime({ offset: true });
-
-const httpsUrl = z.string().refine((value) => {
-  try {
-    return new URL(value).protocol === "https:";
-  } catch {
-    return false;
-  }
-}, "Expected an https URL");
-const webUrl = z.string().refine((value) => {
-  try {
-    const protocol = new URL(value).protocol;
-    return protocol === "https:" || protocol === "http:";
-  } catch {
-    return false;
-  }
-}, "Expected an http or https URL");
 
 export const serverCategoryIds = ["policy", "sources", "downloads", "library", "notifications", "people", "system"] as const;
 export type ServerCategoryId = (typeof serverCategoryIds)[number];

@@ -7,7 +7,7 @@ export const CONTRACT_VERSION = 1;
 const identifier = z.string().regex(/^[1-9]\d{0,18}$/);
 const timestamp = z.iso.datetime({ offset: true });
 
-const httpsUrl = z.string().refine((value) => {
+export const httpsUrl = z.string().refine((value) => {
   try {
     const url = new URL(value);
     return url.protocol === "https:" && url.username === "" && url.password === "";
@@ -18,7 +18,7 @@ const httpsUrl = z.string().refine((value) => {
 
 const sitePath = z.string().regex(/^\/(?!\/)/, "Expected a path on this server");
 
-const webUrl = z.string().refine((value) => {
+export const webUrl = z.string().refine((value) => {
   try {
     const url = new URL(value);
     return (url.protocol === "https:" || url.protocol === "http:") && url.username === "" && url.password === "";

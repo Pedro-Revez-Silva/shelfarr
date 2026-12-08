@@ -66,6 +66,10 @@ declare module "*/app/javascript/consumer_epub_places.js" {
 
   export function ownBookImages(book: EpubBook, origin: string): Set<string>;
   export function sanitizeSection(purifier: Purifier, html: string, options: { images: Set<string>; base: string }): string;
+  export function linkHref(node: Element | null | undefined): string | null;
+  export function bookLinks(root: ParentNode): HTMLElement[];
+  export function linkAround(target: EventTarget | null): HTMLElement | null;
+  export function revokeBookBlobs(book: EpubBook | null | undefined): void;
   export function sectionBase(book: EpubBook, href: string, origin: string): string;
   export function fragmentOf(locator: FragmentLocator): string | null;
   export function restorableFraction(locator: FragmentLocator): number | null;
