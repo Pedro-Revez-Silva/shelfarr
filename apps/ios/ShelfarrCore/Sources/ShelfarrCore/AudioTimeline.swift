@@ -194,3 +194,12 @@ public enum GoToTime {
         return .position(offset)
     }
 }
+
+public func formatDuration(_ seconds: Double) -> String {
+    guard seconds.isFinite, seconds > 0 else { return "0:00" }
+    let total = Int(min(seconds, Double(Int.max / 2)))
+    let hours = total / 3600, minutes = (total % 3600) / 60, rest = total % 60
+    return hours > 0
+        ? String(format: "%d:%02d:%02d", hours, minutes, rest)
+        : String(format: "%d:%02d", minutes, rest)
+}

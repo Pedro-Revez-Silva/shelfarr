@@ -1,0 +1,191 @@
+import Foundation
+@testable import ShelfarrCore
+import XCTest
+
+@MainActor
+private final class PausableBackend: FindBackend {
+    var access: RequestAccess = .allowed
+    var stored: [RequestItem] = []
+    var pauseNextList = false
+    var listFailure: Error?
+    private(set) var lacked = 0
+    private var gate: CheckedContinuation<Void, Never>?
+    private var counter = 0
+
+    var listPaused: Bool { gate != nil }
+
+    func release() {
+        gate?.resume()
+        gate = nil
+    }
+
+    func refreshAccess() async {}
+    func allowRequesting() async -> URL? { nil }
+    func cancelApproval() {}
+    func serverLacksRequesting() {
+        lacked += 1
+        access = .serverTooOld
+    }
+    func refreshScopes() async {}
+    func discover(_ query: String) async throws -> [DiscoverItem] {
+        if let listFailure { throw listFailure }
+        return []
+    }
+
+    func requests() async throws -> [RequestItem] {
+        let snapshot = stored
+        if pauseNextList {
+            pauseNextList = false
+            await withCheckedContinuation { gate = $0 }
+        }
+        if let listFailure { throw listFailure }
+        return snapshot
+    }
+
+    func request(_ id: String) async throws -> RequestItem {
+        guard let found = stored.first(where: { $0.id == id }) else { throw APIError.notFound }
+        return found
+    }
+
+    func requestSender() throws -> (NewRequest) async throws -> RequestOutcome {
+        { request in await self.create(request) }
+    }
+
+    private func create(_ request: NewRequest) -> RequestOutcome {
+        counter += 1
+        let created = RequestItem(id: "new-\(counter)", stage: .queued, title: request.title, bookType: request.bookType, canCancel: true)
+        stored.insert(created, at: 0)
+        return .created(created)
+    }
+
+    func cancel(_ id: String) async throws -> RequestItem {
+        guard let index = stored.firstIndex(where: { $0.id == id }) else { throw APIError.notFound }
+        let current = stored[index]
+        let cancelled = RequestItem(id: current.id, stage: .failed, title: current.title, bookType: current.bookType)
+        stored[index] = cancelled
+        return cancelled
+    }
+}
+
+private func open(_ id: String, _ stage: RequestStage = .downloading) -> RequestItem {
+    RequestItem(id: id, stage: stage, title: "Book \(id)", bookType: .audiobook, canCancel: true)
+}
+
+@MainActor
+final class FindFlowRaceTests: XCTestCase {
+    private func title() throws -> DiscoverItem {
+        let json = #"{"id":"w1","work_id":"w1","title":"The Lighthouse Keeper","formats":[{"book_type":"ebook","state":"requestable"},{"book_type":"audiobook","state":"requestable"}]}"#
+        return try JSONDecoder().decode(DiscoverItem.self, from: Data(json.utf8))
+    }
+
+    private func pausedList(_ backend: PausableBackend, _ flow: FindFlow) async -> Task<Void, Never> {
+        backend.pauseNextList = true
+        let load = Task { await flow.loadRequests() }
+        for _ in 0 ..< 1_000 where !backend.listPaused { await Task.yield() }
+        XCTAssertTrue(backend.listPaused, "the list request never started")
+        XCTAssertTrue(flow.find.requestsRefreshing)
+        return load
+    }
+
+    func testARequestSubmittedWhileTheListLoadsSurvivesTheStaleList() async throws {
+        let backend = PausableBackend()
+        backend.stored = [open("old")]
+        let flow = FindFlow(backend: backend, pollIntervalNanoseconds: 1_000_000)
+        let load = await pausedList(backend, flow)
+
+        flow.choose(try title())
+        flow.toggleFormat(.audiobook)
+        flow.submit([.audiobook])
+        await flow.submitSettled()
+        XCTAssertEqual(flow.find.requests.map(\.id), ["new-1"])
+
+        backend.release()
+        await load.value
+        XCTAssertEqual(flow.find.requests.map(\.id), ["new-1", "old"])
+        XCTAssertFalse(flow.find.requestsRefreshing)
+        XCTAssertEqual(flow.find.openRequestCount, 2)
+
+        await flow.loadRequests()
+        XCTAssertEqual(flow.find.requests.map(\.id), ["new-1", "old"])
+    }
+
+    func testARequestCancelledWhileTheListLoadsStaysCancelled() async {
+        let backend = PausableBackend()
+        backend.stored = [open("r1")]
+        let flow = FindFlow(backend: backend, pollIntervalNanoseconds: 1_000_000)
+        await flow.loadRequests()
+        XCTAssertEqual(flow.find.requests.first?.stage, .downloading)
+
+        let load = await pausedList(backend, flow)
+        flow.openRequest(flow.find.requests[0])
+        await flow.cancelRequest()
+        XCTAssertEqual(flow.find.requests.first?.stage, .failed)
+
+        backend.release()
+        await load.value
+        XCTAssertEqual(flow.find.requests.map(\.stage), [.failed])
+        XCTAssertEqual(flow.find.openRequestCount, 0)
+    }
+
+    func testAnUnchangedListIsReplacedByTheServerList() async {
+        let backend = PausableBackend()
+        backend.stored = [open("a")]
+        let flow = FindFlow(backend: backend, pollIntervalNanoseconds: 1_000_000)
+        await flow.loadRequests()
+        backend.stored = [open("b"), open("a", .available)]
+        await flow.loadRequests()
+        XCTAssertEqual(flow.find.requests.map(\.id), ["b", "a"])
+        XCTAssertEqual(flow.find.requests.map(\.stage), [.downloading, .available])
+    }
+
+    func testAGoRuntimeWithoutRequestsMovesAccessToServerTooOld() async {
+        let backend = PausableBackend()
+        backend.stored = [open("r1")]
+        backend.listFailure = RequestingUnavailable()
+        let flow = FindFlow(backend: backend, pollIntervalNanoseconds: 1_000_000)
+        await flow.loadRequests()
+        XCTAssertEqual(backend.lacked, 1)
+        XCTAssertEqual(flow.access, .serverTooOld)
+        XCTAssertTrue(flow.find.requests.isEmpty)
+        XCTAssertNil(flow.find.requestsError)
+
+        flow.setQuery("light")
+        flow.search()
+        await flow.searchSettled()
+        XCTAssertEqual(backend.lacked, 2)
+    }
+
+    func testMergeKeepsLocalChangesAndNewestAdditionsFirst() {
+        let fresh = [open("a"), open("b")]
+        let changes = [
+            LocalRequestChange(request: open("n1", .queued), added: true),
+            LocalRequestChange(request: open("b", .failed), added: false),
+            LocalRequestChange(request: open("n2", .queued), added: true),
+            LocalRequestChange(request: open("gone", .failed), added: false),
+        ]
+        let merged = mergeRequests(fresh, changes)
+        XCTAssertEqual(merged.map(\.id), ["n2", "n1", "a", "b"])
+        XCTAssertEqual(merged.last?.stage, .failed)
+        XCTAssertEqual(mergeRequests(fresh, []), fresh)
+        XCTAssertEqual(mergeRequests([open("n1", .downloading)], [LocalRequestChange(request: open("n1", .queued), added: true)]).map(\.stage), [.queued])
+    }
+
+    func testTheRequestsBadgeCountsOnlyOpenStages() throws {
+        let stages: [RequestStage] = [.queued, .searching, .notFound, .awaitingPurchase, .downloading, .processing, .available, .completed, .failed, .unknown]
+        for stage in stages {
+            var state = FindState()
+            state.requests = [open("r", stage)]
+            XCTAssertEqual(state.openRequestCount, stage.isOpen ? 1 : 0, "\(stage)")
+        }
+        let cancelled = try JSONDecoder().decode(RequestItem.self, from: Data(#"{"id":"c","stage":"cancelled","title":"T","book_type":"ebook"}"#.utf8))
+        XCTAssertEqual(cancelled.stage, .unknown)
+        let ready = RequestItem(id: "ready", stage: .available, title: "T", bookType: .ebook, publicationId: "pub-1")
+        XCTAssertTrue(ready.isReady)
+
+        var state = FindState()
+        state.requests = [ready, cancelled, open("f", .failed), open("d", .completed)]
+        XCTAssertEqual(state.openRequestCount, 0)
+        state.requests += [open("q", .queued), open("p", .processing), open("nf", .notFound)]
+        XCTAssertEqual(state.openRequestCount, 3)
+    }
+}

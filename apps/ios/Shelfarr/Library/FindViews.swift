@@ -25,6 +25,10 @@ final class AppFindBackend: FindBackend {
 
     func cancelApproval() { app.requesting.cancel() }
 
+    func serverLacksRequesting() {
+        if let session = app.session { app.requesting.serverLacksRequesting(session) }
+    }
+
     func refreshScopes() async {
         guard let session = app.session, let me = try? await app.api(for: session).me(server: session.server) else { return }
         app.sessions.refreshUser(me, expected: session)
@@ -97,7 +101,7 @@ final class FindModel: ObservableObject {
     }
 
     var activeRequestCount: Int {
-        flow.find.requests.filter { $0.stage.isOpen || $0.isReady }.count
+        flow.access == .allowed ? flow.find.openRequestCount : 0
     }
 
     func openInRequests(_ request: RequestItem) {

@@ -6,6 +6,7 @@ public protocol FindBackend: AnyObject {
     func refreshAccess() async
     func allowRequesting() async -> URL?
     func cancelApproval()
+    func serverLacksRequesting()
     func refreshScopes() async
     func discover(_ query: String) async throws -> [DiscoverItem]
     func requests() async throws -> [RequestItem]
@@ -26,6 +27,20 @@ public struct FindState: Equatable, Sendable {
     public var requestsError: APIError?
 
     public init() {}
+
+    public var openRequestCount: Int { requests.filter { $0.stage.isOpen }.count }
+}
+
+struct LocalRequestChange: Equatable {
+    let request: RequestItem
+    let added: Bool
+}
+
+func mergeRequests(_ fresh: [RequestItem], _ changes: [LocalRequestChange]) -> [RequestItem] {
+    let latest = Dictionary(changes.map { ($0.request.id, $0.request) }, uniquingKeysWith: { _, last in last })
+    let known = Set(fresh.map(\.id))
+    let added = changes.filter { $0.added && !known.contains($0.request.id) }.map(\.request).reversed()
+    return Array(added) + fresh.map { latest[$0.id] ?? $0 }
 }
 
 public struct TitleState: Equatable, Sendable {
@@ -68,6 +83,8 @@ public final class FindFlow {
     private var listTask: Task<Void, Never>?
     private var submitTask: Task<Void, Never>?
     private var titleVersion = 0
+    private var mutations = 0
+    private var changedWhileLoading: [LocalRequestChange] = []
 
     public init(backend: FindBackend, pollIntervalNanoseconds: UInt64 = 5_000_000_000) {
         self.backend = backend
@@ -130,7 +147,7 @@ public final class FindFlow {
                 find.searchError = nil
             } catch {
                 guard !Task.isCancelled else { return }
-                if error as? APIError == .forbidden { await backend.refreshScopes() }
+                await react(error)
                 find.results = []
                 find.searchError = error as? APIError ?? .protocolError
             }
@@ -144,14 +161,22 @@ public final class FindFlow {
     public func loadRequests() async {
         if let listTask { return await listTask.value }
         find.requestsRefreshing = true
+        changedWhileLoading = []
+        let started = mutations
         let task = Task {
             do {
-                find.requests = try await backend.requests()
+                let fresh = try await backend.requests()
+                find.requests = mutations == started ? fresh : mergeRequests(fresh, changedWhileLoading)
+                find.requestsError = nil
+            } catch is RequestingUnavailable {
+                backend.serverLacksRequesting()
+                find.requests = []
                 find.requestsError = nil
             } catch {
                 if error as? APIError == .forbidden { await backend.refreshScopes() }
                 find.requestsError = error as? APIError ?? .protocolError
             }
+            changedWhileLoading = []
             find.requestsLoaded = true
             find.requestsRefreshing = false
         }
@@ -188,6 +213,7 @@ public final class FindFlow {
                     case let .created(request), let .existing(request):
                         updateFormat(item, format) { $0.state = .requested; $0.request = request }
                         find.requests = [request] + find.requests.filter { $0.id != request.id }
+                        noteChange(request, added: true)
                         accepted.append(request)
                     case let .inLibrary(publicationId, _):
                         updateFormat(item, format) { $0.state = .inLibrary; $0.publicationId = publicationId }
@@ -201,7 +227,7 @@ public final class FindFlow {
                     }
                 }
             } catch {
-                if error as? APIError == .forbidden { await backend.refreshScopes() }
+                await react(error)
                 messages.append(requestFailureMessage(error))
             }
             guard titleVersion == version else { return }
@@ -238,7 +264,7 @@ public final class FindFlow {
                 } catch {
                     guard !Task.isCancelled else { return }
                     let apiError = error as? APIError ?? .protocolError
-                    if apiError == .forbidden { await backend.refreshScopes() }
+                    await react(error)
                     track.loading = false
                     track.error = apiError
                     if !apiError.isRetryable { return }
@@ -294,5 +320,22 @@ public final class FindFlow {
 
     private func replaceInList(_ request: RequestItem) {
         find.requests = find.requests.map { $0.id == request.id ? request : $0 }
+        noteChange(request, added: false)
+    }
+
+    private func noteChange(_ request: RequestItem, added: Bool) {
+        mutations += 1
+        guard listTask != nil else { return }
+        let earlier = changedWhileLoading.first { $0.request.id == request.id }
+        changedWhileLoading.removeAll { $0.request.id == request.id }
+        changedWhileLoading.append(LocalRequestChange(request: request, added: added || earlier?.added == true))
+    }
+
+    private func react(_ error: Error) async {
+        if error is RequestingUnavailable {
+            backend.serverLacksRequesting()
+        } else if error as? APIError == .forbidden {
+            await backend.refreshScopes()
+        }
     }
 }

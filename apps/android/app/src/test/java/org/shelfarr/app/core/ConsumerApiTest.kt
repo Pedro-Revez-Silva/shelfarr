@@ -65,6 +65,56 @@ class ConsumerApiTest {
     }
 
     @Test
+    fun `a server that later advertises read-along gets the reader features header again`() = runTest {
+        val publication = """{"id":"p1","title":"T","book_type":"ebook"}"""
+        respond(501, """{"error":"unsupported_reader_feature"}""")
+        respond(200, publication)
+        api.publication(server, "p1")
+        assertEquals(READER_FEATURES, web.takeRequest().headers[READER_FEATURES_HEADER])
+        assertNull(web.takeRequest().headers[READER_FEATURES_HEADER])
+
+        respond(200, publication)
+        api.publication(server, "p1")
+        assertNull(web.takeRequest().headers[READER_FEATURES_HEADER])
+
+        respond(200, """{"schema_version":1,"consumer_features":[],"reader_features":["page-math"]}""")
+        api.serverFacts(server)
+        web.takeRequest()
+        respond(200, publication)
+        api.publication(server, "p1")
+        assertNull(web.takeRequest().headers[READER_FEATURES_HEADER])
+
+        respond(200, """{"schema_version":1,"consumer_features":["requests"],"reader_features":["read-along"]}""")
+        val facts = api.serverFacts(server)
+        web.takeRequest()
+        assertEquals(listOf("read-along"), facts.readerFeatures)
+        respond(200, publication)
+        api.publication(server, "p1")
+        assertEquals(READER_FEATURES, web.takeRequest().headers[READER_FEATURES_HEADER])
+    }
+
+    @Test
+    fun `a Go runtime 501 on requesting endpoints is unsupported while other 501s stay server errors`() = runTest {
+        val notInGo = """{"error":"not_implemented_in_go_runtime"}"""
+        respond(501, notInGo)
+        assertTrue(failure { api.requests(server) } is ApiException.Unsupported)
+        respond(501, notInGo)
+        assertTrue(failure { api.discover(server, "q") } is ApiException.Unsupported)
+        respond(501, notInGo)
+        assertTrue(failure { api.request(server, "r1") } is ApiException.Unsupported)
+        respond(501, notInGo)
+        assertTrue(failure { api.cancelRequest(server, "r1") } is ApiException.Unsupported)
+        respond(501, notInGo)
+        assertTrue(failure { api.createRequest(server, NewRequest("w", BookType.EBOOK, "T")) } is ApiException.Unsupported)
+        respond(501, """{"error":"something_else"}""")
+        val other = failure { api.requests(server) }
+        assertTrue(other is ApiException.Server && other.status == 501)
+        respond(501, notInGo)
+        val progress = failure { api.progress(server, "p1") }
+        assertTrue(progress is ApiException.Server && progress.status == 501)
+    }
+
+    @Test
     fun `opaque ids are path-encoded`() = runTest {
         respond(200, """{"id":"a/b c","title":"T","book_type":"ebook"}""")
         api.publication(server, "a/b c")

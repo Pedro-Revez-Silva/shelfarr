@@ -24,6 +24,8 @@ sealed class ApiException(message: String, cause: Throwable? = null) : Exception
 
     class Authorization(val code: String) : ApiException("Authorization: $code")
 
+    class Unsupported(val code: String?) : ApiException("The server doesn't offer this")
+
     val isRetryable: Boolean get() = this is Offline || this is Server
 
     val isPlainOffline: Boolean get() = this is Offline && !certificate

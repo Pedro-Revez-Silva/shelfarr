@@ -95,6 +95,7 @@ class FindFlowTest {
         override suspend fun refreshAccess() = requesting.refresh(session())
         override suspend fun allowRequesting() = requesting.start(session())
         override fun cancelApproval() = requesting.cancel()
+        override fun serverLacksRequesting() = requesting.serverLacksRequesting(session())
         override suspend fun refreshScopes() {
             sessions.refreshUser(api.me(session().server), session())
             refreshAccess()

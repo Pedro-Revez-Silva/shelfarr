@@ -21,6 +21,8 @@ class RequestFixtureApi(
     @Volatile var searchFails = false
     @Volatile var refusedFormat: String? = null
     @Volatile var outcome = "available"
+    @Volatile var goRuntime = false
+    @Volatile var goAdvertisesRequests = false
 
     val tokens = java.util.concurrent.ConcurrentHashMap<String, Pair<String, List<String>>>()
     val revoked = java.util.concurrent.CopyOnWriteArrayList<String>()
@@ -58,6 +60,10 @@ class RequestFixtureApi(
         val path = url.encodedPath.removePrefix("/shelfarr/api/consumer/v1/")
         val body = request.body?.utf8().orEmpty()
         val token = bearer(request)
+        if (path == "server.json" && goRuntime) {
+            val features = if (goAdvertisesRequests) """["requests"]""" else "[]"
+            return json(200, """{"schema_version":1,"consumer_api_versions":[1],"consumer_features":$features,"reader_features":[]}""")
+        }
         if (path == "server.json") {
             return if (oldServer) json(200, """{"schema_version":1,"consumer_api_versions":[1]}""") else json(200, """{"schema_version":1,"consumer_api_versions":[1],"consumer_features":["requests"]}""")
         }
@@ -93,6 +99,8 @@ class RequestFixtureApi(
             }
             path == "me" -> json(200, if (oldServer) """{"id":"$user","name":"Ada"}""" else """{"id":"$user","name":"Ada","scopes":${scopes.joinToString(",", "[", "]") { "\"$it\"" }}}""")
             oldServer && (path == "discover" || path.startsWith("requests")) -> json(404, """{"error":"not_found"}""")
+            goRuntime && (path == "discover" || path.startsWith("requests")) ->
+                json(501, """{"error":"not_implemented_in_go_runtime","message":"This endpoint is not available in the Go runtime yet."}""")
             path == "discover" -> need("search:read") ?: if (searchFails) {
                 json(503, """{"error":"search_unavailable"}""")
             } else {

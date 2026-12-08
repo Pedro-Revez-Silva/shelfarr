@@ -48,26 +48,30 @@ class ConsumerApi(
     suspend fun startDeviceAuthorization(server: ServerAddress, clientName: String, scope: String? = null): DeviceGrant =
         post(server.api("auth/device"), ApiJson.encodeToString(DeviceRequest(clientName, scope))).parse()
 
-    suspend fun serverFacts(server: ServerAddress): ServerFacts = get(server.api("server.json")).parse()
+    suspend fun serverFacts(server: ServerAddress): ServerFacts {
+        val facts = get(server.api("server.json")).parse<ServerFacts>()
+        if (facts.readerFeatures.orEmpty().contains(READER_FEATURES)) serversWithoutReaderFeatures.remove(server.identity)
+        return facts
+    }
 
     suspend fun discover(server: ServerAddress, query: String, limit: Int = 12): List<DiscoverItem> {
         val url = server.api("discover").newBuilder()
             .addQueryParameter("q", query)
             .addQueryParameter("limit", limit.toString())
             .build()
-        return get(url).parse<DiscoverPage>().items
+        return get(url).requireRequesting().parse<DiscoverPage>().items
     }
 
     suspend fun requests(server: ServerAddress, limit: Int = 30): List<RequestItem> {
         val url = server.api("requests").newBuilder().addQueryParameter("limit", limit.toString()).build()
-        return get(url).parse<RequestList>().items
+        return get(url).requireRequesting().parse<RequestList>().items
     }
 
     suspend fun request(server: ServerAddress, id: String): RequestItem =
-        get(server.api("requests/${encodePath(id)}")).parse<RequestEnvelope>().request
+        get(server.api("requests/${encodePath(id)}")).requireRequesting().parse<RequestEnvelope>().request
 
     suspend fun createRequest(server: ServerAddress, request: NewRequest): RequestOutcome {
-        val reply = post(server.api("requests"), ApiJson.encodeToString(request))
+        val reply = post(server.api("requests"), ApiJson.encodeToString(request)).requireRequesting()
         val error = if (reply.isSuccessful) null else runCatching { ApiJson.decodeFromString<ErrorBody>(reply.body) }.getOrNull()
         return when {
             reply.code == 201 -> RequestOutcome.Created(reply.parse<RequestEnvelope>().request)
@@ -84,7 +88,7 @@ class ConsumerApi(
 
     suspend fun cancelRequest(server: ServerAddress, id: String): RequestItem {
         val request = Request.Builder().url(server.api("requests/${encodePath(id)}")).delete().build()
-        return execute(request).parse<RequestEnvelope>().request
+        return execute(request).requireRequesting().parse<RequestEnvelope>().request
     }
 
     suspend fun exchangeDeviceCode(server: ServerAddress, deviceCode: String): TokenResponse {
@@ -247,6 +251,13 @@ class ConsumerApi(
         }
     }
 
+    private fun Reply.requireRequesting(): Reply {
+        if (code == 501 && runCatching { ApiJson.decodeFromString<ErrorBody>(body).error }.getOrNull() == NOT_IN_GO_RUNTIME) {
+            throw ApiException.Unsupported(NOT_IN_GO_RUNTIME)
+        }
+        return this
+    }
+
     private fun Reply.requireSuccess() {
         if (isSuccessful) return
         when (code) {
@@ -273,6 +284,7 @@ class ConsumerApi(
 
     private companion object {
         val JSON = "application/json".toMediaType()
+        const val NOT_IN_GO_RUNTIME = "not_implemented_in_go_runtime"
     }
 }
 

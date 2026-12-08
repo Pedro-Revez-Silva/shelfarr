@@ -291,6 +291,67 @@ final class APITests: XCTestCase {
         XCTAssertNil(transport.requests[2].value(forHTTPHeaderField: "X-Shelfarr-Reader-Features"))
     }
 
+    func testServerAdvertisingReadAlongRestoresTheReaderFeaturesHeader() async throws {
+        guard case let .valid(upgraded) = ServerAddress.parse("https://upgraded-go.example.org/s") else { fatalError() }
+        let upgradedAPI = ConsumerAPI(transport: transport, credential: { Credential(server: upgraded, accessToken: "token") }) { _ in }
+        let pubJSON = #"{"id":"p1","title":"Book","book_type":"ebook","assets":[]}"#
+        transport.enqueue(501, #"{"error":"unsupported_reader_feature"}"#)
+        transport.enqueue(200, pubJSON)
+        _ = try await upgradedAPI.publication(server: upgraded, id: "p1")
+
+        transport.enqueue(200, #"{"schema_version":1,"consumer_features":[],"reader_features":["page-math"]}"#)
+        _ = try await upgradedAPI.serverFacts(server: upgraded)
+        transport.enqueue(200, pubJSON)
+        _ = try await upgradedAPI.publication(server: upgraded, id: "p1")
+
+        transport.enqueue(200, #"{"schema_version":1,"consumer_features":["requests"],"reader_features":["read-along"]}"#)
+        let facts = try await upgradedAPI.serverFacts(server: upgraded)
+        XCTAssertEqual(facts.readerFeatures, ["read-along"])
+        transport.enqueue(200, pubJSON)
+        _ = try await upgradedAPI.publication(server: upgraded, id: "p1")
+
+        let header = "X-Shelfarr-Reader-Features"
+        XCTAssertEqual(transport.requests.count, 6)
+        guard transport.requests.count == 6 else { return }
+        XCTAssertEqual(transport.requests[0].value(forHTTPHeaderField: header), "read-along")
+        XCTAssertNil(transport.requests[1].value(forHTTPHeaderField: header))
+        XCTAssertNil(transport.requests[3].value(forHTTPHeaderField: header))
+        XCTAssertEqual(transport.requests[5].value(forHTTPHeaderField: header), "read-along")
+    }
+
+    func testGoRuntime501OnRequestingEndpointsIsUnavailableWhileOther501sStayServerErrors() async throws {
+        let notInGo = #"{"error":"not_implemented_in_go_runtime"}"#
+        let calls: [() async throws -> Void] = [
+            { _ = try await self.api.requests(server: self.server) },
+            { _ = try await self.api.discover(server: self.server, query: "q") },
+            { _ = try await self.api.request(server: self.server, id: "r1") },
+            { _ = try await self.api.cancelRequest(server: self.server, id: "r1") },
+        ]
+        for call in calls {
+            transport.enqueue(501, notInGo)
+            do {
+                try await call()
+                XCTFail("expected the Go runtime refusal")
+            } catch {
+                XCTAssertTrue(error is RequestingUnavailable, "\(error)")
+            }
+        }
+        transport.enqueue(501, #"{"error":"something_else"}"#)
+        do {
+            _ = try await api.requests(server: server)
+            XCTFail("expected a server error")
+        } catch {
+            XCTAssertEqual(error as? APIError, .server(501))
+        }
+        transport.enqueue(501, notInGo)
+        do {
+            _ = try await api.continueReading(server: server)
+            XCTFail("expected a server error")
+        } catch {
+            XCTAssertEqual(error as? APIError, .server(501))
+        }
+    }
+
     func testDeviceCodeExchangeHandles429AsSlowDown() async throws {
         transport.enqueue(429, #"{"error":"slow_down"}"#)
         do {

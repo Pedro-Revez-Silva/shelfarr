@@ -14,16 +14,19 @@ public enum RequestScopes {
 public struct ServerFacts: Decodable, Equatable, Sendable {
     public let consumerFeatures: [String]
     public let readerFormats: [String]?
+    public let readerFeatures: [String]?
 
     enum CodingKeys: String, CodingKey {
         case consumerFeatures = "consumer_features"
         case readerFormats = "reader_formats"
+        case readerFeatures = "reader_features"
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         consumerFeatures = try container.decodeIfPresent([String].self, forKey: .consumerFeatures) ?? []
         readerFormats = (try? container.decodeIfPresent([String].self, forKey: .readerFormats)) ?? nil
+        readerFeatures = (try? container.decodeIfPresent([String].self, forKey: .readerFeatures)) ?? nil
     }
 
     public var offersRequesting: Bool { consumerFeatures.contains("requests") }
@@ -282,7 +285,14 @@ public extension BookType {
     var word: String { self == .ebook ? "ebook" : "audiobook" }
 }
 
+public struct RequestingUnavailable: Error, Equatable, Sendable {
+    public static let code = "not_implemented_in_go_runtime"
+
+    public init() {}
+}
+
 public func requestFailureMessage(_ error: Error) -> String {
+    if error is RequestingUnavailable { return "This server doesn't offer requesting yet." }
     switch error as? APIError {
     case .offline(certificate: false): return "You're offline. Requesting needs a connection to your server."
     case .offline(certificate: true): return "The server's security certificate couldn't be trusted."

@@ -88,15 +88,6 @@ func errorCopy(_ error: Error, host: String?) -> ErrorCopy {
     }
 }
 
-func formatDuration(_ seconds: Double) -> String {
-    guard seconds.isFinite, seconds > 0 else { return "0:00" }
-    let total = Int(min(seconds, Double(Int.max / 2)))
-    let hours = total / 3600, minutes = (total % 3600) / 60, rest = total % 60
-    return hours > 0
-        ? String(format: "%d:%02d:%02d", hours, minutes, rest)
-        : String(format: "%d:%02d", minutes, rest)
-}
-
 func describePlace(locator: JSONValue?, seconds: Double?) -> String {
     if let type = locator?["type"]?.stringValue, type == ReaderFormat.pdfMediaType || type.hasPrefix("image/"),
        let page = locator?["locations"]?["position"]?.doubleValue, page.isFinite, page >= 0, page <= Double(Int.max / 2) {

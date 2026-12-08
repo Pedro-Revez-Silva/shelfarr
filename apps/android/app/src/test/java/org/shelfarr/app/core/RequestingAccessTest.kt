@@ -165,6 +165,49 @@ class RequestingAccessTest {
     }
 
     @Test
+    fun `a pre-scoped token against a Go runtime without requests is told the server is too old`() = runBlocking {
+        fixture.goRuntime = true
+        val scopes = RequestScopes.BASE + RequestScopes.REQUESTING
+        val session = Session(fixture.address, Me("u1", "Ada", "ada", scopes), fixture.issue(scopes), scopes)
+        sessions.signIn(session)
+        assertTrue(session.canRequest)
+        access.refresh(session)
+        assertEquals(RequestAccess.ServerTooOld, access.state.value)
+        assertTrue(fixture.deviceRequests.isEmpty())
+    }
+
+    @Test
+    fun `a Go runtime answering not implemented on requests or discover reads as too old`() = runBlocking {
+        fixture.goRuntime = true
+        fixture.goAdvertisesRequests = true
+        val scopes = RequestScopes.BASE + RequestScopes.REQUESTING
+        val session = Session(fixture.address, Me("u1", "Ada", "ada", scopes), fixture.issue(scopes), scopes)
+        sessions.signIn(session)
+        access.refresh(session)
+        assertEquals(RequestAccess.Allowed, access.state.value)
+
+        for (call in listOf<suspend () -> Any>({ api.requests(session.server) }, { api.discover(session.server, "light") })) {
+            val failure = runCatching { call() }.exceptionOrNull()
+            assertTrue(failure.toString(), failure is ApiException.Unsupported)
+            assertFalse((failure as ApiException).isRetryable)
+        }
+        access.serverLacksRequesting(session)
+        assertEquals(RequestAccess.ServerTooOld, access.state.value)
+        access.refresh(session)
+        assertEquals(RequestAccess.ServerTooOld, access.state.value)
+    }
+
+    @Test
+    fun `a pre-scoped token on a server offering requests stays allowed when facts are unreachable`() = runBlocking {
+        val scopes = RequestScopes.BASE + RequestScopes.REQUESTING
+        val session = Session(fixture.address, Me("u1", "Ada", "ada", scopes), fixture.issue(scopes), scopes)
+        sessions.signIn(session)
+        fixture.shutdown()
+        access.refresh(session)
+        assertEquals(RequestAccess.Allowed, access.state.value)
+    }
+
+    @Test
     fun `offline is explained and nothing is stored`() = runBlocking {
         val before = signIn()
         fixture.shutdown()

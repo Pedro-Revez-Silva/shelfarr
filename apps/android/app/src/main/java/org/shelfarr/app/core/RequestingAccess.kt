@@ -49,16 +49,11 @@ class RequestingAccess(
 
     suspend fun refresh(session: Session) {
         if (mutableState.value is RequestAccess.Approving) return
+        val offered = offersRequesting(session.server)
+        if (mutableState.value is RequestAccess.Approving) return
         if (session.canRequest) {
-            mutableState.value = RequestAccess.Allowed
+            mutableState.value = if (offered == false) RequestAccess.ServerTooOld else RequestAccess.Allowed
             return
-        }
-        val offered = facts[session.server.identity] ?: try {
-            backend.api.serverFacts(session.server).offersRequesting.also { facts[session.server.identity] = it }
-        } catch (_: ApiException.NotFound) {
-            false.also { facts[session.server.identity] = it }
-        } catch (_: ApiException) {
-            null
         }
         val current = mutableState.value
         mutableState.value = when {
@@ -66,6 +61,19 @@ class RequestingAccess(
             current is RequestAccess.NotAllowed -> current
             else -> RequestAccess.NotAllowed()
         }
+    }
+
+    fun serverLacksRequesting(session: Session) {
+        facts[session.server.identity] = false
+        if (mutableState.value !is RequestAccess.Approving) mutableState.value = RequestAccess.ServerTooOld
+    }
+
+    private suspend fun offersRequesting(server: ServerAddress): Boolean? = facts[server.identity] ?: try {
+        backend.api.serverFacts(server).offersRequesting.also { facts[server.identity] = it }
+    } catch (_: ApiException.NotFound) {
+        false.also { facts[server.identity] = it }
+    } catch (_: ApiException) {
+        null
     }
 
     fun resume(session: Session) {
@@ -189,6 +197,7 @@ class RequestingAccess(
             is HandoverOutcome.Adopted -> {
                 quietly { backend.apiFor(Credential(session.server, session.accessToken)).revoke(session.server) }
                 if (outcome.session.canRequest) {
+                    facts.remove(session.server.identity)
                     RequestAccess.Allowed
                 } else {
                     facts[session.server.identity] = false

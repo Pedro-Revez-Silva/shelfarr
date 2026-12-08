@@ -150,18 +150,21 @@ class PlaybackService : MediaSessionService() {
         super.onDestroy()
     }
 
-    private object Callback : MediaSession.Callback {
-        override fun onConnect(
+    internal object Callback : MediaSession.Callback {
+        override fun onConnectAsync(
             session: MediaSession,
             controller: MediaSession.ControllerInfo,
-        ): MediaSession.ConnectionResult {
-            val base = super.onConnect(session, controller)
-            if (controller.uid == android.os.Process.myUid()) return base
-            val commands = base.availablePlayerCommands.buildUpon()
-                .remove(Player.COMMAND_SET_MEDIA_ITEM)
-                .remove(Player.COMMAND_CHANGE_MEDIA_ITEMS)
-                .build()
-            return MediaSession.ConnectionResult.accept(base.availableSessionCommands, commands)
+        ): ListenableFuture<MediaSession.ConnectionResult> {
+            val result = MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
+            if (controller.uid != android.os.Process.myUid()) {
+                val defaults = if (controller.isTrusted) {
+                    MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS
+                } else {
+                    MediaSession.ConnectionResult.DEFAULT_UNTRUSTED_PLAYER_COMMANDS
+                }
+                result.setAvailablePlayerCommands(defaults.buildUpon().remove(Player.COMMAND_CHANGE_MEDIA_ITEMS).build())
+            }
+            return Futures.immediateFuture(result.build())
         }
 
         override fun onSetMediaItems(

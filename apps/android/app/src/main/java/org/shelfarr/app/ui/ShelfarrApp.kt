@@ -97,6 +97,7 @@ import org.shelfarr.app.ui.details.DetailsScreen
 import org.shelfarr.app.ui.details.DetailsViewModel
 import org.shelfarr.app.ui.downloads.DownloadsScreen
 import org.shelfarr.app.ui.find.FindViewModel
+import org.shelfarr.app.ui.find.showsRequestsBadge
 import org.shelfarr.app.ui.home.HomeScreen
 import org.shelfarr.app.ui.home.HomeViewModel
 import org.shelfarr.app.ui.home.LibraryScreen
@@ -378,14 +379,18 @@ private fun MainShell(container: AppContainer, session: Session, requestedScreen
 
     val find: FindViewModel = viewModel { FindViewModel(container) }
     val findState by find.find.collectAsStateWithLifecycle()
-    LaunchedEffect(find, session.accountKey) { find.onShown() }
+    val requestAccess by find.access.collectAsStateWithLifecycle()
+    LaunchedEffect(find, session.accountKey) {
+        find.useAccount(session.accountKey)
+        find.onShown()
+    }
     FindNavigation(find, navController, openBrowser = { context.openInBrowser(it) })
 
     val launch: ShellLaunch = viewModel { ShellLaunch() }
     val hadPlaybackAtEntry = remember { container.playback.snapshot.value.isLoaded }
     val badges = buildSet {
         if (update.hasUpdate) add(SETTINGS)
-        if (findState.requests.any { it.stage.isOpen || it.isReady }) add(REQUESTS)
+        if (showsRequestsBadge(findState, requestAccess, session.accountKey)) add(REQUESTS)
     }
     MainShellLayout(
         navController, miniPlayer, badges = badges,

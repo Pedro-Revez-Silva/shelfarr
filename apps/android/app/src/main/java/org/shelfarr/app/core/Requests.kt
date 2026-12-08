@@ -15,6 +15,7 @@ object RequestScopes {
 data class ServerFacts(
     @SerialName("consumer_features") val consumerFeatures: List<String> = emptyList(),
     @SerialName("reader_formats") val readerFormats: List<String>? = null,
+    @SerialName("reader_features") val readerFeatures: List<String>? = null,
 ) {
     val offersRequesting: Boolean get() = "requests" in consumerFeatures
 }

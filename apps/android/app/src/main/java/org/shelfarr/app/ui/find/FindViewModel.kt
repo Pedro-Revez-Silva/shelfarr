@@ -30,6 +30,7 @@ interface FindBackend {
     suspend fun refreshAccess()
     suspend fun allowRequesting(): String?
     fun cancelApproval()
+    fun serverLacksRequesting()
     suspend fun refreshScopes()
     suspend fun discover(query: String): List<DiscoverItem>
     suspend fun requests(): List<RequestItem>
@@ -52,6 +53,10 @@ class ContainerFindBackend(private val container: AppContainer) : FindBackend {
 
     override fun cancelApproval() = container.requesting.cancel()
 
+    override fun serverLacksRequesting() {
+        container.sessions.signedIn?.let { container.requesting.serverLacksRequesting(it) }
+    }
+
     override suspend fun refreshScopes() {
         val account = account()
         container.sessions.refreshUser(account.api.me(account.session.server), account.session)
@@ -70,6 +75,7 @@ class ContainerFindBackend(private val container: AppContainer) : FindBackend {
 }
 
 data class FindState(
+    val accountKey: String? = null,
     val query: String = "",
     val searchedFor: String? = null,
     val searching: Boolean = false,
@@ -124,15 +130,40 @@ class FindViewModel(
     private var trackJob: Job? = null
     private var listJob: Job? = null
     private var titleVersion = 0
+    private var accountVersion = 0
+    private var mutations = 0
+    private val changedWhileLoading = LinkedHashMap<String, LocalChange>()
 
     init {
         viewModelScope.launch {
             var previous: RequestAccess? = null
             backend.access.collect { current ->
                 if (current == RequestAccess.Allowed && previous != RequestAccess.Allowed) loadRequests()
+                if (current is RequestAccess.NotAllowed || current == RequestAccess.ServerTooOld) dropRequests()
                 previous = current
             }
         }
+    }
+
+    fun useAccount(accountKey: String) {
+        val bound = findState.value.accountKey
+        if (bound == accountKey) return
+        if (bound == null) {
+            findState.update { it.copy(accountKey = accountKey) }
+            return
+        }
+        accountVersion += 1
+        titleVersion += 1
+        searchJob?.cancel()
+        trackJob?.cancel()
+        listJob?.cancel()
+        searchJob = null
+        trackJob = null
+        listJob = null
+        changedWhileLoading.clear()
+        findState.value = FindState(accountKey = accountKey)
+        titleState.value = TitleState()
+        trackState.value = TrackState()
     }
 
     fun onShown() {
@@ -176,7 +207,7 @@ class FindViewModel(
                 val items = backend.discover(query)
                 findState.update { it.copy(searching = false, searchedFor = query, results = items) }
             } catch (error: ApiException) {
-                if (error is ApiException.Forbidden) lostPermission()
+                react(error)
                 findState.update { it.copy(searching = false, searchedFor = query, results = emptyList(), searchError = error) }
             }
         }
@@ -185,15 +216,30 @@ class FindViewModel(
     fun loadRequests() {
         if (listJob?.isActive == true) return
         findState.update { it.copy(requestsRefreshing = true) }
+        changedWhileLoading.clear()
+        val account = accountVersion
+        val started = mutations
         listJob = viewModelScope.launch {
             try {
-                val items = backend.requests()
+                val fresh = backend.requests()
+                if (account != accountVersion) return@launch
+                val items = if (mutations == started) fresh else mergeRequests(fresh, changedWhileLoading.values.toList())
+                changedWhileLoading.clear()
                 findState.update { it.copy(requests = items, requestsLoaded = true, requestsRefreshing = false, requestsError = null) }
             } catch (error: ApiException) {
-                if (error is ApiException.Forbidden) lostPermission()
+                if (account != accountVersion) return@launch
+                changedWhileLoading.clear()
                 findState.update { it.copy(requestsLoaded = true, requestsRefreshing = false, requestsError = error) }
+                react(error)
             }
         }
+    }
+
+    private fun dropRequests() {
+        listJob?.cancel()
+        listJob = null
+        changedWhileLoading.clear()
+        findState.update { it.copy(requests = emptyList(), requestsLoaded = false, requestsRefreshing = false, requestsError = null) }
     }
 
     suspend fun followRequests() {
@@ -221,6 +267,7 @@ class FindViewModel(
         val item = current.item ?: return
         if (current.submitting || formats.isEmpty() || formats != current.formats) return
         val version = titleVersion
+        val account = accountVersion
         titleState.value = current.copy(submitting = true, message = null)
         viewModelScope.launch {
             val accepted = mutableListOf<RequestItem>()
@@ -228,7 +275,9 @@ class FindViewModel(
             try {
                 val send = backend.requestSender()
                 for (format in formats) {
-                    when (val outcome = send(NewRequest.from(item, format))) {
+                    val outcome = send(NewRequest.from(item, format))
+                    if (account != accountVersion) return@launch
+                    when (outcome) {
                         is RequestOutcome.Created, is RequestOutcome.Existing -> {
                             val request = requireNotNull(outcome.request)
                             markRequested(item, format, request)
@@ -249,7 +298,8 @@ class FindViewModel(
                     }
                 }
             } catch (error: ApiException) {
-                if (error is ApiException.Forbidden) lostPermission()
+                if (account != accountVersion) return@launch
+                react(error)
                 messages += requestFailure(error)
             }
             if (version != titleVersion) return@launch
@@ -288,7 +338,7 @@ class FindViewModel(
                     replaceInList(fresh)
                     if (!fresh.stage.isOpen) break
                 } catch (error: ApiException) {
-                    if (error is ApiException.Forbidden) lostPermission()
+                    react(error)
                     trackState.update { it.copy(loading = false, error = error) }
                     if (!error.isRetryable) break
                 }
@@ -309,13 +359,16 @@ class FindViewModel(
         trackJob?.cancel()
         trackJob = null
         trackState.update { it.copy(cancelling = true, cancelMessage = null) }
+        val account = accountVersion
         viewModelScope.launch {
             try {
                 val updated = backend.cancel(request.id)
+                if (account != accountVersion) return@launch
                 trackState.update { it.copy(request = updated, cancelling = false) }
                 replaceInList(updated)
                 if (wasTracking && updated.stage.isOpen && trackState.value.request?.id == request.id) startTracking(request.id)
             } catch (error: ApiException) {
+                if (account != accountVersion) return@launch
                 val message = when (error) {
                     is ApiException.Rejected -> error.detail ?: "This request can't be cancelled now."
                     else -> requestFailure(error)
@@ -339,6 +392,14 @@ class FindViewModel(
         }
     }
 
+    private fun react(error: ApiException) {
+        when (error) {
+            is ApiException.Forbidden -> lostPermission()
+            is ApiException.Unsupported -> backend.serverLacksRequesting()
+            else -> Unit
+        }
+    }
+
     private fun lostPermission() {
         viewModelScope.launch {
             try {
@@ -351,6 +412,14 @@ class FindViewModel(
     private fun markRequested(item: DiscoverItem, format: BookType, request: RequestItem) {
         updateFormat(item, format) { it.copy(state = FormatState.REQUESTED, request = request) }
         findState.update { state -> state.copy(requests = listOf(request) + state.requests.filterNot { it.id == request.id }) }
+        noteChange(request, added = true)
+    }
+
+    private fun noteChange(request: RequestItem, added: Boolean) {
+        mutations += 1
+        if (listJob?.isActive != true) return
+        val earlier = changedWhileLoading.remove(request.id)
+        changedWhileLoading[request.id] = LocalChange(request, added || earlier?.added == true)
     }
 
     private fun updateFormat(item: DiscoverItem, format: BookType, change: (FormatOption) -> FormatOption) {
@@ -365,8 +434,21 @@ class FindViewModel(
 
     private fun replaceInList(request: RequestItem) {
         findState.update { state -> state.copy(requests = state.requests.map { if (it.id == request.id) request else it }) }
+        noteChange(request, added = false)
     }
 }
+
+internal data class LocalChange(val request: RequestItem, val added: Boolean)
+
+internal fun mergeRequests(fresh: List<RequestItem>, changes: List<LocalChange>): List<RequestItem> {
+    val latest = changes.associate { it.request.id to it.request }
+    val known = fresh.mapTo(HashSet()) { it.id }
+    val added = changes.filter { it.added && it.request.id !in known }.map { it.request }.asReversed()
+    return added + fresh.map { latest[it.id] ?: it }
+}
+
+fun showsRequestsBadge(state: FindState, access: RequestAccess, accountKey: String): Boolean =
+    access == RequestAccess.Allowed && state.accountKey == accountKey && state.requests.any { it.stage.isOpen }
 
 sealed interface FindDestination {
     data object Title : FindDestination
@@ -384,5 +466,6 @@ internal fun requestFailure(error: ApiException): String = when {
     error is ApiException.Server -> "The server had a problem (error ${error.status}). Try again in a moment."
     error is ApiException.NotFound -> "That isn't on the server any more."
     error is ApiException.Rejected -> error.detail ?: "The server didn't accept that."
+    error is ApiException.Unsupported -> "This server doesn't offer requesting yet."
     else -> "Something went wrong. Try again."
 }

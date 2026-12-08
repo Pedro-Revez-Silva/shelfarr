@@ -44,20 +44,11 @@ public final class RequestingAccess {
 
     public func refresh(_ session: Session) async {
         if case .approving = state { return }
+        let offered = await offersRequesting(session.server)
+        if case .approving = state { return }
         if session.canRequest {
-            state = .allowed
+            state = offered == false ? .serverTooOld : .allowed
             return
-        }
-        var offered = facts[session.server.display]
-        if offered == nil {
-            do {
-                offered = try await backend.api.serverFacts(server: session.server).offersRequesting
-            } catch APIError.notFound {
-                offered = false
-            } catch {
-                offered = nil
-            }
-            if let offered { facts[session.server.display] = offered }
         }
         if offered == false {
             state = .serverTooOld
@@ -66,6 +57,26 @@ public final class RequestingAccess {
         } else {
             state = .notAllowed(notice: nil)
         }
+    }
+
+    public func serverLacksRequesting(_ session: Session) {
+        facts[session.server.display] = false
+        if case .approving = state { return }
+        state = .serverTooOld
+    }
+
+    private func offersRequesting(_ server: ServerAddress) async -> Bool? {
+        if let known = facts[server.display] { return known }
+        let offered: Bool?
+        do {
+            offered = try await backend.api.serverFacts(server: server).offersRequesting
+        } catch APIError.notFound {
+            offered = false
+        } catch {
+            offered = nil
+        }
+        if let offered { facts[server.display] = offered }
+        return offered
     }
 
     public func resume(_ session: Session) {
@@ -219,7 +230,10 @@ public final class RequestingAccess {
         switch await backend.sessions.confirmHandover() {
         case let .adopted(upgraded):
             try? await backend.apiFor(Credential(server: session.server, accessToken: session.accessToken)).revoke(server: session.server)
-            if upgraded.canRequest { return .allowed }
+            if upgraded.canRequest {
+                facts[session.server.display] = nil
+                return .allowed
+            }
             facts[session.server.display] = false
             return .serverTooOld
         case let .otherAccount(stray):

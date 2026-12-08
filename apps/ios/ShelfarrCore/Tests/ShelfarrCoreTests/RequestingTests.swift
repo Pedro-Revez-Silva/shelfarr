@@ -18,6 +18,8 @@ final class RequestFixture: HTTPTransport, @unchecked Sendable {
 
     private let lock = NSLock()
     var oldServer = false
+    var goRuntime = false
+    var goAdvertisesRequests = false
     var offline = false
     var decision = Decision.approve
     var outcome = "available"
@@ -60,6 +62,10 @@ final class RequestFixture: HTTPTransport, @unchecked Sendable {
         let body = request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
         let bearer = request.value(forHTTPHeaderField: "Authorization")?.replacingOccurrences(of: "Bearer ", with: "")
         let method = request.httpMethod ?? "GET"
+        if path == "server.json", goRuntime {
+            let features = goAdvertisesRequests ? #"["requests"]"# : "[]"
+            return (200, #"{"schema_version":1,"consumer_features":\#(features),"reader_features":[]}"#)
+        }
         if path == "server.json" {
             return (200, oldServer ? #"{"schema_version":1}"# : #"{"schema_version":1,"consumer_features":["requests"]}"#)
         }
@@ -88,6 +94,9 @@ final class RequestFixture: HTTPTransport, @unchecked Sendable {
         guard let bearer, let owner = tokens[bearer] else { return (401, "{}") }
         func need(_ scope: String) -> (Int, String)? {
             owner.scopes.contains(scope) ? nil : (403, #"{"error":"insufficient_scope","required_scope":"\#(scope)"}"#)
+        }
+        if goRuntime, path == "discover" || path.hasPrefix("requests") {
+            return (501, #"{"error":"not_implemented_in_go_runtime","message":"Not available in the Go runtime yet."}"#)
         }
         switch (method, path) {
         case ("POST", "auth/revoke"):
@@ -228,6 +237,7 @@ private final class Harness: FindBackend {
     func refreshAccess() async { await requesting.refresh(session) }
     func allowRequesting() async -> URL? { await requesting.start(session) }
     func cancelApproval() { requesting.cancel() }
+    func serverLacksRequesting() { requesting.serverLacksRequesting(session) }
     func refreshScopes() async {
         if let me = try? await api.me(server: session.server) { sessions.refreshUser(me, expected: session) }
         await refreshAccess()
@@ -337,6 +347,49 @@ final class RequestingTests: XCTestCase {
         guard case let .notAllowed(notice) = fresh.requesting.state else { return XCTFail() }
         XCTAssertTrue(notice?.contains("offline") == true)
         XCTAssertNil(fresh.sessions.pendingUpgrade(accountKey: session.accountKey))
+    }
+
+    func testAPreScopedTokenAgainstAGoRuntimeWithoutRequestsIsTooOld() async {
+        let harness = Harness()
+        harness.fixture.goRuntime = true
+        let session = harness.signIn(RequestScopes.base + RequestScopes.requesting)
+        XCTAssertTrue(session.canRequest)
+        await harness.requesting.refresh(session)
+        XCTAssertEqual(harness.requesting.state, .serverTooOld)
+        XCTAssertTrue(harness.fixture.deviceBearers.isEmpty)
+    }
+
+    func testAGoRuntimeAnsweringNotImplementedMovesFindToServerTooOld() async {
+        let harness = Harness()
+        harness.fixture.goRuntime = true
+        harness.fixture.goAdvertisesRequests = true
+        harness.signIn(RequestScopes.base + RequestScopes.requesting)
+        let flow = FindFlow(backend: harness, pollIntervalNanoseconds: 1_000_000)
+        await harness.refreshAccess()
+        XCTAssertEqual(flow.access, .allowed)
+
+        await flow.loadRequests()
+        XCTAssertEqual(flow.access, .serverTooOld)
+        XCTAssertNil(flow.find.requestsError)
+        XCTAssertTrue(flow.find.requests.isEmpty)
+        await harness.refreshAccess()
+        XCTAssertEqual(flow.access, .serverTooOld)
+
+        do {
+            _ = try await harness.api.discover(server: harness.server, query: "light")
+            XCTFail("expected the Go runtime to refuse discover")
+        } catch {
+            XCTAssertTrue(error is RequestingUnavailable)
+            XCTAssertEqual(requestFailureMessage(error), "This server doesn't offer requesting yet.")
+        }
+    }
+
+    func testAPreScopedTokenStaysAllowedWhenServerFactsAreUnreachable() async {
+        let harness = Harness()
+        let session = harness.signIn(RequestScopes.base + RequestScopes.requesting)
+        harness.fixture.offline = true
+        await harness.requesting.refresh(session)
+        XCTAssertEqual(harness.requesting.state, .allowed)
     }
 
     func testSessionsSavedBeforeScopesReadAsReadOnly() {

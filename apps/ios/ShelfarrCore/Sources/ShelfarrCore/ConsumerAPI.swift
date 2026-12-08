@@ -95,24 +95,28 @@ public final class ConsumerAPI: Sendable {
     }
 
     public func serverFacts(server: ServerAddress) async throws -> ServerFacts {
-        try await decode(perform(authorized(server.api("server.json"))))
+        let facts: ServerFacts = try await decode(perform(authorized(server.api("server.json"))))
+        if facts.readerFeatures?.contains(ReaderFeatures.declared) == true {
+            Self.readerFeaturesLock.withLock { _ = Self.serversWithoutReaderFeatures.remove(server.display) }
+        }
+        return facts
     }
 
     private struct DiscoverPage: Decodable { let items: [DiscoverItem] }
     private struct RequestList: Decodable { let items: [RequestItem] }
 
     public func discover(server: ServerAddress, query: String, limit: Int = 12) async throws -> [DiscoverItem] {
-        let page: DiscoverPage = try await decode(perform(authorized(server.api("discover", query: [("q", query), ("limit", String(limit))]))))
+        let page: DiscoverPage = try await decode(performRequesting(authorized(server.api("discover", query: [("q", query), ("limit", String(limit))]))))
         return page.items
     }
 
     public func requests(server: ServerAddress, limit: Int = 30) async throws -> [RequestItem] {
-        let list: RequestList = try await decode(perform(authorized(server.api("requests", query: [("limit", String(limit))]))))
+        let list: RequestList = try await decode(performRequesting(authorized(server.api("requests", query: [("limit", String(limit))]))))
         return list.items
     }
 
     public func request(server: ServerAddress, id: String) async throws -> RequestItem {
-        let envelope: RequestEnvelope = try await decode(perform(authorized(server.api("requests/\(ServerAddress.pathSegment(id))"))))
+        let envelope: RequestEnvelope = try await decode(performRequesting(authorized(server.api("requests/\(ServerAddress.pathSegment(id))"))))
         return envelope.request
     }
 
@@ -126,6 +130,7 @@ public final class ConsumerAPI: Sendable {
         case (409, "already_requested"): return .requestedBySomeone(message: error?.message)
         case (422, "request_rejected"): return .refused(message: error?.message)
         default:
+            try checkRequesting(data, response)
             try check(data, response)
             throw APIError.protocolError
         }
@@ -136,6 +141,7 @@ public final class ConsumerAPI: Sendable {
         if response.statusCode == 422 {
             throw APIError.rejected((try? JSONDecoder().decode(ErrorBody.self, from: data))?.message ?? "This request can't be cancelled now.")
         }
+        try checkRequesting(data, response)
         try check(data, response)
         return try (decode(data) as RequestEnvelope).request
     }
@@ -298,6 +304,19 @@ public final class ConsumerAPI: Sendable {
         let (data, response) = try await send(request)
         try check(data, response)
         return data
+    }
+
+    private func performRequesting(_ request: URLRequest) async throws -> Data {
+        let (data, response) = try await send(request)
+        try checkRequesting(data, response)
+        try check(data, response)
+        return data
+    }
+
+    private func checkRequesting(_ data: Data, _ response: HTTPURLResponse) throws {
+        if response.statusCode == 501, (try? JSONDecoder().decode(ErrorBody.self, from: data))?.error == RequestingUnavailable.code {
+            throw RequestingUnavailable()
+        }
     }
 
     private func check(_ data: Data, _ response: HTTPURLResponse) throws {
