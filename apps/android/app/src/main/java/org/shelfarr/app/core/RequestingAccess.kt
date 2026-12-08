@@ -46,10 +46,13 @@ class RequestingAccess(
     private var polling: Job? = null
     private var starting = false
     private val facts = mutableMapOf<String, Boolean>()
+    @Volatile private var epoch = 0
 
     suspend fun refresh(session: Session) {
         if (mutableState.value is RequestAccess.Approving) return
+        val started = epoch
         val offered = offersRequesting(session.server)
+        if (epoch != started || !isCurrent(session)) return
         if (mutableState.value is RequestAccess.Approving) return
         if (session.canRequest) {
             mutableState.value = if (offered == false) RequestAccess.ServerTooOld else RequestAccess.Allowed
@@ -64,16 +67,24 @@ class RequestingAccess(
     }
 
     fun serverLacksRequesting(session: Session) {
+        if (!isCurrent(session)) return
         facts[session.server.identity] = false
         if (mutableState.value !is RequestAccess.Approving) mutableState.value = RequestAccess.ServerTooOld
     }
 
-    private suspend fun offersRequesting(server: ServerAddress): Boolean? = facts[server.identity] ?: try {
-        backend.api.serverFacts(server).offersRequesting.also { facts[server.identity] = it }
-    } catch (_: ApiException.NotFound) {
-        false.also { facts[server.identity] = it }
-    } catch (_: ApiException) {
-        null
+    private fun isCurrent(session: Session) = backend.sessions.signedIn?.accountKey == session.accountKey
+
+    private suspend fun offersRequesting(server: ServerAddress): Boolean? {
+        if (facts[server.identity] == true) return true
+        val offered = try {
+            backend.api.serverFacts(server).offersRequesting
+        } catch (_: ApiException.NotFound) {
+            false
+        } catch (_: ApiException) {
+            return facts[server.identity]
+        }
+        facts[server.identity] = offered
+        return offered
     }
 
     fun resume(session: Session) {
@@ -124,6 +135,7 @@ class RequestingAccess(
         polling?.cancel()
         polling = null
         facts.clear()
+        epoch += 1
         mutableState.value = RequestAccess.Checking
     }
 

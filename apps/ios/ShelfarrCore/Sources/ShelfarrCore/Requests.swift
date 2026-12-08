@@ -56,9 +56,11 @@ public struct RequestItem: Codable, Equatable, Identifiable, Sendable {
     public let canCancel: Bool
     public let attentionNeeded: Bool
     public let publicationId: String?
+    public let updatedAt: String?
 
     public init(id: String, stage: RequestStage, title: String, author: String? = nil, bookType: BookType, coverUrl: String? = nil,
-                downloadPercent: Int? = nil, canCancel: Bool = false, attentionNeeded: Bool = false, publicationId: String? = nil) {
+                downloadPercent: Int? = nil, canCancel: Bool = false, attentionNeeded: Bool = false, publicationId: String? = nil,
+                updatedAt: String? = nil) {
         self.id = id
         self.stage = stage
         self.title = title
@@ -69,6 +71,7 @@ public struct RequestItem: Codable, Equatable, Identifiable, Sendable {
         self.canCancel = canCancel
         self.attentionNeeded = attentionNeeded
         self.publicationId = publicationId
+        self.updatedAt = updatedAt
     }
 
     enum CodingKeys: String, CodingKey {
@@ -79,6 +82,7 @@ public struct RequestItem: Codable, Equatable, Identifiable, Sendable {
         case canCancel = "can_cancel"
         case attentionNeeded = "attention_needed"
         case publicationId = "publication_id"
+        case updatedAt = "updated_at"
     }
 
     public init(from decoder: Decoder) throws {
@@ -93,6 +97,7 @@ public struct RequestItem: Codable, Equatable, Identifiable, Sendable {
         canCancel = try c.decodeIfPresent(Bool.self, forKey: .canCancel) ?? false
         attentionNeeded = try c.decodeIfPresent(Bool.self, forKey: .attentionNeeded) ?? false
         publicationId = try c.decodeIfPresent(String.self, forKey: .publicationId)
+        updatedAt = try c.decodeIfPresent(String.self, forKey: .updatedAt)
     }
 
     public var isReady: Bool { stage == .available && publicationId != nil }

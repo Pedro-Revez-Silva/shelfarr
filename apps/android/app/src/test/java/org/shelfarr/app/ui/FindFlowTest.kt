@@ -92,10 +92,11 @@ class FindFlowTest {
     private val backend = object : FindBackend {
         private fun session() = sessions.signedIn ?: throw ApiException.Unauthorized()
         override val access get() = requesting.state
+        override fun accountKey() = sessions.signedIn?.accountKey
         override suspend fun refreshAccess() = requesting.refresh(session())
         override suspend fun allowRequesting() = requesting.start(session())
         override fun cancelApproval() = requesting.cancel()
-        override fun serverLacksRequesting() = requesting.serverLacksRequesting(session())
+        override fun serverLacksRequesting(accountKey: String?) = requesting.serverLacksRequesting(session())
         override suspend fun refreshScopes() {
             sessions.refreshUser(api.me(session().server), session())
             refreshAccess()

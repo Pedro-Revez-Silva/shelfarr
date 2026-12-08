@@ -8,6 +8,7 @@ import kotlinx.coroutines.delay
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -193,6 +194,72 @@ class RequestingAccessTest {
         }
         access.serverLacksRequesting(session)
         assertEquals(RequestAccess.ServerTooOld, access.state.value)
+        fixture.goAdvertisesRequests = false
+        access.refresh(session)
+        assertEquals(RequestAccess.ServerTooOld, access.state.value)
+    }
+
+    @Test
+    fun `a late capability answer from the previous server never decides access for the next account`() = runBlocking {
+        val rails = RequestFixtureApi().start()
+        try {
+            fixture.goRuntime = true
+            val held = CountDownLatch(1)
+            fixture.factsGate = held
+            val scopes = RequestScopes.BASE + RequestScopes.REQUESTING
+            val old = Session(fixture.address, Me("u1", "Ada", "ada", scopes), fixture.issue(scopes), scopes)
+            sessions.signIn(old)
+            val late = launch { access.refresh(old) }
+            withTimeout(10_000) { while (fixture.factsReached.count > 0) delay(10) }
+
+            access.detach()
+            sessions.clear()
+            val next = Session(rails.address, Me("u1", "Ada", "ada", scopes), rails.issue(scopes), scopes)
+            sessions.signIn(next)
+            access.refresh(next)
+            assertEquals(RequestAccess.Allowed, access.state.value)
+
+            held.countDown()
+            late.join()
+            assertEquals(RequestAccess.Allowed, access.state.value)
+            access.serverLacksRequesting(old)
+            assertEquals(RequestAccess.Allowed, access.state.value)
+            access.refresh(next)
+            assertEquals(RequestAccess.Allowed, access.state.value)
+        } finally {
+            rails.shutdown()
+        }
+    }
+
+    @Test
+    fun `a server that restores requesting is rechecked on the same session`() = runBlocking {
+        fixture.goRuntime = true
+        val scopes = RequestScopes.BASE + RequestScopes.REQUESTING
+        val session = Session(fixture.address, Me("u1", "Ada", "ada", scopes), fixture.issue(scopes), scopes)
+        sessions.signIn(session)
+        access.refresh(session)
+        assertEquals(RequestAccess.ServerTooOld, access.state.value)
+
+        fixture.goAdvertisesRequests = true
+        access.refresh(session)
+        assertEquals(RequestAccess.Allowed, access.state.value)
+
+        access.serverLacksRequesting(session)
+        assertEquals(RequestAccess.ServerTooOld, access.state.value)
+        access.refresh(session)
+        assertEquals(RequestAccess.Allowed, access.state.value)
+    }
+
+    @Test
+    fun `an offline recheck keeps a server that lacked requesting too old`() = runBlocking {
+        fixture.goRuntime = true
+        val scopes = RequestScopes.BASE + RequestScopes.REQUESTING
+        val session = Session(fixture.address, Me("u1", "Ada", "ada", scopes), fixture.issue(scopes), scopes)
+        sessions.signIn(session)
+        access.refresh(session)
+        assertEquals(RequestAccess.ServerTooOld, access.state.value)
+
+        fixture.shutdown()
         access.refresh(session)
         assertEquals(RequestAccess.ServerTooOld, access.state.value)
     }

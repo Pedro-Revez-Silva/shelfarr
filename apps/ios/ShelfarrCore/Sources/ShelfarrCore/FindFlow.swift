@@ -43,6 +43,27 @@ func mergeRequests(_ fresh: [RequestItem], _ changes: [LocalRequestChange]) -> [
     return Array(added) + fresh.map { latest[$0.id] ?? $0 }
 }
 
+func keepingNewer(_ fresh: [RequestItem], _ shown: [RequestItem]) -> [RequestItem] {
+    let known = Dictionary(shown.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    return fresh.map { row in
+        guard let current = known[row.id], isNewer(current, than: row) else { return row }
+        return current
+    }
+}
+
+func isNewer(_ candidate: RequestItem, than other: RequestItem) -> Bool {
+    guard let mine = candidate.updatedAt, let theirs = other.updatedAt, !mine.isEmpty, !theirs.isEmpty else { return false }
+    if let left = requestTimestamp(mine), let right = requestTimestamp(theirs) { return left > right }
+    return mine > theirs
+}
+
+private func requestTimestamp(_ value: String) -> Date? {
+    let formatter = ISO8601DateFormatter()
+    if let date = formatter.date(from: value) { return date }
+    formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    return formatter.date(from: value)
+}
+
 public struct TitleState: Equatable, Sendable {
     public var item: DiscoverItem?
     public var formats: [BookType]
@@ -165,7 +186,7 @@ public final class FindFlow {
         let started = mutations
         let task = Task {
             do {
-                let fresh = try await backend.requests()
+                let fresh = keepingNewer(try await backend.requests(), find.requests)
                 find.requests = mutations == started ? fresh : mergeRequests(fresh, changedWhileLoading)
                 find.requestsError = nil
             } catch is RequestingUnavailable {
@@ -259,7 +280,7 @@ public final class FindFlow {
                     track.request = fresh
                     track.loading = false
                     track.error = nil
-                    replaceInList(fresh)
+                    observe(fresh)
                     if !fresh.stage.isOpen { return }
                 } catch {
                     guard !Task.isCancelled else { return }
@@ -291,7 +312,7 @@ public final class FindFlow {
         do {
             let updated = try await backend.cancel(request.id)
             track.request = updated
-            replaceInList(updated)
+            acknowledge(updated)
             if wasTracking, updated.stage.isOpen, track.request?.id == request.id { startTracking(request.id) }
         } catch {
             track.cancelMessage = requestFailureMessage(error)
@@ -318,7 +339,11 @@ public final class FindFlow {
         find.results = find.results.map { $0.id == item.id ? updated($0) : $0 }
     }
 
-    private func replaceInList(_ request: RequestItem) {
+    private func observe(_ request: RequestItem) {
+        find.requests = find.requests.map { $0.id == request.id && !isNewer($0, than: request) ? request : $0 }
+    }
+
+    private func acknowledge(_ request: RequestItem) {
         find.requests = find.requests.map { $0.id == request.id ? request : $0 }
         noteChange(request, added: false)
     }

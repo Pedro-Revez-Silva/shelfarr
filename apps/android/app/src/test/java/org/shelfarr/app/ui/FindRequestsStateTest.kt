@@ -34,14 +34,28 @@ private class PausableFindBackend(initial: RequestAccess = RequestAccess.Allowed
     override val access = MutableStateFlow(initial)
     val stored = mutableListOf<RequestItem>()
     var gate: CompletableDeferred<Unit>? = null
+    var detailGate: CompletableDeferred<Unit>? = null
+    var refreshGate: CompletableDeferred<Unit>? = null
     var listFailure: ApiException? = null
     var lacked = 0
+    var refreshes = 0
+    var signedInAs: String? = "A"
+    val lackedFor = mutableListOf<String?>()
     private var counter = 0
 
-    override suspend fun refreshAccess() = Unit
+    override fun accountKey() = signedInAs
+    override suspend fun refreshAccess() {
+        refreshGate?.let {
+            refreshGate = null
+            it.await()
+        }
+        refreshes += 1
+    }
     override suspend fun allowRequesting(): String? = null
     override fun cancelApproval() = Unit
-    override fun serverLacksRequesting() {
+    override fun serverLacksRequesting(accountKey: String?) {
+        lackedFor += accountKey
+        if (accountKey != signedInAs) return
         lacked += 1
         access.value = RequestAccess.ServerTooOld
     }
@@ -58,7 +72,14 @@ private class PausableFindBackend(initial: RequestAccess = RequestAccess.Allowed
         return snapshot
     }
 
-    override suspend fun request(id: String): RequestItem = stored.first { it.id == id }
+    override suspend fun request(id: String): RequestItem {
+        val found = stored.first { it.id == id }
+        detailGate?.let {
+            detailGate = null
+            it.await()
+        }
+        return found
+    }
 
     override fun requestSender(): suspend (NewRequest) -> RequestOutcome = { request ->
         counter += 1
@@ -134,6 +155,75 @@ class FindRequestsStateTest {
         gate.complete(Unit)
         assertEquals(RequestStage.FAILED, find.find.value.requests.single().stage)
         assertFalse(showsRequestsBadge(find.find.value, RequestAccess.Allowed, "A"))
+    }
+
+    @Test
+    fun `an older detail read delivered just before the list never revives a finished request`() {
+        val backend = PausableFindBackend()
+        backend.stored += open("r1").copy(updatedAt = "2026-12-08T10:00:00Z")
+        val find = FindViewModel(backend, pollIntervalMs = 60_000)
+        find.useAccount("A")
+
+        backend.stored[0] = open("r1").copy(updatedAt = "2026-12-08T10:00:05Z")
+        val detail = CompletableDeferred<Unit>().also { backend.detailGate = it }
+        find.startTracking("r1")
+        backend.stored[0] = open("r1", RequestStage.AVAILABLE).copy(updatedAt = "2026-12-08T10:00:09Z")
+        val list = CompletableDeferred<Unit>().also { backend.gate = it }
+        find.loadRequests()
+
+        detail.complete(Unit)
+        assertEquals(RequestStage.DOWNLOADING, find.track.value.request?.stage)
+        list.complete(Unit)
+        find.stopTracking()
+        assertEquals(listOf(RequestStage.AVAILABLE), find.find.value.requests.map { it.stage })
+        assertFalse(showsRequestsBadge(find.find.value, RequestAccess.Allowed, "A"))
+    }
+
+    @Test
+    fun `an older list row never replaces a newer detail read`() {
+        val backend = PausableFindBackend()
+        backend.stored += open("r1").copy(updatedAt = "2026-12-08T10:00:00Z")
+        val find = FindViewModel(backend, pollIntervalMs = 60_000)
+        find.useAccount("A")
+
+        val list = CompletableDeferred<Unit>().also { backend.gate = it }
+        find.loadRequests()
+        backend.stored[0] = open("r1", RequestStage.AVAILABLE).copy(updatedAt = "2026-12-08T10:00:09Z")
+        find.startTracking("r1")
+        assertEquals(listOf(RequestStage.AVAILABLE), find.find.value.requests.map { it.stage })
+
+        list.complete(Unit)
+        assertEquals(listOf(RequestStage.AVAILABLE), find.find.value.requests.map { it.stage })
+        assertFalse(showsRequestsBadge(find.find.value, RequestAccess.Allowed, "A"))
+    }
+
+    @Test
+    fun `a late not implemented answer from the previous account never disables the next one`() {
+        val backend = PausableFindBackend()
+        backend.stored += open("r1")
+        val find = FindViewModel(backend)
+        find.useAccount("A")
+
+        val gate = CompletableDeferred<Unit>().also { backend.gate = it }
+        backend.listFailure = ApiException.Unsupported("not_implemented_in_go_runtime")
+        find.loadRequests()
+        backend.signedInAs = "B"
+        gate.complete(Unit)
+        assertEquals(listOf<String?>("A"), backend.lackedFor)
+        assertEquals(0, backend.lacked)
+        assertEquals(RequestAccess.Allowed, backend.access.value)
+    }
+
+    @Test
+    fun `switching accounts cancels a capability refresh still in flight`() {
+        val backend = PausableFindBackend()
+        val find = FindViewModel(backend)
+        find.useAccount("A")
+        val held = CompletableDeferred<Unit>().also { backend.refreshGate = it }
+        find.onShown()
+        find.useAccount("B")
+        held.complete(Unit)
+        assertEquals(0, backend.refreshes)
     }
 
     @Test

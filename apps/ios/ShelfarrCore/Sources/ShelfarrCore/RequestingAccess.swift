@@ -36,6 +36,7 @@ public final class RequestingAccess {
     private var pollingID: UUID?
     private var starting = false
     private var facts: [String: Bool] = [:]
+    private var epoch = 0
 
     public init(backend: RequestingBackend, clientName: String) {
         self.backend = backend
@@ -44,7 +45,9 @@ public final class RequestingAccess {
 
     public func refresh(_ session: Session) async {
         if case .approving = state { return }
+        let started = epoch
         let offered = await offersRequesting(session.server)
+        guard epoch == started, isCurrent(session) else { return }
         if case .approving = state { return }
         if session.canRequest {
             state = offered == false ? .serverTooOld : .allowed
@@ -60,13 +63,18 @@ public final class RequestingAccess {
     }
 
     public func serverLacksRequesting(_ session: Session) {
+        guard isCurrent(session) else { return }
         facts[session.server.display] = false
         if case .approving = state { return }
         state = .serverTooOld
     }
 
+    private func isCurrent(_ session: Session) -> Bool {
+        backend.sessions.signedIn?.accountKey == session.accountKey
+    }
+
     private func offersRequesting(_ server: ServerAddress) async -> Bool? {
-        if let known = facts[server.display] { return known }
+        if facts[server.display] == true { return true }
         let offered: Bool?
         do {
             offered = try await backend.api.serverFacts(server: server).offersRequesting
@@ -75,7 +83,8 @@ public final class RequestingAccess {
         } catch {
             offered = nil
         }
-        if let offered { facts[server.display] = offered }
+        guard let offered else { return facts[server.display] }
+        facts[server.display] = offered
         return offered
     }
 
@@ -136,6 +145,7 @@ public final class RequestingAccess {
         polling = nil
         pollingID = nil
         facts = [:]
+        epoch += 1
         state = .checking
     }
 

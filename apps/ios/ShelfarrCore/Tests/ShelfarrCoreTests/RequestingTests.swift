@@ -372,6 +372,7 @@ final class RequestingTests: XCTestCase {
         XCTAssertEqual(flow.access, .serverTooOld)
         XCTAssertNil(flow.find.requestsError)
         XCTAssertTrue(flow.find.requests.isEmpty)
+        harness.fixture.goAdvertisesRequests = false
         await harness.refreshAccess()
         XCTAssertEqual(flow.access, .serverTooOld)
 

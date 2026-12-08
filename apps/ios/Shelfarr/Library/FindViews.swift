@@ -4,33 +4,42 @@ import SwiftUI
 @MainActor
 final class AppFindBackend: FindBackend {
     private let app: AppModel
+    private let accountKey: String?
 
-    init(app: AppModel) { self.app = app }
+    init(app: AppModel) {
+        self.app = app
+        accountKey = app.session?.accountKey
+    }
+
+    private var current: Session? {
+        guard let session = app.session, session.accountKey == accountKey else { return nil }
+        return session
+    }
 
     private func session() throws -> Session {
-        guard let session = app.session else { throw APIError.unauthorized }
+        guard let session = current else { throw APIError.unauthorized }
         return session
     }
 
     var access: RequestAccess { app.requesting.state }
 
     func refreshAccess() async {
-        if let session = app.session { await app.requesting.refresh(session) }
+        if let session = current { await app.requesting.refresh(session) }
     }
 
     func allowRequesting() async -> URL? {
-        guard let session = app.session else { return nil }
+        guard let session = current else { return nil }
         return await app.requesting.start(session)
     }
 
     func cancelApproval() { app.requesting.cancel() }
 
     func serverLacksRequesting() {
-        if let session = app.session { app.requesting.serverLacksRequesting(session) }
+        if let session = current { app.requesting.serverLacksRequesting(session) }
     }
 
     func refreshScopes() async {
-        guard let session = app.session, let me = try? await app.api(for: session).me(server: session.server) else { return }
+        guard let session = current, let me = try? await app.api(for: session).me(server: session.server) else { return }
         app.sessions.refreshUser(me, expected: session)
         await refreshAccess()
     }

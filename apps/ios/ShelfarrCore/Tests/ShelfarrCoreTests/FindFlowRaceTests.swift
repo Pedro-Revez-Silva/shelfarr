@@ -7,12 +7,20 @@ private final class PausableBackend: FindBackend {
     var access: RequestAccess = .allowed
     var stored: [RequestItem] = []
     var pauseNextList = false
+    var pauseNextDetail = false
     var listFailure: Error?
     private(set) var lacked = 0
     private var gate: CheckedContinuation<Void, Never>?
+    private var detailGate: CheckedContinuation<Void, Never>?
     private var counter = 0
 
     var listPaused: Bool { gate != nil }
+    var detailPaused: Bool { detailGate != nil }
+
+    func releaseDetail() {
+        detailGate?.resume()
+        detailGate = nil
+    }
 
     func release() {
         gate?.resume()
@@ -44,6 +52,10 @@ private final class PausableBackend: FindBackend {
 
     func request(_ id: String) async throws -> RequestItem {
         guard let found = stored.first(where: { $0.id == id }) else { throw APIError.notFound }
+        if pauseNextDetail {
+            pauseNextDetail = false
+            await withCheckedContinuation { detailGate = $0 }
+        }
         return found
     }
 
@@ -67,8 +79,8 @@ private final class PausableBackend: FindBackend {
     }
 }
 
-private func open(_ id: String, _ stage: RequestStage = .downloading) -> RequestItem {
-    RequestItem(id: id, stage: stage, title: "Book \(id)", bookType: .audiobook, canCancel: true)
+private func open(_ id: String, _ stage: RequestStage = .downloading, at updatedAt: String? = nil) -> RequestItem {
+    RequestItem(id: id, stage: stage, title: "Book \(id)", bookType: .audiobook, canCancel: true, updatedAt: updatedAt)
 }
 
 @MainActor
@@ -124,6 +136,49 @@ final class FindFlowRaceTests: XCTestCase {
         backend.release()
         await load.value
         XCTAssertEqual(flow.find.requests.map(\.stage), [.failed])
+        XCTAssertEqual(flow.find.openRequestCount, 0)
+    }
+
+    func testAnOlderDetailReadDeliveredJustBeforeTheListNeverRevivesAFinishedRequest() async {
+        let backend = PausableBackend()
+        backend.stored = [open("r1", at: "2026-12-08T10:00:00Z")]
+        let flow = FindFlow(backend: backend, pollIntervalNanoseconds: 60_000_000_000)
+        await flow.loadRequests()
+
+        backend.stored = [open("r1", at: "2026-12-08T10:00:05Z")]
+        backend.pauseNextDetail = true
+        flow.startTracking("r1")
+        for _ in 0 ..< 1_000 where !backend.detailPaused { await Task.yield() }
+        XCTAssertTrue(backend.detailPaused, "the detail poll never started")
+
+        backend.stored = [open("r1", .available, at: "2026-12-08T10:00:09Z")]
+        let load = await pausedList(backend, flow)
+        backend.releaseDetail()
+        for _ in 0 ..< 1_000 where flow.track.request?.updatedAt != "2026-12-08T10:00:05Z" { await Task.yield() }
+        XCTAssertEqual(flow.track.request?.stage, .downloading)
+
+        backend.release()
+        await load.value
+        flow.stopTracking()
+        XCTAssertEqual(flow.find.requests.map(\.stage), [.available])
+        XCTAssertEqual(flow.find.openRequestCount, 0)
+    }
+
+    func testAnOlderListRowNeverReplacesANewerDetailRead() async {
+        let backend = PausableBackend()
+        backend.stored = [open("r1", at: "2026-12-08T10:00:00Z")]
+        let flow = FindFlow(backend: backend, pollIntervalNanoseconds: 60_000_000_000)
+        await flow.loadRequests()
+
+        let load = await pausedList(backend, flow)
+        backend.stored = [open("r1", .available, at: "2026-12-08T10:00:09Z")]
+        flow.startTracking("r1")
+        await flow.trackingSettled()
+        XCTAssertEqual(flow.find.requests.map(\.stage), [.available])
+
+        backend.release()
+        await load.value
+        XCTAssertEqual(flow.find.requests.map(\.stage), [.available])
         XCTAssertEqual(flow.find.openRequestCount, 0)
     }
 

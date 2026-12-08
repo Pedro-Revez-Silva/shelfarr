@@ -23,6 +23,8 @@ class RequestFixtureApi(
     @Volatile var outcome = "available"
     @Volatile var goRuntime = false
     @Volatile var goAdvertisesRequests = false
+    @Volatile var factsGate: java.util.concurrent.CountDownLatch? = null
+    val factsReached = java.util.concurrent.CountDownLatch(1)
 
     val tokens = java.util.concurrent.ConcurrentHashMap<String, Pair<String, List<String>>>()
     val revoked = java.util.concurrent.CopyOnWriteArrayList<String>()
@@ -43,7 +45,15 @@ class RequestFixtureApi(
 
     fun start(): RequestFixtureApi {
         server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse = synchronized(this@RequestFixtureApi) { handle(request) }
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.url.encodedPath.endsWith("/server.json")) {
+                    factsGate?.let { gate ->
+                        factsReached.countDown()
+                        gate.await(10, java.util.concurrent.TimeUnit.SECONDS)
+                    }
+                }
+                return synchronized(this@RequestFixtureApi) { handle(request) }
+            }
         }
         server.start()
         return this

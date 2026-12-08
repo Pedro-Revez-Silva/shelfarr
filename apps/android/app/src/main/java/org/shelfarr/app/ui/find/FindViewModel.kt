@@ -2,6 +2,9 @@ package org.shelfarr.app.ui.find
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import java.time.Instant
+import java.time.OffsetDateTime
+import java.time.format.DateTimeParseException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -27,10 +30,11 @@ import org.shelfarr.app.core.RequestOutcome
 
 interface FindBackend {
     val access: StateFlow<RequestAccess>
+    fun accountKey(): String?
     suspend fun refreshAccess()
     suspend fun allowRequesting(): String?
     fun cancelApproval()
-    fun serverLacksRequesting()
+    fun serverLacksRequesting(accountKey: String?)
     suspend fun refreshScopes()
     suspend fun discover(query: String): List<DiscoverItem>
     suspend fun requests(): List<RequestItem>
@@ -45,6 +49,8 @@ class ContainerFindBackend(private val container: AppContainer) : FindBackend {
 
     override val access: StateFlow<RequestAccess> get() = container.requesting.state
 
+    override fun accountKey(): String? = container.sessions.signedIn?.accountKey
+
     override suspend fun refreshAccess() {
         container.sessions.signedIn?.let { container.requesting.refresh(it) }
     }
@@ -53,8 +59,8 @@ class ContainerFindBackend(private val container: AppContainer) : FindBackend {
 
     override fun cancelApproval() = container.requesting.cancel()
 
-    override fun serverLacksRequesting() {
-        container.sessions.signedIn?.let { container.requesting.serverLacksRequesting(it) }
+    override fun serverLacksRequesting(accountKey: String?) {
+        container.sessions.signedIn?.takeIf { it.accountKey == accountKey }?.let { container.requesting.serverLacksRequesting(it) }
     }
 
     override suspend fun refreshScopes() {
@@ -129,6 +135,7 @@ class FindViewModel(
     private var searchJob: Job? = null
     private var trackJob: Job? = null
     private var listJob: Job? = null
+    private var refreshJob: Job? = null
     private var titleVersion = 0
     private var accountVersion = 0
     private var mutations = 0
@@ -157,9 +164,11 @@ class FindViewModel(
         searchJob?.cancel()
         trackJob?.cancel()
         listJob?.cancel()
+        refreshJob?.cancel()
         searchJob = null
         trackJob = null
         listJob = null
+        refreshJob = null
         changedWhileLoading.clear()
         findState.value = FindState(accountKey = accountKey)
         titleState.value = TitleState()
@@ -167,7 +176,8 @@ class FindViewModel(
     }
 
     fun onShown() {
-        viewModelScope.launch {
+        refreshJob?.cancel()
+        refreshJob = viewModelScope.launch {
             backend.refreshAccess()
             if (backend.access.value == RequestAccess.Allowed) loadRequests()
         }
@@ -203,11 +213,12 @@ class FindViewModel(
         searchJob?.cancel()
         findState.update { it.copy(searching = true, searchError = null) }
         searchJob = viewModelScope.launch {
+            val owner = backend.accountKey()
             try {
                 val items = backend.discover(query)
                 findState.update { it.copy(searching = false, searchedFor = query, results = items) }
             } catch (error: ApiException) {
-                react(error)
+                react(error, owner)
                 findState.update { it.copy(searching = false, searchedFor = query, results = emptyList(), searchError = error) }
             }
         }
@@ -220,8 +231,9 @@ class FindViewModel(
         val account = accountVersion
         val started = mutations
         listJob = viewModelScope.launch {
+            val owner = backend.accountKey()
             try {
-                val fresh = backend.requests()
+                val fresh = keepingNewer(backend.requests(), findState.value.requests)
                 if (account != accountVersion) return@launch
                 val items = if (mutations == started) fresh else mergeRequests(fresh, changedWhileLoading.values.toList())
                 changedWhileLoading.clear()
@@ -230,7 +242,7 @@ class FindViewModel(
                 if (account != accountVersion) return@launch
                 changedWhileLoading.clear()
                 findState.update { it.copy(requestsLoaded = true, requestsRefreshing = false, requestsError = error) }
-                react(error)
+                react(error, owner)
             }
         }
     }
@@ -270,6 +282,7 @@ class FindViewModel(
         val account = accountVersion
         titleState.value = current.copy(submitting = true, message = null)
         viewModelScope.launch {
+            val owner = backend.accountKey()
             val accepted = mutableListOf<RequestItem>()
             val messages = mutableListOf<String>()
             try {
@@ -299,7 +312,7 @@ class FindViewModel(
                 }
             } catch (error: ApiException) {
                 if (account != accountVersion) return@launch
-                react(error)
+                react(error, owner)
                 messages += requestFailure(error)
             }
             if (version != titleVersion) return@launch
@@ -332,13 +345,14 @@ class FindViewModel(
         trackJob?.cancel()
         trackJob = viewModelScope.launch {
             while (isActive) {
+                val owner = backend.accountKey()
                 try {
                     val fresh = backend.request(id)
                     trackState.update { it.copy(request = fresh, loading = false, error = null) }
-                    replaceInList(fresh)
+                    observe(fresh)
                     if (!fresh.stage.isOpen) break
                 } catch (error: ApiException) {
-                    react(error)
+                    react(error, owner)
                     trackState.update { it.copy(loading = false, error = error) }
                     if (!error.isRetryable) break
                 }
@@ -365,7 +379,7 @@ class FindViewModel(
                 val updated = backend.cancel(request.id)
                 if (account != accountVersion) return@launch
                 trackState.update { it.copy(request = updated, cancelling = false) }
-                replaceInList(updated)
+                acknowledge(updated)
                 if (wasTracking && updated.stage.isOpen && trackState.value.request?.id == request.id) startTracking(request.id)
             } catch (error: ApiException) {
                 if (account != accountVersion) return@launch
@@ -392,10 +406,10 @@ class FindViewModel(
         }
     }
 
-    private fun react(error: ApiException) {
+    private fun react(error: ApiException, owner: String?) {
         when (error) {
             is ApiException.Forbidden -> lostPermission()
-            is ApiException.Unsupported -> backend.serverLacksRequesting()
+            is ApiException.Unsupported -> backend.serverLacksRequesting(owner)
             else -> Unit
         }
     }
@@ -432,7 +446,13 @@ class FindViewModel(
         findState.update { state -> state.copy(results = state.results.map { if (it.id == item.id) it.withUpdatedFormat() else it }) }
     }
 
-    private fun replaceInList(request: RequestItem) {
+    private fun observe(request: RequestItem) {
+        findState.update { state ->
+            state.copy(requests = state.requests.map { if (it.id == request.id && !it.isNewerThan(request)) request else it })
+        }
+    }
+
+    private fun acknowledge(request: RequestItem) {
         findState.update { state -> state.copy(requests = state.requests.map { if (it.id == request.id) request else it }) }
         noteChange(request, added = false)
     }
@@ -445,6 +465,25 @@ internal fun mergeRequests(fresh: List<RequestItem>, changes: List<LocalChange>)
     val known = fresh.mapTo(HashSet()) { it.id }
     val added = changes.filter { it.added && it.request.id !in known }.map { it.request }.asReversed()
     return added + fresh.map { latest[it.id] ?: it }
+}
+
+internal fun keepingNewer(fresh: List<RequestItem>, shown: List<RequestItem>): List<RequestItem> {
+    val known = shown.associateBy { it.id }
+    return fresh.map { row -> known[row.id]?.takeIf { it.isNewerThan(row) } ?: row }
+}
+
+internal fun RequestItem.isNewerThan(other: RequestItem): Boolean {
+    val mine = updatedAt?.takeIf { it.isNotEmpty() } ?: return false
+    val theirs = other.updatedAt?.takeIf { it.isNotEmpty() } ?: return false
+    val left = requestInstant(mine)
+    val right = requestInstant(theirs)
+    return if (left != null && right != null) left > right else mine > theirs
+}
+
+private fun requestInstant(value: String): Instant? = try {
+    OffsetDateTime.parse(value).toInstant()
+} catch (_: DateTimeParseException) {
+    null
 }
 
 fun showsRequestsBadge(state: FindState, access: RequestAccess, accountKey: String): Boolean =
