@@ -2,10 +2,12 @@
 
 class APIToken < ApplicationRecord
   TOKEN_PREFIX = "shf_"
-  AVAILABLE_SCOPES = %w[search:read requests:read requests:write requests:admin users:write library:read progress:write].freeze
+  ADMIN_CONFIGURE = "admin:configure"
+  AVAILABLE_SCOPES = %w[search:read requests:read requests:write requests:admin users:write library:read progress:write admin:configure].freeze
   SELF_SERVICE_SCOPES = %w[search:read requests:read requests:write library:read progress:write].freeze
   PRIVILEGED_SCOPES = (AVAILABLE_SCOPES - SELF_SERVICE_SCOPES).freeze
   CONSUMER_DEVICE = "consumer_device"
+  AGENT_SETUP = "agent_setup"
   class InactiveReplacement < StandardError; end
 
   belongs_to :user, optional: true
@@ -90,6 +92,10 @@ class APIToken < ApplicationRecord
 
   def consumer_device?
     issued_via == CONSUMER_DEVICE
+  end
+
+  def agent_setup?
+    issued_via == AGENT_SETUP
   end
 
   def retire_replaced_token!

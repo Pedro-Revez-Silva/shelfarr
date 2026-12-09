@@ -1,4 +1,4 @@
-ActiveRecord::Schema[8.1].define(version: 2026_11_30_103000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_09_120000) do
   create_table "acquisition_providers", force: :cascade do |t|
     t.boolean "allow_private_network", default: false, null: false
     t.string "api_key"
@@ -32,6 +32,26 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_30_103000) do
     t.index ["trackable_type", "trackable_id"], name: "index_activity_logs_on_trackable"
     t.index ["trackable_type", "trackable_id"], name: "index_activity_logs_on_trackable_type_and_trackable_id"
     t.index ["user_id"], name: "index_activity_logs_on_user_id"
+  end
+
+  create_table "agent_secret_handoffs", force: :cascade do |t|
+    t.integer "user_id", null: false
+    t.integer "api_token_id"
+    t.string "public_id", null: false
+    t.string "target_kind", null: false
+    t.string "target_key", null: false
+    t.integer "target_record_id"
+    t.string "label", null: false
+    t.string "hint"
+    t.string "status", default: "pending", null: false
+    t.datetime "expires_at", null: false
+    t.datetime "fulfilled_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["api_token_id"], name: "index_agent_secret_handoffs_on_api_token_id"
+    t.index ["public_id"], name: "index_agent_secret_handoffs_on_public_id", unique: true
+    t.index ["status", "expires_at"], name: "index_agent_secret_handoffs_on_status_and_expires_at"
+    t.index ["user_id"], name: "index_agent_secret_handoffs_on_user_id"
   end
 
   create_table "api_tokens", force: :cascade do |t|
@@ -961,6 +981,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_30_103000) do
   end
 
   add_foreign_key "activity_logs", "users"
+  add_foreign_key "agent_secret_handoffs", "api_tokens", on_delete: :nullify
+  add_foreign_key "agent_secret_handoffs", "users", on_delete: :cascade
   add_foreign_key "api_tokens", "users"
   add_foreign_key "audio_chapter_overrides", "books", on_delete: :cascade
   add_foreign_key "consumer_device_grants", "users"
