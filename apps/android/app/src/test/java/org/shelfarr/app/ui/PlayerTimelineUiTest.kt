@@ -3,10 +3,15 @@ package org.shelfarr.app.ui
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.text.TextLayoutResult
+import org.junit.Assert.assertFalse
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -15,6 +20,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.width
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -23,6 +30,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.shelfarr.app.core.ApiJson
 import org.shelfarr.app.core.Asset
 import org.shelfarr.app.core.AudioChapter
@@ -83,10 +91,11 @@ class PlayerTimelineUiTest {
     fun `the scrubber and its times describe the current chapter and the whole book`() {
         show(inFirstChapter.copy(chapters = tracks[0].audioTimeline!!.chapters), RecordingControls())
         compose.onNodeWithText("The Vestibule").assertExists()
-        compose.onNodeWithText("-0:50").assertExists()
-        compose.onNodeWithText("Chapter length 3:20").assertExists()
-        compose.onNodeWithContentDescription("Book position 2:30").assert(hasText("2:30"))
-        compose.onNodeWithContentDescription("27:30 left in book").assert(hasText("-27:30"))
+        compose.onNodeWithContentDescription("2:30 elapsed in chapter").assert(hasText("2:30"))
+        compose.onNodeWithContentDescription("0:50 left in chapter").assert(hasText("-0:50"))
+        compose.onNodeWithContentDescription("27:30 left in book").assert(hasText("27m left"))
+        compose.onNodeWithText("Chapter length", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("-27:30").assertDoesNotExist()
         compose.onNodeWithContentDescription("Position")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "2:30 of 3:20 in The Vestibule"))
     }
@@ -120,8 +129,9 @@ class PlayerTimelineUiTest {
         show(PlaybackSnapshot(publication = multiBook, tracks = multi, positionMs = 72_000, durationMs = 1_800_000), RecordingControls())
         compose.onNodeWithText("Chapter 01 - The Boy Who Lived").assertExists()
         compose.onNodeWithText("Track 1 of 2").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Book position 1:12").assert(hasText("1:12"))
-        compose.onNodeWithContentDescription("48:48 left in book").assert(hasText("-48:48"))
+        compose.onNodeWithContentDescription("1:12 elapsed in track").assert(hasText("1:12"))
+        compose.onNodeWithContentDescription("28:48 left in track").assert(hasText("-28:48"))
+        compose.onNodeWithContentDescription("48:48 left in book").assert(hasText("48m left"))
         compose.onNodeWithText("Tracks").performClick()
         compose.onNodeWithText("Chapter 02 - The Vanishing Glass").assertExists()
     }
@@ -150,9 +160,10 @@ class PlayerTimelineUiTest {
         show(inFirstChapter.copy(tracks = listOf(track("a", 0, null)), positionMs = 60_000), RecordingControls())
         compose.onNodeWithContentDescription("Position")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "1:00 of 10:00"))
-        compose.onNodeWithText("1:00").assertExists()
-        compose.onNodeWithText("-9:00").assertExists()
-        compose.onNodeWithText("Chapter length", substring = true).assertDoesNotExist()
+        compose.onNodeWithContentDescription("1:00 elapsed in track").assert(hasText("1:00"))
+        compose.onNodeWithContentDescription("9:00 left in track").assert(hasText("-9:00"))
+        compose.onNode(hasContentDescription("left in book", substring = true)).assertDoesNotExist()
+        compose.onNodeWithText("left", substring = true).assertDoesNotExist()
     }
 
     @Test
@@ -192,7 +203,102 @@ class PlayerTimelineUiTest {
 
         compose.onNodeWithText("Precise seek", substring = true).assertDoesNotExist()
         assertTrue(controls.seeks.isEmpty())
-        compose.onNodeWithContentDescription("Book position 1:40").assert(hasText("1:40"))
+        compose.onNodeWithContentDescription("1:40 elapsed in chapter").assert(hasText("1:40"))
+    }
+
+    @Test
+    fun `an active sleep timer counts down on the sleep button and in its sheet`() {
+        var now = 1_000_000L
+        val controls = RecordingControls()
+        val state = mutableStateOf(inFirstChapter.copy(sleepTimerEndsAtMs = now + 900_000))
+        compose.setContent {
+            ShelfarrTheme(AppearanceMode.LIGHT) { PlayerContent(state.value, null, controls, clock = { now }) }
+        }
+        compose.onNodeWithContentDescription("Sleep timer, 15:00 remaining").assert(hasText("15:00"))
+        compose.onNodeWithText("Sleep").assertDoesNotExist()
+
+        now += 61_500
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onNodeWithContentDescription("Sleep timer, 13:59 remaining").assert(hasText("13:59")).performClick()
+        compose.onNodeWithText("Pausing in 13:59").assertIsDisplayed()
+        compose.onNodeWithText("Turn off").assertIsDisplayed()
+        compose.onNodeWithText("Off").assertDoesNotExist()
+
+        now += 500
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onNodeWithText("Pausing in 13:58").assertIsDisplayed()
+    }
+
+    @Test
+    fun `an expired or cleared sleep timer goes back to a quiet sleep button`() {
+        var now = 1_000_000L
+        val state = mutableStateOf(inFirstChapter.copy(sleepTimerEndsAtMs = now + 1_500))
+        compose.setContent {
+            ShelfarrTheme(AppearanceMode.LIGHT) { PlayerContent(state.value, null, RecordingControls(), clock = { now }) }
+        }
+        compose.onNodeWithContentDescription("Sleep timer, 0:02 remaining").assertExists()
+
+        now += 1_500
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onNodeWithText("Sleep").assertIsDisplayed()
+        compose.onNode(hasText("0:00") or hasContentDescription("remaining", substring = true)).assertDoesNotExist()
+
+        state.value = state.value.copy(sleepTimerEndsAtMs = now + 30 * 60_000)
+        compose.onNodeWithContentDescription("Sleep timer, 30:00 remaining").assertExists()
+        state.value = state.value.copy(sleepTimerEndsAtMs = null)
+        compose.onNodeWithText("Sleep").performClick()
+        compose.onNodeWithText("Off").assertIsDisplayed()
+        compose.onNodeWithText("Pausing", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h450dp")
+    fun `the compact sleep button shows and announces its live countdown`() {
+        RuntimeEnvironment.setFontScale(1.6f)
+        val now = 1_000_000L
+        compose.setContent {
+            ShelfarrTheme(AppearanceMode.LIGHT) {
+                PlayerContent(inFirstChapter.copy(sleepTimerEndsAtMs = now + 65 * 60_000), null, RecordingControls(), clock = { now })
+            }
+        }
+        compose.onNodeWithContentDescription("Sleep timer, 1:05:00 remaining")
+            .assertIsDisplayed()
+            .assert(hasText("1:05:00"))
+    }
+
+    @Test
+    @Config(qualifiers = "w220dp-h640dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `narrow windows at large font scale keep the countdown and tracks button unclipped`() {
+        RuntimeEnvironment.setFontScale(2f)
+        val now = 1_000_000L
+        compose.setContent {
+            ShelfarrTheme(AppearanceMode.LIGHT) {
+                PlayerContent(
+                    inFirstChapter.copy(speed = 1.75f, sleepTimerEndsAtMs = now + 60 * 60_000),
+                    null,
+                    RecordingControls(),
+                    clock = { now },
+                )
+            }
+        }
+        compose.onNodeWithText("1.75×").assertIsDisplayed()
+        val sleep = compose.onNodeWithContentDescription("Sleep timer, 1:00:00 remaining")
+            .assertIsDisplayed()
+            .assert(hasText("1:00:00"))
+        val layouts = mutableListOf<TextLayoutResult>()
+        sleep.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        assertTrue(layouts.isNotEmpty())
+        val layout = layouts.first()
+        assertEquals(1, layout.lineCount)
+        assertTrue(layout.getLineRight(0) <= layout.size.width)
+        assertFalse(layout.didOverflowHeight)
+        assertTrue(sleep.getBoundsInRoot().right <= 220.dp)
+        compose.onNodeWithContentDescription("Tracks")
+            .assertIsDisplayed()
+            .assertWidthIsAtLeast(40.dp)
+        compose.onNodeWithContentDescription("Tracks", useUnmergedTree = true)
+            .assertWidthIsAtLeast(24.dp)
     }
 
     @Test

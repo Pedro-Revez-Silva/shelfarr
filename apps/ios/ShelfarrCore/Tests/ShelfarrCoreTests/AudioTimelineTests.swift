@@ -159,9 +159,7 @@ final class AudioTimelineTests: XCTestCase {
         )
     }
 
-    func testBookPositionAndTrackTitleFormatting() {
-        XCTAssertEqual(ChapterTimeline.bookPosition(trackDurations: [600, 1200], trackIndex: 1, position: 90), 690)
-        XCTAssertNil(ChapterTimeline.bookPosition(trackDurations: [nil, 1200], trackIndex: 1, position: 90))
+    func testTrackTitleFormatting() {
         XCTAssertEqual(ChapterTimeline.trackTitle("Chapter 01 - The Boy Who Lived.mp3"), "Chapter 01 - The Boy Who Lived")
         XCTAssertEqual(ChapterTimeline.trackTitle("  Part 2.M4B  "), "Part 2")
         XCTAssertEqual(ChapterTimeline.trackTitle("Prologue"), "Prologue")

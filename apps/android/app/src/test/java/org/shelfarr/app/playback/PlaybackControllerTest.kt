@@ -32,6 +32,7 @@ import org.shelfarr.app.core.ActivityTime
 import org.shelfarr.app.core.Asset
 import org.shelfarr.app.core.BookType
 import org.shelfarr.app.core.ContractServer
+import org.shelfarr.app.core.ListeningTime
 import org.shelfarr.app.core.LocalProgress
 import org.shelfarr.app.core.MemoryStore
 import org.shelfarr.app.core.Progress
@@ -537,5 +538,24 @@ class PlaybackControllerTest {
         idle()
         assertEquals("t0", server.stored?.assetId)
         assertTrue(seconds(saved()) > 20.0)
+    }
+
+    @Test
+    fun `sleep timer uses monotonic uptime for both its deadline and pause`() {
+        open(null)
+        val startUptime = SystemClock.uptimeMillis()
+        controller.setSleepTimer(15)
+        idle()
+        val deadline = controller.snapshot.value.sleepTimerEndsAtMs
+        assertEquals(startUptime + 15 * 60_000L, deadline)
+        assertTrue(controller.snapshot.value.isPlaying)
+
+        idle(14 * 60_000L)
+        assertTrue(controller.snapshot.value.isPlaying)
+        assertEquals(60_000L, ListeningTime.sleepRemainingMs(deadline, SystemClock.uptimeMillis()))
+
+        idle(60_000L)
+        assertFalse(controller.snapshot.value.isPlaying)
+        assertEquals(null, controller.snapshot.value.sleepTimerEndsAtMs)
     }
 }

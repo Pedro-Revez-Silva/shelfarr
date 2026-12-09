@@ -142,11 +142,4 @@ class AudioTimelineTest {
         assertEquals(0L, ChapterTimeline.bookRemainingMs(listOf(100_000), 0, 120_000))
         assertNull(ChapterTimeline.bookRemainingMs(emptyList(), 0, 0))
     }
-
-    @Test
-    fun `whole-book position needs only the lengths of earlier tracks`() {
-        assertEquals(160_000L, ChapterTimeline.bookPositionMs(listOf(100_000, 100_000, null), 1, 60_000))
-        assertNull(ChapterTimeline.bookPositionMs(listOf(null, 100_000), 1, 60_000))
-        assertEquals(60_000L, ChapterTimeline.bookPositionMs(listOf(null), 0, 60_000))
-    }
 }

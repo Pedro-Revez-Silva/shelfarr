@@ -1,11 +1,13 @@
 package org.shelfarr.app.ui.player
 
+import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -31,13 +33,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -46,9 +51,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import java.util.Locale
+import kotlinx.coroutines.delay
 import org.shelfarr.app.core.AudioChapter
 import org.shelfarr.app.core.ChapterTimeline
+import org.shelfarr.app.core.ListeningTime
 import org.shelfarr.app.core.SyncStatus
 import org.shelfarr.app.playback.PlaybackProblem
 import org.shelfarr.app.playback.PlaybackSnapshot
@@ -137,7 +147,12 @@ private enum class PlayerSheet { NONE, CONTENTS, SPEED, SLEEP }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PlayerContent(snapshot: PlaybackSnapshot, notice: String?, controls: PlayerControls) {
+fun PlayerContent(
+    snapshot: PlaybackSnapshot,
+    notice: String?,
+    controls: PlayerControls,
+    clock: () -> Long = SystemClock::uptimeMillis,
+) {
     if (snapshot.publication == null) return
     var sheet by remember { mutableStateOf(PlayerSheet.NONE) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -151,7 +166,7 @@ fun PlayerContent(snapshot: PlaybackSnapshot, notice: String?, controls: PlayerC
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 PlayerTitle(snapshot, notice, compact, Modifier.weight(1f))
-                PlaybackControls(snapshot, controls, compact, Modifier.weight(1.35f)) { sheet = it }
+                PlaybackControls(snapshot, controls, compact, clock, Modifier.weight(1.35f)) { sheet = it }
             }
         } else {
             Column(
@@ -160,7 +175,7 @@ fun PlayerContent(snapshot: PlaybackSnapshot, notice: String?, controls: PlayerC
                 verticalArrangement = Arrangement.Center,
             ) {
                 PlayerTitle(snapshot, notice, compact, Modifier.weight(1f, fill = false))
-                PlaybackControls(snapshot, controls, compact) { sheet = it }
+                PlaybackControls(snapshot, controls, compact, clock) { sheet = it }
             }
         }
     }
@@ -178,12 +193,7 @@ fun PlayerContent(snapshot: PlaybackSnapshot, notice: String?, controls: PlayerC
                     controls.setSpeed(it)
                     sheet = PlayerSheet.NONE
                 }
-                PlayerSheet.SLEEP -> ChoiceSheet(
-                    "Sleep timer",
-                    SLEEP_MINUTES,
-                    null,
-                    { if (it == 0) "Off" else "$it minutes" },
-                ) {
+                PlayerSheet.SLEEP -> SleepSheet(snapshot.sleepTimerEndsAtMs, clock) {
                     controls.setSleepTimer(it)
                     sheet = PlayerSheet.NONE
                 }
@@ -254,6 +264,7 @@ private fun PlaybackControls(
     snapshot: PlaybackSnapshot,
     controls: PlayerControls,
     compact: Boolean,
+    clock: () -> Long,
     modifier: Modifier = Modifier,
     openSheet: (PlayerSheet) -> Unit,
 ) {
@@ -266,13 +277,45 @@ private fun PlaybackControls(
             Spacer(Modifier.height(if (compact) 0.dp else 12.dp))
 
             val quiet = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onBackground)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
                 TextButton(onClick = { openSheet(PlayerSheet.SPEED) }, colors = quiet) {
-                    Text(speedLabel(snapshot.speed), style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        speedLabel(snapshot.speed),
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
                 }
-                PlayerOption(
-                    if (snapshot.sleepTimerEndsAtMs != null) "Sleep on" else "Sleep", ShelfarrIcons.Moon, showLabels,
-                ) { openSheet(PlayerSheet.SLEEP) }
+                val sleepLeft = rememberSleepRemainingMs(snapshot.sleepTimerEndsAtMs, clock)?.let(ListeningTime::sleepCountdown)
+                if (sleepLeft == null) {
+                    PlayerOption("Sleep", ShelfarrIcons.Moon, showLabels) { openSheet(PlayerSheet.SLEEP) }
+                } else if (showLabels) {
+                    PlayerOption(
+                        sleepLeft,
+                        ShelfarrIcons.Moon,
+                        showLabel = true,
+                        description = "Sleep timer, $sleepLeft remaining",
+                        color = MaterialTheme.colorScheme.primary,
+                        tabular = true,
+                    ) { openSheet(PlayerSheet.SLEEP) }
+                } else {
+                    TextButton(
+                        onClick = { openSheet(PlayerSheet.SLEEP) },
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.primary),
+                        modifier = Modifier.semantics { contentDescription = "Sleep timer, $sleepLeft remaining" },
+                    ) {
+                        Text(
+                            sleepLeft,
+                            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
                 if (snapshot.tracks.size > 1 || snapshot.chapters.isNotEmpty()) {
                     PlayerOption(
                         if (snapshot.chapters.isNotEmpty()) "Chapters" else "Tracks", ShelfarrIcons.Contents, showLabels,
@@ -284,14 +327,75 @@ private fun PlaybackControls(
 }
 
 @Composable
-private fun PlayerOption(label: String, icon: ImageVector, showLabel: Boolean, onClick: () -> Unit) {
+private fun PlayerOption(
+    label: String,
+    icon: ImageVector,
+    showLabel: Boolean,
+    description: String? = null,
+    color: Color = MaterialTheme.colorScheme.onBackground,
+    tabular: Boolean = false,
+    onClick: () -> Unit,
+) {
     if (showLabel) {
-        TextButton(onClick = onClick, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onBackground)) {
+        TextButton(
+            onClick = onClick,
+            colors = ButtonDefaults.textButtonColors(contentColor = color),
+            modifier = if (description != null) Modifier.semantics { contentDescription = description } else Modifier,
+        ) {
             Icon(icon, null, modifier = Modifier.size(18.dp))
-            Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 6.dp))
+            Text(
+                label,
+                style = MaterialTheme.typography.labelLarge.let { if (tabular) it.copy(fontFeatureSettings = "tnum") else it },
+                modifier = Modifier.padding(start = 6.dp),
+            )
         }
     } else {
-        IconButton(onClick = onClick) { Icon(icon, label) }
+        IconButton(onClick = onClick) { Icon(icon, description ?: label, tint = color) }
+    }
+}
+
+@Composable
+private fun rememberSleepRemainingMs(endsAtMs: Long?, clock: () -> Long): Long? {
+    val now by rememberUpdatedState(clock)
+    val resumed by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val active = resumed.isAtLeast(Lifecycle.State.RESUMED)
+    var remaining by remember(endsAtMs) { mutableStateOf(ListeningTime.sleepRemainingMs(endsAtMs, now())) }
+    LaunchedEffect(endsAtMs, active) {
+        while (true) {
+            val left = ListeningTime.sleepRemainingMs(endsAtMs, now())
+            remaining = left
+            if (left == null || !active) break
+            delay(ListeningTime.nextTickMs(left))
+        }
+    }
+    return remaining
+}
+
+@Composable
+private fun SleepSheet(endsAtMs: Long?, clock: () -> Long, onSelect: (Int) -> Unit) {
+    val left = rememberSleepRemainingMs(endsAtMs, clock)?.let(ListeningTime::sleepCountdown)
+    Column(Modifier.navigationBarsPadding().padding(bottom = 16.dp)) {
+        Text(
+            "Sleep timer",
+            style = MaterialTheme.typography.headlineSmall,
+            modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = if (left == null) 8.dp else 2.dp),
+        )
+        if (left != null) {
+            Text(
+                "Pausing in $left",
+                style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp),
+            )
+        }
+        SLEEP_MINUTES.forEach { minutes ->
+            val label = when {
+                minutes > 0 -> "$minutes minutes"
+                left != null -> "Turn off"
+                else -> "Off"
+            }
+            SheetRow(label, null, false) { onSelect(minutes) }
+        }
     }
 }
 

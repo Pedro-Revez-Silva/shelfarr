@@ -51,7 +51,7 @@ final class PlaybackEngine: ObservableObject {
     @Published private(set) var speed: Float = 1
     @Published private(set) var chapters: [AudioChapter] = []
     @Published private(set) var problem: PlaybackProblem?
-    @Published private(set) var sleepEndsAt: Date?
+    @Published private(set) var sleepEndsAt: ContinuousClock.Instant?
     @Published private(set) var fromDevice = false
     @Published private(set) var readAlongActive = false
 
@@ -90,16 +90,10 @@ final class PlaybackEngine: ObservableObject {
         ChapterTimeline.active(chapters, position: position, trackDuration: trackDuration)
     }
 
-    var bookPosition: Double? {
+    func bookRemaining(track: Int, at position: Double) -> Double? {
         guard program == nil else { return nil }
         let durations = tracks.indices.map { $0 == trackIndex ? trackDuration : tracks[$0].audioTimeline?.duration }
-        return ChapterTimeline.bookPosition(trackDurations: durations, trackIndex: trackIndex, position: position)
-    }
-
-    var bookRemaining: Double? {
-        guard program == nil else { return nil }
-        let durations = tracks.indices.map { $0 == trackIndex ? trackDuration : tracks[$0].audioTimeline?.duration }
-        return ChapterTimeline.bookRemaining(trackDurations: durations, trackIndex: trackIndex, position: position)
+        return ChapterTimeline.bookRemaining(trackDurations: durations, trackIndex: track, position: position)
     }
 
     private func serverChapters(_ track: Int) -> [AudioChapter] {
@@ -503,9 +497,11 @@ final class PlaybackEngine: ObservableObject {
             sleepEndsAt = nil
             return
         }
-        sleepEndsAt = Date().addingTimeInterval(TimeInterval(minutes * 60))
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: .seconds(minutes * 60))
+        sleepEndsAt = deadline
         sleepTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(minutes) * 60_000_000_000)
+            try? await clock.sleep(until: deadline)
             if Task.isCancelled { return }
             self?.player.pause()
             self?.sleepEndsAt = nil

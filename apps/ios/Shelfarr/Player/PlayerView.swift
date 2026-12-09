@@ -235,7 +235,7 @@ struct PlayerView: View {
                             .accessibilityIdentifier("progress-storage-failed")
                     }
                     Scrubber(playback: playback).padding(.top, 16)
-                    TimingDetails(playback: playback) {
+                    Button("Go to time") {
                         goTo = GoToScope(
                             trackIndex: playback.trackIndex,
                             chapter: playback.activeChapter,
@@ -243,13 +243,26 @@ struct PlayerView: View {
                             singleFile: playback.tracks.count == 1
                         )
                     }
+                    .font(.subheadline.weight(.medium))
+                    .tint(Palette.ink)
+                    .disabled(playback.trackDuration == nil)
+                    .padding(.top, 8)
                     Transport(playback: playback).padding(.top, 8)
                     HStack {
                         Spacer()
                         Button(speedLabel(playback.speed)) { sheet = .speed }
                         Spacer()
                         Button { sheet = .sleep } label: {
-                            Label(playback.sleepEndsAt == nil ? "Sleep" : "Sleep on", systemImage: "moon")
+                            SleepCountdown(endsAt: playback.sleepEndsAt) { left in
+                                if let left {
+                                    Label(left, systemImage: "moon.fill")
+                                        .font(.subheadline.weight(.medium).monospacedDigit())
+                                        .foregroundStyle(Palette.accent)
+                                        .accessibilityLabel("Sleep timer, \(left) remaining")
+                                } else {
+                                    Label("Sleep", systemImage: "moon")
+                                }
+                            }
                         }
                         Spacer()
                         if playback.tracks.count > 1 || !playback.chapters.isEmpty {
@@ -322,6 +335,10 @@ private struct Scrubber: View {
         let elapsed = segment.map { shown - $0.start } ?? playback.activeChapter?.elapsed(at: shown) ?? shown
         let remaining = segment.map { $0.end - shown }
         let length = segment.map { $0.end - $0.start }
+        let inChapter = segment.map { $0.chapterTitle != nil } ?? (playback.activeChapter != nil)
+        let unit = inChapter ? "chapter" : "track"
+        let showBook = segment?.chapterTitle != nil || playback.activeChapter != nil || playback.tracks.count > 1
+        let bookRemaining = showBook ? playback.bookRemaining(track: segment?.trackIndex ?? playback.trackIndex, at: shown) : nil
         let spoken = "\(formatDuration(elapsed)) of \(length.map(formatDuration) ?? "unknown length")"
         VStack(spacing: 4) {
             Slider(
@@ -342,10 +359,22 @@ private struct Scrubber: View {
             .disabled(segment == nil)
             .accessibilityLabel("Position")
             .accessibilityValue(segment?.chapterTitle.map { "\(spoken) in \($0)" } ?? spoken)
-            HStack {
+            HStack(spacing: 0) {
                 Text(formatDuration(elapsed))
-                Spacer()
+                    .fixedSize()
+                    .accessibilityLabel("\(formatDuration(elapsed)) elapsed in \(unit)")
+                Spacer(minLength: 8)
+                if let bookRemaining {
+                    Text(ListeningTime.bookTimeLeft(bookRemaining))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .accessibilityLabel("\(formatDuration(bookRemaining)) left in book")
+                        .accessibilityIdentifier("player-book-time-left")
+                    Spacer(minLength: 8)
+                }
                 Text(remaining.map { "-\(formatDuration($0))" } ?? "--:--")
+                    .fixedSize()
+                    .accessibilityLabel(remaining.map { "\(formatDuration($0)) left in \(unit)" } ?? "Time left in \(unit) unknown")
             }
             .font(.footnote.monospacedDigit())
             .foregroundStyle(Palette.inkMuted)
@@ -353,36 +382,34 @@ private struct Scrubber: View {
     }
 }
 
-private struct TimingDetails: View {
-    @ObservedObject var playback: PlaybackEngine
-    let goTo: () -> Void
+private struct SleepCountdown<Content: View>: View {
+    let endsAt: ContinuousClock.Instant?
+    @ViewBuilder let content: (String?) -> Content
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var tick: UInt64 = 0
 
     var body: some View {
-        let showBook = playback.activeChapter != nil || playback.tracks.count > 1
-        let bookPosition = showBook ? (playback.bookPosition ?? playback.position) : nil
-        let hasWholeBookPosition = playback.bookPosition != nil
-        let bookRemaining = showBook ? playback.bookRemaining : nil
-        VStack(spacing: 2) {
-            if let bookPosition {
-                HStack {
-                    Text(formatDuration(bookPosition))
-                        .accessibilityLabel(hasWholeBookPosition ? "Book position \(formatDuration(bookPosition))" : "File position \(formatDuration(bookPosition))")
-                    Spacer()
-                    if let bookRemaining {
-                        Text("-\(formatDuration(bookRemaining))")
-                            .accessibilityLabel("\(formatDuration(bookRemaining)) left in book")
-                    }
+        let _ = tick
+        let remaining = ListeningTime.sleepRemaining(endsAt: endsAt, now: ContinuousClock().now)
+        content(remaining.flatMap(ListeningTime.sleepCountdown))
+            .task(id: TickKey(endsAt: endsAt, active: scenePhase == .active)) {
+                let clock = ContinuousClock()
+                while !Task.isCancelled {
+                    let current = clock.now
+                    guard scenePhase == .active,
+                          let endsAt,
+                          let wait = ListeningTime.nextTick(endsAt: endsAt, now: current)
+                    else { break }
+                    try? await clock.sleep(until: current.advanced(by: wait))
+                    if Task.isCancelled { break }
+                    tick &+= 1
                 }
-                .font(.footnote.monospacedDigit())
-                .foregroundStyle(Palette.inkMuted)
-                .padding(.top, 6)
             }
-            Button("Go to time", action: goTo)
-                .font(.subheadline.weight(.medium))
-                .tint(Palette.ink)
-                .disabled(playback.trackDuration == nil)
-                .padding(.top, 6)
-        }
+    }
+
+    private struct TickKey: Equatable {
+        let endsAt: ContinuousClock.Instant?
+        let active: Bool
     }
 }
 
@@ -547,8 +574,17 @@ private struct PlayerOptionsSheet: View {
                         row(speedLabel(value), selected: value == playback.speed) { playback.setSpeed(value) }
                     }
                 case .sleep:
+                    if playback.sleepEndsAt != nil {
+                        SleepCountdown(endsAt: playback.sleepEndsAt) { left in
+                            Text(left.map { "Pausing in \($0)" } ?? "Pausing now")
+                                .font(.headline.monospacedDigit())
+                                .foregroundStyle(Palette.accent)
+                                .accessibilityIdentifier("sleep-timer-countdown")
+                        }
+                        .listRowSeparator(.hidden)
+                    }
                     ForEach(sleepMinutes, id: \.self) { minutes in
-                        row(minutes == 0 ? "Off" : "\(minutes) minutes", selected: false) { playback.setSleepTimer(minutes: minutes) }
+                        row(sleepLabel(minutes), selected: false) { playback.setSleepTimer(minutes: minutes) }
                     }
                 case .contents:
                     if !playback.chapters.isEmpty {
@@ -585,6 +621,11 @@ private struct PlayerOptionsSheet: View {
         case .sleep: return "Sleep timer"
         case .contents: return playback.chapters.isEmpty ? "Tracks" : "Chapters"
         }
+    }
+
+    private func sleepLabel(_ minutes: Int) -> String {
+        if minutes > 0 { return "\(minutes) minutes" }
+        return playback.sleepEndsAt == nil ? "Off" : "Turn off"
     }
 
     private func row(_ label: String, selected: Bool, duration: Double? = nil, action: @escaping () -> Void) -> some View {

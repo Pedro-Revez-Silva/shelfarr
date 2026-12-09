@@ -33,6 +33,7 @@ import org.shelfarr.app.core.Asset
 import org.shelfarr.app.core.AudioChapter
 import org.shelfarr.app.core.ChapterSpan
 import org.shelfarr.app.core.ChapterTimeline
+import org.shelfarr.app.core.ListeningTime
 import org.shelfarr.app.core.NarrationPoint
 import org.shelfarr.app.core.ProgressSync
 import org.shelfarr.app.core.Publication
@@ -110,6 +111,7 @@ class PlaybackController(
     private val wallClock: () -> Long = System::currentTimeMillis,
     private val elapsed: () -> Long = SystemClock::elapsedRealtime,
     private val resumeSettings: () -> AudiobookResumeSettings = { AudiobookResumeSettings() },
+    private val sleepClock: () -> Long = SystemClock::uptimeMillis,
 ) {
     private var controller: Player? = null
     private var sink: ListeningSink? = null
@@ -422,9 +424,13 @@ class PlaybackController(
             return
         }
         val delayMs = minutes * 60_000L
-        state.update { it.copy(sleepTimerEndsAtMs = System.currentTimeMillis() + delayMs) }
+        val deadline = sleepClock() + delayMs
+        state.update { it.copy(sleepTimerEndsAtMs = deadline) }
         sleepTimer = scope.launch {
-            delay(delayMs)
+            while (true) {
+                val left = ListeningTime.sleepRemainingMs(deadline, sleepClock()) ?: break
+                delay(left)
+            }
             controller?.pause()
             state.update { it.copy(sleepTimerEndsAtMs = null) }
         }

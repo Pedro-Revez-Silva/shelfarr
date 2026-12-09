@@ -71,10 +71,4 @@ object ChapterTimeline {
         val remaining = trackDurationsMs.drop(trackIndex).map { duration -> duration?.takeIf { it > 0 } ?: return null }
         return (remaining.first() - positionMs).coerceAtLeast(0) + remaining.drop(1).sum()
     }
-
-    fun bookPositionMs(trackDurationsMs: List<Long?>, trackIndex: Int, positionMs: Long): Long? {
-        if (trackIndex !in trackDurationsMs.indices) return null
-        val earlier = trackDurationsMs.take(trackIndex).map { duration -> duration?.takeIf { it > 0 } ?: return null }
-        return earlier.sum() + positionMs
-    }
 }

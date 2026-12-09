@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
@@ -26,11 +27,13 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.math.roundToLong
 import org.shelfarr.app.core.ChapterTimeline
+import org.shelfarr.app.core.ListeningTime
 import org.shelfarr.app.playback.PlaybackSnapshot
 import org.shelfarr.app.ui.components.QuietSlider
 import org.shelfarr.app.ui.formatDuration
@@ -159,39 +162,50 @@ internal fun Scrubber(snapshot: PlaybackSnapshot, controls: PlayerControls, comp
                 Text("Precise seek · ${formatDuration(elapsed)}", style = style, color = MaterialTheme.colorScheme.primary)
                 Text(formatDuration(range.last - segment.startMs), style = style, color = muted)
             } else {
-                Text(formatDuration(elapsed), style = style, color = muted)
-                Text(remaining?.let { "-${formatDuration(it)}" } ?: "--:--", style = style, color = muted)
-            }
-        }
-        if (segment?.chapterTitle != null) {
-            Text("Chapter length ${formatDuration(segment.lengthMs)}", style = style, color = muted,
-                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-        }
-        if (segment?.chapterTitle != null || snapshot.activeChapter != null || snapshot.tracks.size > 1) {
-            val bookPosition = ChapterTimeline.bookPositionMs(snapshot.trackDurationsMs, trackIndex, shown)
-            val positionValue = formatDuration(bookPosition ?: shown)
-            val positionLabel = bookPosition?.let { "Book position $positionValue" } ?: "File position $positionValue"
-            val durations = snapshot.trackDurationsMs.mapIndexed { index, length ->
-                length ?: snapshot.trackDurationMs.takeIf { index == snapshot.trackIndex }
-            }
-            val bookRemaining = ChapterTimeline.bookRemainingMs(durations, trackIndex, shown)
-            Row(Modifier.fillMaxWidth().padding(top = if (compact) 2.dp else 6.dp)) {
+                val unit = when {
+                    segment != null -> if (segment.chapterTitle != null) "chapter" else "track"
+                    snapshot.activeChapter != null -> "chapter"
+                    else -> "track"
+                }
+                val elapsedValue = formatDuration(elapsed)
                 Text(
-                    positionValue,
+                    elapsedValue,
                     style = style,
                     color = muted,
-                    modifier = Modifier.weight(1f).semantics { contentDescription = positionLabel },
+                    modifier = Modifier.semantics { contentDescription = "$elapsedValue elapsed in $unit" },
                 )
+                val bookRemaining = if (segment?.chapterTitle != null || snapshot.activeChapter != null || snapshot.tracks.size > 1) {
+                    val durations = snapshot.trackDurationsMs.mapIndexed { index, length ->
+                        length ?: snapshot.trackDurationMs.takeIf { index == snapshot.trackIndex }
+                    }
+                    ChapterTimeline.bookRemainingMs(durations, trackIndex, shown)
+                } else {
+                    null
+                }
                 if (bookRemaining != null) {
-                    val remainingValue = formatDuration(bookRemaining)
                     Text(
-                        "-$remainingValue",
+                        ListeningTime.bookTimeLeft(bookRemaining),
                         style = style,
                         color = muted,
-                        textAlign = TextAlign.End,
-                        modifier = Modifier.semantics { contentDescription = "$remainingValue left in book" },
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp).semantics {
+                            contentDescription = "${formatDuration(bookRemaining)} left in book"
+                        },
                     )
+                } else {
+                    Spacer(Modifier.weight(1f))
                 }
+                val remainingValue = remaining?.let(::formatDuration)
+                Text(
+                    remainingValue?.let { "-$it" } ?: "--:--",
+                    style = style,
+                    color = muted,
+                    modifier = Modifier.semantics {
+                        contentDescription = remainingValue?.let { "$it left in $unit" } ?: "Time left in $unit unknown"
+                    },
+                )
             }
         }
     }
