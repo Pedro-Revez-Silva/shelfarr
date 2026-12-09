@@ -4,7 +4,8 @@
 require_relative "../lib/shelfarr/release_plan"
 
 begin
-  plan = Shelfarr::ReleasePlan.new(root: File.expand_path("..", __dir__), today: Time.now.utc.to_date)
+  plan = Shelfarr::ReleasePlan.new(root: File.expand_path("..", __dir__), today: Time.now.utc.to_date,
+    repository: ENV.fetch("GITHUB_REPOSITORY", nil))
   result = plan.call
   warn "No changes since #{result.previous_tag}; skipping release." unless result.should_release
   print result.to_github_output

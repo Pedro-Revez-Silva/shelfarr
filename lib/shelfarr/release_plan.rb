@@ -8,43 +8,54 @@ module Shelfarr
   class ReleasePlan
     class GitFailed < StandardError; end
 
-    Result = Struct.new(:should_release, :channel, :previous_tag, :head_sha, :version, :tag, :image_channel_tag,
-      :prerelease, :make_latest, :title, keyword_init: true) do
+    Result = Struct.new(:should_release, :channel, :branch, :image_name, :companion_image_name, :previous_tag, :head_sha,
+      :version, :tag, :image_channel_tag, :prerelease, :make_latest, :title, keyword_init: true) do
       def to_github_output
         to_h.map { |key, value| "#{key}=#{value}" }.join("\n") + "\n"
       end
     end
 
-    def initialize(root:, today:)
+    def initialize(root:, today:, repository:)
       @root = root.to_s
       @today = today
+      @repository = repository
     end
 
     def call
       channel = ReleaseChannel.load(@root)
+      packages = packages_for(channel)
       head_sha = git("rev-parse", "HEAD")
-      previous_tag = latest_release_tag
-      return skipped(channel, previous_tag, head_sha) if previous_tag && unchanged_since?(previous_tag)
+      previous_tag = latest_release_tag(channel)
+      return skipped(channel, packages, previous_tag, head_sha) if previous_tag && unchanged_since?(previous_tag)
 
-      version = channel.version_for("#{date_version}.#{next_build_number}")
+      version = channel.version_for("#{date_version}.#{next_build_number(channel)}")
       Result.new(
         should_release: true,
         channel: channel.name,
+        **packages,
         previous_tag: previous_tag,
         head_sha: head_sha,
         version: version,
-        tag: "v#{version}",
+        tag: channel.tag_for(version),
         image_channel_tag: channel.image_channel_tag,
         prerelease: channel.beta?,
-        make_latest: channel.stable?,
-        title: channel.beta? ? "#{channel.label} (build #{version})" : "Release #{version}"
+        make_latest: false,
+        title: "#{channel.label} (build #{version})"
       )
     end
 
     private
 
-    def skipped(channel, previous_tag, head_sha)
-      Result.new(should_release: false, channel: channel.name, previous_tag: previous_tag, head_sha: head_sha,
+    def packages_for(channel)
+      {
+        branch: channel.branch,
+        image_name: channel.image_name(@repository),
+        companion_image_name: channel.companion_image_name(@repository)
+      }
+    end
+
+    def skipped(channel, packages, previous_tag, head_sha)
+      Result.new(should_release: false, channel: channel.name, **packages, previous_tag: previous_tag, head_sha: head_sha,
         version: nil, tag: nil, image_channel_tag: nil, prerelease: nil, make_latest: nil, title: nil)
     end
 
@@ -52,14 +63,23 @@ module Shelfarr
       @today.strftime("%Y.%m.%d")
     end
 
-    def next_build_number
-      pattern = /\Av#{Regexp.escape(date_version)}\.(\d+)(?:#{ReleaseChannel::BETA_SUFFIX})?\z/
-      used = git("tag", "--list", "v#{date_version}.*").lines.filter_map { |tag| tag.strip[pattern, 1]&.to_i }
+    def next_build_number(channel)
+      prefix = "#{channel.tag_prefix}#{date_version}."
+      used = git("tag", "--list", "#{prefix}*").lines.filter_map do |line|
+        tag = line.strip
+        next unless channel.release_version_from_tag(tag)
+
+        tag.delete_prefix(prefix).delete_suffix(ReleaseChannel::BETA_SUFFIX).to_i
+      end
       (used.max || 0) + 1
     end
 
-    def latest_release_tag
-      output, status = Open3.capture2e("git", "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", "HEAD", chdir: @root)
+    def latest_release_tag(channel)
+      pattern = "#{channel.tag_prefix}[0-9]*"
+      exclusions = git("tag", "--list", pattern).lines.map(&:strip).reject { |tag| channel.release_version_from_tag(tag) }
+        .flat_map { |tag| [ "--exclude", tag ] }
+      output, status = Open3.capture2e("git", "describe", "--tags", "--abbrev=0", "--match", pattern, *exclusions, "HEAD",
+        chdir: @root)
       status.success? ? output.strip : nil
     end
 

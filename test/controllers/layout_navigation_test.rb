@@ -97,10 +97,10 @@ class LayoutNavigationTest < ActionDispatch::IntegrationTest
     sign_in_as(@user)
 
     get root_url
-    assert_select "nav[aria-label='Main'] [data-release-badge][title='Shelfarr 1.0 Beta']", text: "Beta"
+    assert_select "nav[aria-label='Main'] [data-release-badge][title='Shelfarr 2.0 Beta']", text: "Beta"
 
     get consumer_library_url
-    assert_select ".consumer-header [data-release-badge][title='Shelfarr 1.0 Beta']", text: "Beta"
+    assert_select ".consumer-header [data-release-badge][title='Shelfarr 2.0 Beta']", text: "Beta"
     assert_select ".consumer-header", text: /Reader preview/, count: 0
     assert_select ".consumer-navigation a[aria-current='page']", count: 1, text: "Library"
   end

@@ -49,7 +49,8 @@ not an installable iPad package. No signing environment is exposed to PR jobs.
 Create a GitHub environment named `ios-distribution` when a membership and
 signing assets are available. Restrict its trusted branches and add reviewers
 as appropriate. The signed job is manual only, and App Store Connect uploads
-are additionally restricted to the repository's default branch.
+are additionally restricted to the repository's default branch and `v2`, the
+branch Shelfarr 2.0 is released from while `main` stays on Shelfarr 1.x.
 
 | Kind | Name | Required value |
 | --- | --- | --- |
@@ -78,7 +79,9 @@ Run **iOS distribution** with a three-part calendar version such as
 
 The workflow must first be available on the default branch before GitHub offers
 its initial manual dispatch. Merely adding it to a feature branch does not
-configure or exercise publication.
+configure or exercise publication. Dispatching it on `v2` likewise requires the
+workflow file on `main`, and the `ios-distribution` environment's deployment
+branch rules must include `v2`.
 
 After an upload, finish processing/export-compliance and tester access in App
 Store Connect. Internal testers need the appropriate team role. External

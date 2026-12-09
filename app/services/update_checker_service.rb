@@ -11,7 +11,6 @@ class UpdateCheckerService
 
   CACHE_KEY = "shelfarr:update_check"
   CACHE_TTL = 1.hour
-  SERVER_TAG_PREFIX = "v20"
   RELEASE_LOOKUP_LIMIT = 20
 
   class << self
@@ -39,7 +38,7 @@ class UpdateCheckerService
 
     def cache_key_for(version)
       suffix = version.presence || "unknown"
-      "#{CACHE_KEY}:#{release_channel.name}:#{suffix}"
+      "#{CACHE_KEY}:#{release_channel.branch}:#{release_channel.name}:#{suffix}"
     end
 
     def release_channel
@@ -53,7 +52,7 @@ class UpdateCheckerService
       repo = github_repo
       return no_update_result(current, "GitHub repo not configured") if repo.blank?
 
-      latest = release_channel.beta? ? fetch_newest_published_release(repo, current) : fetch_latest_release(repo)
+      latest = fetch_newest_published_release(repo, current)
       return no_update_result(current, "No releases found") unless latest
 
       update = newer_version?(current, latest[:version])
@@ -93,37 +92,27 @@ class UpdateCheckerService
       SettingsService.get(:github_repo)
     end
 
-    def fetch_latest_release(repo)
-      response = connection.get("/repos/#{repo}/releases/latest")
-
-      return nil unless response.status == 200
-
-      data = response.body
-      return nil if data["prerelease"] || Shelfarr::ReleaseChannel.beta_version?(release_version(data))
-
-      release_details(data)
-    end
-
     def fetch_newest_published_release(repo, current)
-      candidates = server_tag_versions(repo).select { |version| at_least_current?(version, current) }
+      candidates = offered_versions(repo).select { |version| at_least_current?(version, current) }
       return nil if candidates.empty?
 
       candidates.first(RELEASE_LOOKUP_LIMIT).each do |version|
         release = published_release(repo, version)
-        return release_details(release) if release
+        return release_details(release, version) if release
       end
       raise Error, "None of the newest #{RELEASE_LOOKUP_LIMIT} release tags has a published release" if candidates.size > RELEASE_LOOKUP_LIMIT
 
       nil
     end
 
-    def server_tag_versions(repo)
-      response = connection.get("/repos/#{repo}/git/matching-refs/tags/#{SERVER_TAG_PREFIX}")
+    def offered_versions(repo)
+      response = connection.get("/repos/#{repo}/git/matching-refs/tags/#{release_channel.tag_prefix}")
       raise Error, "Could not list release tags (HTTP #{response.status})" unless response.status == 200 && response.body.is_a?(Array)
 
       response.body
-        .filter_map { |ref| ref["ref"].to_s.delete_prefix("refs/tags/v") if ref.is_a?(Hash) }
-        .select { |version| Shelfarr::ReleaseChannel.published_version?(version) }
+        .filter_map { |ref| release_channel.release_version_from_tag(ref["ref"].to_s.delete_prefix("refs/tags/")) if ref.is_a?(Hash) }
+        .select { |version| release_channel.offers?(version) }
+        .uniq
         .sort_by { |version| Gem::Version.new(version) }
         .reverse
     end
@@ -133,20 +122,21 @@ class UpdateCheckerService
     end
 
     def published_release(repo, version)
-      response = connection.get("/repos/#{repo}/releases/tags/v#{version}")
+      tag = release_channel.tag_for(version)
+      response = connection.get("/repos/#{repo}/releases/tags/#{tag}")
       return nil if response.status == 404
-      raise Error, "Could not read release v#{version} (HTTP #{response.status})" unless response.status == 200 && response.body.is_a?(Hash)
+      raise Error, "Could not read release #{tag} (HTTP #{response.status})" unless response.status == 200 && response.body.is_a?(Hash)
 
-      response.body unless response.body["draft"]
+      release = response.body
+      return nil if release["draft"] || release["tag_name"] != tag
+      return nil if release["prerelease"] && !release_channel.beta?
+
+      release
     end
 
-    def release_version(data)
-      data["tag_name"].to_s.delete_prefix("v")
-    end
-
-    def release_details(data)
+    def release_details(data, version)
       {
-        version: release_version(data),
+        version: version,
         message: data["name"] || data["tag_name"],
         date: parse_date(data["published_at"]),
         url: data["html_url"]

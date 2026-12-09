@@ -10,7 +10,6 @@ class WebPreview::Admin::OverviewController < WebPreview::Admin::BaseController
     "hardcover" => { category: "sources", group: "hardcover", label: "Hardcover settings" }
   }.freeze
   LABELS = { "audiobookshelf" => "Library platform" }.freeze
-  DEFAULT_REPOSITORY = "Pedro-Revez-Silva/shelfarr"
 
   def show
     render json: overview
@@ -61,15 +60,15 @@ class WebPreview::Admin::OverviewController < WebPreview::Admin::BaseController
 
   def release_json(check)
     channel = Shelfarr::ReleaseChannel.current
-    repository = SettingsService.get(:github_repo).presence || DEFAULT_REPOSITORY
+    repository = Shelfarr::ReleaseChannel.repository_or_default(SettingsService.get(:github_repo))
     {
       build: Consumer::ServerInfo.server_version,
       channel: channel.label,
       beta: channel.beta?,
       series: channel.series.to_s,
-      image: "ghcr.io/#{repository.downcase}:#{channel.image_channel_tag}",
+      image: "#{channel.image_name(repository)}:#{channel.image_channel_tag}",
       image_tag: channel.image_channel_tag,
-      guide_url: "https://github.com/#{repository}/blob/main/docs/releases.md",
+      guide_url: "https://github.com/#{repository}/blob/#{channel.branch}/docs/releases.md",
       latest: latest_json(check)
     }
   end

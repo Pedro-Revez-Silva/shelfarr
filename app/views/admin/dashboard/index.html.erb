@@ -1,7 +1,7 @@
 <% content_for :title, "Server overview · Shelfarr" %>
 <% health_issues = SystemHealth::SERVICES.filter_map { |service| [ service, @system_health[service] ] if health_issue?(@system_health[service]) } %>
-<% repository = SettingsService.get(:github_repo).presence || "Pedro-Revez-Silva/shelfarr" %>
-<% image = "ghcr.io/#{repository.downcase}" %>
+<% repository = Shelfarr::ReleaseChannel.repository_or_default(SettingsService.get(:github_repo)) %>
+<% image = release_channel.image_name(repository) %>
 
 <div class="mx-auto max-w-5xl space-y-8">
   <header>
@@ -145,7 +145,7 @@
           <p>Docker CLI:</p>
           <pre class="overflow-x-auto rounded bg-gray-950 p-2 text-xs text-gray-300">docker pull <%= image %>:<%= release_channel.image_channel_tag %></pre>
           <p>Database changes made by a newer build stay when you switch the image back. To go back, restore the backup you made, then start the earlier build.</p>
-          <p><%= link_to "Releases, backups and rollback", "https://github.com/#{repository}/blob/main/docs/releases.md", target: "_blank", rel: "noopener", class: "text-blue-400 hover:text-blue-300" %></p>
+          <p><%= link_to "Releases, backups and rollback", "https://github.com/#{repository}/blob/#{release_channel.branch}/docs/releases.md", target: "_blank", rel: "noopener", class: "text-blue-400 hover:text-blue-300" %></p>
         </div>
       </details>
     </section>

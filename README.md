@@ -74,7 +74,7 @@ Both features are designed to preserve existing installations: upgrades add new,
 ```bash
 # 1. Create directory and download compose file
 mkdir shelfarr && cd shelfarr
-curl -O https://raw.githubusercontent.com/Pedro-Revez-Silva/shelfarr/main/docker-compose.example.yml
+curl -O https://raw.githubusercontent.com/Pedro-Revez-Silva/shelfarr/v2/docker-compose.example.yml
 mv docker-compose.example.yml docker-compose.yml
 
 # 2. Edit docker-compose.yml with your paths
@@ -82,13 +82,20 @@ mv docker-compose.example.yml docker-compose.yml
 #    - /path/to/ebooks → your Audiobookshelf ebooks folder
 #    - /path/to/downloads → your download client's completed folder
 #    - Optionally set SHELFARR_VERSION in .env to pin Shelfarr and its companion
-#      (for GitHub release vYYYY.MM.DD.N, use OCI version YYYY.MM.DD.N)
+#      (for GitHub release v2-YYYY.MM.DD.N-beta, use OCI version YYYY.MM.DD.N-beta)
 
 # 3. Start
 docker compose up -d
 ```
 
 A secret key is auto-generated on first run and saved to the data volume.
+
+Shelfarr 2.0 is published from the `v2` branch to its own image packages,
+`ghcr.io/pedro-revez-silva/shelfarr-v2` and `ghcr.io/pedro-revez-silva/shelfarr-v2-libation`,
+while it is in beta under the `beta` tag. Shelfarr 1.x stays on `main` and on
+`ghcr.io/pedro-revez-silva/shelfarr` and `ghcr.io/pedro-revez-silva/shelfarr-libation`;
+servers following those images are never moved to 2.0. To move an existing 1.x server,
+back up first and follow [Moving from Shelfarr 1.x to 2.0](docs/releases.md#moving-from-shelfarr-1x-to-20).
 
 The Compose example sets `SOLID_QUEUE_IN_PUMA=1`. Puma starts one separate
 `bin/jobs` supervisor for searches, downloads, and scheduled tasks, including
@@ -115,7 +122,7 @@ Visit `http://localhost:5056` — the first user to register becomes admin.
 | `RAILS_MASTER_KEY` | Auto-generated | Encryption key for secrets. Auto-generated on first run if not set. `RAILS_MASTER_KEY_FILE` reads it from a file; see [Docker secrets](#docker-secrets) |
 | `RAILS_RELATIVE_URL_ROOT` | `/` | Base path for running behind a reverse proxy at a sub-path (e.g., `/shelfarr`) |
 | `SHELFARR_ALLOWED_HOSTS` | unset | Comma-separated public hostnames that may appear in an OIDC callback URL. When unset, the callback uses the request host, including `X-Forwarded-Host`. Set the hostnames registered with the identity provider so a forged host cannot receive the login code. |
-| `SHELFARR_VERSION` | `latest` | Pin both Shelfarr images to one OCI image version, without a leading `v` (for a GitHub release shown as `vYYYY.MM.DD.N`, use `YYYY.MM.DD.N`). `latest` follows stable releases only; `beta` opts in to Shelfarr 1.0 Beta builds. Back up first and read [Releases and the beta channel](docs/releases.md) |
+| `SHELFARR_VERSION` | `beta` | Pin both Shelfarr 2.0 images to one OCI image version, without the Git tag's `v2-` prefix (for a GitHub release shown as `v2-YYYY.MM.DD.N-beta`, use `YYYY.MM.DD.N-beta`). `beta` follows Shelfarr 2.0 Beta builds; `latest` on the 2.0 packages follows stable 2.0 builds once 2.0 is promoted. Back up first and read [Releases and the beta channel](docs/releases.md) |
 | `LIBATION_BOOKS_PATH` | Docker named volume | Optional host path for retained Audible backup copies; useful for large libraries |
 
 Audible Backup additionally requires the audiobook output filesystem to support advisory locks, hard links within that same mount, and Unix mode changes. Keep Shelfarr's `.shelfarr-staging` directory on the audiobook output filesystem and run the documented preflight before connecting Audible. mergerfs/libfuse mounts with a `umask=` mode override need a compatible underlying bind or a coordinated mount correction; do not bypass the check. See the [Audible Backup storage requirements and filesystem preflight](docs/audible-backup.md#preflight-the-audiobook-filesystem).

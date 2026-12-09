@@ -24,7 +24,7 @@ on:
         options: [app-store-connect, release-testing]
         default: app-store-connect
       upload:
-        description: "Upload the verified IPA to App Store Connect (default branch only)"
+        description: "Upload the verified IPA to App Store Connect (default branch or v2 only)"
         type: boolean
         default: false
 
@@ -67,8 +67,8 @@ jobs:
           set -euo pipefail
           upload=()
           if [[ "${UPLOAD}" == true ]]; then
-            if [[ "${GITHUB_REF}" != "refs/heads/${DEFAULT_BRANCH}" ]]; then
-              echo '::error::App Store Connect uploads are restricted to the default branch.'
+            if [[ "${GITHUB_REF}" != "refs/heads/${DEFAULT_BRANCH}" && "${GITHUB_REF}" != "refs/heads/v2" ]]; then
+              echo '::error::App Store Connect uploads are restricted to the default branch and v2.'
               exit 1
             fi
             upload=(--upload)

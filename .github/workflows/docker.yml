@@ -8,13 +8,14 @@ on:
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_NAME: ${{ github.repository }}
-  LIBATION_COMPANION_IMAGE_NAME: ${{ github.repository }}-libation
+  RELEASE_BRANCH: v2
+  IMAGE_NAME: ${{ github.repository }}-v2
+  LIBATION_COMPANION_IMAGE_NAME: ${{ github.repository }}-v2-libation
 
 # A manual run and the weekly run must never calculate the same calendar
 # version or move the stable image tags at the same time.
 concurrency:
-  group: weekly-release-main
+  group: weekly-release-v2
   cancel-in-progress: false
 
 jobs:
@@ -25,6 +26,9 @@ jobs:
     outputs:
       should_release: ${{ steps.plan.outputs.should_release }}
       channel: ${{ steps.plan.outputs.channel }}
+      branch: ${{ steps.plan.outputs.branch }}
+      image_name: ${{ steps.plan.outputs.image_name }}
+      companion_image_name: ${{ steps.plan.outputs.companion_image_name }}
       previous_tag: ${{ steps.plan.outputs.previous_tag }}
       head_sha: ${{ steps.plan.outputs.head_sha }}
       tag: ${{ steps.plan.outputs.tag }}
@@ -35,10 +39,10 @@ jobs:
       title: ${{ steps.plan.outputs.title }}
 
     steps:
-      - name: Checkout main
+      - name: Checkout v2
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
         with:
-          ref: main
+          ref: v2
           fetch-depth: 0
           fetch-tags: true
 
@@ -53,8 +57,21 @@ jobs:
         run: |
           set -euo pipefail
 
-          git fetch origin main --tags --force
-          bin/release-plan >> "${GITHUB_OUTPUT}"
+          git fetch origin v2 --tags --force
+          plan_file="$(mktemp)"
+          bin/release-plan > "${plan_file}"
+          for expected in "branch=${RELEASE_BRANCH}" "image_name=${REGISTRY}/${IMAGE_NAME,,}" \
+            "companion_image_name=${REGISTRY}/${LIBATION_COMPANION_IMAGE_NAME,,}"; do
+            if ! grep -Fqx "${expected}" "${plan_file}"; then
+              echo "::error::The release plan does not match the workflow: expected ${expected}"
+              exit 1
+            fi
+          done
+          if grep -Fqx "make_latest=true" "${plan_file}"; then
+            echo "::error::A ${RELEASE_BRANCH} release must never become GitHub's latest release"
+            exit 1
+          fi
+          cat "${plan_file}" >> "${GITHUB_OUTPUT}"
 
   validate:
     needs: [plan]
@@ -68,10 +85,10 @@ jobs:
       - name: Checkout planned commit
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
         with:
-          ref: main
+          ref: v2
           fetch-depth: 0
 
-      - name: Pin planned main commit
+      - name: Pin planned v2 commit
         env:
           HEAD_SHA: ${{ needs.plan.outputs.head_sha }}
         run: |
@@ -167,10 +184,10 @@ jobs:
       - name: Checkout planned commit
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
         with:
-          ref: main
+          ref: v2
           fetch-depth: 0
 
-      - name: Pin planned main commit
+      - name: Pin planned v2 commit
         env:
           HEAD_SHA: ${{ needs.plan.outputs.head_sha }}
         run: |
@@ -293,6 +310,75 @@ jobs:
           cache-from: type=gha,scope=libation-companion
           cache-to: type=gha,mode=max,scope=libation-companion
 
+      - name: Verify both candidates are anonymously pullable
+        shell: bash
+        env:
+          SHELFARR_DIGEST: ${{ steps.shelfarr_candidate.outputs.digest }}
+          COMPANION_DIGEST: ${{ steps.libation_candidate.outputs.digest }}
+          MANIFEST_TYPES: >-
+            application/vnd.oci.image.index.v1+json,
+            application/vnd.docker.distribution.manifest.list.v2+json,
+            application/vnd.oci.image.manifest.v1+json,
+            application/vnd.docker.distribution.manifest.v2+json
+        run: |
+          set -euo pipefail
+
+          registry_request() {
+            local output="$1" status attempt
+            shift
+            for attempt in 1 2 3; do
+              status="$(curl --silent --show-error --max-time 30 --output "${output}" --write-out '%{http_code}' "$@")" || status=000
+              case "${status}" in
+                000|429|5??) if (( attempt < 3 )); then sleep $(( attempt * 5 )); fi ;;
+                *) break ;;
+              esac
+            done
+            printf '%s' "${status}"
+          }
+
+          refuse() {
+            local repository="$1" request="$2" status="$3"
+            case "${status}" in
+              401|403|404)
+                echo "::error::${REGISTRY}/${repository} is not anonymously pullable: the ${request} returned HTTP ${status}."
+                echo "::error::In the GitHub package settings of ${REGISTRY}/${repository}, change its visibility to Public and give ${GITHUB_REPOSITORY} Write access under Manage Actions access, then re-run this workflow. Nothing was promoted or published (docs/releases.md, First publication of the 2.0 packages)."
+                ;;
+              *)
+                echo "::error::${REGISTRY}/${repository} could not be verified: the ${request} returned HTTP ${status} after 3 attempts. Nothing was promoted or published; re-run this workflow."
+                ;;
+            esac
+          }
+
+          verify_public() {
+            local repository="${1,,}" digest="$2" token_file token status
+            if [[ ! "${digest}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "::error::${REGISTRY}/${repository} has no candidate digest to verify"
+              return 1
+            fi
+            token_file="$(mktemp)"
+            status="$(registry_request "${token_file}" "https://${REGISTRY}/token?service=registry.${REGISTRY}&scope=repository:${repository}:pull")"
+            if [[ "${status}" != 200 ]]; then
+              refuse "${repository}" "anonymous token request" "${status}"
+              return 1
+            fi
+            if ! token="$(jq -er '.token | select(type == "string" and length > 0)' "${token_file}")"; then
+              echo "::error::${REGISTRY}/${repository} returned no anonymous pull token"
+              return 1
+            fi
+            status="$(registry_request /dev/null --head --header "Authorization: Bearer ${token}" \
+              --header "Accept: ${MANIFEST_TYPES}" "https://${REGISTRY}/v2/${repository}/manifests/${digest}")"
+            if [[ "${status}" != 200 ]]; then
+              refuse "${repository}" "anonymous manifest request for ${digest}" "${status}"
+              return 1
+            fi
+            echo "${REGISTRY}/${repository}@${digest} is anonymously pullable"
+          }
+
+          failed=0
+          verify_public "${IMAGE_NAME}" "${SHELFARR_DIGEST}" || failed=1
+          verify_public "${LIBATION_COMPANION_IMAGE_NAME}" "${COMPANION_DIGEST}" || failed=1
+          exit "${failed}"
+
       # OCI registries cannot atomically update tags in two repositories. The
       # backward-compatible companion moves first, after both exact candidates
       # exist. A retry safely re-promotes the same immutable commit images.
@@ -359,11 +445,13 @@ jobs:
           PRERELEASE: ${{ needs.plan.outputs.prerelease }}
           MAKE_LATEST: ${{ needs.plan.outputs.make_latest }}
           TITLE: ${{ needs.plan.outputs.title }}
+          IMAGE_NAME: ${{ needs.plan.outputs.image_name }}
+          COMPANION_IMAGE_NAME: ${{ needs.plan.outputs.companion_image_name }}
         shell: bash
         run: |
           set -euo pipefail
 
-          image_name="$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')"
+          test -n "${IMAGE_NAME}" && test -n "${COMPANION_IMAGE_NAME}"
           if [[ -n "${PREVIOUS_TAG}" ]]; then
             git log --oneline --no-decorate "${PREVIOUS_TAG}"..HEAD > release-notes.txt
           else
@@ -372,24 +460,25 @@ jobs:
 
           release_flags=()
           case "${CHANNEL}:${PRERELEASE}:${MAKE_LATEST}:${IMAGE_CHANNEL_TAG}" in
-            stable:false:true:latest) release_flags=(--latest) ;;
+            stable:false:false:latest) release_flags=(--latest=false) ;;
             beta:true:false:beta) release_flags=(--prerelease --latest=false) ;;
             *) echo "::error::Refusing an inconsistent ${CHANNEL} release plan"; exit 1 ;;
           esac
 
           {
             if [[ "${CHANNEL}" == beta ]]; then
-              echo "Beta build. Servers that follow the stable latest images are not moved to it."
-              echo "Back up Shelfarr's storage before installing it: see docs/releases.md."
+              echo "Beta build. Servers that follow the stable images are not moved to it."
             else
               echo "Weekly or manually triggered Shelfarr release."
             fi
+            echo "Published to its own image packages: servers on the Shelfarr 1.x images are never moved to it."
+            echo "Back up Shelfarr's storage before installing it: see docs/releases.md."
             echo
             echo "Docker images:"
-            echo "- ghcr.io/${image_name}:${VERSION}"
-            echo "- ghcr.io/${image_name}:${IMAGE_CHANNEL_TAG}"
-            echo "- ghcr.io/${image_name}-libation:${VERSION}"
-            echo "- ghcr.io/${image_name}-libation:${IMAGE_CHANNEL_TAG}"
+            echo "- ${IMAGE_NAME}:${VERSION}"
+            echo "- ${IMAGE_NAME}:${IMAGE_CHANNEL_TAG}"
+            echo "- ${COMPANION_IMAGE_NAME}:${VERSION}"
+            echo "- ${COMPANION_IMAGE_NAME}:${IMAGE_CHANNEL_TAG}"
             echo
             echo "Changes:"
             sed 's/^/- /' release-notes.txt
@@ -414,3 +503,37 @@ jobs:
           test "${tag_commit}" = "${HEAD_SHA}"
           published_prerelease="$(gh release view "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" --json isPrerelease --jq '.isPrerelease')"
           test "${published_prerelease}" = "${PRERELEASE}"
+          latest_file="$(mktemp)"
+          for attempt in 1 2 3; do
+            latest_status="$(curl --silent --show-error --max-time 30 --output "${latest_file}" --write-out '%{http_code}' \
+              --header "Authorization: Bearer ${GH_TOKEN}" --header "Accept: application/vnd.github+json" \
+              "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/releases/latest")" || latest_status=000
+            case "${latest_status}" in
+              000|429|5??) if (( attempt < 3 )); then sleep $(( attempt * 10 )); fi ;;
+              *) break ;;
+            esac
+          done
+          case "${latest_status}" in
+            200)
+              if ! latest_tag="$(jq -er '.tag_name | select(type == "string" and length > 0)' "${latest_file}")"; then
+                echo "::error::GitHub's latest release has no tag name"
+                exit 1
+              fi
+              if [[ "${latest_tag}" == "${RELEASE_TAG}" || "${latest_tag}" == v2-* ]]; then
+                echo "::error::${latest_tag} became GitHub's latest release; Shelfarr 1.x servers would be offered it"
+                exit 1
+              fi
+              if [[ ! "${latest_tag}" =~ ^v[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[0-9]+$ ]]; then
+                echo "::error::GitHub's latest release ${latest_tag} is not a Shelfarr 1.x release"
+                exit 1
+              fi
+              echo "GitHub's latest release is still ${latest_tag}"
+              ;;
+            404)
+              echo "This repository has no latest release, so ${RELEASE_TAG} did not become it"
+              ;;
+            *)
+              echo "::error::Could not verify GitHub's latest release: HTTP ${latest_status} after 3 attempts"
+              exit 1
+              ;;
+          esac

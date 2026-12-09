@@ -110,7 +110,7 @@ Create two environments under **Settings → Environments**:
 
 | Environment | Protection |
 | --- | --- |
-| `android-release` | Deployment branches: the default branch only. Required reviewers recommended. |
+| `android-release` | Deployment branches: the default branch and `v2` (Shelfarr 2.0 and its apps are released from `v2` while `main` stays on Shelfarr 1.x). Required reviewers recommended. |
 | `android-development` | Optional reviewers; any branch may publish a development build. |
 
 Give each environment these entries (same names in both, different values):
@@ -137,10 +137,16 @@ Repeat with `android-development` and the development key. Because each
 environment holds only its own channel's key, a development run never has the
 release key.
 
+To publish from `v2`, `android-release` needs its own deployment branch rule for
+`v2` next to the default branch's; without it GitHub refuses the signed job before
+it starts. GitHub also offers **Run workflow** only for workflows whose file exists
+on the default branch (`main`), so the Android release workflow must be present on
+`main` before it can be dispatched on `v2`.
+
 ## Publishing a build
 
-**Actions → Android release → Run workflow**, on the branch to build (the default
-branch for `release`):
+**Actions → Android release → Run workflow**, on the branch to build (`v2` or the
+default branch for `release`):
 
 | Input | Meaning |
 | --- | --- |
@@ -155,7 +161,7 @@ branch for `release`):
 What happens, in order:
 
 1. **Checks the request**: version name, code and generations; `release` only from
-   the default branch; the environment's signing configuration is present.
+   `v2` or the default branch; the environment's signing configuration is present.
 2. **Reads the published catalog** with the workflow's token. A catalog that is
    absent (no `android-catalog-v1` release, or no catalog asset) stops the run unless
    `create_catalog` is set. Any other failure to read it (network, permission, rate

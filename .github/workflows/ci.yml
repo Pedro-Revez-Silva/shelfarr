@@ -4,7 +4,7 @@ on:
   # Stack layers target feature branches and need the same checks as main-bound PRs.
   pull_request:
   push:
-    branches: [main, master, dev]
+    branches: [main, v2, master, dev]
 
 permissions:
   contents: read

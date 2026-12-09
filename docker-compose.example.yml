@@ -10,7 +10,7 @@
 
 services:
   shelfarr:
-    image: ghcr.io/pedro-revez-silva/shelfarr:${SHELFARR_VERSION:-latest}
+    image: ghcr.io/pedro-revez-silva/shelfarr-v2:${SHELFARR_VERSION:-beta}
     container_name: shelfarr
     restart: unless-stopped
     ports:
@@ -57,7 +57,7 @@ services:
   # the integration and connect an Audible account in Shelfarr's admin UI.
   # It is internal-only: no host port and no Docker socket are exposed.
   shelfarr-libation:
-    image: ghcr.io/pedro-revez-silva/shelfarr-libation:${SHELFARR_VERSION:-latest}
+    image: ghcr.io/pedro-revez-silva/shelfarr-v2-libation:${SHELFARR_VERSION:-beta}
     container_name: shelfarr-libation
     restart: unless-stopped
     expose:

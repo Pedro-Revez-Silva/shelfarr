@@ -60,7 +60,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     # Holds the channel's signing key; give android-release reviewers and a
-    # main-only branch rule (docs/android-publishing.md).
+    # branch rule allowing main and v2 only (docs/android-publishing.md).
     environment: android-${{ inputs.channel }}
     permissions:
       contents: read
@@ -111,8 +111,8 @@ jobs:
           if [[ -n "${FALLBACK_FEED_URL}" && ! "${FALLBACK_FEED_URL}" =~ $feed ]]; then
             echo "::error::fallback_feed_url must be an https .json URL without query or fragment"; exit 1
           fi
-          if [[ "${CHANNEL}" == release && "${GITHUB_REF}" != "refs/heads/${DEFAULT_BRANCH}" ]]; then
-            echo "::error::Release builds are published from ${DEFAULT_BRANCH} only"; exit 1
+          if [[ "${CHANNEL}" == release && "${GITHUB_REF}" != "refs/heads/${DEFAULT_BRANCH}" && "${GITHUB_REF}" != "refs/heads/v2" ]]; then
+            echo "::error::Release builds are published from ${DEFAULT_BRANCH} or v2 only"; exit 1
           fi
           tag="android-${CHANNEL}-v${VERSION_NAME}"
           asset="shelfarr-android-${CHANNEL}-${VERSION_NAME}-${VERSION_CODE}.apk"

@@ -74,21 +74,31 @@ class Admin::DashboardControllerTest < ActionDispatch::IntegrationTest
     use_release_channel("beta")
     get admin_root_url
 
-    assert_select "#release p", text: "Shelfarr 1.0 Beta"
+    assert_select "#release p", text: "Shelfarr 2.0 Beta"
     assert_select "#release dd", text: File.read(Rails.root.join("VERSION")).strip
     assert_select "#release dd", text: "Newest beta or stable build"
     assert_select "#release dd", text: "Not checked yet"
-    assert_select "#release pre", text: "docker pull ghcr.io/pedro-revez-silva/shelfarr:beta"
-    assert_select "#release a[href='https://github.com/Pedro-Revez-Silva/shelfarr/blob/main/docs/releases.md']"
+    assert_select "#release pre", text: "docker pull ghcr.io/pedro-revez-silva/shelfarr-v2:beta"
+    assert_select "#release a[href='https://github.com/Pedro-Revez-Silva/shelfarr/blob/v2/docs/releases.md']"
   end
 
   test "a stable release card follows stable images" do
     use_release_channel("stable")
     get admin_root_url
 
-    assert_select "#release p", text: "Shelfarr 1.0"
+    assert_select "#release p", text: "Shelfarr 2.0"
     assert_select "#release dd", text: "Stable releases only"
-    assert_select "#release pre", text: "docker pull ghcr.io/pedro-revez-silva/shelfarr:latest"
+    assert_select "#release pre", text: "docker pull ghcr.io/pedro-revez-silva/shelfarr-v2:latest"
+  end
+
+  test "a malformed release repository setting still shows the v2 package instructions" do
+    use_release_channel("beta")
+    SettingsService.set(:github_repo, "not a repository")
+
+    get admin_root_url
+
+    assert_response :success
+    assert_select "#release pre", text: "docker pull ghcr.io/pedro-revez-silva/shelfarr-v2:beta"
   end
 
   test "the overview links every settings category to its tab" do

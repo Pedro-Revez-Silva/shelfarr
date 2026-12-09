@@ -7,7 +7,7 @@ on:
       - docs/native-consumer.md
       - .github/workflows/native-consumer.yml
   push:
-    branches: [main, master, dev]
+    branches: [main, v2, master, dev]
     paths:
       - apps/**
       - docs/native-consumer.md
