@@ -78,23 +78,26 @@ module Shelfarr
       pattern = "#{channel.tag_prefix}[0-9]*"
       exclusions = git("tag", "--list", pattern).lines.map(&:strip).reject { |tag| channel.release_version_from_tag(tag) }
         .flat_map { |tag| [ "--exclude", tag ] }
-      output, status = Open3.capture2e("git", "describe", "--tags", "--abbrev=0", "--match", pattern, *exclusions, "HEAD",
-        chdir: @root)
+      output, status = capture_git("describe", "--tags", "--abbrev=0", "--match", pattern, *exclusions, "HEAD")
       status.success? ? output.strip : nil
     end
 
     def unchanged_since?(tag)
-      output, status = Open3.capture2e("git", "diff", "--quiet", tag, "HEAD", "--", chdir: @root)
+      output, status = capture_git("diff", "--quiet", tag, "HEAD", "--")
       return status.exitstatus.zero? if [ 0, 1 ].include?(status.exitstatus)
 
       raise GitFailed, "git diff failed: #{output.strip}"
     end
 
     def git(*arguments)
-      output, status = Open3.capture2e("git", *arguments, chdir: @root)
+      output, status = capture_git(*arguments)
       raise GitFailed, "git #{arguments.first} failed: #{output.strip}" unless status.success?
 
       output.strip
+    end
+
+    def capture_git(*arguments)
+      Open3.capture2e("git", *arguments, chdir: @root)
     end
   end
 end
