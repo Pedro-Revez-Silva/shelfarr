@@ -254,6 +254,14 @@ describe("Server in the Rails preview", () => {
     expect(router.state.location.pathname).toBe("/server");
   });
 
+  test("a beta release card warns administrators that the build is an early test release", async () => {
+    const beta = { ...overviewFixture(), release: { ...overviewFixture().release, channel: "Shelfarr 2.0 Beta", beta: true, series: "2.0" } };
+    renderApp({ server: adminServer().on("GET", /\/api\/v1\/admin\/overview$/, () => ({ body: beta })), url: "/sub/preview/server" });
+    const release = (await screen.findByRole("heading", { name: "Release", level: 2 })).closest("section")!;
+    expect(within(release).getByText(/Shelfarr 2\.0 is an early beta test release under active development\. Expect bugs, rough edges and changes between builds\. Back up/).textContent).toContain("/rails/storage before every upgrade.");
+    expect(within(release).queryByText(/ready to use/)).toBeNull();
+  });
+
   test("a card shows normal settings first, keeps the rest under Advanced and saves only what changed", async () => {
     const saved = settingsFixture().categories[0]!.groups[0]!;
     const server = adminServer().on("PUT", /\/admin\/settings\/groups\/new_requests$/, (request) => ({

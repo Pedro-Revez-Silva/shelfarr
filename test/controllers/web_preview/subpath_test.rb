@@ -37,6 +37,7 @@ class WebPreview::SubpathTest < ActionDispatch::IntegrationTest
   end
 
   test "the shell, its assets, the API and the reader handoff all live under the deployment path" do
+    use_release_channel("beta")
     sign_in_as(users(:one))
     get "#{BASE}/preview"
     assert_redirected_to "http://www.example.com#{BASE}/preview/library"
@@ -45,7 +46,7 @@ class WebPreview::SubpathTest < ActionDispatch::IntegrationTest
       assert_response :success
       assert_equal({ "version" => 1, "account" => users(:one).id.to_s, "mount" => "#{BASE}/preview", "api" => "#{BASE}/preview/api/v1", "classic_library" => "#{BASE}/read",
         "reader_formats" => %w[cbz epub pdf], "offline" => offline_boot, "read" => { "base" => BASE, "account" => "#{BASE}/read/offline/account",
-        "publications" => "#{BASE}/read/offline/publications", "downloads" => "#{BASE}/read/downloads", "continuity_cookie" => OfflineContinuity.cookie_name("#{BASE}/read") } },
+        "publications" => "#{BASE}/read/offline/publications", "downloads" => "#{BASE}/read/downloads", "continuity_cookie" => OfflineContinuity.cookie_name("#{BASE}/read") }, "beta_label" => "Shelfarr 2.0 Beta" },
         JSON.parse(css_select("script#shelfarr-boot").sole.text))
       assert_select "script[type=module][src^='#{BASE}/assets/web/preview-']"
       assert_select "link[rel=stylesheet][href^='#{BASE}/assets/web/preview-']"

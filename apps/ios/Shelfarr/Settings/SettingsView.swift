@@ -61,12 +61,21 @@ struct SettingsView: View {
                 Text("Downloads stay until you remove them. They transfer in the background when your server allows it, otherwise while Shelfarr is open. Other books open from a temporary copy that iOS may clear, and other audio streams from your server. Your reading place is kept here and syncs when you're connected.")
             }
             Section {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Shelfarr Beta").font(Typeface.serifBold(17))
+                    Text("Version \(version)").font(.footnote).foregroundStyle(Palette.inkMuted)
+                }
+                .accessibilityElement(children: .combine)
+            } header: {
+                Text("About this app")
+            } footer: {
+                Text("Early beta build under active development. Expect bugs and rough edges.")
+            }
+            Section {
                 Button(disconnecting ? "Disconnecting…" : "Disconnect this device", role: .destructive) {
                     confirming = true
                 }
                 .disabled(disconnecting)
-            } footer: {
-                Text("Shelfarr \(version)")
             }
         }
         .scrollContentBackground(.hidden)

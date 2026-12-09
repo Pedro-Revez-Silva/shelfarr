@@ -125,7 +125,7 @@ export function ReleaseCard({ release, say }: { release: Release; say: Say }) {
         <dt>Latest</dt>
         <dd>{latestText(release.latest)}</dd>
       </dl>
-      {release.beta ? <p className="overview-note">This is a beta. It is ready to use, but some screens may still change before Shelfarr {release.series} is final.</p> : null}
+      {release.beta ? <p className="overview-note">Shelfarr {release.series} is an early beta test release under active development. Expect bugs, rough edges and changes between builds. Back up <code>/rails/storage</code> before every upgrade.</p> : null}
       <p className="overview-actions">
         <button
           type="button"

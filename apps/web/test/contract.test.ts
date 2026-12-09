@@ -64,6 +64,8 @@ describe("the browser contract", () => {
     const warning = "You used a backup code. You have 7 codes remaining.";
     expect(bootSchema.parse({ ...boot, sign_in_warning: warning })).toEqual({ ...boot, sign_in_warning: warning });
     for (const damaged of [7, "", null, "x".repeat(201)]) expect(bootSchema.parse({ ...boot, sign_in_warning: damaged })).toEqual(boot);
+    expect(bootSchema.parse({ ...boot, beta_label: "Shelfarr 2.0 Beta" })).toEqual({ ...boot, beta_label: "Shelfarr 2.0 Beta" });
+    for (const damaged of [7, "", null, "x".repeat(81)]) expect(bootSchema.parse({ ...boot, beta_label: damaged })).toEqual(boot);
   });
 
   test("reads the boot block and CSRF token from the document", () => {

@@ -51,6 +51,7 @@ module WebPreviewFlows
     end
 
     test "the shell serves versioned static assets under the deployment path with a strict policy and no leftovers" do
+      use_release_channel("beta")
       visit at("/preview")
       assert_current_path at("/preview/library")
       assert_selector "h1", text: "Library"
@@ -65,6 +66,7 @@ module WebPreviewFlows
       base = self.class::BASE
       assert_equal({
         "version" => 1, "account" => users(:one).id.to_s, "mount" => "#{base}/preview", "api" => "#{base}/preview/api/v1", "classic_library" => "#{base}/read",
+        "beta_label" => "Shelfarr 2.0 Beta",
         "reader_formats" => %w[cbz epub pdf],
         "offline" => { "worker" => "#{base}/preview/read/offline-worker.js", "scope" => "#{base}/preview/read/", "downloads" => "#{base}/preview/read/downloads",
                        "continuity_cookie" => OfflineContinuity.cookie_name("#{base}/preview") },

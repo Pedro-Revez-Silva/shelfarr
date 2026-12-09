@@ -52,7 +52,7 @@ function ActiveShell() {
             </svg>
             shelfarr
           </Link>
-          {go ? <span className="preview-badge">Experimental server</span> : null}
+          {go ? <span className="preview-badge">Experimental server</span> : boot.beta_label ? <span className="preview-badge" title={boot.beta_label} data-release-badge>Beta</span> : null}
         </div>
         <AccountBar session={session.data} loading={session.isPending} />
         <NotificationBell session={session.data} />

@@ -30,6 +30,7 @@ class WebPreview::ShellController < ApplicationController
     }
     warning = flash[:warning]
     @boot[:sign_in_warning] = warning if warning.is_a?(String) && SIGN_IN_WARNING.match?(warning)
+    @boot[:beta_label] = helpers.release_channel.label if helpers.release_channel.beta?
     render layout: false
   end
 

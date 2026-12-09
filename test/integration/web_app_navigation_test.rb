@@ -158,6 +158,20 @@ class WebAppNavigationTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "the web app boot names the beta release only on a beta server" do
+    with_env(WebPreview::Access::VARIABLE => "all") do
+      sign_in_as users(:one)
+
+      use_release_channel("beta")
+      get web_preview_library_path
+      assert_select "script#shelfarr-boot", text: /"beta_label":"Shelfarr 2\.0 Beta"/
+
+      use_release_channel("stable")
+      get web_preview_library_path
+      assert_select "script#shelfarr-boot", text: /\A(?!.*beta_label)/m
+    end
+  end
+
   test "the backup code warning follows sign-in into the web app" do
     user = users(:one)
     user.update!(otp_required: true, otp_secret: ROTP::Base32.random)

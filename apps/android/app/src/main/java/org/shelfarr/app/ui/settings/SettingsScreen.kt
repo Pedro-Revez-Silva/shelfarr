@@ -3,7 +3,6 @@ package org.shelfarr.app.ui.settings
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -42,6 +41,8 @@ import org.shelfarr.app.ui.components.ShelfarrIcons
 import org.shelfarr.app.ui.theme.AppearanceMode
 import org.shelfarr.app.ui.theme.ShelfarrTheme
 import org.shelfarr.app.update.UpdateState
+
+const val BETA_NOTE = "Early beta build under active development. Expect bugs and rough edges."
 
 @Composable
 fun SettingsScreen(
@@ -144,6 +145,17 @@ fun SettingsScreen(
             )
         }
 
+        Section("About this app") {
+            Text("Shelfarr Beta", style = MaterialTheme.typography.titleMedium)
+            Text("Version $version", style = MaterialTheme.typography.bodySmall, color = ShelfarrTheme.extended.inkMuted)
+            Spacer(Modifier.height(6.dp))
+            Text(
+                BETA_NOTE,
+                style = MaterialTheme.typography.bodySmall,
+                color = ShelfarrTheme.extended.inkMuted,
+            )
+        }
+
         Spacer(Modifier.height(8.dp))
         OutlinedButton(
             onClick = { confirming = true },
@@ -155,10 +167,6 @@ fun SettingsScreen(
                 if (disconnecting) "Disconnecting…" else "Disconnect this device",
                 color = MaterialTheme.colorScheme.error,
             )
-        }
-        Spacer(Modifier.height(16.dp))
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Text("Shelfarr $version", style = MaterialTheme.typography.labelSmall, color = ShelfarrTheme.extended.inkMuted)
         }
         Spacer(Modifier.height(24.dp))
     }

@@ -58,6 +58,22 @@ class DockerWorkflowTest < ActiveSupport::TestCase
     refute_includes verification, "|| true"
   end
 
+  test "prerelease notes open with an early beta warning that points to the stable Shelfarr 1.x release" do
+    release_run = @jobs.fetch("publish-release").fetch("steps").find do |step|
+      step["name"] == "Create tag and GitHub release after paired images"
+    end.fetch("run")
+    warning = release_run.index('if [[ "${PRERELEASE}" == true ]]; then')
+
+    assert warning, "the publish step should branch on PRERELEASE"
+    assert_operator warning, :<, release_run.index('if [[ "${CHANNEL}" == beta ]]; then')
+    assert_includes release_run, "echo '> [!WARNING]'"
+    assert_includes release_run, "**Early beta / test release of Shelfarr 2.0.**"
+    assert_includes release_run, "expect bugs, rough edges and breaking changes between builds"
+    assert_includes release_run, "Back up \\`/rails/storage\\` before upgrading."
+    assert_includes release_run, 'stable_image="ghcr.io/${GITHUB_REPOSITORY,,}"'
+    assert_includes release_run, "stay on Shelfarr 1.x: the \\`main\\` branch and the \\`${stable_image}:latest\\` image."
+  end
+
   test "pushes to v2 run the same CI as main" do
     %w[ci.yml native-consumer.yml].each do |filename|
       workflow = YAML.safe_load_file(Rails.root.join(".github/workflows", filename), aliases: true)

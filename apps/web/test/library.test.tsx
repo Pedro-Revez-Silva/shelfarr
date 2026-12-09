@@ -567,6 +567,20 @@ describe("the shell around every page", () => {
     expect(screen.queryByText(warning)).toBeNull();
   });
 
+  test("a beta server marks the header with a Beta badge", async () => {
+    renderApp({ server: libraryServer({ "": page([summary()]) }), boot: { ...boot, beta_label: "Shelfarr 2.0 Beta" } });
+    await screen.findByRole("link", { name: "The Quiet Library" });
+    const badge = document.querySelector(".shell-header [data-release-badge]");
+    expect(badge?.textContent).toBe("Beta");
+    expect(badge?.getAttribute("title")).toBe("Shelfarr 2.0 Beta");
+  });
+
+  test("a stable server shows no Beta badge", async () => {
+    renderApp({ server: libraryServer({ "": page([summary()]) }) });
+    await screen.findByRole("link", { name: "The Quiet Library" });
+    expect(document.querySelector("[data-release-badge]")).toBeNull();
+  });
+
   test("a page started without the warning shows none", async () => {
     renderApp({ server: libraryServer({ "": page([summary()]) }) });
     await screen.findByRole("link", { name: "The Quiet Library" });

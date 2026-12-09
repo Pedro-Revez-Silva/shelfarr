@@ -29,6 +29,22 @@ class ProfilesControllerTest < ActionDispatch::IntegrationTest
     assert_select "h2", @user.name
   end
 
+  test "show warns readers that a beta server is an early test release" do
+    use_release_channel("beta")
+    get profile_url
+
+    assert_select "#about-shelfarr p", text: "Shelfarr 2.0 is an early beta test release under active development. Expect bugs, rough edges and changes between builds."
+    assert_select "#about-shelfarr", text: /ready to use/, count: 0
+  end
+
+  test "show adds no beta warning on a stable server" do
+    use_release_channel("stable")
+    get profile_url
+
+    assert_select "#about-shelfarr strong", text: "Shelfarr 2.0"
+    assert_select "#about-shelfarr", text: /early beta/, count: 0
+  end
+
   test "show displays stats" do
     get profile_path
     assert_response :success

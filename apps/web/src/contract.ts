@@ -227,6 +227,7 @@ export const bootSchema = z.object({
   offline: offlineBootSchema.optional(),
   read: readLinksSchema.optional(),
   sign_in_warning: z.string().min(1).max(200).optional().catch(undefined),
+  beta_label: z.string().min(1).max(80).optional().catch(undefined),
 });
 
 export const goViews = ["library", "details", "connect", "reader", "account", "discover", "requests", "request", "admin", "server_settings", "downloads"] as const;
@@ -265,6 +266,7 @@ export type Boot = {
   classic_downloads?: string;
   read?: ReadLinks;
   sign_in_warning?: string;
+  beta_label?: string;
 };
 
 export const bootstrapSchema = z.discriminatedUnion("authenticated", [

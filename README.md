@@ -22,6 +22,13 @@
 
 ---
 
+> [!WARNING]
+> **Shelfarr 2.0 Beta is an early beta / test release.** The `v2` branch and the
+> `ghcr.io/pedro-revez-silva/shelfarr-v2:beta` images are under active development: expect
+> bugs, rough edges and breaking changes between builds. Back up Shelfarr's storage
+> (`/rails/storage`) before you try it. The stable release is Shelfarr 1.x, on `main` and
+> `ghcr.io/pedro-revez-silva/shelfarr:latest`.
+
 Think Jellyseerr, but for books. Your users request ebooks and audiobooks; Shelfarr searches your indexers and direct sources, downloads the best release and delivers it to Audiobookshelf — the same request-and-automate workflow the video stack gets from Jellyseerr + Sonarr/Radarr.
 
 <p align="center">
@@ -92,7 +99,8 @@ A secret key is auto-generated on first run and saved to the data volume.
 
 Shelfarr 2.0 is published from the `v2` branch to its own image packages,
 `ghcr.io/pedro-revez-silva/shelfarr-v2` and `ghcr.io/pedro-revez-silva/shelfarr-v2-libation`,
-while it is in beta under the `beta` tag. Shelfarr 1.x stays on `main` and on
+while it is in early beta under the `beta` tag. Treat these builds as test releases: expect
+bugs and changes between builds. Shelfarr 1.x stays on `main` and on
 `ghcr.io/pedro-revez-silva/shelfarr` and `ghcr.io/pedro-revez-silva/shelfarr-libation`;
 servers following those images are never moved to 2.0. To move an existing 1.x server,
 back up first and follow [Moving from Shelfarr 1.x to 2.0](docs/releases.md#moving-from-shelfarr-1x-to-20).

@@ -93,6 +93,16 @@ class UpdateSettingsTest {
     }
 
     @Test
+    fun `the app is named as a beta build and Settings says it is an early test build`() {
+        render(UpdateState.Disabled, Recorder())
+        assertEquals("Shelfarr Beta", compose.activity.getString(org.shelfarr.app.R.string.app_name))
+        compose.onNodeWithText("About this app").performScrollTo().assertExists()
+        compose.onNodeWithText("Shelfarr Beta").performScrollTo().assertExists()
+        compose.onNodeWithText("Version 0.1.1-debug").performScrollTo().assertExists()
+        compose.onNodeWithText("Early beta build under active development. Expect bugs and rough edges.").performScrollTo().assertExists()
+    }
+
+    @Test
     fun `a manual check is offered when up to date`() {
         val actions = Recorder()
         render(UpdateState.Idle(lastCheckedAtMs = System.currentTimeMillis()), actions)

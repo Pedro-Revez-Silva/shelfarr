@@ -78,6 +78,7 @@ class WebPreview::AccessControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "an enabled user gets the shell with a strict policy and nothing personal beyond the account binding" do
+    use_release_channel("beta")
     with_forgery_protection do
     with_preview_users(users(:one)) do
       sign_in_as(users(:one))
@@ -96,7 +97,7 @@ class WebPreview::AccessControllerTest < ActionDispatch::IntegrationTest
       assert_equal({ "version" => 1, "account" => users(:one).id.to_s, "mount" => "/preview", "api" => "/preview/api/v1", "classic_library" => "/read", "reader_formats" => %w[cbz epub pdf],
         "offline" => { "worker" => "/preview/read/offline-worker.js", "scope" => "/preview/read/", "downloads" => "/preview/read/downloads", "continuity_cookie" => OfflineContinuity.cookie_name("/preview") },
         "read" => { "base" => "", "account" => "/read/offline/account", "publications" => "/read/offline/publications", "downloads" => "/read/downloads",
-          "continuity_cookie" => OfflineContinuity.cookie_name("/read") } }, boot)
+          "continuity_cookie" => OfflineContinuity.cookie_name("/read") }, "beta_label" => "Shelfarr 2.0 Beta" }, boot)
       assert_select "meta[name=csrf-token]"
       assert_select "script[type=module][src*='web/preview']"
       assert_select "link[rel=stylesheet][href*='web/preview']"

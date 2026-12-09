@@ -992,5 +992,7 @@ describe("your account in the Rails preview", () => {
     renderApp({ server: accountServer(profile({ admin: true, links: { ...settings.links, admin: "/sub/admin" } })), url: "/sub/preview/account/about" });
     expect((await screen.findByRole("link", { name: "Release, updates and backups" })).getAttribute("href")).toBe("/sub/preview/server");
     expect(screen.getByText(/Shelfarr 1.0 beta/)).toBeTruthy();
+    expect(screen.getByText("Shelfarr 1.0 is an early beta test release under active development. Expect bugs, rough edges and changes between builds.")).toBeTruthy();
+    expect(screen.queryByText(/ready to use/)).toBeNull();
   });
 });

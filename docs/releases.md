@@ -1,5 +1,11 @@
 # Releases and the beta channel
 
+> [!WARNING]
+> **Shelfarr 2.0 Beta is an early beta / test release, not a finished release.** It is
+> under active development: expect bugs, rough edges and breaking changes between builds.
+> Back up `/rails/storage` before every upgrade. If you want the stable release, stay on
+> Shelfarr 1.x (`main` and `ghcr.io/pedro-revez-silva/shelfarr:latest`).
+
 Shelfarr 1.x and Shelfarr 2.0 are released side by side, from different branches, to
 different image packages and under different Git tags. Nothing published for one can
 reach a server running the other.

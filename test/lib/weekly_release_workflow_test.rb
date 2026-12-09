@@ -57,6 +57,13 @@ class WeeklyReleaseWorkflowTest < ActiveSupport::TestCase
     assert_equal [ "release", "create", "v2-#{@today}.2-beta", "--target", git(checkout, "rev-parse", "HEAD"),
       "--title", "Shelfarr 2.0 Beta (build #{@today}.2-beta)", "--notes-file", "release-body.txt",
       "--prerelease", "--latest=false" ], release.fetch(:arguments)
+    assert release.fetch(:body).start_with?(<<~NOTES), release.fetch(:body)
+      > [!WARNING]
+      > **Early beta / test release of Shelfarr 2.0.** Shelfarr 2.0 is under active development: expect bugs, rough edges and breaking changes between builds.
+      > Back up `/rails/storage` before upgrading.
+      > If you want the stable release, stay on Shelfarr 1.x: the `main` branch and the `ghcr.io/pedro-revez-silva/shelfarr:latest` image.
+
+    NOTES
     assert_includes release.fetch(:body), "- #{IMAGE}:beta\n"
     assert_includes release.fetch(:body), "- #{COMPANION_IMAGE}:beta\n"
     assert_no_match(/:latest$/, release.fetch(:body))
@@ -80,6 +87,7 @@ class WeeklyReleaseWorkflowTest < ActiveSupport::TestCase
       "--title", "Shelfarr 2.0 (build #{@today}.2)", "--notes-file", "release-body.txt", "--latest=false" ],
       release.fetch(:arguments)
     assert_includes release.fetch(:body), "- #{IMAGE}:latest\n"
+    assert_no_match(/WARNING|Early beta/, release.fetch(:body))
     V1_IMAGES.each { |image| assert_no_match(/^- #{Regexp.escape(image)}:/, release.fetch(:body)) }
   end
 

@@ -80,6 +80,8 @@ class Admin::DashboardControllerTest < ActionDispatch::IntegrationTest
     assert_select "#release dd", text: "Not checked yet"
     assert_select "#release pre", text: "docker pull ghcr.io/pedro-revez-silva/shelfarr-v2:beta"
     assert_select "#release a[href='https://github.com/Pedro-Revez-Silva/shelfarr/blob/v2/docs/releases.md']"
+    assert_select "#release p", text: %r{early beta test release under active development\. Expect bugs, rough edges and changes between builds\. Back up /rails/storage before every upgrade\.}
+    assert_select "#release p", text: /ready to use/, count: 0
   end
 
   test "a stable release card follows stable images" do
@@ -89,6 +91,7 @@ class Admin::DashboardControllerTest < ActionDispatch::IntegrationTest
     assert_select "#release p", text: "Shelfarr 2.0"
     assert_select "#release dd", text: "Stable releases only"
     assert_select "#release pre", text: "docker pull ghcr.io/pedro-revez-silva/shelfarr-v2:latest"
+    assert_select "#release p", text: /early beta/, count: 0
   end
 
   test "a malformed release repository setting still shows the v2 package instructions" do

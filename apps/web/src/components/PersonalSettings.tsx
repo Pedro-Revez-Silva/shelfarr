@@ -628,7 +628,7 @@ export function AboutSection({ settings }: { settings: AccountSettings }) {
       <p>
         This server runs <strong>{settings.server.release}</strong>.
       </p>
-      {settings.server.beta ? <p className="muted">Beta builds are ready to use, but some screens may still change before Shelfarr {settings.server.series} is final. Your administrator decides when the server is updated and keeps its backups.</p> : null}
+      {settings.server.beta ? <p className="muted">Shelfarr {settings.server.series} is an early beta test release under active development. Expect bugs, rough edges and changes between builds.</p> : null}
       {settings.links.admin ? (
         <p>
           <Link to="/server">Release, updates and backups</Link>

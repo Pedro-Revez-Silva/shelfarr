@@ -466,6 +466,14 @@ jobs:
           esac
 
           {
+            if [[ "${PRERELEASE}" == true ]]; then
+              stable_image="ghcr.io/${GITHUB_REPOSITORY,,}"
+              echo '> [!WARNING]'
+              echo '> **Early beta / test release of Shelfarr 2.0.** Shelfarr 2.0 is under active development: expect bugs, rough edges and breaking changes between builds.'
+              echo "> Back up \`/rails/storage\` before upgrading."
+              echo "> If you want the stable release, stay on Shelfarr 1.x: the \`main\` branch and the \`${stable_image}:latest\` image."
+              echo
+            fi
             if [[ "${CHANNEL}" == beta ]]; then
               echo "Beta build. Servers that follow the stable images are not moved to it."
             else
