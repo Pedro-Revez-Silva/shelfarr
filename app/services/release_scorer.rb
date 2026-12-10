@@ -162,34 +162,10 @@ class ReleaseScorer
     end
   end
 
-  def exact_title_phrase_match?(release_title, book_title, short_title:)
-    phrase_endings(release_title, book_title).any? do |ending|
-      next false unless acceptable_phrase_position?(release_title, book_title, ending, short_title: short_title)
-
-      !SequenceMarker.leading_sequel_numeral?(release_title[ending..].to_s.split, after_phrase: book_title.split)
+  def exact_title_phrase_match?(release_form, book_tokens, short_title:)
+    release_form.phrase_matches(book_tokens, short_title: short_title).any? do |end_index|
+      !SequenceMarker.leading_sequel_numeral?(release_form.tokens[end_index..], after_phrase: book_tokens)
     end
-  end
-
-  def acceptable_phrase_position?(release_title, book_title, ending, short_title:)
-    return true unless short_title
-
-    release_title == book_title ||
-      (ending == book_title.length && release_title.start_with?("#{book_title} "))
-  end
-
-  def phrase_endings(release_title, book_title)
-    return [] if book_title.blank?
-
-    pattern = /(?:\A|\s)#{Regexp.escape(book_title)}(?=\z|\s)/
-    endings = []
-    offset = 0
-    while (match = pattern.match(release_title, offset))
-      endings << match.end(0)
-      break if match.end(0) <= offset
-
-      offset = match.end(0)
-    end
-    endings
   end
 
   def exact_normalized_title_match?(book_title)
@@ -198,8 +174,9 @@ class ReleaseScorer
     book_key = TitleKey.new(SequenceMarker.neutralize(book_title))
     release_key = release_title_key
     book_key.forms.any? do |title|
-      release_key.forms.any? do |release_title|
-        exact_title_phrase_match?(release_title, title, short_title: book_key.short?)
+      book_tokens = title.split
+      release_key.phrase_forms.any? do |release_form|
+        exact_title_phrase_match?(release_form, book_tokens, short_title: book_key.short?)
       end
     end
   end

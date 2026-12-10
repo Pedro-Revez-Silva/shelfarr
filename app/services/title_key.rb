@@ -35,8 +35,24 @@ class TitleKey
   APOSTROPHE_CHARACTERS = "`'´’‘\u02BB\u02BC"
   QUOTE_CHARACTERS = "#{APOSTROPHE_CHARACTERS}\""
   APOSTROPHE_PATTERN = /[#{APOSTROPHE_CHARACTERS}]/
-  private_constant :APOSTROPHE_CHARACTERS, :QUOTE_CHARACTERS, :APOSTROPHE_PATTERN, :ROMAN_NUMBER_TOKENS,
-    :DECIMAL_DIGIT_ZERO
+  APOSTROPHE_RUN_PATTERN = /[#{APOSTROPHE_CHARACTERS}]+/
+  private_constant :APOSTROPHE_CHARACTERS, :QUOTE_CHARACTERS, :APOSTROPHE_PATTERN, :APOSTROPHE_RUN_PATTERN,
+    :ROMAN_NUMBER_TOKENS, :DECIMAL_DIGIT_ZERO
+
+  PhraseForm = Data.define(:tokens, :boundaries) do
+    def phrase_matches(phrase_tokens, short_title:)
+      return [] if phrase_tokens.empty? || phrase_tokens.length > tokens.length
+
+      max_start = short_title ? 0 : tokens.length - phrase_tokens.length
+      (0..max_start).filter_map do |start_index|
+        end_index = start_index + phrase_tokens.length
+        next unless boundaries.include?(start_index) && boundaries.include?(end_index)
+        next unless tokens[start_index, phrase_tokens.length] == phrase_tokens
+
+        end_index
+      end
+    end
+  end
 
   def initialize(text)
     @text = text.to_s
@@ -66,6 +82,21 @@ class TitleKey
     @substring_forms ||= [ canonical, stripped ].compact_blank.uniq
   end
 
+  def phrase_forms
+    @phrase_forms ||= begin
+      base_forms = substring_forms.map do |form|
+        tokens = form.split
+        PhraseForm.new(tokens: tokens, boundaries: (0..tokens.length).to_set)
+      end
+      apostrophe_form = apostrophe_phrase_form
+      if apostrophe_form && base_forms.none? { |form| form.tokens == apostrophe_form.tokens }
+        base_forms + [ apostrophe_form ]
+      else
+        base_forms
+      end
+    end
+  end
+
   def short?
     canonical.length < 4
   end
@@ -84,7 +115,7 @@ class TitleKey
   end
 
   def self.normalize_decimal_digits(text)
-    fold_decimal_digits(text.to_s.unicode_normalize(:nfkc))
+    fold_decimal_digits(text.to_s.tr("´", "'").unicode_normalize(:nfkc))
   end
 
   def self.quote_character?(character)
@@ -113,6 +144,44 @@ class TitleKey
     [ number_tokens(tokenize(without_quotes(@text.gsub(APOSTROPHE_PATTERN, " ")))) ]
   end
 
+  def apostrophe_phrase_form
+    return nil unless @text.match?(APOSTROPHE_PATTERN)
+
+    segments = @text.delete("\"").split(APOSTROPHE_RUN_PATTERN, -1)
+    tokens = []
+    boundaries = Set[0]
+    previous_ended_with_word = false
+
+    segments.each do |segment|
+      folded = self.class.fold(segment)
+      first_match_begin = nil
+      last_match_end = nil
+      raw_tokens = []
+      folded.scan(WORD_PATTERN) do
+        match = Regexp.last_match
+        first_match_begin ||= match.begin(0)
+        last_match_end = match.end(0)
+        raw_tokens << match[0]
+      end
+
+      starts_with_word = first_match_begin == 0
+      ends_with_word = !folded.empty? && last_match_end == folded.length
+
+      boundaries.delete(tokens.length) if previous_ended_with_word && starts_with_word
+
+      number_token_list(raw_tokens).each do |token|
+        tokens << token
+        boundaries << tokens.length
+      end
+
+      previous_ended_with_word = ends_with_word
+    end
+
+    return nil if tokens.empty?
+
+    PhraseForm.new(tokens: tokens, boundaries: boundaries)
+  end
+
   def without_quotes(text)
     text.delete(QUOTE_CHARACTERS)
   end
@@ -127,6 +196,10 @@ class TitleKey
   end
 
   def number_tokens(text)
-    text.split.map { |token| ROMAN_NUMBER_TOKENS.fetch(token.upcase, token) }.join(" ")
+    number_token_list(text.split).join(" ")
+  end
+
+  def number_token_list(tokens)
+    tokens.map { |token| ROMAN_NUMBER_TOKENS.fetch(token.upcase, token) }
   end
 end

@@ -2178,6 +2178,64 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     assert_equal 0, limited.breakdown[:file_size_adjustment].to_i
   end
 
+  test "does not treat intra-word apostrophes in releases as exact title phrase boundaries" do
+    SettingsService.set(:ebook_approved_formats, [])
+    SettingsService.set(:ebook_rejected_formats, [])
+    SettingsService.set(:ebook_preferred_formats, [])
+    book = Book.create!(title: "The Lighthouse", author: "Jane Example", book_type: :ebook)
+    request = Request.create!(book: book, user: @user, status: :pending, language: "en")
+    title_score = lambda do |title, for_request = request|
+      ReleaseScorer.score(SearchResult.new(title: title, seeders: 10), for_request).breakdown[:title]
+    end
+
+    [ "'", "’", "‘", "\u02BC", "\u02BB", "´", "`" ].each do |apostrophe|
+      score = title_score.call("Jane Example - The Lighthouse#{apostrophe}s Wedding (epub)")
+      assert_operator score, :<, 100, "apostrophe #{apostrophe.inspect}"
+    end
+
+    assert_operator title_score.call("Jane Example - The Lighthouse's Secret (epub)"), :<, 100
+    assert_operator title_score.call("Jane Example - The Lighthouse's (epub)"), :<, 100
+    assert_equal 100, title_score.call("Jane Example - The Lighthouse (epub)")
+    assert_equal 100, title_score.call("Jane Example - 'The Lighthouse' (epub)")
+    assert_equal 100, title_score.call("Jane Example's The Lighthouse (epub)")
+    assert_equal 100, title_score.call("Jane Example - The Lighthouse's Wedding - The Lighthouse (epub)")
+
+    short_book = Book.create!(title: "It", author: "Stephen King", book_type: :ebook)
+    short_request = Request.create!(book: short_book, user: @user, status: :pending, language: "en")
+    assert_operator title_score.call("It's Complicated - Stephen King (epub)", short_request), :<, 100
+    assert_equal 100, title_score.call("It - Stephen King (epub)", short_request)
+
+    artagnan_book = Book.create!(title: "Artagnan", author: "Alexandre Dumas", book_type: :ebook)
+    artagnan_request = Request.create!(book: artagnan_book, user: @user, status: :pending, language: "en")
+    assert_operator title_score.call("D'Artagnan - Alexandre Dumas (epub)", artagnan_request), :<, 100
+
+    henry_book = Book.create!(title: "Henry V", author: "William Shakespeare", book_type: :ebook)
+    henry_request = Request.create!(book: henry_book, user: @user, status: :pending, language: "en")
+    assert_operator title_score.call("Henry V's Speech - William Shakespeare (epub)", henry_request), :<, 100
+
+    etranger_book = Book.create!(title: "L Etranger", author: "Albert Camus", book_type: :ebook)
+    etranger_request = Request.create!(book: etranger_book, user: @user, status: :pending, language: "fr")
+    assert_equal 100, title_score.call("L'Étranger - Albert Camus (epub)", etranger_request)
+    assert_operator title_score.call("L'Étranger 2 - Albert Camus (epub)", etranger_request), :<, 100
+
+    amour_book = Book.create!(title: "C'est l'amour", author: "Some Author", book_type: :ebook)
+    amour_request = Request.create!(book: amour_book, user: @user, status: :pending, language: "fr")
+    assert_equal 100, title_score.call("C.est l'amour - Some Author (epub)", amour_request)
+  end
+
+  test "title key phrase forms enforce word boundaries and empty or oversized phrase guards" do
+    lighthouse = TitleKey.new("The Lighthouse")
+    assert_empty lighthouse.phrase_forms.flat_map { |form| form.phrase_matches([], short_title: false) }
+    assert_empty lighthouse.phrase_forms.flat_map { |form| form.phrase_matches(%w[the lighthouse extra], short_title: true) }
+    assert_empty TitleKey.new("''").phrase_forms
+
+    spinoff = TitleKey.new("The Lighthouse's Wedding")
+    assert_equal spinoff.forms, spinoff.phrase_forms.map { |form| form.tokens.join(" ") }
+    assert_empty spinoff.phrase_forms.flat_map { |form| form.phrase_matches(%w[the lighthouse], short_title: false) }
+    assert_empty spinoff.phrase_forms.flat_map { |form| form.phrase_matches(%w[s wedding], short_title: false) }
+    assert_equal [ 3 ], spinoff.phrase_forms.flat_map { |form| form.phrase_matches(%w[the lighthouse s], short_title: false) }
+  end
+
   def wind_score(size_bytes:)
     ReleaseScorer.score(
       SearchResult.new(

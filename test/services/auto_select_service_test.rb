@@ -796,6 +796,64 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     assert_nil result.search_result
   end
 
+  test "selects exact title over smaller possessive spin-off release" do
+    SettingsService.set(:auto_select_confidence_threshold, 90)
+    SettingsService.set(:auto_select_min_seeders, 1)
+    SettingsService.set(:ebook_approved_formats, [])
+    SettingsService.set(:ebook_rejected_formats, [])
+    SettingsService.set(:ebook_preferred_formats, [ "epub" ])
+    book = Book.create!(title: "The Lighthouse", author: "Jane Example", book_type: :ebook)
+    request = Request.create!(book: book, user: @user, status: :pending, language: "en")
+    spinoff = request.search_results.create!(
+      guid: "lighthouse-spinoff",
+      title: "Jane Example - The Lighthouse's Wedding (epub)",
+      download_url: "http://indexer.example/lighthouse-spinoff.nzb",
+      magnet_url: nil,
+      size_bytes: 130.kilobytes,
+      seeders: nil,
+      confidence_score: nil,
+      detected_language: nil
+    )
+    secret = request.search_results.create!(
+      guid: "lighthouse-secret",
+      title: "Jane Example - The Lighthouse's Secret (epub)",
+      download_url: "http://indexer.example/lighthouse-secret.nzb",
+      magnet_url: nil,
+      size_bytes: 150.kilobytes,
+      seeders: nil,
+      confidence_score: nil,
+      detected_language: nil
+    )
+    exact = request.search_results.create!(
+      guid: "lighthouse-exact",
+      title: "Jane Example - The Lighthouse (epub)",
+      download_url: "http://indexer.example/lighthouse-exact.nzb",
+      magnet_url: nil,
+      size_bytes: 500.kilobytes,
+      seeders: nil,
+      confidence_score: nil,
+      detected_language: nil
+    )
+
+    [ spinoff, secret, exact ].each(&:calculate_score!)
+
+    assert_operator spinoff.score_breakdown["title"], :<, 100
+    assert_operator secret.score_breakdown["title"], :<, 100
+    assert_equal 100, exact.score_breakdown["title"]
+    assert_operator spinoff.confidence_score, :<, exact.confidence_score
+
+    assert_enqueued_with(job: DownloadJob) do
+      selection = AutoSelectService.call(request)
+
+      assert selection.success?, selection.reason.to_s
+      assert_equal exact, selection.search_result
+    end
+
+    assert exact.reload.selected?
+    assert_not spinoff.reload.selected?
+    assert_not secret.reload.selected?
+  end
+
   private
 
   def assert_french_release_auto_selected(title)
