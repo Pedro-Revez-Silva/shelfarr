@@ -1,0 +1,27 @@
+<% administrator = Current.user&.admin? %>
+<% if !@offered %>
+  <% availability = {
+    state: "unavailable",
+    regular: (android_app_path if @channel == "development" && @configuration.enabled?("release")),
+    diagnostics: (@configuration.misconfigured? ? { kind: "misconfigured", error: @configuration.error } : { kind: "channels" } if administrator)
+  } %>
+<% elsif @release.nil? %>
+  <% availability = { state: "pending", diagnostics: ({ last_problem: @last_problem&.to_s } if administrator) } %>
+<% else %>
+  <% availability = {
+    state: "ready", version: @release.version_name, size: number_to_human_size(@release.size_bytes),
+    min_sdk: @release.min_sdk, notes: @release.release_notes.presence,
+    download: android_app_apk_path(channel: @channel, file: @release.file_name),
+    connect: ({ server: @server_address.to_s, url: @server_address.connect_url } if @server_address.usable?)
+  } %>
+<% end %>
+<%= render "web_preview/entry/page", title: @channel == "development" ? "Shelfarr for Android (development)" : "Shelfarr for Android",
+  cache_control: response.headers["Cache-Control"], entry: { page: "android", channel: @channel, availability: availability } %>
+<% if availability[:state] == "ready" %>
+  <noscript>
+    <p><%= link_to "Download Shelfarr #{availability[:version]}", availability[:download], class: "button button--primary button--large" %></p>
+    <% if availability[:connect] %><p><%= link_to "Open Shelfarr", availability[:connect][:url], class: "button button--large" %></p><% end %>
+  </noscript>
+<% elsif availability[:regular] %>
+  <noscript><p><%= link_to "Get the regular Android app", availability[:regular], class: "entry-link" %></p></noscript>
+<% end %>

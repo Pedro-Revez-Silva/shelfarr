@@ -1,0 +1,4 @@
+<%= render "web_preview/entry/page", title: "Create your account", entry: {
+  page: "sign_up", form: entry_post(sign_up_path), name: @user.name.to_s, username: @user.username.to_s,
+  errors: @user.errors.full_messages, invalid: @user.errors.attribute_names
+} %>

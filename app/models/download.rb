@@ -31,6 +31,7 @@ class Download < ApplicationRecord
   after_destroy_commit :broadcast_request_show_refresh_later
 
   scope :active, -> { where(status: [ :queued, :downloading ]) }
+  scope :recoverable_import, -> { where(status: [ :completed, :failed ]).where.not(post_processing_job_id: [ nil, "" ]) }
 
   def active?
     queued? || downloading?

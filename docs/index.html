@@ -227,6 +227,33 @@
                 margin: 0 auto 40px;
             }
 
+            .beta-notice {
+                max-width: 640px;
+                margin: 0 auto 32px;
+                padding: 14px 18px;
+                background: rgba(251, 191, 36, 0.1);
+                border: 1px solid rgba(251, 191, 36, 0.45);
+                border-radius: 12px;
+                color: var(--text-primary);
+                font-size: 0.95rem;
+                line-height: 1.5;
+                text-align: left;
+            }
+
+            .beta-notice strong {
+                color: #fbbf24;
+            }
+
+            .beta-notice code {
+                font-size: 0.9em;
+                overflow-wrap: anywhere;
+            }
+
+            .install .beta-notice {
+                margin: 0 0 20px;
+                max-width: none;
+            }
+
             .hero-buttons {
                 display: flex;
                 gap: 16px;
@@ -717,6 +744,14 @@
                         A self-hosted request and download system for ebooks and
                         audiobooks. Search, request, enjoy.
                     </p>
+                    <p class="beta-notice" role="note">
+                        <strong>Shelfarr 2.0 Beta is an early test release.</strong>
+                        It is under active development: expect bugs, rough
+                        edges and breaking changes between builds. Back up
+                        <code>/rails/storage</code> before trying it. Want the
+                        stable release? Stay on Shelfarr 1.x
+                        (<code>ghcr.io/pedro-revez-silva/shelfarr:latest</code>).
+                    </p>
                     <div class="hero-buttons">
                         <a
                             href="getting-started.html"
@@ -1085,10 +1120,17 @@
         <section class="install" id="install">
             <div class="container">
                 <h2>Quick Start with Docker</h2>
+                <p class="beta-notice" role="note">
+                    <strong>This installs Shelfarr 2.0 Beta, an early test release.</strong>
+                    Expect bugs and changes between builds, and back up
+                    <code>/rails/storage</code> before every upgrade. For the stable
+                    release, use Shelfarr 1.x's compose file from <code>main</code>.
+                </p>
                 <div class="code-block">
-                    <pre><span class="comment"># Create directory and get compose file</span>
+                    <pre><span class="comment"># Create directory and get the Shelfarr 2.0 Beta compose file</span>
+<span class="comment"># (Shelfarr 1.x: use .../shelfarr/main/docker-compose.example.yml)</span>
 <span class="cmd">mkdir</span> shelfarr && <span class="cmd">cd</span> shelfarr
-<span class="cmd">curl</span> -O https://raw.githubusercontent.com/Pedro-Revez-Silva/shelfarr/main/docker-compose.example.yml
+<span class="cmd">curl</span> -O https://raw.githubusercontent.com/Pedro-Revez-Silva/shelfarr/v2/docker-compose.example.yml
 <span class="cmd">mv</span> docker-compose.example.yml docker-compose.yml
 
 <span class="comment"># Edit paths in docker-compose.yml, then start</span>

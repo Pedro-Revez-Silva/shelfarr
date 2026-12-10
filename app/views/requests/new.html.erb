@@ -10,6 +10,7 @@
          author: @author
        ) %>
   <% end %>
+  <% comic_selected = format_checks.key?("comicbook") && !format_checks.fetch("comicbook").block? %>
   <h1 class="font-bold text-4xl mb-8 text-white">Request</h1>
 
   <div class="bg-gray-900 rounded-lg shadow p-6 border border-gray-800">
@@ -111,14 +112,14 @@
               check = format_checks.fetch(book_type)
               library_match = Array(@synced_library_matches_by_book_type[book_type]).first
               label, description, border_class, text_class = format_labels.fetch(book_type)
-              selected = request_format_selected?(book_type, requestable_book_types: requestable_book_types, blocked: check.block?)
+              selected = book_type == "comicbook" && comic_selected
             %>
             <label class="relative flex cursor-pointer rounded-lg border p-4 shadow-sm focus-within:ring-2 focus-within:ring-blue-500 focus-within:ring-offset-2 focus-within:ring-offset-gray-900 <%= check.block? ? 'bg-gray-800/50 border-gray-700 opacity-60 cursor-not-allowed' : 'bg-gray-800 border-gray-700 hover:' + border_class %>" data-format="<%= book_type %>" data-border-class="<%= border_class %>">
               <input
                 type="checkbox"
                 name="book_types[]"
                 value="<%= book_type %>"
-                class="sr-only"
+                class="h-5 w-5 mr-3 shrink-0 accent-blue-500"
                 <%= 'disabled' if check.block? %>
                 <%= 'checked' if selected %>
               >
@@ -149,25 +150,9 @@
                   <% end %>
                 </span>
               </span>
-              <svg class="h-5 w-5 hidden checkmark <%= text_class %>" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-                <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.857-9.809a.75.75 0 00-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 10-1.06 1.061l2.5 2.5a.75.75 0 001.137-.089l4-5.5z" clip-rule="evenodd" />
-              </svg>
             </label>
           <% end %>
         </div>
-        <% if both_request_format_available?(requestable_book_types) %>
-          <% selectable_both = %w[audiobook ebook].any? { |type| !format_checks.fetch(type).block? } %>
-          <div class="mt-3">
-            <button
-              type="button"
-              class="inline-flex items-center rounded-lg border border-gray-700 bg-gray-800 px-4 py-2 text-sm font-medium text-gray-200 transition hover:border-blue-500 hover:text-white disabled:cursor-not-allowed disabled:opacity-60"
-              data-select-both-formats
-              <%= "disabled" unless selectable_both %>
-            >
-              Both
-            </button>
-          </div>
-        <% end %>
       </fieldset>
 
       <div>
@@ -196,7 +181,7 @@
       </div>
 
       <div class="flex gap-4">
-        <%= form.submit "Create Request", class: "flex-1 px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white font-medium rounded-lg transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed", id: "submit-btn" %>
+        <%= form.submit "Request", disabled: !comic_selected, class: "flex-1 px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white font-medium rounded-lg transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed", id: "submit-btn" %>
         <%= link_to "Cancel", search_path, class: "px-4 py-2 bg-gray-700 hover:bg-gray-600 text-gray-300 font-medium rounded-lg transition" %>
       </div>
     <% end %>
@@ -215,35 +200,32 @@
   function updateCheckboxVisuals() {
     document.querySelectorAll('input[name="book_types[]"]').forEach(cb => {
       const label = cb.closest('label');
-      const checkmark = label.querySelector('.checkmark');
       const borderColor = label.dataset.borderClass || 'border-blue-500';
 
       if (cb.checked) {
         label.classList.add('border-2', borderColor);
         label.classList.remove('border-gray-700');
-        checkmark?.classList.remove('hidden');
       } else {
         label.classList.remove('border-2', 'border-purple-500', 'border-blue-500', 'border-emerald-500');
         label.classList.add('border-gray-700');
-        checkmark?.classList.add('hidden');
       }
     });
   }
 
   function updateSubmitButton() {
-    const checked = document.querySelectorAll('input[name="book_types[]"]:checked');
+    const checked = document.querySelectorAll('input[name="book_types[]"]:checked:enabled');
     const submitBtn = document.getElementById('submit-btn');
     const count = checked.length;
 
     if (count === 0) {
       submitBtn.disabled = true;
-      setSubmitLabel(submitBtn, 'Select a format');
+      setSubmitLabel(submitBtn, 'Request');
     } else if (count === 1) {
       submitBtn.disabled = false;
-      setSubmitLabel(submitBtn, 'Create Request');
+      setSubmitLabel(submitBtn, 'Request');
     } else {
       submitBtn.disabled = false;
-      setSubmitLabel(submitBtn, `Create ${count} Requests`);
+      setSubmitLabel(submitBtn, `Request ${count} formats`);
     }
   }
 
@@ -251,18 +233,6 @@
     submitBtn.value = text;
     submitBtn.textContent = text;
     submitBtn.setAttribute('value', text);
-  }
-
-  var bothButton = document.querySelector("[data-select-both-formats]");
-  if (bothButton) {
-    bothButton.addEventListener("click", function() {
-      document.querySelectorAll("input[name='book_types[]']").forEach(function(checkbox) {
-        if (checkbox.disabled) return;
-        if (checkbox.value === "audiobook" || checkbox.value === "ebook") checkbox.checked = true;
-      });
-      updateCheckboxVisuals();
-      updateSubmitButton();
-    });
   }
 
   updateCheckboxVisuals();

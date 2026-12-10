@@ -14,25 +14,74 @@ class DockerWorkflowTest < ActiveSupport::TestCase
     @jobs = @workflow.fetch("jobs")
   end
 
-  test "release runs weekly or manually and skips main when it is unchanged" do
+  test "release runs weekly or manually from v2 and skips it when it is unchanged" do
     refute @triggers.key?("push")
     refute @triggers.key?("pull_request")
     assert @triggers.key?("workflow_dispatch")
     assert_equal [ "17 4 * * 1" ], @triggers.fetch("schedule").pluck("cron")
 
     plan_job = @jobs.fetch("plan")
-    checkout = plan_job.fetch("steps").find { |step| step["name"] == "Checkout main" }
+    checkout = plan_job.fetch("steps").find { |step| step["name"] == "Checkout v2" }
     planner = plan_job.fetch("steps").find { |step| step["name"] == "Plan release" }.fetch("run")
 
-    assert_equal "main", checkout.dig("with", "ref")
+    assert_equal "v2", checkout.dig("with", "ref")
+    assert_equal "v2", @workflow.dig("env", "RELEASE_BRANCH")
     assert_equal "read", plan_job.dig("permissions", "contents")
-    assert_includes planner, "git diff --quiet"
-    assert_includes planner, "date -u +'%Y.%m.%d'"
-    assert_includes planner, 'version="${date_version}.${release_number}"'
-    assert_includes planner, 'git tag --list "v${date_version}.*"'
-    assert_includes planner, 'echo "should_release=false"'
-    assert_equal "weekly-release-main", @workflow.dig("concurrency", "group")
+    assert_includes planner, "git fetch origin v2 --tags --force"
+    assert_includes planner, 'bin/release-plan > "${plan_file}"'
+    assert_includes planner, 'cat "${plan_file}" >> "${GITHUB_OUTPUT}"'
+    assert_equal "weekly-release-v2", @workflow.dig("concurrency", "group")
     assert_equal false, @workflow.dig("concurrency", "cancel-in-progress")
+  end
+
+  test "release images go to the separate v2 packages and never move the Shelfarr 1.x images or latest release" do
+    environment = @workflow.fetch("env")
+    docker_steps = @jobs.fetch("docker").fetch("steps")
+    images = docker_steps.filter_map { |step| step.dig("with", "images") }
+    release_run = @jobs.fetch("publish-release").fetch("steps").find do |step|
+      step["name"] == "Create tag and GitHub release after paired images"
+    end.fetch("run")
+    verification = @jobs.fetch("publish-release").fetch("steps").find do |step|
+      step["name"] == "Verify release tag and release target"
+    end.fetch("run")
+
+    assert_equal "${{ github.repository }}-v2", environment.fetch("IMAGE_NAME")
+    assert_equal "${{ github.repository }}-v2-libation", environment.fetch("LIBATION_COMPANION_IMAGE_NAME")
+    assert_equal 4, images.size
+    assert images.all? { |image| image.end_with?("${{ env.IMAGE_NAME }}", "${{ env.LIBATION_COMPANION_IMAGE_NAME }}") }
+    assert_includes release_run, "stable:false:false:latest) release_flags=(--latest=false) ;;"
+    assert_includes release_run, "beta:true:false:beta) release_flags=(--prerelease --latest=false) ;;"
+    assert_no_match(/release_flags=\(--latest\)/, release_run)
+    assert_no_match(/--latest(?!=false)/, release_run)
+    assert_includes verification, '"${latest_tag}" == "${RELEASE_TAG}" || "${latest_tag}" == v2-*'
+    assert_includes verification, "releases/latest"
+    refute_includes verification, "|| true"
+  end
+
+  test "prerelease notes open with an early beta warning that points to the stable Shelfarr 1.x release" do
+    release_run = @jobs.fetch("publish-release").fetch("steps").find do |step|
+      step["name"] == "Create tag and GitHub release after paired images"
+    end.fetch("run")
+    warning = release_run.index('if [[ "${PRERELEASE}" == true ]]; then')
+
+    assert warning, "the publish step should branch on PRERELEASE"
+    assert_operator warning, :<, release_run.index('if [[ "${CHANNEL}" == beta ]]; then')
+    assert_includes release_run, "echo '> [!WARNING]'"
+    assert_includes release_run, "**Early beta / test release of Shelfarr 2.0.**"
+    assert_includes release_run, "expect bugs, rough edges and breaking changes between builds"
+    assert_includes release_run, "Back up \\`/rails/storage\\` before upgrading."
+    assert_includes release_run, 'stable_image="ghcr.io/${GITHUB_REPOSITORY,,}"'
+    assert_includes release_run, "stay on Shelfarr 1.x: the \\`main\\` branch and the \\`${stable_image}:latest\\` image."
+  end
+
+  test "pushes to v2 run the same CI as main" do
+    %w[ci.yml native-consumer.yml].each do |filename|
+      workflow = YAML.safe_load_file(Rails.root.join(".github/workflows", filename), aliases: true)
+      triggers = workflow["on"] || workflow.fetch(true)
+
+      assert_includes triggers.dig("push", "branches"), "v2", filename
+      assert_includes triggers.dig("push", "branches"), "main", filename
+    end
   end
 
   test "calendar versioning does not derive a bump from commit messages" do
@@ -79,6 +128,18 @@ class DockerWorkflowTest < ActiveSupport::TestCase
     first_promotion_index = promotion_steps.map { |step| docker_steps.index(step) }.min
     assert_operator first_promotion_index, :>, last_candidate_index,
       "no stable image tag may move until both exact paired candidates build"
+    visibility_gate = docker_steps.index { |step| step["name"] == "Verify both candidates are anonymously pullable" }
+    assert visibility_gate, "the docker job must verify that both candidates are public before promoting them"
+    assert_operator visibility_gate, :>, last_candidate_index, "the visibility gate checks the pushed candidates"
+    assert_operator visibility_gate, :<, first_promotion_index, "no image tag may move before both packages are public"
+    gate = docker_steps.fetch(visibility_gate)
+    assert_not gate.key?("if")
+    assert_not gate.key?("continue-on-error")
+    assert_equal({ "SHELFARR_DIGEST" => "${{ steps.shelfarr_candidate.outputs.digest }}",
+      "COMPANION_DIGEST" => "${{ steps.libation_candidate.outputs.digest }}" },
+      gate.fetch("env").slice("SHELFARR_DIGEST", "COMPANION_DIGEST"))
+    assert_includes gate.fetch("run"), 'verify_public "${IMAGE_NAME}" "${SHELFARR_DIGEST}"'
+    assert_includes gate.fetch("run"), 'verify_public "${LIBATION_COMPANION_IMAGE_NAME}" "${COMPANION_DIGEST}"'
     assert_equal "Promote exact Libation companion candidate", promotion_steps.first.fetch("name")
     assert_equal "Promote exact Shelfarr candidate", promotion_steps.last.fetch("name")
 
@@ -102,13 +163,34 @@ class DockerWorkflowTest < ActiveSupport::TestCase
     }
   end
 
+  test "release validation builds the web preview with CI's Bun before the Rails quality gate" do
+    ci_quality = YAML.safe_load_file(Rails.root.join(".github/workflows/ci.yml"), aliases: true).dig("jobs", "quality", "steps")
+    steps = @jobs.fetch("validate").fetch("steps")
+    bun = steps.index { |step| step["uses"]&.start_with?("oven-sh/setup-bun@") }
+    build = steps.index { |step| step["working-directory"] == "apps/web" && step["run"]&.include?("bun run build") }
+    quality = steps.index { |step| step["run"]&.include?("bin/quality push") }
+    ci_bun = ci_quality.find { |step| step["uses"]&.start_with?("oven-sh/setup-bun@") }
+
+    assert_equal ci_bun.slice("uses", "with"), steps.fetch(bun).slice("uses", "with")
+    assert_includes steps.fetch(build).fetch("run"), "bun install --frozen-lockfile"
+    assert_operator bun, :<, build
+    assert_operator build, :<, quality
+  end
+
   test "every release job uses the commit selected by the planner" do
     %w[validate filesystem-contracts docker publish-release].each do |job_name|
-      checkout = @jobs.fetch(job_name).fetch("steps").find do |step|
-        step["name"] == "Checkout planned commit"
+      steps = @jobs.fetch(job_name).fetch("steps")
+      checkout = steps.find { |step| step["name"] == "Checkout planned commit" }
+      ref = checkout.dig("with", "ref")
+      if ref == "v2"
+        pin = steps.find { |step| step["name"] == "Pin planned v2 commit" }
+        assert pin, "#{job_name} must pin the planned v2 commit after checking out v2"
+        assert_equal "${{ needs.plan.outputs.head_sha }}", pin.dig("env", "HEAD_SHA")
+        assert_includes pin.fetch("run"), 'git merge-base --is-ancestor "${HEAD_SHA}" HEAD'
+        assert_includes pin.fetch("run"), 'git checkout --detach "${HEAD_SHA}"'
+      else
+        assert_equal "${{ needs.plan.outputs.head_sha }}", ref
       end
-
-      assert_equal "${{ needs.plan.outputs.head_sha }}", checkout.dig("with", "ref")
     end
   end
 

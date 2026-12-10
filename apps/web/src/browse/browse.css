@@ -1,0 +1,273 @@
+.browse {
+  display: grid;
+  gap: 20px;
+}
+.browse .page-heading {
+  margin-bottom: 0;
+}
+.browse-shelves,
+.browse-section {
+  display: grid;
+  gap: 12px;
+  margin-top: 28px;
+}
+.browse-section:first-of-type {
+  margin-top: 0;
+}
+.browse-shelves > p,
+.browse-section > h2,
+.browse-subheading {
+  margin: 0;
+}
+.browse-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.browse-choices .filter-link {
+  background: transparent;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.browse-choices .filter-link[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: inset 0 -3px 0 var(--accent);
+}
+.browse-genres {
+  display: grid;
+  gap: 12px;
+}
+.browse-genres .search {
+  max-width: 28rem;
+}
+.browse-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.browse-cards > li {
+  display: grid;
+}
+.browse-card {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  padding: 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  min-width: 0;
+}
+.browse-card h3,
+.browse-card p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.browse-card footer {
+  margin-top: auto;
+  padding-top: 8px;
+}
+.browse-card--author {
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 14px;
+}
+.browse-card--author > .browse-portrait {
+  grid-row: span 2;
+}
+.browse-card-text {
+  display: grid;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.browse-portrait {
+  width: 64px;
+  height: 64px;
+  border-radius: 999px;
+  object-fit: cover;
+  background: var(--sunken);
+}
+.browse-portrait--initial {
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  font-size: 1.4rem;
+  font-weight: 700;
+}
+.browse-summary {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  min-width: 0;
+}
+.browse-summary p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.browse-summary:has(> .browse-portrait) {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+}
+.browse-summary-text {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.browse-bio {
+  white-space: pre-line;
+}
+.browse-hidden > summary,
+.browse-settings > summary {
+  cursor: pointer;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  font-weight: 600;
+}
+.browse-settings form {
+  display: grid;
+  gap: 12px;
+  padding-top: 8px;
+}
+.browse-pager {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 12px;
+}
+.browse-pager > :last-child {
+  justify-self: end;
+}
+.follow-start {
+  display: inline-grid;
+  gap: 6px;
+}
+.follow-list,
+.follow-items {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.follow-row {
+  display: grid;
+  gap: 6px;
+  padding: 14px 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+.follow-row p {
+  margin: 0;
+}
+.follow-row-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.follow {
+  display: grid;
+  gap: 16px;
+}
+.follow > .notice {
+  margin-bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.follow-books {
+  display: grid;
+  gap: 16px;
+}
+.follow-formats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.follow-formats legend {
+  width: 100%;
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+.follow-check {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-height: 44px;
+  padding-block: 10px;
+}
+.follow-check input {
+  margin-top: 0.2em;
+  inline-size: 1.1rem;
+  block-size: 1.1rem;
+  accent-color: var(--accent);
+}
+.follow-bulk {
+  display: grid;
+  gap: 8px;
+}
+.follow-request {
+  display: grid;
+  gap: 8px;
+  padding: 12px 16px;
+  background: var(--sunken);
+  border-radius: 12px;
+  justify-items: start;
+}
+.follow-item {
+  display: grid;
+  grid-template-columns: 1.5rem clamp(48px, 14vw, 72px) minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  padding: 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+.follow-item-choice {
+  padding-top: 4px;
+}
+.follow-item-choice input {
+  inline-size: 1.1rem;
+  block-size: 1.1rem;
+  accent-color: var(--accent);
+}
+.follow-item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.follow-state--pending {
+  background: var(--accent-soft);
+}
+.follow-state--failed {
+  background: var(--danger);
+  color: var(--paper);
+}
+.follow-state--requested,
+.follow-state--queued {
+  outline: 1px solid var(--accent);
+}
+.browse .form-actions {
+  align-items: center;
+}

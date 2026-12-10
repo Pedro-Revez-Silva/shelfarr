@@ -154,6 +154,15 @@ module Hardcover
       end
 
       # Preserves the requested order, which matters for trending results.
+      def public_lists_by_ids(ids, credential:)
+        ids = Array(ids).filter_map { |value| positive_id(value) }.uniq
+        return [] if ids.empty?
+
+        rows = Array(data(HardcoverClient.execute(Queries::PUBLIC_LISTS_BY_IDS, { ids: ids }, credential: credential), "lists"))
+        by_id = rows.filter_map { |row| parse_list(row) }.select { |list| list.public == true }.index_by(&:id)
+        ids.filter_map { |id| by_id[id] }
+      end
+
       def books_by_ids(ids, credential:)
         ids = Array(ids).filter_map { |value| positive_id(value) }.uniq
         return [] if ids.empty?
@@ -381,9 +390,8 @@ module Hardcover
       end
 
       def parse_date(value)
-        Date.iso8601(value.to_s.first(10)) if value.present?
-      rescue ArgumentError => error
-        RemoteResult::Failed.new(error)
+        parts = Date._iso8601(value.to_s.first(10)).values_at(:year, :mon, :mday)
+        Date.new(*parts) if parts.all?(Integer) && Date.valid_date?(*parts)
       end
 
       def parse_time(value)

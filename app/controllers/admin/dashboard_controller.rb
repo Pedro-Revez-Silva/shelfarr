@@ -1,6 +1,8 @@
 module Admin
   class DashboardController < BaseController
     def index
+      return if open_web_app { web_preview_server_path }
+
       @total_users = User.active.count
       @total_books = Book.count
       @pending_requests = Request.active.count
@@ -27,6 +29,8 @@ module Admin
     def update_notice
       if @update_check.update_available?
         "Update available: #{@update_check.latest_version}"
+      elsif @update_check.latest_version.blank?
+        "Couldn't check for updates: #{@update_check.latest_message}"
       else
         "You're running the latest version (#{@update_check.current_version})"
       end

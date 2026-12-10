@@ -222,4 +222,157 @@ class BookTest < ActiveSupport::TestCase
     assert Book.exists?(book.id)
     assert_equal book, media_import.reload.created_book
   end
+  test "a record-only removal refused inside a caller's transaction leaves nothing for that caller to commit" do
+    ingress, size = UploadImportFileService.stage_ingress!(
+      StringIO.new("staged upload bytes"), "book-removal-#{SecureRandom.hex(8)}.epub", max_bytes: 1.megabyte
+    )
+    book = Book.create!(title: "Ambient removal", book_type: :ebook, file_path: "/ebooks/ambient.epub")
+    request = Request.create!(book: book, user: users(:one), status: :pending)
+    upload = Upload.create!(user: users(:one), request: request, original_filename: "pending.epub",
+      file_path: ingress, file_size: size, status: :pending)
+    veto = ->(record) { record.errors.add(:base, "Injected refusal") && throw(:abort) if record.id == book.id }
+    Book.set_callback(:destroy, :before, veto)
+
+    Book.transaction do
+      assert_raises(ActiveRecord::RecordNotDestroyed) do
+        book.remove_from_library_as_admin!(delete_files: false, user: users(:two))
+      end
+    end
+
+    assert_equal [ true, true, true ], [ Book.exists?(book.id), Request.exists?(request.id), Upload.exists?(upload.id) ]
+    assert_not ActivityLog.exists?(action: "book.deleted", trackable: book)
+    assert_equal "staged upload bytes", File.binread(ingress)
+  ensure
+    Book.skip_callback(:destroy, :before, veto) if veto
+    FileUtils.rm_f(ingress) if ingress
+  end
+
+  test "a record-only removal refused by a later request leaves earlier requests and downloads untouched" do
+    book = Book.create!(title: "Two request removal", book_type: :ebook)
+    first = Request.create!(book: book, user: users(:one), status: :downloading)
+    first_download = first.downloads.create!(name: book.title, status: :downloading)
+    second = Request.create!(book: book, user: users(:one), status: :pending)
+    second_download = second.downloads.create!(name: book.title, status: :failed)
+    claim_direct_recovery = lambda do |record|
+      if record.id == first.id
+        second_download.update_columns(direct_staging_path: "/ebooks/.shelfarr-staging/direct", direct_staging_device: 1, direct_staging_inode: 2)
+      end
+    end
+    Request.set_callback(:update, :after, claim_direct_recovery)
+
+    error = assert_raises(Request::CancellationBlockedError) do
+      book.remove_from_library_as_admin!(delete_files: false, user: users(:two))
+    end
+
+    assert_equal second.direct_acquisition_recovery_message, error.message
+    assert first.reload.downloading?
+    assert first_download.reload.downloading?
+    assert_nil second_download.reload.direct_staging_path
+    assert Book.exists?(book.id)
+  ensure
+    Request.skip_callback(:update, :after, claim_direct_recovery) if claim_direct_recovery
+  end
+  test "a record-only removal refused by the download client leaves the book unchanged" do
+    book = Book.create!(title: "Client refusal", book_type: :ebook, file_path: "/ebooks/client.epub")
+    book.update_columns(updated_at: 2.days.ago)
+    request = Request.create!(book: book, user: users(:one), status: :completed)
+    before = book.reload.updated_at
+    refuse = ->(*) { raise Request::CancellationBlockedError, "client kept the job" }
+
+    Request.stub(:remove_download_client_jobs!, refuse) do
+      assert_raises(Request::CancellationBlockedError) do
+        book.remove_from_library_as_admin!(delete_files: false, user: users(:two))
+      end
+    end
+
+    assert_equal before, book.reload.updated_at
+    assert Request.exists?(request.id)
+  end
+
+  test "a record removal bound to a revision the book no longer has changes nothing and contacts no client" do
+    book = Book.create!(title: "Bound removal", book_type: :ebook, file_path: "/ebooks/bound.epub")
+    request = Request.create!(book: book, user: users(:one), status: :downloading)
+    download = request.downloads.create!(name: book.title, status: :failed)
+    revision = book.record_removal_revision
+    book.update!(file_path: "/ebooks/bound (2).epub")
+    contacted = false
+
+    Request.stub(:remove_download_client_jobs!, ->(*) { contacted = true }) do
+      assert_raises(Book::RecordRemovalChanged) do
+        book.remove_from_library_as_admin!(delete_files: false, user: users(:two), confirmed_revision: revision)
+      end
+    end
+
+    assert_not contacted
+    assert request.reload.downloading?
+    assert download.reload.failed?
+    assert Book.exists?(book.id)
+  end
+
+  test "the removal revision follows the book's path and its exact set of requests" do
+    book = Book.create!(title: "Revision", book_type: :ebook, file_path: "/ebooks/revision.epub")
+    first = book.record_removal_revision
+    assert_match(/\A\h{64}\z/, first)
+    assert_equal first, book.reload.record_removal_revision
+
+    request = Request.create!(book: book, user: users(:one), status: :completed)
+    with_request = book.record_removal_revision
+    assert_not_equal first, with_request
+    request.destroy!
+    assert_equal first, book.record_removal_revision
+    book.update!(file_path: "/ebooks/other.epub")
+    assert_not_equal first, book.record_removal_revision
+    moved = book.record_removal_revision
+    travel 1.second do
+      book.update!(title: "Renamed")
+    end
+    assert_not_equal moved, book.record_removal_revision
+  end
+
+  test "a matching revision removes the record exactly as an unbound record removal does" do
+    book = Book.create!(title: "Matching revision", book_type: :ebook, file_path: "/ebooks/matching.epub")
+    request = Request.create!(book: book, user: users(:one), status: :completed)
+
+    book.remove_from_library_as_admin!(delete_files: false, user: users(:two), confirmed_revision: book.record_removal_revision)
+
+    assert_not Book.exists?(book.id)
+    assert_not Request.exists?(request.id)
+  end
+
+  test "a revision or an admission check cannot be combined with file deletion" do
+    book = Book.create!(title: "No bound deletion", book_type: :ebook, file_path: "/ebooks/no-bound.epub")
+    assert_raises(ArgumentError) do
+      book.remove_from_library_as_admin!(delete_files: true, user: users(:two), confirmed_revision: book.record_removal_revision)
+    end
+    assert_raises(ArgumentError) do
+      book.remove_from_library_as_admin!(delete_files: true, user: users(:two)) { true }
+    end
+    assert Book.exists?(book.id)
+  end
+
+  test "the admission check runs right after each removal lock and its refusal keeps the record" do
+    book = Book.create!(title: "Admitted twice", book_type: :ebook, file_path: "/ebooks/admitted.epub")
+    request = Request.create!(book: book, user: users(:one), status: :completed)
+    locks = 0
+    checks = []
+    locking = Book.instance_method(:lock_for_record_removal!)
+    Book.define_method(:lock_for_record_removal!) do
+      locking.bind_call(self).tap { locks += 1 }
+    end
+    admit = lambda do
+      checks << locks
+      raise Request::CancellationBlockedError, "refused at the final check" if checks.size == 2
+    end
+
+    error = assert_raises(Request::CancellationBlockedError) do
+      book.remove_from_library_as_admin!(delete_files: false, user: users(:two), &admit)
+    end
+
+    assert_equal "refused at the final check", error.message
+    assert_equal [ 1, 2 ], checks
+    assert Book.exists?(book.id)
+    assert Request.exists?(request.id)
+  ensure
+    Book.define_method(:lock_for_record_removal!, locking) if locking
+  end
 end

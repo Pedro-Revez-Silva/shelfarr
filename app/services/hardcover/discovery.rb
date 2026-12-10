@@ -12,7 +12,7 @@ module Hardcover
   # instance token may belong to someone with private lists). Private lists
   # are only read through the owner's own subscription.
   module Discovery
-    CACHE_VERSION = 2
+    CACHE_VERSION = 4
     PER_PAGE = 24
     MAX_PAGE = 20
     AUTHOR_PAGES = 3
@@ -31,7 +31,6 @@ module Hardcover
       trending: 6.hours,
       releases: 6.hours,
       genre: 12.hours,
-      lists: 1.hour,
       list: 30.minutes,
       authors: 6.hours,
       author: 6.hours
@@ -71,20 +70,17 @@ module Hardcover
       def lists(credential:, query: nil, page: 1)
         page = page.to_i.clamp(1, MAX_PAGE)
         query = query.to_s.squish.first(100)
-        if query.present?
-          cached(:lists, "search", query.downcase, page) { API.search_lists(query, credential: credential, page: page, per_page: PER_PAGE) }
-        else
-          cached(:lists, "popular", page) { API.popular_lists(credential: credential, offset: (page - 1) * PER_PAGE, limit: PER_PAGE) }
-        end
+        return API.popular_lists(credential: credential, offset: (page - 1) * PER_PAGE, limit: PER_PAGE) if query.blank?
+
+        hits = API.search_lists(query, credential: credential, page: page, per_page: PER_PAGE)
+        API::Page.new(entries: API.public_lists_by_ids(hits.entries.map(&:id), credential: credential), has_more: hits.has_more)
       end
 
       def list(id, credential:, page: 1)
         page = page.to_i.clamp(1, MAX_PAGE)
-        cached(:list, id.to_i, page) do
-          list = API.list(id, credential: credential, public_only: true)
-          books = API.list_books(list.id, credential: credential, offset: (page - 1) * PER_PAGE, limit: PER_PAGE, public_only: true)
-          ListView.new(list: list, books: books.entries, has_more: books.has_more)
-        end
+        list = API.list(id, credential: credential, public_only: true)
+        books = cached(:list, list.id, page) { API.list_books(list.id, credential: credential, offset: (page - 1) * PER_PAGE, limit: PER_PAGE, public_only: true) }
+        ListView.new(list: list, books: books.entries, has_more: books.has_more)
       end
 
       def authors(query, credential:, page: 1)

@@ -50,6 +50,21 @@ class SetupWizard
       SettingsService.set(:setup_wizard_completed, false)
     end
 
+    def skip(step, exit_setup: false)
+      step = normalize_step(step)
+      return next_step(step) unless exit_setup || step == STEPS.last
+
+      complete!
+      nil
+    end
+
+    def step_after_save(step, result)
+      step = normalize_step(step)
+      return step if result.stay?
+
+      next_step(step) unless step == STEPS.last
+    end
+
     def save(step, params)
       case normalize_step(step)
       when "prowlarr" then save_prowlarr(params)
@@ -62,6 +77,15 @@ class SetupWizard
 
     def qbittorrent_client
       DownloadClient.qbittorrent.order(:priority, :id).first
+    end
+
+    def saved_url(step)
+      case normalize_step(step)
+      when "prowlarr" then SettingsService.get(:prowlarr_url).to_s
+      when "qbittorrent" then qbittorrent_client&.url.to_s
+      when "audiobookshelf" then SettingsService.get(:audiobookshelf_url).to_s
+      else ""
+      end
     end
 
     # Overrides let a step check the values on its form before they are saved.

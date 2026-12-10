@@ -4,6 +4,8 @@ class SearchController < ApplicationController
   include ActionController::Live
 
   def index
+    return if open_web_app { web_preview_find_path(web_app_search_query) }
+
     @live_script_name = request.script_name.presence
     @query = params[:q].to_s.strip
     @content_kind = normalized_content_kind(params[:content_kind])
@@ -22,6 +24,8 @@ class SearchController < ApplicationController
   end
 
   def results
+    return if open_web_app { web_preview_find_path(web_app_search_query) }
+
     @live_script_name = request.script_name.presence
     @query = params[:q].to_s.strip
     @content_kind = normalized_content_kind(params[:content_kind])
@@ -244,6 +248,12 @@ class SearchController < ApplicationController
     @collection_id = cached_metadata[:collection_id].presence || params[:collection_id]
     @collection_title = cached_metadata[:collection_title].presence || params[:collection_title]
     @modal = params[:modal] == "1"
+    return if open_web_app do
+      web_app_book(@work_id, links: @source_work_ids, title: @title, author: @author, year: @first_publish_year,
+        description: @description, cover_url: @cover_url, content_kind: @content_kind, collection_source: @collection_source,
+        collection_id: @collection_id, collection_title: @collection_title)
+    end
+
     @metadata_source_name, @metadata_source_url = metadata_source_for(@work_id)
     @details_enrichment_attempted = false
     @details_enrichment_loaded = false

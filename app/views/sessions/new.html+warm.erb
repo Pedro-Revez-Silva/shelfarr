@@ -1,0 +1,7 @@
+<% password_required = !SettingsService.auth_disabled? %>
+<%= render "web_preview/entry/page", title: "Sign in", entry: {
+  page: "sign_in", form: entry_post(session_path), password_required: password_required,
+  provider: entry_provider, sso: (entry_post(oidc_sign_in_path) if password_required && SettingsService.oidc_configured?),
+  local_fallback: params[:local].present? && SettingsService.oidc_auto_redirect?,
+  username: params[:username].to_s
+} %>

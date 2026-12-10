@@ -53,7 +53,7 @@ Use the current Shelfarr Compose file rather than copying only the `shelfarr` se
 
 ```bash
 mkdir shelfarr && cd shelfarr
-curl -O https://raw.githubusercontent.com/Pedro-Revez-Silva/shelfarr/main/docker-compose.example.yml
+curl -O https://raw.githubusercontent.com/Pedro-Revez-Silva/shelfarr/v2/docker-compose.example.yml
 mv docker-compose.example.yml docker-compose.yml
 
 # Edit the host-side media and data paths, then start the stack.
@@ -65,10 +65,10 @@ The companion starts idle and does not contact Audible until an administrator ex
 For a reproducible deployment, put the exact published Shelfarr **OCI image version** in `.env`; the same value selects the matching companion. Use the numeric version without the GitHub release tag's leading `v`:
 
 ```dotenv
-SHELFARR_VERSION=YYYY.MM.DD.N
+SHELFARR_VERSION=YYYY.MM.DD.N-beta
 ```
 
-For example, GitHub release `vYYYY.MM.DD.N` is published as container image tag `YYYY.MM.DD.N`; setting `SHELFARR_VERSION=vYYYY.MM.DD.N` will not select that image. Replace `YYYY.MM.DD.N` with the release number you are deploying.
+For example, GitHub release `v2-YYYY.MM.DD.N-beta` is published as container image tag `YYYY.MM.DD.N-beta`; setting `SHELFARR_VERSION=v2-YYYY.MM.DD.N-beta` will not select that image. Replace `YYYY.MM.DD.N` with the release number you are deploying, and keep the `-beta` suffix while Shelfarr 2.0 is in beta.
 
 Normal installations should use a published release. Shelfarr publishes the application and matching companion images for releases, but pull-request builds are not published as installable image tags. Building both images from source is a contributor or release-candidate test workflow, not part of a normal update.
 
@@ -77,6 +77,8 @@ After Shelfarr starts, continue with [Connect an Audible account](#connect-an-au
 ## Existing installations
 
 An existing Shelfarr container cannot safely create a sibling container. Doing that would require the Docker socket, which would give the web application control over the host. Existing installations therefore need a one-time Compose update before Audible Backup can be enabled in the UI.
+
+This guide is for Shelfarr 2.0. A Shelfarr 1.x installation, running `ghcr.io/pedro-revez-silva/shelfarr` (and possibly `ghcr.io/pedro-revez-silva/shelfarr-libation`), moves both services to Shelfarr 2.0 in this update: `ghcr.io/pedro-revez-silva/shelfarr` becomes `ghcr.io/pedro-revez-silva/shelfarr-v2` and the companion is `ghcr.io/pedro-revez-silva/shelfarr-v2-libation`, both at the same `SHELFARR_VERSION`, as described in [Moving from Shelfarr 1.x to 2.0](releases.md#moving-from-shelfarr-1x-to-20). Never pair a Shelfarr 1.x server with the 2.0 companion, or a 2.0 server with the 1.x companion. The backup in step 3 is the one that move requires: Shelfarr 1.x cannot open the database after 2.0 has run.
 
 1. Wait for active downloads, uploads, imports, and request processing to finish.
 2. Record the Compose project that owns the running container and its active mounts. The storage source shown for `/rails/storage` is the installation you must preserve:
@@ -102,7 +104,7 @@ An existing Shelfarr container cannot safely create a sibling container. Doing t
      > backups/pre-audible-upgrade/storage.tar.gz.sha256
    sha256sum -c backups/pre-audible-upgrade/storage.tar.gz.sha256
    ```
-4. Download the Compose example from the same published Shelfarr release you are installing. Use the numeric image version without a leading `v` for both Shelfarr images.
+4. Download the Compose example from the same published Shelfarr release you are installing (`v2` for Shelfarr 2.0). Use the image version without the Git tag's `v2-` prefix, such as `YYYY.MM.DD.N-beta`, for both Shelfarr images.
 5. Merge its `shelfarr-libation` service, the `libation_config`, `libation_books`, and `libation_control` volumes, and the Shelfarr-side mounts and environment variables into your Compose file, or use the separate override shown below. Preserve the existing source of `/rails/storage`, media paths, ports, environment, and reverse-proxy configuration. In particular, do not replace an older `./data/storage:/rails/storage` mount with `./data:/rails/storage`; that would start Shelfarr against a different directory and make the installation appear empty. If you keep `docker-compose.audible.yml` separate, add `-f docker-compose.yml -f docker-compose.audible.yml` to every Compose command in the remaining steps.
 6. Validate the Compose merge without printing resolved environment values, then pull and recreate the stack:
 
@@ -120,11 +122,12 @@ An existing Shelfarr container cannot safely create a sibling container. Doing t
 
 This update is additive. Audible Backup is disabled by default and does not change existing acquisition sources, download clients, stored provider credentials, Active Record encryption keys, or media paths. Once the companion is part of the deployment, future enable/disable, account, sync-schedule, and backup actions are managed from Shelfarr.
 
-Instead of editing a heavily customized base file, you can put the additions in `docker-compose.audible.yml`:
+Instead of editing a heavily customized base file, you can put the additions in `docker-compose.audible.yml`. It sets both images, so the server and companion always come from the same Shelfarr 2.0 release:
 
 ```yaml
 services:
   shelfarr:
+    image: ghcr.io/pedro-revez-silva/shelfarr-v2:${SHELFARR_VERSION:-beta}
     volumes:
       - ${LIBATION_BOOKS_PATH:-libation_books}:/imports/libation:ro
       - libation_control:/run/shelfarr-libation:ro
@@ -137,7 +140,7 @@ services:
       CHOWN_ON_START: ${CHOWN_ON_START:-auto}
 
   shelfarr-libation:
-    image: ghcr.io/pedro-revez-silva/shelfarr-libation:${SHELFARR_VERSION:-latest}
+    image: ghcr.io/pedro-revez-silva/shelfarr-v2-libation:${SHELFARR_VERSION:-beta}
     container_name: shelfarr-libation
     restart: unless-stopped
     expose:
@@ -401,7 +404,7 @@ Shelfarr uses the mounted token only when the saved companion URL exactly matche
 
 Plain HTTP is accepted only when the resolved companion endpoint is on a private or loopback network. A companion reached across a public network must use HTTPS; otherwise its bearer token would be exposed in transit.
 
-The standard service image is `ghcr.io/pedro-revez-silva/shelfarr-libation:${SHELFARR_VERSION:-latest}`. Named volumes map as follows:
+The standard Shelfarr 2.0 service image is `ghcr.io/pedro-revez-silva/shelfarr-v2-libation:${SHELFARR_VERSION:-beta}`; Shelfarr 1.x keeps `ghcr.io/pedro-revez-silva/shelfarr-libation`. Named volumes map as follows:
 
 | Volume | Shelfarr mount | Companion mount | Contents |
 |---|---|---|---|
@@ -448,10 +451,10 @@ Libation 14.2 fixes widespread license-denied and `CustomerThrottled` failures c
 The upstream Libation base never follows `latest`; its exact tag and digest are part of the companion build. The Compose example uses the same Shelfarr release selector for both application images:
 
 ```text
-${SHELFARR_VERSION:-latest}
+${SHELFARR_VERSION:-beta}
 ```
 
-For reproducible production deployments, set `SHELFARR_VERSION` to a concrete Shelfarr OCI image version without a leading `v` instead of accepting the example's `latest` fallback. This pins Shelfarr and its matching companion together. The installed Libation version is available through the integration status and documented in the companion release.
+For reproducible production deployments, set `SHELFARR_VERSION` to a concrete Shelfarr OCI image version without a leading `v` instead of accepting the example's `beta` fallback. This pins Shelfarr and its matching companion together. The installed Libation version is available through the integration status and documented in the companion release.
 
 When Shelfarr adopts a newer Libation release, the update is reviewed and tested for:
 

@@ -1,5 +1,6 @@
 module Authentication
   extend ActiveSupport::Concern
+  include OfflineContinuity
 
   included do
     before_action :require_authentication
@@ -21,30 +22,35 @@ module Authentication
       resume_session || request_authentication
     end
 
-    def resume_session
-      Current.session ||= find_session_by_cookie
+    def resume_session(update_cookies: true)
+      Current.session ||= find_session_by_cookie(update_cookies: update_cookies)
     end
 
-    def find_session_by_cookie
+    def find_session_by_cookie(update_cookies:)
       return nil unless cookies.signed[:session_id]
 
       session = Session.find_by(id: cookies.signed[:session_id])
-      return nil unless session
+      return update_cookies ? session_not_found : nil unless session
 
       max_age_days = SettingsService.get(:session_max_age_days, default: 30)
-      if session.created_at < max_age_days.days.ago
-        session.destroy
-        cookies.delete(:session_id)
-        return nil
-      end
-
-      if session.user&.deleted?
-        session.destroy
-        cookies.delete(:session_id)
+      if session.created_at < max_age_days.days.ago || session.user&.deleted?
+        end_cookie_session(session) if update_cookies
         return nil
       end
 
       session
+    end
+
+    def session_not_found
+      rotate_offline_continuity
+      nil
+    end
+
+    def end_cookie_session(session)
+      session.destroy
+      cookies.delete(:session_id)
+      rotate_offline_continuity
+      nil
     end
 
     def request_authentication
@@ -58,7 +64,11 @@ module Authentication
     end
 
     def after_authentication_url
-      session.delete(:return_to_after_authenticating) || root_url
+      return_to = session.delete(:return_to_after_authenticating)
+      return return_to if return_to && return_to != root_url
+      return web_preview_library_url if WebPreview::Access.current.allows?(Current.user) && WarmEntry.preview_built?
+
+      root_url
     end
 
     def start_new_session_for(user)
@@ -73,11 +83,15 @@ module Authentication
           # Note: secure flag intentionally omitted for self-hosted HTTP access
           # If using HTTPS via reverse proxy, the proxy handles secure transport
         }
+        rotate_offline_continuity(include_reader: true)
+        OidcLinkFlow.rotate_sign_in_epoch(request.env)
       end
     end
 
     def terminate_session
       Current.session.destroy
       cookies.delete(:session_id)
+      rotate_offline_continuity(include_reader: true)
+      OidcLinkFlow.rotate_sign_in_epoch(request.env)
     end
 end

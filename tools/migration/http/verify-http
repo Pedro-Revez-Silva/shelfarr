@@ -1,0 +1,125 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd -P)"
+scratch_root="${SHELFARR_MIGRATION_SCRATCH:-${TMPDIR:-$HOME/.cache/agent-tmp}}"
+case "$scratch_root" in
+  /tmp | /tmp/* | /dev/shm | /dev/shm/*) echo "refusing RAM-backed scratch: $scratch_root" >&2; exit 2 ;;
+esac
+mkdir -p "$scratch_root"
+work="$(mktemp -d "$scratch_root/shelfarr-http.XXXXXX")"
+keep="${SHELFARR_MIGRATION_KEEP:-}"
+cleanup() { [ -n "$keep" ] || rm -rf "$work"; }
+trap cleanup EXIT
+export TMPDIR="$work"
+
+marker="$work/start-marker"
+touch "$marker"
+sleep 1
+
+wanted_ruby="$(tr -d '[:space:]' < "$root/.ruby-version")"
+case "$(ruby -e 'print RUBY_VERSION')" in
+  "$wanted_ruby") ;;
+  *) echo "Ruby $wanted_ruby from .ruby-version must be first on PATH" >&2; exit 2 ;;
+esac
+
+deadline_epoch="${SHELFARR_VERIFY_DEADLINE_EPOCH:-$(( $(date +%s) + 3480 ))}"
+after_mutants_seconds=960
+mutant_build_seconds=180
+step() { printf '\n== [%ss] %s\n' "$SECONDS" "$*"; }
+
+clean_env() {
+  env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 TMPDIR="$work" "$@"
+}
+
+bundle_digest() {
+  (cd "$1" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
+}
+
+step "ruby: the independent producer is clean"
+(cd "$root" && bin/rubocop --force-exclusion tools/migration/http)
+
+step "ruby: produce the current-schema and the stable-upgrade bundles with the real Rails code"
+(cd "$root" && clean_env timeout 900 bundle exec ruby tools/migration/produce_fixture.rb --out "$work/bundle-current")
+(cd "$root" && clean_env timeout 900 bundle exec ruby tools/migration/produce_fixture.rb --out "$work/bundle-upgrade" --mode stable-upgrade)
+current_before="$(bundle_digest "$work/bundle-current")"
+upgrade_before="$(bundle_digest "$work/bundle-upgrade")"
+
+step "ruby: record real Rails answers, headers, bodies and token side effects over private copies of both"
+(cd "$root" && clean_env timeout 900 bundle exec ruby tools/migration/http/capture_http_cases.rb --bundle "$work/bundle-current" --out "$work/http-current")
+(cd "$root" && clean_env timeout 900 bundle exec ruby tools/migration/http/capture_http_cases.rb --bundle "$work/bundle-upgrade" --out "$work/http-upgrade")
+python3 - "$work" <<'PY'
+import json, sys
+work = sys.argv[1]
+for name in ("http-current", "http-upgrade"):
+    document = json.load(open(f"{work}/{name}/cases.json"))
+    statuses = {}
+    requests = [case for case in document["cases"] if "status" in case]
+    for case in requests:
+        statuses[case["status"]] = statuses.get(case["status"], 0) + 1
+    refused = sum(1 for case in requests if case.get("go"))
+    print(name, document["origin"], "cases", len(requests), "database-steps", len(document["cases"]) - len(requests), "refused-by-design", refused, "statuses", dict(sorted(statuses.items())))
+PY
+
+cd "$root/apps/server"
+step "go: format, vet (shipped and e2e builds), unit tests with the race detector"
+test -z "$(gofmt -l .)"
+go vet ./...
+go vet -tags e2e ./...
+go test -race -count=1 ./...
+
+mkdir -p "$work/go-rows"
+fixtures=(SHELFARR_HTTP_CASES_CURRENT="$work/http-current" SHELFARR_HTTP_CASES_UPGRADE="$work/http-upgrade")
+exported=("${fixtures[@]}" SHELFARR_HTTP_GO_ROWS_DIR="$work/go-rows")
+
+step "go: the real executable (race-instrumented) against Rails answers and the fault suite, on both fixtures"
+status=0
+env "${exported[@]}" SHELFARR_HTTP_RACE=1 go test -tags e2e -count=1 -timeout 30m -v -skip TestMutantsAreDetected ./e2e/httpruntime/ > "$work/e2e.log" 2>&1 || status=$?
+grep -E '^(--- (PASS|FAIL|SKIP)|PASS|FAIL|ok)' "$work/e2e.log" || true
+if [ "$status" -ne 0 ] || ! grep -Eq '^ok[[:space:]]+' "$work/e2e.log"; then cat "$work/e2e.log" >&2; exit $(( status != 0 ? status : 1 )); fi
+if grep -q -- '--- SKIP' "$work/e2e.log"; then echo "a test was skipped" >&2; exit 1; fi
+
+step "ruby: the real Rails models and controllers read, project and continue every row Go wrote, with accounts isolated"
+for pair in current:current-schema upgrade:stable-upgrade; do
+  (cd "$root" && clean_env timeout 900 bundle exec ruby tools/migration/http/verify_go_rows.rb --bundle "$work/bundle-${pair%%:*}" --cases "$work/http-${pair%%:*}" --database "$work/go-rows/${pair##*:}.sqlite3" --out "$work/rails-reads-${pair%%:*}")
+done
+
+step "go: mutants of the critical invariants must each be rejected by an assertion"
+mutant_parallel=$(( $(nproc) > 2 ? $(nproc) / 2 : 1 ))
+timeout "$mutant_build_seconds" go test -c -tags e2e -o "$work/mutants.test" ./e2e/httpruntime/
+mutant_seconds=$(( deadline_epoch - $(date +%s) - after_mutants_seconds ))
+if [ "$mutant_seconds" -lt 600 ]; then
+  echo "only ${mutant_seconds}s are left before the deadline for the mutants" >&2
+  exit 1
+fi
+echo "mutants: ${mutant_parallel} at a time within ${mutant_seconds}s"
+(cd e2e/httpruntime && env "${fixtures[@]}" timeout --kill-after=30 "$mutant_seconds" "$work/mutants.test" -test.v -test.run '^TestMutantsAreDetected$' -test.timeout "$(( mutant_seconds - 60 ))s" -test.parallel "$mutant_parallel") > "$work/mutants.log" 2>&1 || { grep -v -- '--- PASS' "$work/mutants.log" | tail -200 >&2; exit 1; }
+echo "mutants killed: $(grep '^    --- PASS: TestMutantsAreDetected/' "$work/mutants.log" | grep -vc '/unmutated '), unmutated runs passed: $(grep -c '^        --- PASS: TestMutantsAreDetected/unmutated/' "$work/mutants.log")"
+
+step "go: the unchanged read-only checker still accepts both bundles"
+timeout 60 go build -o "$work/compat" ./cmd/shelfarr-compat
+for bundle in bundle-current bundle-upgrade; do
+  timeout 300 "$work/compat" compat-check --bundle "$work/$bundle" --legacy-sha1 --timeout 300s | python3 -c 'import json,sys; r=json.load(sys.stdin); assert r["passed"], r; print("compat passed", [c["name"] for c in r["checks"]])'
+done
+
+step "the source bundles were not modified by the HTTP runtime or by the capture"
+test "$current_before" = "$(bundle_digest "$work/bundle-current")" || { echo "bundle-current changed" >&2; exit 1; }
+test "$upgrade_before" = "$(bundle_digest "$work/bundle-upgrade")" || { echo "bundle-upgrade changed" >&2; exit 1; }
+echo "bundle digests unchanged: current $current_before upgrade $upgrade_before"
+
+step "go: clean reproducible cross-builds of the HTTP executable"
+for arch in amd64 arm64; do
+  CGO_ENABLED=0 GOOS=linux GOARCH="$arch" timeout 60 go build -trimpath -buildvcs=false -ldflags="-s -w" -o "$work/http-$arch" ./cmd/shelfarr-http
+  CGO_ENABLED=0 GOOS=linux GOARCH="$arch" timeout 60 go build -trimpath -buildvcs=false -ldflags="-s -w" -o "$work/http-$arch.again" ./cmd/shelfarr-http
+  cmp "$work/http-$arch" "$work/http-$arch.again"
+  printf '%s %s\n' "$arch" "$(sha256sum "$work/http-$arch" | cut -d' ' -f1)"
+done
+
+step "repository untouched after the whole run"
+changed="$(find "$root" -newer "$marker" -not -path "$root/.git" -not -path "$root/.git/*" 2>/dev/null || true)"
+if [ -n "$changed" ]; then
+  echo "repository files changed during verification:" >&2
+  echo "$changed" >&2
+  exit 1
+fi
+echo "verification passed"

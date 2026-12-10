@@ -1,0 +1,28 @@
+.read-notice {
+  display: grid;
+  gap: 12px;
+}
+.read-install-guide {
+  display: grid;
+  gap: 16px;
+}
+.read-install-guide h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+.read-install-guide ol {
+  margin: 8px 0 0;
+  padding-inline-start: 1.25rem;
+}
+@media (min-width: 40rem) {
+  .read-install-guide {
+    grid-template-columns: 1fr 1fr;
+  }
+  .read-install-guide > p {
+    grid-column: 1 / -1;
+  }
+}
+.read-download[data-offline-state="opened"] {
+  margin: 0;
+  color: var(--muted);
+}

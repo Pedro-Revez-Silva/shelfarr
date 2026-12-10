@@ -1,0 +1,4 @@
+<%= render "web_preview/entry/page", title: "Sign in with #{entry_provider}", entry: {
+  page: "sso_sign_in", provider: entry_provider, form: entry_post(oidc_sign_in_path),
+  back: new_session_path(local: 1)
+} %>

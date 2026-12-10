@@ -312,6 +312,17 @@ class SecretEnvFilesTest < ActiveSupport::TestCase
     assert_equal encryption_key_exports(keys), contents
   end
 
+  test "docker entrypoint ignores shell commands in persisted encryption keys" do
+    keys = persisted_encryption_keys
+    Dir.mktmpdir do |dir|
+      marker = File.join(dir, "pwned")
+      payload = "#{encryption_key_exports(keys)}touch #{Shellwords.escape(marker)}\nexport ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY=\"$(touch #{Shellwords.escape(marker)})\"\n"
+      loaded, _contents = run_entrypoint_encryption({}, raw_persisted: payload)
+      assert_equal keys, loaded
+      assert_not File.exist?(marker)
+    end
+  end
+
   private
 
   def with_secret_file(contents)
@@ -355,16 +366,16 @@ class SecretEnvFilesTest < ActiveSupport::TestCase
     ShelfarrEncryptionKeys::REQUIRED.map { |name| %(export #{name}="#{keys.fetch(name)}"\n) }.join
   end
 
-  def run_entrypoint_encryption(env, persisted: nil)
+  def run_entrypoint_encryption(env, persisted: nil, raw_persisted: nil)
     source = Rails.root.join("bin/docker-entrypoint").read
     functions = source[/^env_configured\(\) \{\n(?:.*\n)*?\}/]
     block = source[/^ENCRYPTION_FILE="\/rails\/storage\/\.encryption_keys"\n(?:.*\n)*?^fi\n/]
     assert functions, "docker entrypoint must define env_configured"
-    assert_includes block.to_s, 'source "$ENCRYPTION_FILE"'
+    assert_not_includes block.to_s, 'source "$ENCRYPTION_FILE"'
 
     Dir.mktmpdir do |dir|
       path = File.join(dir, ".encryption_keys")
-      File.write(path, encryption_key_exports(persisted)) if persisted
+      File.write(path, raw_persisted || encryption_key_exports(persisted)) if raw_persisted || persisted
       script = <<~BASH
         set -e
         #{functions}

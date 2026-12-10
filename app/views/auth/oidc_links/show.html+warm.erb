@@ -1,0 +1,4 @@
+<%= render "web_preview/entry/page", title: "Link #{entry_provider}", entry: {
+  page: "sso_link", provider: entry_provider, form: entry_post(oidc_link_handoff_path(OidcLinkFlow::PARAM => @link_attempt)),
+  back: web_preview_account_section_path(section: "security", anchor: "single-sign-on")
+} %>

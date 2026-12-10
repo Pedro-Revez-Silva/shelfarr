@@ -2,15 +2,23 @@
 
 module Admin
   class ActivityLogsController < BaseController
+    before_action :open_warm_page, only: :index
+
     def index
-      @logs = ActivityLog.recent.includes(:user, :trackable)
-      @logs = @logs.by_user(params[:user_id]) if params[:user_id].present?
-      @logs = @logs.for_action(params[:action_filter]) if params[:action_filter].present?
-      @logs = @logs.where("created_at >= ?", params[:from]) if params[:from].present?
-      @logs = @logs.limit(100)
+      @logs = ActivityLog.listing(user_id: params[:user_id], action: params[:action_filter], from: params[:from])
+        .includes(:user, :trackable).limit(ActivityLog::LIST_LIMIT)
 
       @users = User.order(:name)
       @actions = ActivityLog.distinct.pluck(:action).sort
+    end
+
+    private
+
+    def open_warm_page
+      return unless request.format.html? && request.headers["Turbo-Frame"].blank? && flash.empty? && WebPreview::Access.current.allows?(Current.user) && WarmEntry.preview_built?
+
+      address = WebPreview::ActivityFilters.warm_address(params)
+      redirect_to [ web_preview_server_activity_path, address.to_query.presence ].compact.join("?") if address
     end
   end
 end

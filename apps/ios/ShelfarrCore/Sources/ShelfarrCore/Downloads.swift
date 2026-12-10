@@ -1,0 +1,1316 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+public enum DownloadState: String, Codable, Sendable {
+    case queued, downloading, ready, failed, cancelled
+}
+
+public enum DownloadProblem: String, Codable, Sendable {
+    case offline
+    case interrupted
+    case certificate
+    case signIn
+    case forbidden
+    case notFound
+    case server
+    case redirect
+    case changed
+    case invalid
+    case storage
+    case missing
+    case unsupported
+}
+
+public struct DownloadedFile: Codable, Equatable, Sendable {
+    public let assetId: String
+    public let name: String
+    public let sizeBytes: Int64
+    public var etag: String?
+    public var complete: Bool
+    public var bytesDone: Int64
+    public var length: Int64?
+
+    public init(assetId: String, name: String, sizeBytes: Int64, etag: String? = nil, complete: Bool = false, bytesDone: Int64 = 0, length: Int64? = nil) {
+        self.assetId = assetId
+        self.name = name
+        self.sizeBytes = sizeBytes
+        self.etag = etag
+        self.complete = complete
+        self.bytesDone = bytesDone
+        self.length = length
+    }
+
+    public var expectedBytes: Int64? {
+        if sizeBytes > 0 { return sizeBytes }
+        return length.flatMap { $0 > 0 ? $0 : nil }
+    }
+
+    func reset() -> DownloadedFile {
+        DownloadedFile(assetId: assetId, name: name, sizeBytes: sizeBytes)
+    }
+}
+
+public struct DownloadRecord: Codable, Equatable, Sendable, Identifiable {
+    public let publicationId: String
+    public var publication: Publication
+    public var files: [DownloadedFile]
+    public var state: DownloadState
+    public var problem: DownloadProblem?
+    public var updatedAt: Date
+    public var format: String?
+
+    public var id: String { publicationId }
+
+    public init(publicationId: String, publication: Publication, files: [DownloadedFile], state: DownloadState, problem: DownloadProblem? = nil, updatedAt: Date = Date(), format: String? = nil) {
+        self.publicationId = publicationId
+        self.publication = publication
+        self.files = files
+        self.state = state
+        self.problem = problem
+        self.updatedAt = updatedAt
+        self.format = format
+    }
+
+    public var pinnedAssetIds: [String] { files.map(\.assetId) }
+
+    public var readerFormat: ReaderFormat? {
+        guard publication.bookType == .ebook else { return nil }
+        if let format, let known = ReaderFormat(rawValue: format) { return known }
+        let pinned = files.first.flatMap { file in publication.assets.first { $0.id == file.assetId } }
+        return pinned?.readerFormat ?? .epub
+    }
+
+    public var bytesTotal: Int64? {
+        files.contains { $0.sizeBytes <= 0 } ? nil : files.reduce(0) { $0 + $1.sizeBytes }
+    }
+
+    public var bytesDone: Int64 {
+        files.reduce(0) { $0 + ($1.complete ? max($1.sizeBytes, $1.bytesDone) : $1.bytesDone) }
+    }
+
+    public var fraction: Double? {
+        guard let total = bytesTotal, total > 0 else { return nil }
+        return min(1, max(0, Double(bytesDone) / Double(total)))
+    }
+
+    public var isReady: Bool { state == .ready }
+    public var isActive: Bool { state == .queued || state == .downloading }
+
+    public func matches(_ current: Publication) -> Bool {
+        current.downloadableAssets(format: readerFormat).map(\.id) == pinnedAssetIds
+    }
+}
+
+public struct TransferTicket: Codable, Equatable, Sendable {
+    public let id: String
+    public let publicationId: String
+    public let assetId: String
+    public let start: Int64
+    public let end: Int64?
+    public let validator: String?
+    public let credential: String
+    public let background: Bool?
+    public let createdAt: Date
+    public var staged: Int64?
+}
+
+private struct EditionChanged: Error {}
+private struct StorageFailure: Error {}
+private struct Unsupported: Error {}
+private struct LeftServer: Error {}
+private struct GrantRejected: Error {}
+private struct MissingFiles: Error {}
+
+public struct DownloadExecutors: Sendable {
+    public let foreground: DownloadExecutor
+    public let background: DownloadExecutor?
+    public let mintGrant: (@Sendable (_ publicationId: String, _ assetId: String) async throws -> TransferGrant)?
+
+    public init(foreground: DownloadExecutor, background: DownloadExecutor? = nil, mintGrant: (@Sendable (String, String) async throws -> TransferGrant)? = nil) {
+        self.foreground = foreground
+        self.background = mintGrant == nil ? nil : background
+        self.mintGrant = background == nil ? nil : mintGrant
+    }
+
+    var all: [DownloadExecutor] { [foreground] + (background.map { [$0] } ?? []) }
+}
+
+public actor DownloadManager: TransferSink {
+    public typealias Observer = @Sendable ([String: DownloadRecord]) -> Void
+
+    private let root: URL
+    private let account: String
+    private let currentCredential: @Sendable () -> String
+    private var credential: String { currentCredential() }
+    private let transport: HTTPTransport
+    private let executors: DownloadExecutors
+    private let router: TransferRouter
+    private let server: ServerAddress
+    private let authorize: @Sendable (URL) -> URLRequest
+    private let fetchPublication: @Sendable (String) async throws -> Publication
+    private let maxConcurrent: Int
+    private let chunkSize: Int64
+    private let maxTicketsPerLane: Int
+    private let usableSpace: @Sendable () -> Int64?
+    private let onUnauthorized: @Sendable (_ refusedCredential: String) -> Void
+    private let resolveRefusal: @Sendable (_ refusedCredential: String) async -> RefusalResolution
+    private let files = FileManager.default
+
+    private var records: [String: DownloadRecord] = [:] {
+        didSet { if records != oldValue { observers.values.forEach { $0(records) } } }
+    }
+    private var tickets: [String: TransferTicket] = [:]
+    private var receiving: [String: Int64] = [:]
+    private var observers: [UUID: Observer] = [:]
+    private var loaded = false
+    private var closed = false
+    private var lanes: Set<String> = []
+    private var waiting: [String] = []
+    private var preparing: [String: Task<Void, Never>] = [:]
+    private var epochs: [String: Int] = [:]
+    private var revisions: [String: Int] = [:]
+    private var grantsUnsupported = false
+    private var grantRejections: [String: Int] = [:]
+
+    private static let part = ".part"
+    private static let spaceMargin: Int64 = 64 << 20
+    private static let transient: Set<DownloadProblem> = [.offline, .interrupted, .server]
+
+    public init(
+        root: URL,
+        account: String,
+        credential: String,
+        transport: HTTPTransport,
+        executors: DownloadExecutors,
+        router: TransferRouter,
+        server: ServerAddress,
+        authorize: @escaping @Sendable (URL) -> URLRequest,
+        fetchPublication: @escaping @Sendable (String) async throws -> Publication,
+        maxConcurrent: Int = 2,
+        chunkSize: Int64 = 32 << 20,
+        maxTicketsPerLane: Int = 64,
+        usableSpace: @escaping @Sendable () -> Int64? = { nil },
+        onUnauthorized: @escaping @Sendable () -> Void = {}
+    ) {
+        self.init(
+            root: root, account: account, currentCredential: { credential }, transport: transport, executors: executors,
+            router: router, server: server, authorize: authorize, fetchPublication: fetchPublication,
+            maxConcurrent: maxConcurrent, chunkSize: chunkSize, maxTicketsPerLane: maxTicketsPerLane,
+            usableSpace: usableSpace, onUnauthorized: { _ in onUnauthorized() }
+        )
+    }
+
+    public init(
+        root: URL,
+        account: String,
+        currentCredential: @escaping @Sendable () -> String,
+        transport: HTTPTransport,
+        executors: DownloadExecutors,
+        router: TransferRouter,
+        server: ServerAddress,
+        authorize: @escaping @Sendable (URL) -> URLRequest,
+        fetchPublication: @escaping @Sendable (String) async throws -> Publication,
+        maxConcurrent: Int = 2,
+        chunkSize: Int64 = 32 << 20,
+        maxTicketsPerLane: Int = 64,
+        usableSpace: @escaping @Sendable () -> Int64? = { nil },
+        onUnauthorized: @escaping @Sendable (_ refusedCredential: String) -> Void = { _ in },
+        resolveRefusal: (@Sendable (_ refusedCredential: String) async -> RefusalResolution)? = nil
+    ) {
+        self.root = root
+        self.account = account
+        self.currentCredential = currentCredential
+        self.transport = transport
+        self.executors = executors
+        self.router = router
+        self.server = server
+        self.authorize = authorize
+        self.fetchPublication = fetchPublication
+        self.maxConcurrent = max(1, maxConcurrent)
+        self.chunkSize = max(1, chunkSize)
+        self.maxTicketsPerLane = max(1, maxTicketsPerLane)
+        self.usableSpace = usableSpace
+        self.onUnauthorized = onUnauthorized
+        self.resolveRefusal = resolveRefusal ?? { tag in
+            onUnauthorized(tag)
+            return .ended
+        }
+    }
+
+    public static func credentialTag(_ token: String) -> String {
+        String(SHA256.hexDigest(Data("shelfarr-download\n\(token)".utf8)).prefix(16))
+    }
+
+    private var manifest: URL { root.appendingPathComponent("manifest.json") }
+    private nonisolated var staging: URL { root.appendingPathComponent("staging", isDirectory: true) }
+
+    public nonisolated func connect() {
+        router.register(account: account, staging: staging, sink: self)
+    }
+
+    public func observe(_ observer: @escaping Observer) -> UUID {
+        load()
+        let id = UUID()
+        observers[id] = observer
+        observer(records)
+        return id
+    }
+
+    public func stopObserving(_ id: UUID) { observers[id] = nil }
+
+    public var all: [String: DownloadRecord] {
+        load()
+        return records
+    }
+
+    public func record(_ publicationId: String) -> DownloadRecord? {
+        load()
+        return records[publicationId]
+    }
+
+    public var pendingTickets: [TransferTicket] {
+        load()
+        return tickets.values.sorted { ($0.publicationId, $0.assetId, $0.start) < ($1.publicationId, $1.assetId, $1.start) }
+    }
+
+    public func ready(_ publicationId: String) -> DownloadRecord? {
+        record(publicationId).flatMap { $0.isReady ? $0 : nil }
+    }
+
+    public func readingOrder(_ record: DownloadRecord, assetId: String) -> ReadingOrder? {
+        guard record.isReady, let pinned = record.files.first(where: { $0.assetId == assetId && $0.complete }) else { return nil }
+        return Self.storedOrder(orderFile(record.publicationId, pinned), assetId: assetId)
+    }
+
+    public func fileURL(_ record: DownloadRecord, assetId: String) -> URL? {
+        guard record.isReady, let pinned = record.files.first(where: { $0.assetId == assetId && $0.complete }) else { return nil }
+        let url = folder(record.publicationId).appendingPathComponent(pinned.name)
+        return files.fileExists(atPath: url.path) ? url : nil
+    }
+
+    public func fileURLs(_ record: DownloadRecord) -> [String: URL]? {
+        var found: [String: URL] = [:]
+        for file in record.files {
+            guard let url = fileURL(record, assetId: file.assetId) else { return nil }
+            found[file.assetId] = url
+        }
+        return found.isEmpty ? nil : found
+    }
+
+    public func start() async {
+        load()
+        guard !closed else { return }
+        connect()
+        await reconcileWithExecutor()
+        guard !closed else { return }
+        for record in records.values.sorted(by: { $0.updatedAt < $1.updatedAt })
+            where record.isActive || (record.state == .failed && record.problem == .signIn) {
+            schedule(record.publicationId)
+        }
+    }
+
+    public func enqueue(_ publication: Publication, format: ReaderFormat? = nil) {
+        guard !closed else { return }
+        load()
+        let existing = records[publication.id]
+        if let existing, existing.isActive { return }
+        revisions[publication.id, default: 0] += 1
+        grantRejections[publication.id] = nil
+        let suggested = FormatDecision.suggestedOrder(publication).first(where: publication.readerFormats.contains)
+        let chosen: ReaderFormat? = publication.bookType == .ebook
+            ? format ?? existing?.readerFormat ?? suggested ?? .epub
+            : nil
+        if let existing, existing.readerFormat == chosen, existing.matches(publication), existing.state != .cancelled {
+            var record = existing
+            record.state = .queued
+            record.problem = nil
+            record.publication = publication
+            record.updatedAt = Date()
+            if record.format == nil { record.format = chosen?.rawValue }
+            guard save(record) else { return }
+        } else {
+            if existing != nil {
+                discardTickets(publication.id)
+                try? files.removeItem(at: folder(publication.id))
+            }
+            let record = DownloadRecord(
+                publicationId: publication.id, publication: publication,
+                files: pin(publication.downloadableAssets(format: chosen)), state: .queued, format: chosen?.rawValue
+            )
+            guard save(record) else { return }
+        }
+        schedule(publication.id)
+    }
+
+    public func retry(_ publicationId: String) {
+        guard let record = record(publicationId) else { return }
+        enqueue(record.publication, format: record.readerFormat)
+    }
+
+    public func retryInterrupted() {
+        load()
+        for record in records.values where record.state == .failed && record.problem.map(Self.transient.contains) == true {
+            retry(record.publicationId)
+        }
+    }
+
+    public func cancel(_ publicationId: String) async {
+        load()
+        revisions[publicationId, default: 0] += 1
+        let revision = revisions[publicationId]
+        if var record = records[publicationId] {
+            record.state = .cancelled
+            record.problem = nil
+            record.files = record.files.map { $0.reset() }
+            record.updatedAt = Date()
+            save(record)
+        }
+        await stop(publicationId)
+        if revisions[publicationId] == revision { try? files.removeItem(at: folder(publicationId)) }
+        pump()
+    }
+
+    @discardableResult
+    public func cancelUnfinished(_ publicationId: String, if allowed: @Sendable () -> Bool) async -> Bool {
+        load()
+        guard let record = records[publicationId], record.state != .ready, record.state != .cancelled, allowed() else { return false }
+        await cancel(publicationId)
+        return true
+    }
+
+    public func remove(_ publicationId: String) async {
+        load()
+        revisions[publicationId, default: 0] += 1
+        let revision = revisions[publicationId]
+        let removed = records.removeValue(forKey: publicationId)
+        if !persist(), var record = removed {
+            record.state = .failed
+            record.problem = .storage
+            record.files = record.files.map { $0.reset() }
+            records[publicationId] = record
+        }
+        await stop(publicationId)
+        if revisions[publicationId] == revision { try? files.removeItem(at: folder(publicationId)) }
+        pump()
+    }
+
+    public func close() async {
+        guard !closed else { return }
+        closed = true
+        router.unregister(account: account, sink: self)
+        waiting.removeAll()
+        let planning = Array(preparing.values)
+        preparing.removeAll()
+        planning.forEach { $0.cancel() }
+        for executor in executors.all {
+            var tags = Set(tickets.keys.map { TransferTag(account: account, ticket: $0) })
+            tags.formUnion(await executor.live().filter { $0.account == account })
+            await executor.cancel(Array(tags))
+        }
+        for task in planning { await task.value }
+        observers.removeAll()
+    }
+
+    private func stop(_ publicationId: String) async {
+        epochs[publicationId, default: 0] += 1
+        waiting.removeAll { $0 == publicationId }
+        lanes.remove(publicationId)
+        let planning = preparing.removeValue(forKey: publicationId)
+        planning?.cancel()
+        await cancelTransfers(discardTickets(publicationId))
+        await planning?.value
+    }
+
+    private func cancelTransfers(_ stopped: [TransferTicket]) async {
+        let inFlight = stopped.filter { $0.staged == nil }
+        guard !inFlight.isEmpty else { return }
+        let background = inFlight.filter { $0.background == true }.map { TransferTag(account: account, ticket: $0.id) }
+        let foreground = inFlight.filter { $0.background != true }.map { TransferTag(account: account, ticket: $0.id) }
+        if !foreground.isEmpty { await executors.foreground.cancel(foreground) }
+        if !background.isEmpty { await executors.background?.cancel(background) }
+    }
+
+    private func cancelLater(_ stopped: [TransferTicket]) {
+        guard stopped.contains(where: { $0.staged == nil }) else { return }
+        Task { await self.cancelTransfers(stopped) }
+    }
+
+    @discardableResult
+    private func discardTickets(_ publicationId: String, keepStaged: Bool = false) -> [TransferTicket] {
+        let found = tickets.values.filter { $0.publicationId == publicationId && !(keepStaged && $0.staged != nil) }
+        router.revoke(found.map(\.id))
+        for ticket in found {
+            tickets[ticket.id] = nil
+            receiving[ticket.id] = nil
+            try? files.removeItem(at: stagedBody(ticket.id))
+        }
+        return found
+    }
+
+    private func schedule(_ publicationId: String) {
+        guard !closed, !lanes.contains(publicationId), !waiting.contains(publicationId) else { return }
+        waiting.append(publicationId)
+        pump()
+    }
+
+    private func pump() {
+        while !closed, lanes.count < maxConcurrent, !waiting.isEmpty {
+            let id = waiting.removeFirst()
+            lanes.insert(id)
+            plan(id)
+        }
+    }
+
+    private func release(_ publicationId: String) {
+        lanes.remove(publicationId)
+        pump()
+    }
+
+    private func plan(_ publicationId: String) {
+        guard !closed, preparing[publicationId] == nil else { return }
+        let epoch = epochs[publicationId, default: 0]
+        preparing[publicationId] = Task { [weak self] in
+            await self?.prepare(publicationId, epoch)
+            await self?.prepared(publicationId, epoch)
+        }
+    }
+
+    private func prepared(_ publicationId: String, _ epoch: Int) {
+        guard epochs[publicationId, default: 0] == epoch else { return }
+        preparing[publicationId] = nil
+    }
+
+    private func current(_ publicationId: String, _ epoch: Int) -> Bool {
+        !closed && !Task.isCancelled && epochs[publicationId, default: 0] == epoch && lanes.contains(publicationId)
+    }
+
+    private func ticketsFor(_ publicationId: String, _ assetId: String? = nil) -> [TransferTicket] {
+        tickets.values.filter { $0.publicationId == publicationId && (assetId == nil || $0.assetId == assetId) }
+    }
+
+    private func prepare(_ publicationId: String, _ epoch: Int) async {
+        guard var record = records[publicationId],
+              record.isActive || (record.state == .failed && record.problem == .signIn)
+        else { return release(publicationId) }
+        do {
+            if !needsPlanning(record) {
+                if record.state != .downloading || record.problem != nil {
+                    record.state = .downloading
+                    record.problem = nil
+                    guard save(record) else { return release(publicationId) }
+                }
+                for file in record.files where !file.complete && ticketsFor(publicationId, file.assetId).contains(where: { $0.staged != nil }) {
+                    try assemble(publicationId, file.assetId)
+                }
+                return try completeIfReady(publicationId)
+            }
+            let current = try await fetchPublication(publicationId)
+            guard self.current(publicationId, epoch) else { return }
+            record = records[publicationId] ?? record
+            if !record.matches(current) {
+                await cancelTransfers(discardTickets(publicationId))
+                guard self.current(publicationId, epoch) else { return }
+                try? files.removeItem(at: folder(publicationId))
+                record.files = pin(current.downloadableAssets(format: record.readerFormat))
+            }
+            if record.files.isEmpty { throw Unsupported() }
+            if record.format == nil { record.format = record.readerFormat?.rawValue }
+            record.publication = current
+            record.state = .downloading
+            record.problem = nil
+            record.updatedAt = Date()
+            guard save(record) else { return release(publicationId) }
+
+            let remaining = record.files.filter { !$0.complete }.reduce(Int64(0)) { $0 + max(0, $1.sizeBytes - $1.bytesDone) }
+            if let space = usableSpace(), space < remaining + Self.spaceMargin { throw StorageFailure() }
+
+            let assets = Dictionary(current.downloadableAssets(format: record.readerFormat).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            for pinned in record.files where !pinned.complete {
+                guard let asset = assets[pinned.assetId] else { throw EditionChanged() }
+                try await planFile(publicationId, asset, epoch)
+                guard self.current(publicationId, epoch) else { return }
+                if ticketsFor(publicationId).count >= maxTicketsPerLane { break }
+            }
+            try completeIfReady(publicationId)
+        } catch is CancellationError {
+            return
+        } catch {
+            guard self.current(publicationId, epoch) else { return }
+            fail(publicationId, Self.classify(error))
+        }
+    }
+
+    private func needsPlanning(_ record: DownloadRecord) -> Bool {
+        for file in record.files where !file.complete {
+            let pending = ticketsFor(record.publicationId, file.assetId)
+            if pending.contains(where: { $0.end == nil }) { continue }
+            guard let length = file.expectedBytes, file.etag != nil else { return true }
+            var cursor = Self.size(of: partial(record.publicationId, file))
+            for ticket in pending.sorted(by: { $0.start < $1.start }) where ticket.start <= cursor {
+                cursor = max(cursor, (ticket.end ?? length - 1) + 1)
+            }
+            if cursor < length { return true }
+            if pending.isEmpty { return true }
+        }
+        return false
+    }
+
+    private func planFile(_ publicationId: String, _ asset: Asset, _ epoch: Int) async throws {
+        guard let url = server.resolve(asset.contentUrl), server.contains(url) else { throw APIError.protocolError }
+        guard let pinned = records[publicationId]?.files.first(where: { $0.assetId == asset.id }) else { throw EditionChanged() }
+        if pinned.complete { return }
+        do {
+            try files.createDirectory(at: folder(publicationId), withIntermediateDirectories: true)
+        } catch {
+            throw StorageFailure()
+        }
+        if asset.readerFormat == .cbz {
+            try await ensureReadingOrder(publicationId, asset, pinned, epoch)
+            guard current(publicationId, epoch) else { throw CancellationError() }
+        }
+
+        let head = try await preflight(url)
+        guard current(publicationId, epoch) else { throw CancellationError() }
+        guard let file = records[publicationId]?.files.first(where: { $0.assetId == asset.id }), !file.complete else { return }
+        let part = partial(publicationId, file)
+        let sidecar = folder(publicationId).appendingPathComponent(file.name + ".etag")
+        let stored = file.etag ?? (try? String(contentsOf: sidecar, encoding: .utf8))
+        let strong = head?.etag.flatMap { $0.hasPrefix("W/") ? nil : $0 }
+        if let stated = head?.length, asset.sizeBytes > 0, stated != asset.sizeBytes { throw APIError.protocolError }
+        let length = asset.sizeBytes > 0 ? asset.sizeBytes : (head?.length ?? 0)
+
+        var existing = ticketsFor(publicationId, asset.id)
+        let holdsBytes = Self.size(of: part) > 0 || !existing.isEmpty
+        if holdsBytes, let stored, stored != strong {
+            throw EditionChanged()
+        }
+        if holdsBytes, stored == nil {
+            await cancelTransfers(discardFile(publicationId, asset.id))
+            guard current(publicationId, epoch) else { throw CancellationError() }
+            existing = []
+        }
+        try? files.removeItem(at: sidecar)
+        updateFile(publicationId, asset.id) {
+            $0.etag = strong
+            $0.length = length > 0 ? length : nil
+        }
+
+        let offset = Self.size(of: part)
+        if strong != nil, length > 0, offset >= length {
+            try finishFile(publicationId, asset)
+            return
+        }
+        let target = try await transferURL(publicationId, asset, contentURL: url)
+        guard current(publicationId, epoch) else { throw CancellationError() }
+        let background = target.background
+        var planned: [TransferTicket] = []
+        if strong == nil || length <= 0 {
+            if existing.isEmpty { planned.append(ticket(publicationId, asset.id, start: 0, end: nil, validator: strong, background: background)) }
+        } else if offset == 0, existing.isEmpty, length <= chunkSize {
+            planned.append(ticket(publicationId, asset.id, start: 0, end: nil, validator: strong, background: background))
+        } else {
+            var cursor = offset
+            let covered = existing.sorted { $0.start < $1.start }
+            let budget = max(0, maxTicketsPerLane - ticketsFor(publicationId).count)
+            var index = 0
+            while cursor < length, planned.count < budget {
+                while index < covered.count, (covered[index].end ?? length - 1) < cursor { index += 1 }
+                if index < covered.count, covered[index].start <= cursor {
+                    cursor = (covered[index].end ?? length - 1) + 1
+                    continue
+                }
+                let limit = index < covered.count ? covered[index].start : length
+                let end = min(cursor + chunkSize, limit) - 1
+                planned.append(ticket(publicationId, asset.id, start: cursor, end: end, validator: strong, background: background))
+                cursor = end + 1
+            }
+        }
+        guard !planned.isEmpty else { return }
+
+        for ticket in planned { tickets[ticket.id] = ticket }
+        guard persist() else {
+            for ticket in planned { tickets[ticket.id] = nil }
+            throw StorageFailure()
+        }
+        for ticket in planned {
+            var request: URLRequest
+            let executor: DownloadExecutor
+            if background, let runner = executors.background {
+                request = URLRequest(url: target.url)
+                executor = runner
+            } else {
+                request = authorize(url)
+                executor = executors.foreground
+            }
+            request.setValue("*/*", forHTTPHeaderField: "Accept")
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+            if let end = ticket.end, let validator = ticket.validator {
+                request.setValue("bytes=\(ticket.start)-\(end)", forHTTPHeaderField: "Range")
+                request.setValue(validator, forHTTPHeaderField: "If-Range")
+            }
+            let expected = ticket.end.map { $0 - ticket.start + 1 } ?? (length > 0 ? length : nil)
+            do {
+                try executor.submit(request, tag: TransferTag(account: account, ticket: ticket.id), expectedBytes: expected)
+            } catch {
+                tickets[ticket.id] = nil
+                persist()
+                throw StorageFailure()
+            }
+        }
+    }
+
+    private func ensureReadingOrder(_ publicationId: String, _ asset: Asset, _ file: DownloadedFile, _ epoch: Int) async throws {
+        let target = orderFile(publicationId, file)
+        if Self.storedOrder(target, assetId: asset.id) != nil { return }
+        guard let reference = asset.readingOrderUrl, let url = server.resolve(reference), server.contains(url) else { throw Unsupported() }
+        let body = try await fetchReadingOrder(url, scratch: target.appendingPathExtension("part"))
+        guard current(publicationId, epoch) else { throw CancellationError() }
+        let order: ReadingOrder
+        do {
+            order = try ReadingOrder.decode(body, assetId: asset.id)
+        } catch {
+            throw APIError.protocolError
+        }
+        do {
+            try JSONEncoder().encode(order).write(to: target, options: .atomic)
+        } catch {
+            throw StorageFailure()
+        }
+    }
+
+    private func fetchReadingOrder(_ url: URL, scratch: URL, replayed: Bool = false) async throws -> Data {
+        let sent = credential
+        var request = authorize(url)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        let response: HTTPURLResponse
+        let body: Data?
+        do {
+            (response, body) = try await BoundedFetch.fetch(transport, request, scratch: scratch, limit: ReadingOrder.maxBytes)
+        } catch is BoundedFetch.TooLarge {
+            throw APIError.protocolError
+        }
+        switch response.statusCode {
+        case 200 ..< 300:
+            guard let body else { throw APIError.protocolError }
+            return body
+        case 401:
+            if sent != credential, !replayed { return try await fetchReadingOrder(url, scratch: scratch, replayed: true) }
+            switch await resolveRefusal(sent) {
+            case .replay where !replayed && credential != sent:
+                return try await fetchReadingOrder(url, scratch: scratch, replayed: true)
+            case .unconfirmed:
+                try Task.checkCancellation()
+                throw APIError.offline(certificate: false)
+            case .replay, .ended:
+                throw APIError.unauthorized
+            }
+        case 410:
+            throw EditionChanged()
+        default:
+            throw Self.failure(response.statusCode)
+        }
+    }
+
+    private func ticket(_ publicationId: String, _ assetId: String, start: Int64, end: Int64?, validator: String?, background: Bool) -> TransferTicket {
+        TransferTicket(
+            id: UUID().uuidString.lowercased(),
+            publicationId: publicationId,
+            assetId: assetId,
+            start: start,
+            end: end,
+            validator: validator,
+            credential: credential,
+            background: background,
+            createdAt: Date()
+        )
+    }
+
+    private func transferURL(_ publicationId: String, _ asset: Asset, contentURL: URL) async throws -> (url: URL, background: Bool) {
+        guard let mint = executors.mintGrant, !grantsUnsupported else { return (contentURL, false) }
+        let grant: TransferGrant
+        let minting = credential
+        do {
+            grant = try await mint(publicationId, asset.id)
+        } catch APIError.notFound {
+            grantsUnsupported = true
+            return (contentURL, false)
+        } catch APIError.unauthorized {
+            onUnauthorized(minting)
+            throw APIError.unauthorized
+        }
+        guard let url = server.resolve(grant.url), server.contains(url) else { throw APIError.protocolError }
+        return (url, true)
+    }
+
+    private struct Preflight {
+        let etag: String?
+        let length: Int64?
+    }
+
+    private func preflight(_ url: URL, replayed: Bool = false) async throws -> Preflight? {
+        let sent = credential
+        var request = authorize(url)
+        request.httpMethod = "HEAD"
+        request.setValue("*/*", forHTTPHeaderField: "Accept")
+        let (_, response) = try await transport.send(request)
+        switch response.statusCode {
+        case 200 ..< 300:
+            return Preflight(
+                etag: response.value(forHTTPHeaderField: "ETag"),
+                length: response.value(forHTTPHeaderField: "Content-Length").flatMap { Int64($0) }
+            )
+        case 405, 501:
+            return nil
+        case 401:
+            if sent != credential, !replayed { return try await preflight(url, replayed: true) }
+            switch await resolveRefusal(sent) {
+            case .replay where !replayed && credential != sent:
+                return try await preflight(url, replayed: true)
+            case .unconfirmed:
+                try Task.checkCancellation()
+                throw APIError.offline(certificate: false)
+            case .replay, .ended:
+                throw APIError.unauthorized
+            }
+        default:
+            throw Self.failure(response.statusCode)
+        }
+    }
+
+    public func progress(ticket: String, received: Int64) {
+        guard let found = tickets[ticket], found.staged == nil else { return }
+        receiving[ticket] = received
+        refreshBytes(found.publicationId, found.assetId)
+    }
+
+    public func deliver(_ event: TransferEvent) async {
+        load()
+        guard !closed, let ticket = tickets[event.ticket] else {
+            if case let .response(_, _, _, body?, _) = event.outcome { try? files.removeItem(at: body) }
+            return
+        }
+        receiving[ticket.id] = nil
+        let publicationId = ticket.publicationId
+        guard let record = records[publicationId], record.isActive else {
+            tickets[ticket.id] = nil
+            try? files.removeItem(at: stagedBody(ticket.id))
+            persist()
+            return
+        }
+        do {
+            switch event.outcome {
+            case let .failed(failure):
+                tickets[ticket.id] = nil
+                persist()
+                if ticket.credential != credential, failure != .certificate {
+                    return replan(publicationId)
+                }
+                switch failure {
+                case .offline: throw APIError.offline(certificate: false)
+                case .interrupted, .cancelled: return fail(publicationId, .interrupted)
+                case .certificate: throw APIError.offline(certificate: true)
+                case .redirect: throw APIError.redirectBlocked("")
+                }
+            case let .response(status, headers, finalURL, body, storageFailed):
+                try accept(ticket, status: status, headers: headers, finalURL: finalURL, body: body, storageFailed: storageFailed)
+            }
+        } catch {
+            fail(publicationId, Self.classify(error))
+        }
+    }
+
+    private func accept(_ ticket: TransferTicket, status: Int, headers: [String: String], finalURL: URL?, body: URL?, storageFailed: Bool) throws {
+        let staged = stagedBody(ticket.id)
+        var keep = false
+        defer { if !keep, let body { try? files.removeItem(at: body) } }
+        tickets[ticket.id] = nil
+        if let finalURL, !server.contains(finalURL) { throw LeftServer() }
+        guard let record = records[ticket.publicationId], let file = record.files.first(where: { $0.assetId == ticket.assetId }) else {
+            persist()
+            return
+        }
+        let tag = headers["etag"]
+        switch status {
+        case 200:
+            guard let body else { throw storageFailed ? StorageFailure() : APIError.protocolError }
+            if let validator = ticket.validator, tag != validator { throw EditionChanged() }
+            cancelLater(discardFile(ticket.publicationId, ticket.assetId))
+            let part = partial(ticket.publicationId, file)
+            try? files.removeItem(at: part)
+            do {
+                try files.moveItem(at: body, to: part)
+            } catch {
+                throw StorageFailure()
+            }
+            keep = true
+            grantRejections[ticket.publicationId] = nil
+            updateFile(ticket.publicationId, ticket.assetId) { $0.etag = tag.flatMap { $0.hasPrefix("W/") ? nil : $0 } }
+            guard let asset = assetFor(ticket.publicationId, ticket.assetId) else { throw EditionChanged() }
+            try finishFile(ticket.publicationId, asset)
+        case 206:
+            guard let body else { throw storageFailed ? StorageFailure() : APIError.protocolError }
+            guard let validator = ticket.validator else { throw APIError.protocolError }
+            if let tag, tag != validator { throw EditionChanged() }
+            guard let range = Self.contentRange(headers["content-range"]), range.start == ticket.start,
+                  ticket.end == nil || range.end == ticket.end
+            else { throw APIError.protocolError }
+            let length = Self.size(of: body)
+            guard length == range.end - range.start + 1 else { throw APIError.protocolError }
+            if body.standardizedFileURL != staged.standardizedFileURL {
+                try? files.removeItem(at: staged)
+                do {
+                    try files.moveItem(at: body, to: staged)
+                } catch {
+                    throw StorageFailure()
+                }
+            }
+            keep = true
+            grantRejections[ticket.publicationId] = nil
+            var waiting = ticket
+            waiting.staged = length
+            tickets[ticket.id] = waiting
+            try assemble(ticket.publicationId, ticket.assetId)
+        case 401:
+            if ticket.background == true {
+                epochs[ticket.publicationId, default: 0] += 1
+                preparing.removeValue(forKey: ticket.publicationId)?.cancel()
+                cancelLater(discardTickets(ticket.publicationId, keepStaged: true))
+                guard persist() else { throw StorageFailure() }
+                grantRejections[ticket.publicationId, default: 0] += 1
+                if grantRejections[ticket.publicationId, default: 0] > 2 { throw GrantRejected() }
+                return replan(ticket.publicationId)
+            }
+            persist()
+            if ticket.credential == credential {
+                settleRefusal(ticket.publicationId, refused: ticket.credential)
+                return
+            }
+            replan(ticket.publicationId)
+        case 410, 412, 416:
+            throw EditionChanged()
+        default:
+            throw Self.failure(status)
+        }
+    }
+
+    private func assemble(_ publicationId: String, _ assetId: String) throws {
+        guard let file = records[publicationId]?.files.first(where: { $0.assetId == assetId }) else { return }
+        let part = partial(publicationId, file)
+        var offset = Self.size(of: part)
+        var progressed = true
+        while progressed {
+            progressed = false
+            for ticket in ticketsFor(publicationId, assetId).sorted(by: { $0.start < $1.start }) {
+                guard let length = ticket.staged, ticket.start <= offset else { continue }
+                let body = stagedBody(ticket.id)
+                if ticket.start + length > offset {
+                    do {
+                        try Self.append(body, from: offset - ticket.start, to: part)
+                    } catch {
+                        throw StorageFailure()
+                    }
+                    offset = Self.size(of: part)
+                }
+                tickets[ticket.id] = nil
+                try? files.removeItem(at: body)
+                progressed = true
+            }
+        }
+        refreshBytes(publicationId, assetId)
+        guard persist() else { throw StorageFailure() }
+        if let expected = file.expectedBytes, offset >= expected, ticketsFor(publicationId, assetId).isEmpty,
+           let asset = assetFor(publicationId, assetId) {
+            try finishFile(publicationId, asset)
+        } else {
+            try completeIfReady(publicationId)
+        }
+    }
+
+    private func finishFile(_ publicationId: String, _ asset: Asset) throws {
+        guard let file = records[publicationId]?.files.first(where: { $0.assetId == asset.id }) else { return }
+        let part = partial(publicationId, file)
+        let final = folder(publicationId).appendingPathComponent(file.name)
+        let length = Self.size(of: part)
+        let lengthOK = file.expectedBytes.map { length == $0 } ?? true
+        let formatOK: Bool
+        switch asset.readerFormat {
+        case .epub: formatOK = Self.head(of: part) == Data("PK".utf8)
+        case .pdf: formatOK = PDFSniff.hasHeader(file: part)
+        case .cbz, nil: formatOK = true
+        }
+        guard lengthOK, formatOK, length > 0 else {
+            try? files.removeItem(at: part)
+            updateFile(publicationId, asset.id) {
+                $0.bytesDone = 0
+                $0.etag = nil
+            }
+            throw APIError.protocolError
+        }
+        if asset.readerFormat == .cbz {
+            guard let order = Self.storedOrder(orderFile(publicationId, file), assetId: asset.id) else { throw MissingFiles() }
+            do {
+                try ComicArchive.open(part, order: order).close()
+            } catch {
+                try? files.removeItem(at: part)
+                try? files.removeItem(at: orderFile(publicationId, file))
+                updateFile(publicationId, asset.id) {
+                    $0.bytesDone = 0
+                    $0.etag = nil
+                }
+                throw APIError.protocolError
+            }
+        }
+        try? files.removeItem(at: final)
+        do {
+            try files.moveItem(at: part, to: final)
+        } catch {
+            throw StorageFailure()
+        }
+        updateFile(publicationId, asset.id) {
+            $0.complete = true
+            $0.bytesDone = length
+        }
+        if !persist() { throw StorageFailure() }
+        try completeIfReady(publicationId)
+    }
+
+    private func completeIfReady(_ publicationId: String) throws {
+        guard var record = records[publicationId], record.isActive else { return }
+        if !record.files.isEmpty, record.files.allSatisfy(\.complete) {
+            record.state = .ready
+            record.problem = nil
+            record.updatedAt = Date()
+            discardTickets(publicationId)
+            guard save(record) else { throw StorageFailure() }
+            release(publicationId)
+        } else if ticketsFor(publicationId).allSatisfy({ $0.staged != nil }) {
+            replan(publicationId)
+        }
+    }
+
+    private func settleRefusal(_ publicationId: String, refused tag: String) {
+        let epoch = epochs[publicationId, default: 0]
+        let resolve = resolveRefusal
+        Task { [weak self] in
+            let resolution = await resolve(tag)
+            await self?.refusalSettled(publicationId, epoch: epoch, refused: tag, resolution)
+        }
+    }
+
+    private func refusalSettled(_ publicationId: String, epoch: Int, refused tag: String, _ resolution: RefusalResolution) {
+        guard !closed, epochs[publicationId, default: 0] == epoch, records[publicationId]?.isActive == true else { return }
+        switch resolution {
+        case .replay where credential != tag: replan(publicationId)
+        case .unconfirmed: fail(publicationId, .offline)
+        case .replay, .ended: fail(publicationId, .signIn)
+        }
+    }
+
+    private func replan(_ publicationId: String) {
+        guard !closed, records[publicationId]?.isActive == true else { return }
+        if lanes.contains(publicationId) {
+            if preparing[publicationId] == nil { plan(publicationId) }
+        } else {
+            schedule(publicationId)
+        }
+    }
+
+    private func fail(_ publicationId: String, _ problem: DownloadProblem) {
+        epochs[publicationId, default: 0] += 1
+        preparing.removeValue(forKey: publicationId)?.cancel()
+        let changed = problem == .changed
+        cancelLater(discardTickets(publicationId, keepStaged: !changed))
+        if changed { try? files.removeItem(at: folder(publicationId)) }
+        if var latest = records[publicationId] {
+            if changed { latest.files = latest.files.map { $0.reset() } }
+            latest.state = .failed
+            latest.problem = problem
+            latest.updatedAt = Date()
+            records[publicationId] = latest
+            for file in latest.files where !file.complete { refreshBytes(publicationId, file.assetId) }
+            save(records[publicationId] ?? latest)
+        }
+        release(publicationId)
+    }
+
+    private func discardFile(_ publicationId: String, _ assetId: String) -> [TransferTicket] {
+        let found = ticketsFor(publicationId, assetId)
+        router.revoke(found.map(\.id))
+        for ticket in found {
+            tickets[ticket.id] = nil
+            receiving[ticket.id] = nil
+            try? files.removeItem(at: stagedBody(ticket.id))
+        }
+        if let file = records[publicationId]?.files.first(where: { $0.assetId == assetId }) {
+            try? files.removeItem(at: partial(publicationId, file))
+        }
+        updateFile(publicationId, assetId) { $0.bytesDone = 0 }
+        return found
+    }
+
+    private func assetFor(_ publicationId: String, _ assetId: String) -> Asset? {
+        records[publicationId]?.publication.assets.first { $0.id == assetId }
+    }
+
+    private func refreshBytes(_ publicationId: String, _ assetId: String) {
+        guard let file = records[publicationId]?.files.first(where: { $0.assetId == assetId }), !file.complete else { return }
+        let pending = ticketsFor(publicationId, assetId)
+        let bytes = Self.size(of: partial(publicationId, file))
+            + pending.reduce(Int64(0)) { $0 + ($1.staged ?? receiving[$1.id] ?? 0) }
+        updateFile(publicationId, assetId) { $0.bytesDone = bytes }
+    }
+
+    private func reconcileWithExecutor() async {
+        var held: [(DownloadExecutor, [TransferTag])] = []
+        for executor in executors.all {
+            held.append((executor, await executor.live().filter { $0.account == account }))
+        }
+        guard !closed else { return }
+        let busy = router.busyTickets()
+        let live = Set(held.flatMap { $0.1.map(\.ticket) }).union(busy)
+        var stale: Set<String> = []
+        var changed = false
+        for ticket in tickets.values where ticket.staged == nil {
+            if !live.contains(ticket.id) {
+                tickets[ticket.id] = nil
+                changed = true
+            } else if ticket.credential != credential {
+                tickets[ticket.id] = nil
+                stale.insert(ticket.id)
+                changed = true
+            }
+        }
+        let cancel = held.map { executor, tags in (executor, tags.filter { tickets[$0.ticket] == nil || stale.contains($0.ticket) }) }
+        router.revoke(cancel.flatMap { $0.1.map(\.ticket) })
+        let waitingFor = Set(tickets.values.filter { $0.staged != nil }.map(\.id))
+        if let leftovers = try? files.contentsOfDirectory(at: staging, includingPropertiesForKeys: nil) {
+            for file in leftovers where !waitingFor.contains(file.deletingPathExtension().lastPathComponent) {
+                if !live.contains(file.deletingPathExtension().lastPathComponent) { try? files.removeItem(at: file) }
+            }
+        }
+        if changed {
+            for record in records.values where record.isActive {
+                for file in record.files where !file.complete { refreshBytes(record.publicationId, file.assetId) }
+            }
+            persist()
+        }
+        for (executor, tags) in cancel where !tags.isEmpty { await executor.cancel(tags) }
+    }
+
+    private struct Manifest: Codable {
+        var version: Int
+        var records: [String: DownloadRecord]
+        var tickets: [String: TransferTicket]
+    }
+
+    private func load() {
+        guard !loaded else { return }
+        loaded = true
+        guard let data = try? Data(contentsOf: manifest) else { return }
+        let stored: [String: DownloadRecord]
+        if let current = try? JSONDecoder().decode(Manifest.self, from: data) {
+            stored = current.records
+            tickets = current.tickets.filter { entry in
+                guard let record = current.records[entry.value.publicationId], record.state != .cancelled else { return false }
+                return record.files.contains { $0.assetId == entry.value.assetId }
+            }
+        } else if let first = try? JSONDecoder().decode([String: DownloadRecord].self, from: data) {
+            stored = first
+        } else {
+            return
+        }
+        for (id, ticket) in tickets where ticket.staged != nil && !files.fileExists(atPath: stagedBody(id).path) {
+            tickets[id] = nil
+        }
+        for record in stored.values where record.state == .cancelled {
+            try? files.removeItem(at: folder(record.publicationId))
+        }
+        let checked = stored.mapValues(reconcile)
+        records = checked
+        if checked != stored, !persist() {
+            records = records.mapValues { record in
+                guard record.isActive else { return record }
+                var failed = record
+                failed.state = .failed
+                failed.problem = .storage
+                return failed
+            }
+        }
+    }
+
+    private func reconcile(_ record: DownloadRecord) -> DownloadRecord {
+        var record = record
+        let directory = folder(record.publicationId)
+        record.files = record.files.map { file in
+            var file = file
+            let final = directory.appendingPathComponent(file.name)
+            let finalSize = Self.size(of: final)
+            let comic = record.publication.assets.first { $0.id == file.assetId }?.readerFormat == .cbz
+            if file.complete, comic, Self.storedOrder(orderFile(record.publicationId, file), assetId: file.assetId) == nil {
+                file.complete = false
+                try? files.removeItem(at: partial(record.publicationId, file))
+                try? files.moveItem(at: final, to: partial(record.publicationId, file))
+                file.bytesDone = Self.size(of: partial(record.publicationId, file))
+            } else if file.complete, files.fileExists(atPath: final.path), file.expectedBytes.map({ finalSize == $0 }) ?? true {
+                file.bytesDone = finalSize
+            } else if file.complete {
+                file.complete = false
+                file.bytesDone = 0
+            } else {
+                file.bytesDone = Self.size(of: partial(record.publicationId, file))
+                    + tickets.values.filter { $0.publicationId == record.publicationId && $0.assetId == file.assetId }
+                    .reduce(Int64(0)) { $0 + ($1.staged ?? 0) }
+            }
+            return file
+        }
+        let allComplete = !record.files.isEmpty && record.files.allSatisfy(\.complete)
+        if record.state == .ready, !allComplete {
+            record.state = .failed
+            record.problem = .missing
+        } else if record.state == .downloading {
+            record.state = .queued
+        }
+        return record
+    }
+
+    @discardableResult
+    private func save(_ record: DownloadRecord) -> Bool {
+        guard !closed else { return false }
+        records[record.publicationId] = record
+        guard persist() else {
+            var failed = record
+            failed.state = .failed
+            failed.problem = .storage
+            records[record.publicationId] = failed
+            return false
+        }
+        return true
+    }
+
+    private func updateFile(_ publicationId: String, _ assetId: String, _ change: (inout DownloadedFile) -> Void) {
+        guard var record = records[publicationId], let index = record.files.firstIndex(where: { $0.assetId == assetId }) else { return }
+        change(&record.files[index])
+        records[publicationId] = record
+    }
+
+    @discardableResult
+    private func persist() -> Bool {
+        guard !closed else { return false }
+        do {
+            try files.createDirectory(at: root, withIntermediateDirectories: true)
+            try JSONEncoder().encode(Manifest(version: 2, records: records, tickets: tickets)).write(to: manifest, options: .atomic)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    private func pin(_ assets: [Asset]) -> [DownloadedFile] {
+        assets.enumerated().map { index, asset in
+            DownloadedFile(assetId: asset.id, name: Self.fileName(index, asset), sizeBytes: asset.sizeBytes)
+        }
+    }
+
+    private func folder(_ publicationId: String) -> URL {
+        root.appendingPathComponent(String(SHA256.hexDigest(Data(publicationId.utf8)).prefix(32)), isDirectory: true)
+    }
+
+    private func partial(_ publicationId: String, _ file: DownloadedFile) -> URL {
+        folder(publicationId).appendingPathComponent(file.name + Self.part)
+    }
+
+    private func orderFile(_ publicationId: String, _ file: DownloadedFile) -> URL {
+        folder(publicationId).appendingPathComponent(file.name + ".order.json")
+    }
+
+    static func storedOrder(_ file: URL, assetId: String) -> ReadingOrder? {
+        guard let data = try? Data(contentsOf: file) else { return nil }
+        return try? ReadingOrder.decode(data, assetId: assetId)
+    }
+
+    private func stagedBody(_ ticket: String) -> URL {
+        TransferRouter.stagingFile(staging, ticket: ticket)
+    }
+
+    private static func fileName(_ index: Int, _ asset: Asset) -> String {
+        let allowed = { (value: String) -> String? in
+            let lower = value.lowercased()
+            return (1 ... 5).contains(lower.count) && lower.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) } ? lower : nil
+        }
+        let ext = allowed(asset.format) ?? allowed((asset.filename as NSString).pathExtension) ?? "bin"
+        return String(format: "%03d-", index) + String(SHA256.hexDigest(Data(asset.id.utf8)).prefix(32)) + "." + ext
+    }
+
+    static func size(of url: URL) -> Int64 {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return 0 }
+        defer { try? handle.close() }
+        return (try? handle.seekToEnd()).map(Int64.init) ?? 0
+    }
+
+    private static func head(of url: URL) -> Data? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        return try? handle.read(upToCount: 2)
+    }
+
+    private static func append(_ source: URL, from offset: Int64, to target: URL) throws {
+        let manager = FileManager.default
+        if !manager.fileExists(atPath: target.path) {
+            guard manager.createFile(atPath: target.path, contents: nil) else { throw StorageFailure() }
+        }
+        let input = try FileHandle(forReadingFrom: source)
+        defer { try? input.close() }
+        let output = try FileHandle(forWritingTo: target)
+        defer { try? output.close() }
+        try input.seek(toOffset: UInt64(max(0, offset)))
+        _ = try output.seekToEnd()
+        while let chunk = try input.read(upToCount: 1 << 20), !chunk.isEmpty {
+            try output.write(contentsOf: chunk)
+        }
+        try output.synchronize()
+    }
+
+    static func contentRange(_ header: String?) -> (start: Int64, end: Int64)? {
+        guard let header, header.lowercased().hasPrefix("bytes ") else { return nil }
+        let spec = header.dropFirst("bytes ".count).split(separator: "/").first ?? ""
+        let bounds = spec.split(separator: "-")
+        guard bounds.count == 2, let start = Int64(bounds[0]), let end = Int64(bounds[1]), end >= start else { return nil }
+        return (start, end)
+    }
+
+    private static func failure(_ status: Int) -> APIError {
+        switch status {
+        case 401: return .unauthorized
+        case 403: return .forbidden
+        case 404: return .notFound
+        case 500 ..< 600: return .server(status)
+        default: return .protocolError
+        }
+    }
+
+    private static func classify(_ error: Error) -> DownloadProblem {
+        switch error {
+        case is EditionChanged: return .changed
+        case is StorageFailure: return .storage
+        case is Unsupported: return .unsupported
+        case is LeftServer: return .redirect
+        case is GrantRejected: return .server
+        case is MissingFiles: return .missing
+        case let error as APIError:
+            switch error {
+            case let .offline(certificate): return certificate ? .certificate : .offline
+            case .unauthorized: return .signIn
+            case .forbidden: return .forbidden
+            case .notFound: return .notFound
+            case .server: return .server
+            case .redirectBlocked: return .redirect
+            default: return .invalid
+            }
+        default:
+            return (error as NSError).domain == NSCocoaErrorDomain ? .storage : .invalid
+        }
+    }
+}

@@ -22,7 +22,7 @@ class LibraryControllerTest < ActionDispatch::IntegrationTest
     get library_index_path
     assert_response :success
     assert_equal "same-origin", response.headers["Referrer-Policy"]
-    assert_select "h1", "Library"
+    assert_select "h1", "Book files"
     assert_select "a[href='#{library_path(@acquired_audiobook)}']"
     assert_select "[data-library-card][data-library-source='shelfarr'][class~='motion-reduce:transition-none'][class~='motion-reduce:hover:scale-100']"
     assert_select "img[src='https://covers.example.test/private-cover.jpg'][referrerpolicy='no-referrer']"
@@ -850,6 +850,117 @@ class LibraryControllerTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "record-only destroy keeps library bytes and removes staged upload input after commit" do
+    sign_out
+    sign_in_as(@admin)
+    with_pending_upload_book do |book, request, upload, library_file, ingress|
+      assert_difference -> { ActivityLog.where(action: "book.deleted").count }, 1 do
+        delete library_path(book)
+      end
+
+      assert_redirected_to library_index_path
+      assert_equal "\"#{book.title}\" has been removed from the library", flash[:notice]
+      assert_equal [ false, false, false ], [ Book.exists?(book.id), Request.exists?(request.id), Upload.exists?(upload.id) ]
+      assert_equal "library bytes", File.binread(library_file)
+      assert_not File.exist?(ingress)
+    end
+  end
+
+  test "a book removal refused after its uploads were destroyed keeps their staged input in both modes" do
+    sign_out
+    sign_in_as(@admin)
+    [ nil, "1" ].each do |delete_files|
+      with_pending_upload_book do |book, request, upload, library_file, ingress|
+        with_book_destroy_hook(book, ->(record) { record.errors.add(:base, "Injected refusal") && throw(:abort) }) do
+          assert_no_difference -> { ActivityLog.where(action: "book.deleted").count } do
+            delete library_path(book), params: { delete_files: delete_files }.compact
+          end
+        end
+
+        assert_redirected_to library_path(book)
+        assert_equal "Injected refusal", flash[:alert]
+        assert_equal [ true, true, true ], [ Book.exists?(book.id), Request.exists?(request.id), Upload.exists?(upload.id) ]
+        assert_equal "staged upload bytes", File.binread(ingress), "delete_files=#{delete_files.inspect}"
+        assert_equal "library bytes", File.binread(library_file) unless delete_files
+      end
+    end
+  end
+
+  test "record-only destroy keeps a replacement written at the upload's staged path before commit" do
+    sign_out
+    sign_in_as(@admin)
+    with_pending_upload_book do |book, _request, upload, _library_file, ingress|
+      replace_ingress = lambda do |_record|
+        File.unlink(ingress)
+        File.binwrite(ingress, "replacement bytes")
+      end
+      with_book_destroy_hook(book, replace_ingress) do
+        delete library_path(book)
+      end
+
+      assert_redirected_to library_index_path
+      assert_not Upload.exists?(upload.id)
+      assert_equal "replacement bytes", File.binread(ingress)
+    end
+  end
+
+  test "record-only destroy refuses a book whose path changed after admission" do
+    sign_out
+    sign_in_as(@admin)
+    with_pending_upload_book do |book, request, upload, library_file, ingress|
+      move_book = ->(*) { Book.where(id: book.id).update_all(file_path: "#{library_file}.moved") }
+      Request.stub(:remove_download_client_jobs!, move_book) do
+        delete library_path(book)
+      end
+
+      assert_redirected_to library_path(book)
+      assert_equal Book::RECORD_REMOVAL_CHANGED_MESSAGE, flash[:alert]
+      assert_equal [ true, true, true ], [ Book.exists?(book.id), Request.exists?(request.id), Upload.exists?(upload.id) ]
+      assert_equal "staged upload bytes", File.binread(ingress)
+      assert_equal "library bytes", File.binread(library_file)
+    end
+  end
+
+  test "record-only destroy refuses a book that gained a request after admission" do
+    sign_out
+    sign_in_as(@admin)
+    with_pending_upload_book do |book, request, upload, _library_file, ingress|
+      add_request = ->(*) { Request.create!(book: book, user: @user, status: :completed) }
+      Request.stub(:remove_download_client_jobs!, add_request) do
+        delete library_path(book)
+      end
+
+      assert_redirected_to library_path(book)
+      assert_equal Book::RECORD_REMOVAL_CHANGED_MESSAGE, flash[:alert]
+      assert_equal 2, Request.where(book_id: book.id).count
+      assert Request.exists?(request.id)
+      assert Upload.exists?(upload.id)
+      assert_equal "staged upload bytes", File.binread(ingress)
+    end
+  end
+
+  test "a duplicate record-only destroy that loses the race removes the book once" do
+    sign_out
+    sign_in_as(@admin)
+    with_pending_upload_book do |book, _request, _upload, library_file, ingress|
+      competitor = Book.find(book.id)
+      competing_removal = lambda do |*|
+        removing, competitor = competitor, nil
+        removing&.remove_from_library_as_admin!(delete_files: false, user: @admin)
+      end
+      assert_difference -> { ActivityLog.where(action: "book.deleted").count }, 1 do
+        Request.stub(:remove_download_client_jobs!, competing_removal) do
+          delete library_path(book)
+        end
+      end
+
+      assert_response :not_found
+      assert_not Book.exists?(book.id)
+      assert_equal "library bytes", File.binread(library_file)
+      assert_not File.exist?(ingress)
+    end
+  end
+
   test "destroy preserves a direct-download recovery owner" do
     sign_out
     sign_in_as(@admin)
@@ -1150,6 +1261,33 @@ class LibraryControllerTest < ActionDispatch::IntegrationTest
   end
 
   private
+
+  def with_pending_upload_book
+    Dir.mktmpdir("shelfarr-library-record-removal") do |dir|
+      library_file = File.join(dir, "book.epub")
+      File.binwrite(library_file, "library bytes")
+      SettingsService.set(:ebook_output_path, dir)
+      ingress, size = UploadImportFileService.stage_ingress!(
+        StringIO.new("staged upload bytes"), "library-removal-#{SecureRandom.hex(8)}.epub", max_bytes: 1.megabyte
+      )
+      book = Book.create!(title: "Record Removal Ebook", author: "Test Author", book_type: :ebook, file_path: library_file)
+      request = Request.create!(book: book, user: @user, status: :pending)
+      upload = Upload.create!(user: @user, request: request, original_filename: "pending.epub",
+        file_path: ingress, file_size: size, status: :pending)
+
+      yield book, request, upload, library_file, ingress
+    ensure
+      FileUtils.rm_f(ingress) if ingress
+    end
+  end
+
+  def with_book_destroy_hook(book, hook)
+    guarded = ->(record) { hook.call(record) if record.id == book.id }
+    Book.set_callback(:destroy, :before, guarded)
+    yield
+  ensure
+    Book.skip_callback(:destroy, :before, guarded)
+  end
 
   def catalog_card_keys
     css_select("#library-catalog [data-library-card]").map do |node|

@@ -19,12 +19,28 @@ class RequestsControllerTest < ActionDispatch::IntegrationTest
     assert_response :redirect
   end
 
+  test "request result info links reject executable provider URLs" do
+    sign_out
+    sign_in_as(@admin)
+    result = search_results(:pending_result)
+    result.update!(info_url: "https://provider.example/details")
+
+    get request_path(@pending_request)
+    assert_response :success
+    assert_select "a[href=?][rel='noopener']", result.info_url, text: "Info"
+
+    result.update!(info_url: "javascript:alert(document.domain)")
+    get request_path(@pending_request)
+    assert_response :success
+    assert_select "a", text: "Info", count: 0
+  end
+
   test "index shows user's requests" do
     get requests_path
     assert_response :success
     assert_select "h1", "My Requests"
     assert_select "main h1 + a[href=?]", search_path, count: 0
-    assert_select "nav a[href=?]", search_path, text: "Search", minimum: 1
+    assert_select "nav a[href=?]", search_path, text: "Discover", minimum: 1
   end
 
   test "index labels comic requests as Comics and Manga" do
@@ -494,7 +510,8 @@ class RequestsControllerTest < ActionDispatch::IntegrationTest
     get new_request_path, params: book_request_params("OL_BOTH_FORM")
 
     assert_response :success
-    assert_select "button[type='button'][data-select-both-formats]", text: "Both"
+    assert_select "button[data-select-both-formats]", count: 0
+    assert_select "input[type='submit'][disabled][value='Request']"
     assert_select "input[name='book_types[]'][value='audiobook'][checked]", count: 0
     assert_select "input[name='book_types[]'][value='ebook'][checked]", count: 0
     assert_equal "ask", SettingsService.get(:default_request_format)
@@ -509,36 +526,57 @@ class RequestsControllerTest < ActionDispatch::IntegrationTest
 
     assert_response :success
     assert_select "input[name='book_types[]'][value='comicbook'][checked]"
+    assert_select "input[type='submit'][value='Request']:not([disabled])"
     assert_select "button[data-select-both-formats]", count: 0
   end
 
-  test "new selects both formats when that is the default request format" do
+  test "new disables Request when the comic is already owned" do
+    Book.create!(
+      title: "Existing Issue",
+      author: "Creator",
+      book_type: :comicbook,
+      comic_vine_id: "4000-owned-comic",
+      file_path: "/comics/existing-issue.cbz"
+    )
+
+    get new_request_path, params: {
+      work_id: "comic_vine:4000-owned-comic",
+      title: "Existing Issue",
+      content_kind: "graphic"
+    }
+
+    assert_response :success
+    assert_select "input[name='book_types[]'][value='comicbook'][disabled]:not([checked])"
+    assert_select "input[type='submit'][disabled][value='Request']"
+  end
+
+  test "new leaves both unchecked when both is the default request format" do
     SettingsService.set(:default_request_format, "both")
 
     get new_request_path, params: book_request_params("OL_BOTH_DEFAULT")
 
     assert_response :success
-    assert_select "input[name='book_types[]'][value='audiobook'][checked]:not([disabled])"
-    assert_select "input[name='book_types[]'][value='ebook'][checked]:not([disabled])"
+    assert_select "input[name='book_types[]'][value='audiobook'][checked]", count: 0
+    assert_select "input[name='book_types[]'][value='ebook'][checked]", count: 0
   end
 
-  test "new selects only the configured default format" do
+  test "new leaves the configured default format unchecked" do
     SettingsService.set(:default_request_format, "ebook")
 
     get new_request_path, params: book_request_params("OL_EBOOK_DEFAULT")
 
     assert_response :success
-    assert_select "input[name='book_types[]'][value='ebook'][checked]:not([disabled])"
+    assert_select "input[name='book_types[]'][value='ebook'][checked]", count: 0
     assert_select "input[name='book_types[]'][value='audiobook'][checked]", count: 0
   end
 
-  test "new keeps an explicit format choice ahead of the default" do
+  test "new leaves formats unchecked when opened from a format link" do
     SettingsService.set(:default_request_format, "both")
 
     get new_request_path, params: book_request_params("OL_EXPLICIT_FORMAT").merge(book_type: "audiobook")
 
     assert_response :success
-    assert_select "input[name='book_types[]'][value='audiobook'][checked]:not([disabled])"
+    assert_select "input[name='book_types[]'][value='audiobook'][checked]", count: 0
     assert_select "input[name='book_types[]'][value='ebook'][checked]", count: 0
   end
 
@@ -576,9 +614,10 @@ class RequestsControllerTest < ActionDispatch::IntegrationTest
     get new_request_path, params: book_request_params("OL_DEFAULT_OWNED", title: "Already Owned")
 
     assert_response :success
-    assert_select "input[name='book_types[]'][value='audiobook'][checked]:not([disabled])"
+    assert_select "input[name='book_types[]'][value='audiobook'][checked]", count: 0
     assert_select "input[name='book_types[]'][value='ebook'][disabled]"
     assert_select "input[name='book_types[]'][value='ebook'][checked]", count: 0
+    assert_select "input[type='submit'][disabled][value='Request']"
   end
 
   test "new shows a nonblocking BookOrbit warning only for the matching format" do
@@ -619,7 +658,7 @@ class RequestsControllerTest < ActionDispatch::IntegrationTest
         text: /You can still request this format/
       assert_select "span", text: /This title exists as an ebook/
       assert_select "[data-synced-library-warning]", text: /by Format & Author/
-      assert_select "input[name='book_types[]'][value='audiobook'][checked]:not([disabled])"
+      assert_select "input[name='book_types[]'][value='audiobook'][checked]", count: 0
     end
     assert_select "label[data-format='ebook'] [data-synced-library-warning]", count: 0
   ensure
@@ -1673,6 +1712,29 @@ class RequestsControllerTest < ActionDispatch::IntegrationTest
     assert messages.none? { |message| message.include?(private_hash) }
     assert messages.none? { |message| message.include?(failing_hash) }
     assert messages.none? { |message| message.include?(private_error) }
+  end
+
+  test "destroy with torrent removal leaves a client job that another request now owns" do
+    client = DownloadClient.create!(name: "Shared job guard #{SecureRandom.hex(4)}", client_type: :qbittorrent, url: "http://127.0.0.1:8080", enabled: true, priority: 0)
+    @pending_request.downloads.create!(name: "Mine", status: :queued, download_client: client, external_id: "own-hash")
+    @pending_request.downloads.create!(name: "Old", status: :failed, download_client: client, external_id: "shared-hash")
+    other = Request.create!(book: Book.create!(title: "Other owner", book_type: :ebook), user: users(:two), status: :downloading)
+    owner = other.downloads.create!(name: "Theirs", status: :downloading, download_client: client, external_id: "shared-hash")
+    request_id = @pending_request.id
+    seen = []
+    adapter = Object.new
+    adapter.define_singleton_method(:remove_torrent) do |external_id, delete_files:|
+      seen << [ external_id, delete_files, Request.exists?(request_id) ]
+      true
+    end
+
+    DownloadClients::Qbittorrent.stub(:new, adapter) do
+      delete request_path(@pending_request), params: { remove_torrent: "1" }
+    end
+
+    assert_redirected_to requests_path
+    assert_equal [ [ "own-hash", false, true ] ], seen
+    assert owner.reload.downloading?
   end
 
   test "destroy resumes safely after a durable cancellation claim" do

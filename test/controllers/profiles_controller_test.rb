@@ -25,8 +25,24 @@ class ProfilesControllerTest < ActionDispatch::IntegrationTest
   test "show displays user info" do
     get profile_path
     assert_response :success
-    assert_select "h1", "My Profile"
+    assert_select "h1", "Account"
     assert_select "h2", @user.name
+  end
+
+  test "show warns readers that a beta server is an early test release" do
+    use_release_channel("beta")
+    get profile_url
+
+    assert_select "#about-shelfarr p", text: "Shelfarr 2.0 is an early beta test release under active development. Expect bugs, rough edges and changes between builds."
+    assert_select "#about-shelfarr", text: /ready to use/, count: 0
+  end
+
+  test "show adds no beta warning on a stable server" do
+    use_release_channel("stable")
+    get profile_url
+
+    assert_select "#about-shelfarr strong", text: "Shelfarr 2.0"
+    assert_select "#about-shelfarr", text: /early beta/, count: 0
   end
 
   test "show displays stats" do
@@ -233,9 +249,11 @@ class ProfilesControllerTest < ActionDispatch::IntegrationTest
     post link_oidc_profile_path
 
     assert_response :success
-    assert_equal @user.id, session[:pending_oidc_link_user_id]
+    attempt = OidcLinkAttempt.sole
+    assert_equal [ @user.id, @user.sessions.sole.id, "classic", "waiting" ], attempt.values_at(:user_id, :session_id, :origin, :status)
     assert_select "h1", /Link/
-    assert_select "form[action='/auth/oidc']"
+    action = css_select("form[action^='/auth/oidc/link?oidc_link=']").sole["action"]
+    assert_equal attempt.token_digest, OidcLinkAttempt.digest(Rack::Utils.parse_query(URI.parse(action).query).fetch("oidc_link"))
     assert_select "a[href='#{profile_path}']", text: "Cancel"
   end
 
@@ -288,6 +306,19 @@ class ProfilesControllerTest < ActionDispatch::IntegrationTest
     get two_factor_profile_path
     assert_response :success
     assert_select "h3", "Step 1: Scan QR Code"
+  end
+
+  test "two factor QR encodes markup as data instead of embedding it in SVG" do
+    uri = "otpauth://totp/Shelfarr:reader?secret=FIXTURE&issuer=<script>alert(1)</script>"
+    svg = ProfilesController.new.send(:generate_qr_code, uri)
+    document = Nokogiri::XML(svg)
+
+    assert_empty document.errors
+    assert_equal "svg", document.root.name
+    assert document.xpath("//*").all? { |element| %w[svg g path rect].include?(element.name) }
+    assert_empty document.xpath("//@*").select { |attribute| attribute.name.start_with?("on") || attribute.name == "href" }
+    assert_not_includes svg, "<script>"
+    assert_not_includes svg, "FIXTURE"
   end
 
   test "two_factor page shows enabled status when 2FA active" do

@@ -4,119 +4,47 @@ class RequestsController < ApplicationController
   include LibraryFileDownload
 
   UnscopedLibraryMatch = Data.define(:match, :book_types)
-  LIBRARY_ID_SETTING_KEYS = %i[
-    audiobookshelf_audiobook_library_id
-    audiobookshelf_ebook_library_id
-    audiobookshelf_comicbook_library_id
-    audiobookshelf_audiobook_scan_library_ids
-    audiobookshelf_ebook_scan_library_ids
-    audiobookshelf_comicbook_scan_library_ids
-  ].freeze
 
   before_action :set_request, only: [ :show, :destroy, :retry, :manual_magnet, :manual_nzb ]
   before_action :set_request_for_download, only: [ :download ]
   rescue_from ActiveRecord::RecordNotFound, with: :record_not_found
 
   def index
-    @requests = if Current.user.admin?
-      Request.includes(:book, :user, :search_results)
-    else
-      Request.for_user(Current.user).includes(:book, :search_results)
-    end
+    return if open_web_app { web_preview_requests_path(web_app_query(:status, :attention, :q, :page)) }
 
-    if params[:status].present?
-      case params[:status]
-      when "active"
-        # Active tab shows active requests that DON'T need attention
-        @requests = @requests.active.where(attention_needed: false)
-      else
-        @requests = @requests.where(status: params[:status])
-      end
-    end
+    listing = RequestListing.new(user: Current.user, status: params[:status], attention: params[:attention], query: params[:q], page: params[:page])
+    @requests = listing.requests
+    @request_query = listing.query
+    @attention_count = listing.attention_count
+    @active_count = listing.active_count
+    @requests_page = listing.page
+    @requests_per_page = RequestListing::PER_PAGE
+    @requests_total_count = listing.total_count
+    @requests_total_pages = listing.total_pages
 
-    @requests = @requests.needs_attention if params[:attention] == "true"
+    @library_matches_by_book = Current.user&.admin? ? library_matches.best_by_book(@requests.map(&:book)) : {}
+  end
 
-    # Title/author search within the current filtered request list (#407).
-    # SQLite LOWER() is ASCII-only; use a Ruby-backed function for Unicode folds.
-    @request_query = params[:q].to_s.strip.first(200)
-    if @request_query.present?
-      register_request_search_functions!
-      like = "%#{ActiveRecord::Base.sanitize_sql_like(unicode_fold(@request_query))}%"
-      @requests = @requests.joins(:book).where(
-        "shelfarr_request_search_lower(books.title) LIKE :q ESCAPE '\\' OR " \
-        "shelfarr_request_search_lower(books.author) LIKE :q ESCAPE '\\'",
-        q: like
-      )
-    end
-
-    @requests = @requests.order(created_at: :desc)
-
-    base_requests = Current.user.admin? ? Request : Request.for_user(Current.user)
-    @attention_count = base_requests.needs_attention.count
-    @active_count = base_requests.active.where(attention_needed: false).count
-
-    # Pagination to limit fuzzy matching overhead
-    @requests_page = params[:page].to_i.clamp(1, 1_000_000)
-    @requests_per_page = 25
-    @requests_total_count = @requests.count
-    @requests_total_pages = [ (@requests_total_count.to_f / @requests_per_page).ceil, 1 ].max
-    @requests_page = @requests_page.clamp(1, @requests_total_pages)
-    @requests = @requests.limit(@requests_per_page).offset((@requests_page - 1) * @requests_per_page)
-
-    # Preload library matches for admin (used for "In Library" pill on each card).
-    # Scope candidates to the library IDs configured for each book type so an
-    # ebook copy doesn't mark an audiobook request as "In Library".
-    # Deduplicate by book_id to avoid re-matching the same book across multiple requests.
-    @library_matches_by_book = if Current.user&.admin? && LibraryItem.available_for_matching.exists?
-      matcher = AudiobookshelfLibraryMatcherService.new
-      @requests.map(&:book).uniq.each_with_object({}) do |book, hash|
-        hash[book.id] = matcher.matches_for(
-          title: book.title,
-          author: book.author,
-          limit: 1,
-          library_ids: library_ids_for_book_type(book.book_type)
-        )
-      end
-    else
-      {}
-    end
+  def library_matches
+    @library_matches ||= RequestLibraryMatches.new
   end
 
   def library_ids_for_book_type(book_type)
-    settings = library_id_settings
-    return nil if settings.values.all?(&:empty?) # Preserve all-library matching after auto-discovery.
-
-    library_ids = case book_type.to_s
-    when "audiobook"
-      settings[:audiobookshelf_audiobook_library_id] + settings[:audiobookshelf_audiobook_scan_library_ids]
-    when "comicbook"
-      delivery_ids = settings[:audiobookshelf_comicbook_library_id].presence ||
-                     settings[:audiobookshelf_ebook_library_id]
-      delivery_ids + settings[:audiobookshelf_comicbook_scan_library_ids]
-    else
-      settings[:audiobookshelf_ebook_library_id] + settings[:audiobookshelf_ebook_scan_library_ids]
-    end
-
-    library_ids.uniq.sort
+    library_matches.library_ids_for(book_type)
   end
 
   def library_id_settings
-    @library_id_settings ||= LIBRARY_ID_SETTING_KEYS.index_with do |key|
-      SettingsService.get(key).to_s.split(",").map(&:strip).filter_map(&:presence).uniq
-    end
+    library_matches.settings
   end
 
   def explicitly_assigned_library_ids_by_book_type
-    settings = library_id_settings
-    {
-      "audiobook" => settings[:audiobookshelf_audiobook_library_id] + settings[:audiobookshelf_audiobook_scan_library_ids],
-      "ebook" => settings[:audiobookshelf_ebook_library_id] + settings[:audiobookshelf_ebook_scan_library_ids],
-      "comicbook" => settings[:audiobookshelf_comicbook_library_id] + settings[:audiobookshelf_comicbook_scan_library_ids]
-    }.transform_values { |ids| ids.uniq.sort }
+    library_matches.explicitly_assigned_by_book_type
   end
-  private :library_ids_for_book_type, :library_id_settings, :explicitly_assigned_library_ids_by_book_type
+  private :library_matches, :library_ids_for_book_type, :library_id_settings, :explicitly_assigned_library_ids_by_book_type
 
   def show
+    return if open_web_app { web_preview_request_path(@request) }
+
     @request_events = Current.user.admin? ? @request.request_events.recent.limit(10) : RequestEvent.none
     @store_offers = StoreProviderRegistry.visible_offers_for(@request).best_first.to_a
   end
@@ -153,6 +81,12 @@ class RequestsController < ApplicationController
     if @work_id.blank? || @title.blank?
       redirect_to search_path, alert: "Missing book information"
       return
+    end
+
+    return if open_web_app do
+      web_app_book(@work_id, links: @source_work_ids, title: @title, author: @author, year: @first_publish_year,
+        description: @description, cover_url: @cover_url, content_kind: @content_kind, collection_source: @collection_source,
+        collection_id: @collection_id, collection_title: @collection_title)
     end
 
     load_synced_library_matches
@@ -222,36 +156,11 @@ class RequestsController < ApplicationController
       return
     end
 
-    # A direct acquisition may have a complete atomic publication which has
-    # not yet been committed to Book/Request state. Keep its recovery owner
-    # durable instead of cascading the Download row away. Recovery either
-    # finalizes those bytes or safely removes stale private staging later.
-    if @request.direct_acquisition_recovery_pending?
-      @request.cancel!(allow_direct_recovery: true)
-      DirectDownloadRecoveryJob.perform_later
+    if RequestWithdrawal.call(@request, remove_client_jobs: params[:remove_torrent] == "1") == :awaiting_direct_recovery
       redirect_to @request,
         notice: "Request cancellation recorded. Direct download cleanup will finish in the background.",
         status: :see_other
       return
-    end
-
-    # This durable, idempotent claim is the authoritative cancellation guard.
-    # It makes the request non-fulfillable and stops active Download rows under
-    # the same lock used by upload/Audible admission before any external or
-    # activity-log side effect is attempted.
-    @request.claim_destructive_cancellation!
-
-    if params[:remove_torrent] == "1"
-      remove_associated_torrents(@request)
-    end
-
-    book = @request.book
-    @request.destroy!
-    ActivityTracker.track("request.cancelled", trackable: @request)
-
-    # Clean up orphaned books with no requests and no file
-    if book.requests.empty? && !book.acquisition_blocked?
-      book.destroy
     end
 
     redirect_to destroy_redirect_location, notice: "Request cancelled", status: :see_other
@@ -328,19 +237,6 @@ class RequestsController < ApplicationController
 
   def download_log_context
     "request ##{@request.id}, book ##{@request.book.id}"
-  end
-
-  def register_request_search_functions!
-    database = Request.connection.raw_connection
-    return unless database.respond_to?(:create_function)
-
-    database.create_function("shelfarr_request_search_lower", 1) do |function, value|
-      function.result = unicode_fold(value)
-    end
-  end
-
-  def unicode_fold(value)
-    value.to_s.unicode_normalize(:nfc).downcase
   end
 
   def set_request
@@ -471,22 +367,6 @@ class RequestsController < ApplicationController
     end
 
     lookup_metadata.merge(request_metadata_attrs.compact).merge(cached_metadata)
-  end
-
-  def remove_associated_torrents(request)
-    request.downloads.each do |download|
-      next unless download.external_id.present? && download.download_client.present?
-
-      begin
-        client = download.download_client.adapter
-        client.remove_torrent(download.external_id, delete_files: false)
-        Rails.logger.info "[RequestsController] Removed torrent for download ##{download.id}"
-      rescue DownloadClients::Base::Error => e
-        Rails.logger.warn(
-          "[RequestsController] Failed to remove torrent for download ##{download.id}: #{e.class}"
-        )
-      end
-    end
   end
 
   def request_metadata_attrs

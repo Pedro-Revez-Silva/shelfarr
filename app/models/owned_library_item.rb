@@ -44,6 +44,45 @@ class OwnedLibraryItem < ApplicationRecord
       .where("books.id IS NULL OR books.file_path IS NULL OR TRIM(books.file_path) = ''")
   }
 
+  def self.audible_purchase_book_ids
+    active
+      .purchased
+      .where(media_type: "audiobook")
+      .where.not(book_id: nil)
+      .joins(:owned_library_connection)
+      .where(owned_library_connections: { provider: "libation" })
+      .select(:book_id)
+  end
+
+  def self.audible_identifier_book_ids(connection)
+    asins = visible_in_library.where(owned_library_connection: connection)
+      .pluck(:id, :external_id).to_h { |id, external_id| [ id, audible_asin_key(external_id) ] }.compact_blank
+    return [] if asins.empty?
+
+    wanted = asins.values.to_set
+    isbns_by_asin = Hash.new { |keys, asin| keys[asin] = Set.new }
+    LibraryItem.where(library_platform: SettingsService.active_library_platform, missing: false).where.not(asin: nil)
+      .pluck(:asin, :isbn).each do |asin, isbn|
+        asin_key, isbn_key = audible_asin_key(asin), audible_isbn_key(isbn)
+        isbns_by_asin[asin_key] << isbn_key if wanted.include?(asin_key) && isbn_key.present?
+      end
+    books_by_isbn = Hash.new { |books, isbn| books[isbn] = Set.new }
+    Book.audiobook.where.not(isbn: nil).where("books.file_path IS NOT NULL AND TRIM(books.file_path) <> ''")
+      .pluck(:id, :isbn).each { |id, isbn| books_by_isbn[audible_isbn_key(isbn)] << id }
+    asins.values.filter_map do |asin_key|
+      matches = isbns_by_asin.fetch(asin_key, []).flat_map { |isbn_key| books_by_isbn.fetch(isbn_key, []).to_a }.uniq
+      matches.first if matches.one?
+    end.uniq
+  end
+
+  def self.audible_asin_key(value)
+    value.to_s.upcase.gsub(/[^A-Z0-9]/, "")
+  end
+
+  def self.audible_isbn_key(value)
+    value.to_s.upcase.gsub(/[^0-9X]/, "")
+  end
+
   def self.preload_latest_imports(items)
     records = Array(items)
     latest_imports = OwnedMediaImport.latest_by_owned_library_item_id(records.map(&:id))

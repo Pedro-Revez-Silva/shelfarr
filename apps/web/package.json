@@ -1,0 +1,34 @@
+{
+  "name": "shelfarr-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test",
+    "build": "bun run build.ts",
+    "verify": "bun run typecheck && bun test && bun run build",
+    "build:go": "bun run build-go.ts",
+    "e2e": "cd e2e && bun test --timeout 90000"
+  },
+  "dependencies": {
+    "@tanstack/react-query": "5.107.1",
+    "@tanstack/react-router": "1.170.46",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@happy-dom/global-registrator": "21.0.4",
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/react": "16.3.3",
+    "@testing-library/user-event": "14.6.10",
+    "@types/bun": "1.4.4",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "axe-core": "4.14.0",
+    "fake-indexeddb": "6.2.5",
+    "playwright-core": "1.65.1",
+    "typescript": "7.0.2"
+  },
+  "packageManager": "bun@1.4.4"
+}

@@ -1,0 +1,161 @@
+<% page = data[:page] %>
+<% credentials = { autocapitalize: "none", autocorrect: "off", spellcheck: "false" } %>
+<% token = ->(form) { hidden_field_tag(:authenticity_token, form[:token], id: nil) if form[:token] } %>
+<% headings = { "sign_in" => "Sign in", "verify" => "Two-step verification", "sign_up" => "Create your account", "connected" => data[:heading] } %>
+<% if page == "connect" %>
+  <% connection = data[:connection] %>
+  <% headings["connect"] = case connection[:state]
+     when "other_account" then "Different account"
+     when "decide" then connection[:upgrade] ? "Allow requesting from your app" : "Connect your Shelfarr app"
+     else "Connect your Shelfarr app"
+     end %>
+<% end %>
+<% headings["sso_sign_in"] = "Redirecting to #{data[:provider]}" %>
+<% headings["sso_link"] = "Opening #{data[:provider]}" %>
+<a class="skip-link" href="#main">Skip to content</a>
+<div class="auth-shell">
+  <header class="auth-header">
+    <a class="wordmark" href="<%= data[:home] %>" aria-label="Shelfarr">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true" focusable="false"><path d="M4 4h5v16H4zM10 7h4v13h-4zM16 4l4-1 3 16-4 1z"/></svg>
+      shelfarr
+    </a>
+    <% if data[:beta_label] %><span class="preview-badge" title="<%= data[:beta_label] %>" data-release-badge>Beta</span><% end %>
+    <% if data[:account_name] %><span class="entry-account" data-entry-account>Signed in as <strong><%= data[:account_name] %></strong></span><% end %>
+  </header>
+  <main class="auth-main" id="main">
+    <section class="auth-card" aria-labelledby="entry-heading">
+      <h1 id="entry-heading"><%= headings.fetch(page) %></h1>
+      <% data[:messages].each do |notice| %>
+        <p class="<%= notice[:kind] == "alert" ? "form-error" : "notice" %>" role="<%= notice[:kind] == "alert" ? "alert" : "status" %>"><%= notice[:message] %></p>
+      <% end %>
+      <% case page %>
+      <% when "sign_in" %>
+        <% if data[:local_fallback] %><p class="notice" role="status">This server normally signs you in with <%= data[:provider] %>. This page is the local sign-in fallback.</p><% end %>
+        <% unless data[:password_required] %><p class="warning">Passwords are switched off on this server. Enter your username to continue.</p><% end %>
+        <% if data[:sso] %>
+          <form action="<%= data[:sso][:action] %>" method="post" class="entry-sso-form" aria-label="Single sign-on">
+            <%= token.call(data[:sso]) %>
+            <button type="submit" class="button button--primary button--large">Sign in with <%= data[:provider] %></button>
+          </form>
+          <p class="entry-divider"><span>or use your password</span></p>
+        <% end %>
+        <form action="<%= data[:form][:action] %>" method="post" class="auth-form" aria-label="<%= data[:password_required] ? "Password sign-in" : "Username sign-in" %>">
+          <%= token.call(data[:form]) %>
+          <div class="field">
+            <label for="username">Username</label>
+            <%= text_field_tag :username, data[:username], id: "username", required: true, autocomplete: "username", autofocus: data[:local_fallback] || !data[:sso], enterkeyhint: data[:password_required] ? "next" : "go", **credentials %>
+          </div>
+          <% if data[:password_required] %>
+            <div class="field">
+              <label for="password">Password</label>
+              <%= password_field_tag :password, nil, id: "password", required: true, autocomplete: "current-password", maxlength: 72, enterkeyhint: "go" %>
+            </div>
+          <% end %>
+          <button type="submit" class="<%= data[:sso] ? "button button--large" : "button button--primary button--large" %>"><%= data[:password_required] ? "Sign in" : "Continue" %></button>
+        </form>
+      <% when "verify" %>
+        <p class="lede">Enter the code from your authenticator app.</p>
+        <form action="<%= data[:form][:action] %>" method="post" class="auth-form">
+          <%= token.call(data[:form]) %>
+          <div class="field">
+            <label for="otp_code">Verification code</label>
+            <%= text_field_tag :otp_code, nil, id: "otp_code", required: true, autofocus: true, maxlength: 8, autocomplete: "one-time-code", autocapitalize: "characters", autocorrect: "off", spellcheck: "false", enterkeyhint: "go", class: "code-input", aria: { describedby: "otp-backup-hint" } %>
+            <p id="otp-backup-hint" class="muted">Lost your authenticator? Enter one of your backup codes instead.</p>
+          </div>
+          <button type="submit" class="button button--primary button--large">Verify</button>
+        </form>
+        <p class="muted"><a href="<%= data[:back] %>" class="entry-link">Cancel and sign in again</a></p>
+      <% when "sign_up" %>
+        <% invalid = ->(field) { data[:invalid].map(&:to_s).include?(field) ? "true" : nil } %>
+        <p class="lede">You are the first person on this server, so this account will be its administrator.</p>
+        <form action="<%= data[:form][:action] %>" method="post" class="auth-form">
+          <%= token.call(data[:form]) %>
+          <% if data[:errors].any? %>
+            <div class="form-error" role="alert" tabindex="-1">
+              <p>The account could not be created.</p>
+              <ul class="entry-error-list"><% data[:errors].each do |error| %><li><%= error %></li><% end %></ul>
+            </div>
+          <% end %>
+          <div class="field">
+            <label for="user_name">Name</label>
+            <%= text_field_tag "user[name]", data[:name], id: "user_name", required: true, autocomplete: "name", autofocus: data[:errors].empty?, enterkeyhint: "next", aria: { invalid: invalid.call("name") } %>
+          </div>
+          <div class="field">
+            <label for="user_username">Username</label>
+            <%= text_field_tag "user[username]", data[:username], id: "user_username", required: true, autocomplete: "username", enterkeyhint: "next", aria: { invalid: invalid.call("username"), describedby: "sign-up-username-hint" }, **credentials %>
+            <p id="sign-up-username-hint" class="muted">Lowercase letters, numbers and underscores only.</p>
+          </div>
+          <div class="field">
+            <label for="user_password">Password</label>
+            <%= password_field_tag "user[password]", nil, id: "user_password", required: true, autocomplete: "new-password", minlength: 12, maxlength: 72, enterkeyhint: "next", aria: { invalid: invalid.call("password"), describedby: "sign-up-password-hint" } %>
+            <p id="sign-up-password-hint" class="muted">At least 12 characters, with an uppercase letter, a lowercase letter and a number.</p>
+          </div>
+          <div class="field">
+            <label for="user_password_confirmation">Confirm password</label>
+            <%= password_field_tag "user[password_confirmation]", nil, id: "user_password_confirmation", required: true, autocomplete: "new-password", minlength: 12, maxlength: 72, enterkeyhint: "go", aria: { invalid: invalid.call("password_confirmation") } %>
+          </div>
+          <button type="submit" class="button button--primary button--large">Create account</button>
+        </form>
+      <% when "connect" %>
+        <% case connection[:state] %>
+        <% when "other_account" %>
+          <p class="lede">This code belongs to an app connected to a different Shelfarr account. Sign in with the account the app uses, then open the code again.</p>
+          <form action="<%= connection[:sign_out][:action] %>" method="post" class="state-actions">
+            <%= token.call(connection[:sign_out]) %>
+            <input type="hidden" name="_method" value="delete">
+            <button type="submit" class="button">Sign out</button>
+          </form>
+        <% when "enter" %>
+          <% if connection[:unknown] %><p class="form-error" role="alert">That code wasn't found, has expired or has already been used. Check it, or start again in the app.</p><% end %>
+          <p class="lede">Enter the code displayed in your Shelfarr app. Codes expire after ten minutes.</p>
+          <form action="<%= data[:form][:action] %>" method="get" class="auth-form">
+            <div class="field">
+              <label for="user_code">Connection code</label>
+              <%= text_field_tag :user_code, connection[:code], id: "user_code", required: true, maxlength: 32, autocomplete: "off", autocapitalize: "characters", autocorrect: "off", spellcheck: "false", autofocus: connection[:code].blank?, enterkeyhint: "go", class: "code-input" %>
+            </div>
+            <button type="submit" class="button button--primary button--large">Check code</button>
+          </form>
+        <% else %>
+          <% client, account = connection[:client], data[:account_name] %>
+          <p class="lede"><% if connection[:upgrade] %><strong><%= client %></strong>, already connected as <strong><%= account %></strong>, is asking to also request books.<% else %><strong><%= client %></strong> is asking to connect as <strong><%= account %></strong>.<% end %></p>
+          <p class="muted">Check that this code matches the one shown in the app you just opened:</p>
+          <p class="user-code"><%= connection[:code].upcase %></p>
+          <% if connection[:requesting] %>
+            <div class="permissions">
+              <p class="permissions-title">If you allow it, the app can:</p>
+              <ul>
+                <li>Browse and download your library, and save your reading and listening progress.</li>
+                <li><strong>Search for titles and request ebooks and audiobooks as <%= account %>.</strong> The server's usual request rules apply.</li>
+                <li>See and cancel your own requests.</li>
+              </ul>
+              <p class="muted">It cannot see other people's requests, manage users or change server settings. You can revoke it from Account.</p>
+              <% if connection[:upgrade] %><p class="muted">If you choose Not now, the app keeps its current read-and-listen access.</p><% end %>
+            </div>
+          <% else %>
+            <p class="muted">The app can browse and download your library and save your reading and listening progress. It cannot request books or manage your server. You can revoke it from Account.</p>
+          <% end %>
+          <p class="warning">Only approve a connection you started yourself. Do not approve a code someone sent you.</p>
+          <form action="<%= data[:form][:action] %>" method="post" class="state-actions consent-actions">
+            <%= token.call(data[:form]) %>
+            <%= hidden_field_tag :user_code, connection[:code], id: nil %>
+            <button type="submit" name="decision" value="allow" class="button button--primary button--large"><%= connection[:upgrade] ? "Allow requesting" : connection[:requesting] ? "Connect and allow requesting" : "Connect app" %></button>
+            <button type="submit" name="decision" value="deny" class="button button--large"><%= connection[:upgrade] ? "Not now" : "Deny" %></button>
+          </form>
+        <% end %>
+      <% when "connected" %>
+        <p class="lede"><%= data[:detail] %></p>
+        <p class="muted">You can close this page, or <a href="<%= data[:account] %>" class="entry-link">manage connected apps in Account</a>.</p>
+      <% else %>
+        <% linking = page == "sso_link" %>
+        <p class="lede"><%= linking ? "Sign in to #{data[:provider]} to link it to your Shelfarr account. You come back to your account when #{data[:provider]} is done." : "This server signs you in with #{data[:provider]}." %></p>
+        <div class="state-actions">
+          <form action="<%= data[:form][:action] %>" method="post">
+            <%= token.call(data[:form]) %>
+            <button type="submit" class="button button--primary button--large">Continue to <%= data[:provider] %></button>
+          </form>
+        </div>
+        <p class="muted"><% if linking %><a href="<%= data[:back] %>" class="entry-link">Cancel and go back to your account</a><% else %>If <%= data[:provider] %> is unavailable or you need local access, <a href="<%= data[:back] %>" class="entry-link">use local sign-in instead</a>.<% end %></p>
+      <% end %>
+    </section>
+  </main>
+</div>

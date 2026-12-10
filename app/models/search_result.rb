@@ -32,6 +32,13 @@ class SearchResult < ApplicationRecord
   scope :blocklisted, -> { where.not(blocklisted_at: nil) }
   scope :not_blocklisted, -> { where(blocklisted_at: nil) }
 
+  def safe_info_url
+    uri = URI.parse(info_url.to_s)
+    uri.to_s if uri.is_a?(URI::HTTP) && uri.host.present? && uri.userinfo.nil?
+  rescue URI::InvalidURIError, ArgumentError
+    nil
+  end
+
   scope :preferred_first, -> {
     ordered_types = SettingsService.preferred_download_types
     type_order_sql = ordered_types.each_with_index.map { |type, index| "WHEN '#{type}' THEN #{index}" }.join(" ")

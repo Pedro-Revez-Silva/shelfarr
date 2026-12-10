@@ -9,6 +9,7 @@ class OidcOmniauthSetup
 
   def self.call(env)
     strategy = env["omniauth.strategy"]
+    strategy.options[:state] = OidcLinkFlow.method(:provider_state)
 
     unless SettingsService.oidc_configured?
       strategy.options[:issuer] = "https://invalid.example.com"

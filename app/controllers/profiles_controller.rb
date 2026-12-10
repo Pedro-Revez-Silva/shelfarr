@@ -2,6 +2,11 @@
 
 class ProfilesController < ApplicationController
   def show
+    origins = WebPreview::Access.current.allows?(Current.user) ? %w[classic] : OidcLinkAttempt::ORIGINS
+    link_outcome = OidcLinkFlow.take_outcome(Current.session, SettingsService.get(:oidc_provider_name, default: "SSO"), origins: origins)
+    flash.now[link_outcome[:tone] == "success" ? :notice : :alert] = link_outcome[:message] if link_outcome
+    return if open_web_app { web_preview_account_path }
+
     @user = Current.user
     @api_tokens = @user.api_tokens.order(created_at: :desc)
     @stats = {
@@ -12,6 +17,8 @@ class ProfilesController < ApplicationController
   end
 
   def edit
+    return if open_web_app { web_preview_account_path }
+
     @user = Current.user
   end
 
@@ -25,6 +32,8 @@ class ProfilesController < ApplicationController
   end
 
   def password
+    return if open_web_app { web_preview_account_section_path(section: "security") }
+
     @user = Current.user
   end
 
@@ -57,7 +66,7 @@ class ProfilesController < ApplicationController
       return
     end
 
-    session[:pending_oidc_link_user_id] = @user.id
+    @link_attempt = OidcLinkFlow.new(session).start(user: @user, login: Current.session, warm: false)
     render :link_oidc_redirect
   end
 
@@ -74,8 +83,7 @@ class ProfilesController < ApplicationController
       return
     end
 
-    @user.unlink_oidc_identity!
-    session.delete(:pending_oidc_link_user_id)
+    OidcLinkFlow.new(session).unlink!(@user)
 
     ActivityTracker.track("user.oidc_unlinked", user: @user)
     redirect_to profile_path, notice: "OIDC sign-in has been removed from your account."
@@ -111,6 +119,8 @@ class ProfilesController < ApplicationController
   end
 
   def two_factor
+    return if open_web_app { web_preview_account_section_path(section: "security") }
+
     @user = Current.user
 
     unless @user.otp_enabled?

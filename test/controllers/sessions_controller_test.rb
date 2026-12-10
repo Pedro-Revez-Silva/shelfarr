@@ -31,7 +31,7 @@ class SessionsControllerTest < ActionDispatch::IntegrationTest
 
     assert_response :success
     assert_select "h1", /Redirecting to/
-    assert_select "form[action='/auth/oidc']"
+    assert_select "form[action='/auth/oidc?oidc_sign_in=1']"
     assert_select "a[href='#{new_session_path(local: 1)}']", text: /Use local sign-in instead/
     assert_select "input[name='username']", count: 0
   end
@@ -45,7 +45,7 @@ class SessionsControllerTest < ActionDispatch::IntegrationTest
     get new_session_path
 
     assert_response :success
-    assert_select "form[action='/auth/oidc'][method='post']"
+    assert_select "form[action='/auth/oidc?oidc_sign_in=1'][method='post']"
   end
 
   # Chromium nulls Origin on full-page POST navigations when Referrer-Policy is
@@ -63,7 +63,7 @@ class SessionsControllerTest < ActionDispatch::IntegrationTest
 
     assert_response :success
     assert_equal "same-origin", response.headers["Referrer-Policy"]
-    assert_select "form[action='/auth/oidc'][method='post']"
+    assert_select "form[action='/auth/oidc?oidc_sign_in=1'][method='post']"
   end
 
   test "new shows local login form when local bypass is requested" do
@@ -94,7 +94,7 @@ class SessionsControllerTest < ActionDispatch::IntegrationTest
 
     assert_response :success
     assert_select "div", text: /Authentication is disabled/
-    assert_select "form[action='/auth/oidc']", count: 0
+    assert_select "form[action^='/auth/oidc']", count: 0
   end
 
   test "create with valid credentials" do

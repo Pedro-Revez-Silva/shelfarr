@@ -5,10 +5,14 @@ module Admin
     before_action :set_download_routing_rule, only: [ :edit, :update, :destroy ]
 
     def index
+      return if open_web_app { web_preview_server_category_path(category: "downloads", anchor: "routing_rules") }
+
       @download_routing_rules = DownloadRoutingRule.includes(:download_client).by_indexer
     end
 
     def new
+      return if open_web_app { web_preview_server_category_path(category: "downloads", anchor: "new-routing-rule") }
+
       @download_routing_rule = DownloadRoutingRule.new(provider: "prowlarr", download_type: "torrent")
     end
 
@@ -23,6 +27,7 @@ module Admin
     end
 
     def edit
+      open_web_app { web_preview_server_category_path(category: "downloads", anchor: "routing-rule-#{@download_routing_rule.id}-edit") }
     end
 
     def update

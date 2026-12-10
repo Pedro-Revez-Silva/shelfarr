@@ -8,6 +8,11 @@ class Book < ApplicationRecord
   has_many :requests, dependent: :restrict_with_error
   has_many :uploads, dependent: :nullify
   has_many :owned_library_items, dependent: :nullify
+  has_many :kobo_deliveries, dependent: :nullify
+  has_many :consumer_progresses, dependent: :destroy
+  has_many :consumer_reading_states, dependent: :destroy
+  has_many :read_along_alignments, foreign_key: :ebook_book_id, inverse_of: :ebook_book, dependent: :delete_all
+  has_many :paired_read_along_alignments, class_name: "ReadAlongAlignment", foreign_key: :audiobook_book_id, inverse_of: :audiobook_book, dependent: :delete_all
 
   before_destroy :prevent_destroy_during_active_acquisition, prepend: true
 
@@ -348,7 +353,10 @@ class Book < ApplicationRecord
   # Stops client jobs and recoverable direct downloads before the row is removed.
   # Library files are deleted only after that cleanup succeeds, and only inside
   # a managed library root.
-  def remove_from_library_as_admin!(delete_files:, user:)
+  def remove_from_library_as_admin!(delete_files:, user:, confirmed_revision: nil, &admit)
+    raise ArgumentError, "A confirmed revision or admission binds only record removal" if delete_files && (confirmed_revision || admit)
+    return remove_record_from_library_as_admin!(user: user, confirmed_revision: confirmed_revision, admit: admit) unless delete_files
+
     message = library_admin_removal_blocked_message
     raise Request::CancellationBlockedError, message if message
 
@@ -370,6 +378,16 @@ class Book < ApplicationRecord
       requests.reset
       destroy!
     end
+  end
+
+  RecordRemovalAdmission = Data.define(:file_path, :request_ids, :updated_at)
+  RECORD_REMOVAL_CHANGED_MESSAGE = "This book changed while it was being removed. Refresh the page and try again."
+
+  class RecordRemovalChanged < Request::CancellationBlockedError; end
+
+  def record_removal_revision
+    admission = record_removal_admission
+    Digest::SHA256.hexdigest([ id, admission.file_path, admission.request_ids, admission.updated_at ].to_json)
   end
 
   def library_admin_removal_blocked_message(after_neutralize: false)
@@ -402,6 +420,59 @@ class Book < ApplicationRecord
   end
 
   private
+
+  def remove_record_from_library_as_admin!(user:, confirmed_revision:, admit:)
+    admission, jobs = transaction(requires_new: true) do
+      lock_for_record_removal!
+      admit&.call
+      raise RecordRemovalChanged, RECORD_REMOVAL_CHANGED_MESSAGE if confirmed_revision && record_removal_revision != confirmed_revision
+      message = record_removal_blocked_message
+      raise Request::CancellationBlockedError, message if message
+
+      neutralized = requests.flat_map { |request| request.neutralize_for_admin_removal!(record_only: true) }
+      [ record_removal_admission, neutralized ]
+    end
+    Request.remove_download_client_jobs!(jobs)
+
+    transaction(requires_new: true) do
+      lock_for_record_removal!
+      admit&.call
+      raise RecordRemovalChanged, RECORD_REMOVAL_CHANGED_MESSAGE unless record_removal_admission == admission
+
+      message = record_removal_blocked_message || library_admin_removal_blocked_message(after_neutralize: true)
+      raise Request::CancellationBlockedError, message if message
+
+      ActivityTracker.track("book.deleted", trackable: self, user: user)
+      requests.find_each do |request|
+        request.finish_admin_removal!(preserve_reference_roots: false)
+      end
+      requests.reset
+      destroy!
+    end
+  end
+
+  def record_removal_blocked_message
+    message = library_admin_removal_blocked_message
+    return message if message
+    return "An acquisition still owns a recovery reservation for this book" if acquisition_reserved?
+
+    requests.each do |request|
+      message = request.record_removal_blocked_message
+      return message if message
+    end
+    nil
+  end
+
+  def lock_for_record_removal!
+    locked = Book.where(id: id).update_all("id = id")
+    raise ActiveRecord::RecordNotFound, "Book is no longer available" unless locked == 1
+
+    reload
+  end
+
+  def record_removal_admission
+    RecordRemovalAdmission.new(file_path: file_path, request_ids: requests.ids.sort, updated_at: updated_at&.utc&.iso8601(6))
+  end
 
   def post_processing_owner_ids
     Download.completed

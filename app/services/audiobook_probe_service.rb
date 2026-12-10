@@ -6,6 +6,7 @@ require "timeout"
 
 class AudiobookProbeService
   MAX_OUTPUT_BYTES = 64.kilobytes
+  MAX_TIMELINE_BYTES = 512.kilobytes
   MAX_PROBE_BYTES = 5.megabytes
   MAX_ANALYZE_MICROSECONDS = 5_000_000
   MAX_DURATION = 15.seconds
@@ -25,7 +26,18 @@ class AudiobookProbeService
     def valid?(path, format_whitelist: nil)
       return @probe.call(path) if @probe
 
-      probe_file(path, format_whitelist: format_whitelist)
+      probe_file(path, format_whitelist: format_whitelist) do |data|
+        audio_stream = data.fetch("streams", []).find { |stream| stream["codec_type"] == "audio" }
+        duration = audio_stream&.fetch("duration", nil).presence || data.dig("format", "duration")
+        audio_stream.present? && duration.to_f.positive?
+      end
+    end
+
+    def timeline(file, timeout:)
+      result = probe_file(file, format_whitelist: %w[mov mp3 aac ogg flac wav], timeout: timeout,
+        max_bytes: MAX_TIMELINE_BYTES,
+        entries: "stream=codec_type,duration:format=duration:format_tags=asin,audible_asin:chapter=start_time,end_time:chapter_tags=title") { |data| data }
+      result if result.is_a?(Hash) || RemoteResult.failed?(result)
     end
 
     def reset_probe!
@@ -34,7 +46,7 @@ class AudiobookProbeService
 
     private
 
-    def probe_file(path, format_whitelist:)
+    def probe_file(path, format_whitelist:, timeout: MAX_DURATION, entries: "stream=codec_type,duration:format=duration", max_bytes: MAX_OUTPUT_BYTES)
       source = path if path.respond_to?(:fileno)
       return false if source && !source.stat.file?
 
@@ -52,7 +64,7 @@ class AudiobookProbeService
           "-probesize", MAX_PROBE_BYTES.to_s,
           "-analyzeduration", MAX_ANALYZE_MICROSECONDS.to_s,
           "-select_streams", "a:0",
-          "-show_entries", "stream=codec_type,duration:format=duration",
+          "-show_entries", entries,
           "-of", "json",
           *format_options,
           "-i", input_path,
@@ -60,20 +72,18 @@ class AudiobookProbeService
           out: output.path,
           err: File::NULL,
           pgroup: true,
-          **SPAWN_RESOURCE_LIMITS,
+          **SPAWN_RESOURCE_LIMITS.merge(rlimit_fsize: max_bytes),
           **input_mapping
         )
-        status = wait_for_probe(pid)
+        status = wait_for_probe(pid, timeout)
+        return status if RemoteResult.failed?(status)
         return false unless status&.success?
 
         output.rewind
-        payload = output.read(MAX_OUTPUT_BYTES + 1)
-        return false if payload.bytesize > MAX_OUTPUT_BYTES
+        payload = output.read(max_bytes + 1)
+        return false if payload.bytesize > max_bytes
 
-        data = JSON.parse(payload)
-        audio_stream = data.fetch("streams", []).find { |stream| stream["codec_type"] == "audio" }
-        duration = audio_stream&.fetch("duration", nil).presence || data.dig("format", "duration")
-        audio_stream.present? && duration.to_f.positive?
+        yield JSON.parse(payload)
       end
     rescue SystemCallError, IOError, ArgumentError, JSON::ParserError, TypeError => error
       RemoteResult::Failed.new(error)
@@ -81,8 +91,8 @@ class AudiobookProbeService
       source.seek(position, IO::SEEK_SET) if source && !source.closed? && position
     end
 
-    def wait_for_probe(pid)
-      Timeout.timeout(MAX_DURATION) { Process.wait2(pid).last }
+    def wait_for_probe(pid, timeout)
+      Timeout.timeout(timeout) { Process.wait2(pid).last }
     rescue Timeout::Error => error
       terminate_probe(pid)
       RemoteResult::Failed.new(error)

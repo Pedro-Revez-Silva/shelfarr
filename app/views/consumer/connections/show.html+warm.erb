@@ -1,0 +1,10 @@
+<% if @grant&.pending? && !@grant.decidable_by?(Current.user) %>
+  <% connection = { state: "other_account", sign_out: entry_post(session_path, method: "delete") } %>
+<% elsif @grant&.pending? %>
+  <% connection = { state: "decide", code: @user_code, client: @grant.client_name, requesting: @grant.requesting?, upgrade: @grant.upgrade? } %>
+<% else %>
+  <% connection = { state: "enter", code: @user_code, unknown: @user_code.present? && flash[:alert].blank? } %>
+<% end %>
+<%= render "web_preview/entry/page", title: "Connect your Shelfarr app", entry: {
+  page: "connect", form: entry_post(consumer_connect_path), connection: connection
+} %>
