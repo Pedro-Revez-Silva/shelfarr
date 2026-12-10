@@ -1,0 +1,48 @@
+name: Android release
+
+run-name: Android ${{ inputs.channel }} ${{ inputs.version_name }} (${{ inputs.version_code }})
+
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: "release (org.shelfarr.app) or development (org.shelfarr.app.debug)"
+        type: choice
+        options: [release, development]
+        required: true
+      version_name:
+        description: "Calendar version label, such as 2026.11.8.1 (development builds append -debug)"
+        type: string
+        required: true
+      version_code:
+        description: "Android version code, larger than every published build of this channel"
+        type: string
+        required: true
+      consumer_api_versions:
+        description: "Consumer API generations this build speaks, comma separated"
+        type: string
+        default: "1"
+      release_notes:
+        description: "Plain-text notes shown on phones and install pages (optional)"
+        type: string
+        required: false
+      fallback_feed_url:
+        description: "Optional built-in direct feed for servers without discovery (usually empty)"
+        type: string
+        required: false
+      create_catalog:
+        description: "First publication only: create the catalog when none exists"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  require-v2:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Refuse Android publication from Shelfarr 1.x main
+        run: |
+          echo '::error::Android releases are published from the v2 branch. Re-run with --ref v2 (or select Branch: v2 in the Actions UI).'
+          exit 1
