@@ -32,7 +32,7 @@ class TitleKey
     "XV" => "15"
   }.freeze
 
-  APOSTROPHE_CHARACTERS = "`'´’‘\u02BB\u02BC"
+  APOSTROPHE_CHARACTERS = "`'´’‘\u201B\u2032\u02BB\u02BC"
   QUOTE_CHARACTERS = "#{APOSTROPHE_CHARACTERS}\""
   APOSTROPHE_PATTERN = /[#{APOSTROPHE_CHARACTERS}]/
   APOSTROPHE_RUN_PATTERN = /[#{APOSTROPHE_CHARACTERS}]+/
@@ -108,7 +108,7 @@ class TitleKey
   end
 
   def self.fold(text)
-    normalize_decimal_digits(text).tr("ёЁ", "еЕ").gsub(/[^\x00-\x7F]/) { |char|
+    normalize_decimal_digits(text).delete("\u200D").tr("ёЁ", "еЕ").gsub(/[^\x00-\x7F]/) { |char|
       transliterated = ActiveSupport::Inflector.transliterate(char)
       transliterated == "?" ? char : transliterated
     }.downcase(:fold)
@@ -120,6 +120,10 @@ class TitleKey
 
   def self.quote_character?(character)
     QUOTE_CHARACTERS.include?(character)
+  end
+
+  def self.ends_with_intra_word_apostrophe?(text)
+    text.to_s.match?(/[\p{L}\p{N}\p{M}]#{APOSTROPHE_RUN_PATTERN}\u200D*\z/)
   end
 
   def self.fold_decimal_digits(text)
