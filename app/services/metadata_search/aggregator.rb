@@ -3,20 +3,27 @@
 module MetadataSearch
   class Aggregator
     class << self
-      def call(results, priority: [], requested_content_kind: nil)
-        new(results, priority: priority, requested_content_kind: requested_content_kind).call
+      def call(results, priority: [], requested_content_kind: nil, preferred_language: nil)
+        new(
+          results,
+          priority: priority,
+          requested_content_kind: requested_content_kind,
+          preferred_language: preferred_language
+        ).call
       end
     end
 
-    def initialize(results, priority: [], requested_content_kind: nil)
+    def initialize(results, priority: [], requested_content_kind: nil, preferred_language: nil)
       @results = Array(results).compact
       @priority = Array(priority).map(&:to_s)
       @requested_content_kind = ContentKinds.normalize(requested_content_kind, default: nil)
+      @preferred_language = preferred_language
     end
 
     def call
       @logged_disagreements = {}
       @isbn_identities = {}.compare_by_identity
+      @known_isbn_identities = {}.compare_by_identity
       log_provider_disagreements
 
       clusters.map { |cluster| candidate_for(cluster) }
@@ -24,7 +31,7 @@ module MetadataSearch
 
     private
 
-    attr_reader :results, :priority, :requested_content_kind
+    attr_reader :results, :priority, :requested_content_kind, :preferred_language
 
     def log_provider_disagreements
       results.combination(2) do |left, right|
@@ -115,13 +122,36 @@ module MetadataSearch
     end
 
     def clusters
+      dnb_isbn_clusters.each_with_object([]) do |cluster, groups|
+        group = groups.find { |members| clusters_match?(members, cluster) && clusters_compatible?(members, cluster) }
+        group ? group.concat(cluster) : groups << cluster
+      end
+    end
+
+    def dnb_isbn_clusters
       results.each_with_object([]) do |result, groups|
-        group = groups.find do |candidate_group|
-          candidate_group.any? { |member| match?(member, result) } &&
-            candidate_group.none? { |member| classification_conflict?(member, result) || conflicting_isbn?(member, result) }
+        group = groups.find do |members|
+          members.any? { |member| dnb_shared_isbn_match?(member, result) } && compatible_member?(members, result)
         end
         group ? group << result : groups << [ result ]
       end
+    end
+
+    def dnb_shared_isbn_match?(left, right)
+      dnb_pair?(left, right) && same_resource_kind?(left, right) &&
+        !classification_conflict?(left, right) && shared_isbn?(left, right)
+    end
+
+    def compatible_member?(members, result)
+      members.none? { |member| classification_conflict?(member, result) || conflicting_isbn?(member, result) }
+    end
+
+    def clusters_match?(left_group, right_group)
+      left_group.any? { |left| right_group.any? { |right| match?(left, right) } }
+    end
+
+    def clusters_compatible?(left_group, right_group)
+      left_group.all? { |left| compatible_member?(right_group, left) }
     end
 
     def match?(left, right)
@@ -135,7 +165,13 @@ module MetadataSearch
     end
 
     def shared_isbn?(left, right)
-      (isbn_identities(left) & isbn_identities(right)).any?
+      return isbn_identities(left).intersect?(isbn_identities(right)) unless dnb_pair?(left, right)
+
+      known_isbn_identities(left).intersect?(known_isbn_identities(right))
+    end
+
+    def dnb_pair?(left, right)
+      [ left, right ].any? { |result| result.source.to_s == "dnb" }
     end
 
     def conflicting_isbn?(left, right)
@@ -149,8 +185,16 @@ module MetadataSearch
     end
 
     def isbn_identities(result)
-      @isbn_identities[result] ||= isbns(result).map do |isbn|
-        identifier = isbn.upcase
+      @isbn_identities[result] ||= normalized_isbns(isbns(result))
+    end
+
+    def known_isbn_identities(result)
+      @known_isbn_identities[result] ||= isbn_identities(result) | normalized_isbns(result.isbns)
+    end
+
+    def normalized_isbns(values)
+      values.map do |isbn|
+        identifier = isbn.to_s.delete(" -").upcase
         next identifier unless identifier.match?(/\A\d{9}[\dX]\z/)
 
         digits = identifier.chars.map { |digit| digit == "X" ? 10 : digit.to_i }
@@ -185,12 +229,12 @@ module MetadataSearch
     end
 
     def candidate_for(group)
-      ordered = group.sort_by { |result| provider_rank(result.source) }
+      ordered = group.sort_by { |result| [ language_rank(result), provider_rank(result.source) ] }
       primary = ordered.first
       classification = classification_for(ordered)
 
       Candidate.new(
-        canonical_key: canonical_key_for(group),
+        canonical_key: canonical_key_for(group, primary),
         title: first_present(ordered, :title),
         author: first_present(ordered, :author),
         year: first_present(ordered, :year),
@@ -213,15 +257,15 @@ module MetadataSearch
         collection_id: first_present(ordered, :collection_id),
         collection_title: first_present(ordered, :collection_title),
         issue_number: first_present(ordered, :issue_number),
-        release_date: first_present(ordered, :release_date)
+        release_date: first_present(ordered, :release_date),
+        language: first_present(ordered, :language)
       )
     end
 
-    def canonical_key_for(group)
+    def canonical_key_for(group, primary)
       isbn = group.flat_map { |result| isbns(result) }.first
       return "isbn:#{isbn}" if isbn.present?
 
-      primary = group.min_by { |result| provider_rank(result.source) }
       primary.work_id
     end
 
@@ -285,6 +329,10 @@ module MetadataSearch
       return 90 if group.size > 1
 
       70
+    end
+
+    def language_rank(result)
+      preferred_language && result.language != preferred_language ? 1 : 0
     end
 
     def provider_rank(source)

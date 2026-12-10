@@ -11,6 +11,8 @@ module MetadataSearch
           google_books(result, requested_content_kind: requested_content_kind)
         when "openlibrary"
           openlibrary(result, requested_content_kind: requested_content_kind)
+        when "dnb"
+          dnb(result, requested_content_kind: requested_content_kind)
         when "comic_vine"
           comic_vine(result)
         else
@@ -32,6 +34,7 @@ module MetadataSearch
           cover_url: result.cover_url,
           isbn_10: nil,
           isbn_13: nil,
+          isbns: result.respond_to?(:isbns) ? result.isbns : [],
           publisher: nil,
           page_count: nil,
           language: nil,
@@ -68,7 +71,7 @@ module MetadataSearch
           isbn_13: result.respond_to?(:isbn_13) ? result.isbn_13 : nil,
           publisher: result.respond_to?(:publisher) ? result.publisher : nil,
           page_count: result.respond_to?(:page_count) ? result.page_count : nil,
-          language: result.language,
+          language: LanguageCode.normalize(result.language),
           series_name: nil,
           series_position: nil,
           has_ebook: result.has_ebook,
@@ -101,6 +104,7 @@ module MetadataSearch
           cover_url: result.cover_url(size: :l),
           isbn_10: nil,
           isbn_13: nil,
+          isbns: result.respond_to?(:isbns) ? result.isbns : [],
           publisher: nil,
           page_count: nil,
           language: nil,
@@ -120,6 +124,32 @@ module MetadataSearch
           collection_title: nil,
           issue_number: nil,
           release_date: nil
+        )
+      end
+
+      def dnb(result, requested_content_kind:)
+        classification = classify("dnb", subjects: result.subjects, requested_content_kind: requested_content_kind)
+        ProviderResult.new(
+          source: "dnb",
+          source_id: result.id,
+          title: result.title,
+          author: result.author,
+          year: result.release_year,
+          description: truncate_description(result.description),
+          cover_url: result.cover_url,
+          isbn_10: result.isbn_10,
+          isbn_13: result.isbn_13,
+          publisher: result.publisher,
+          language: LanguageCode.normalize(result.language),
+          series_name: result.series_name,
+          series_position: result.series_position,
+          has_ebook: result.has_ebook || nil,
+          has_audiobook: result.has_audiobook || nil,
+          source_url: result.source_url,
+          content_kind: classification.content_kind,
+          classification_evidence: classification.evidence,
+          classification_confidence: classification.confidence,
+          subjects: result.subjects
         )
       end
 

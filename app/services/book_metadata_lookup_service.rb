@@ -119,7 +119,7 @@ class BookMetadataLookupService
     end
 
     def metadata_lookup_errors
-      errors = [ HardcoverClient::Error, GoogleBooksClient::Error, OpenLibraryClient::Error, ComicVineClient::Error, MetadataService::Error, ArgumentError ]
+      errors = [ HardcoverClient::Error, GoogleBooksClient::Error, OpenLibraryClient::Error, DnbClient::Error, ComicVineClient::Error, MetadataService::Error, ArgumentError ]
       errors << VCR::Errors::UnhandledHTTPRequestError if defined?(VCR::Errors::UnhandledHTTPRequestError)
       errors << WebMock::NetConnectNotAllowedError if defined?(WebMock::NetConnectNotAllowedError)
       if defined?(Faraday)

@@ -53,18 +53,21 @@ class HardcoverClientTest < ActiveSupport::TestCase
       stub_hardcover_search("lord of the rings", [
         { "id" => 123, "title" => "The Lord of the Rings", "author_names" => [ "J.R.R. Tolkien" ],
           "release_year" => 1954, "cached_image" => "https://example.com/cover.jpg",
-          "has_audiobook" => true, "has_ebook" => true }
+          "has_audiobook" => true, "has_ebook" => true, "isbns" => [ "9780261102385" ] },
+        { "id" => 124, "title" => "No ISBNs" }
       ])
 
       results = HardcoverClient.search("lord of the rings")
 
       assert_kind_of Array, results
-      assert_equal 1, results.size
+      assert_equal 2, results.size
       assert_kind_of HardcoverClient::SearchResult, results.first
 
       result = results.first
       assert_equal "The Lord of the Rings", result.title
       assert_equal "J.R.R. Tolkien", result.author
+      assert_equal [ "9780261102385" ], result.isbns
+      assert_equal [], results.last.isbns
       assert_equal 1954, result.release_year
       assert result.has_audiobook
       assert result.has_ebook

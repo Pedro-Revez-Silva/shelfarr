@@ -16,9 +16,9 @@ class API::Consumer::V1::DiscoverController < API::Consumer::V1::BaseController
       .reject { |result| ContentKinds.graphic?(result.respond_to?(:content_kind) ? result.content_kind : nil) }
       .first(limit)
     render json: { items: annotate(results) }
-  rescue HardcoverClient::ConnectionError, GoogleBooksClient::ConnectionError, OpenLibraryClient::ConnectionError, ComicVineClient::ConnectionError
+  rescue HardcoverClient::ConnectionError, GoogleBooksClient::ConnectionError, OpenLibraryClient::ConnectionError, DnbClient::ConnectionError, ComicVineClient::ConnectionError
     render json: { error: "search_unavailable" }, status: :service_unavailable
-  rescue HardcoverClient::Error, GoogleBooksClient::Error, OpenLibraryClient::Error, ComicVineClient::Error, MetadataService::Error
+  rescue HardcoverClient::Error, GoogleBooksClient::Error, OpenLibraryClient::Error, DnbClient::Error, ComicVineClient::Error, MetadataService::Error
     render json: { error: "search_failed" }, status: :bad_gateway
   end
 

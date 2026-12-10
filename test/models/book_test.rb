@@ -184,6 +184,40 @@ class BookTest < ActiveSupport::TestCase
     assert_equal audiobook, Book.find_in_lookup(lookup, [ "google_books:gb-audio" ], book_type: :audiobook)
   end
 
+  test "work_id helpers support dnb ids" do
+    book = Book.create!(title: "Tintenherz", book_type: :ebook, dnb_id: "958577617")
+
+    assert_equal "dnb:958577617", book.unified_work_id
+    assert_equal [ "dnb:958577617" ], Book.work_ids_for(book)
+    assert_equal book, Book.find_by_work_id("dnb:958577617", book_type: :ebook)
+    assert_nil Book.find_by_work_id("dnb:958577617", book_type: :audiobook)
+    assert_equal book, Book.find_by_any_work_id([ "hardcover:1", "dnb:958577617" ], book_type: :ebook)
+    assert_equal book, Book.find_or_initialize_by_work_id("dnb:958577617", book_type: :ebook)
+
+    initialized = Book.find_or_initialize_by_work_id("dnb:1379107830", book_type: :audiobook)
+    assert initialized.new_record?
+    assert_equal "1379107830", initialized.dnb_id
+    assert_nil initialized.open_library_work_id
+  end
+
+  test "assigning a dnb id keeps an existing one and other identities" do
+    book = Book.new(title: "Tintenherz", book_type: :ebook, hardcover_id: "1")
+    book.assign_work_id("dnb:958577617")
+    book.assign_work_id("dnb:1379107830")
+
+    assert_equal "958577617", book.dnb_id
+    assert_equal "hardcover:1", book.unified_work_id
+    assert_equal %w[hardcover:1 dnb:958577617], Book.work_ids_for(book)
+  end
+
+  test "dnb books link to the catalogue" do
+    book = Book.new(title: "Tintenherz", book_type: :ebook, dnb_id: "958577617")
+
+    assert_equal "Deutsche Nationalbibliothek", book.metadata_source_name
+    assert_equal "https://d-nb.info/958577617", book.metadata_source_url
+    assert_nil Book.new(title: "Bad", book_type: :ebook, dnb_id: "../admin").metadata_source_url
+  end
+
   test "metadata source helpers expose provider label and url" do
     google_book = Book.new(title: "Google Book", book_type: :ebook, google_books_id: "abc123")
     open_library_book = Book.new(title: "Open Book", book_type: :ebook, open_library_work_id: "OL123W")

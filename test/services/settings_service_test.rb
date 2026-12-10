@@ -15,7 +15,7 @@ class SettingsServiceTest < ActiveSupport::TestCase
       zlibrary_enabled zlibrary_url zlibrary_email zlibrary_password gutenberg_enabled gutenberg_url librivox_enabled librivox_url
       ebooks_com_enabled ebooks_com_country_code ebooks_com_search_limit
       metadata_source metadata_provider_priority hardcover_enabled hardcover_api_token open_library_enabled google_books_enabled
-      comic_vine_enabled comic_vine_api_key
+      comic_vine_enabled comic_vine_api_key dnb_enabled dnb_search_limit metadata_prefer_default_language
       library_platform audiobookshelf_url audiobookshelf_api_key bookorbit_url bookorbit_username bookorbit_password
       grimmory_url grimmory_username grimmory_password
       oidc_enabled oidc_auto_redirect oidc_provider_name oidc_issuer oidc_client_id oidc_client_secret oidc_scopes
@@ -416,7 +416,7 @@ class SettingsServiceTest < ActiveSupport::TestCase
   test "metadata provider priority normalizes configured order and appends missing providers" do
     SettingsService.set(:metadata_provider_priority, "google_books, unknown openlibrary google_books")
 
-    assert_equal %w[google_books openlibrary hardcover comic_vine], SettingsService.metadata_provider_priority
+    assert_equal %w[google_books openlibrary hardcover dnb comic_vine], SettingsService.metadata_provider_priority
   end
 
   test "enabled metadata providers use all enabled auto providers in priority order" do
@@ -458,6 +458,35 @@ class SettingsServiceTest < ActiveSupport::TestCase
     SettingsService.set(:open_library_enabled, false)
 
     assert_equal [], SettingsService.enabled_metadata_providers
+  end
+
+  test "dnb is off by default" do
+    assert_equal false, SettingsService.get(:dnb_enabled)
+    assert_equal 20, SettingsService.get(:dnb_search_limit)
+    assert_equal false, SettingsService.get(:metadata_prefer_default_language)
+    assert_not SettingsService.dnb_configured?
+    assert_not_includes SettingsService.enabled_metadata_providers, "dnb"
+  end
+
+  test "dnb joins automatic search after existing providers when enabled" do
+    SettingsService.set(:dnb_enabled, true)
+
+    assert_equal %w[hardcover openlibrary google_books dnb comic_vine], SettingsService.metadata_provider_priority
+    assert_equal %w[openlibrary google_books dnb], SettingsService.enabled_metadata_providers
+  end
+
+  test "selecting dnb as the metadata source is enough to use it" do
+    SettingsService.set(:metadata_source, "dnb")
+
+    assert SettingsService.dnb_configured?
+    assert_equal %w[dnb], SettingsService.enabled_metadata_providers
+  end
+
+  test "a priority saved by an older version still reaches dnb" do
+    SettingsService.set(:metadata_provider_priority, "hardcover,openlibrary,google_books,comic_vine")
+    SettingsService.set(:dnb_enabled, true)
+
+    assert_equal %w[openlibrary google_books dnb], SettingsService.enabled_metadata_providers
   end
 
   test "active_library_platform defaults to audiobookshelf" do

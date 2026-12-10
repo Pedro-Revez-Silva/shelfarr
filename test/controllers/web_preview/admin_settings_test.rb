@@ -192,7 +192,7 @@ class WebPreview::AdminSettingsTest < ActionDispatch::IntegrationTest
       "library_platform" => SettingsService::LIBRARY_PLATFORMS,
       "completed_download_import_mode" => SettingsService::COMPLETED_DOWNLOAD_IMPORT_MODES,
       "default_request_format" => SettingsService::DEFAULT_REQUEST_FORMATS,
-      "metadata_source" => %w[auto hardcover google_books openlibrary comic_vine],
+      "metadata_source" => %w[auto hardcover google_books openlibrary dnb comic_vine],
       "oidc_default_role" => %w[user admin],
       "telegram_update_mode" => %w[polling webhook]
     }.each do |key, values|
@@ -202,6 +202,53 @@ class WebPreview::AdminSettingsTest < ActionDispatch::IntegrationTest
     fields.each_value do |field|
       assert_includes %w[choice order events], field.fetch("input"), field.fetch("key") if field.key?("options")
     end
+  end
+
+  test "the Deutsche Nationalbibliothek card is off by default, bounds its result limit and offers a saved-settings test" do
+    body = settings_json
+    card = body.fetch("categories").flat_map { |category| category.fetch("groups") }.find { |group| group.fetch("id") == "dnb" }
+    assert_equal [ "Catalogues", "Deutsche Nationalbibliothek", "dnb_enabled" ], card.values_at("heading", "title", "toggle")
+    assert_equal [ [ "dnb_enabled" ], [ "dnb_search_limit" ] ], [ card.fetch("fields"), card.fetch("advanced") ].map { |fields| fields.map { |field| field.fetch("key") } }
+    assert_equal [ { "id" => "dnb", "label" => "Test", "uses" => "saved", "changes" => false } ], card.fetch("probes")
+    assert_equal [ "Use Deutsche Nationalbibliothek", "toggle", false ], field_json(body, :dnb_enabled).values_at("label", "input", "value")
+    assert_equal [ "Results per search", "number", 20, 1, 100 ], field_json(body, :dnb_search_limit).values_at("label", "input", "value", "min", "max")
+    assert_equal "hardcover,openlibrary,google_books,dnb,comic_vine", field_json(body, :metadata_provider_priority).fetch("value")
+
+    languages = body.fetch("categories").flat_map { |category| category.fetch("groups") }.find { |group| group.fetch("id") == "languages" }
+    prefer = languages.fetch("fields").find { |field| field.fetch("key") == "metadata_prefer_default_language" }
+    assert_equal [ "toggle", false ], prefer.values_at("input", "value")
+  end
+
+  test "saving the Deutsche Nationalbibliothek card switches the catalogue on and lets a paused one be asked again" do
+    MetadataProviderStatus.create!(provider: "dnb", status: "down", last_error: "timeout", rate_limited_until: 5.minutes.from_now)
+    sign_in_as(@admin)
+    save_group("dnb", { dnb_enabled: "true", dnb_search_limit: "30" })
+    assert_response :success
+    assert_equal %w[dnb_enabled dnb_search_limit], response.parsed_body.fetch("changed").sort
+    assert_equal [ true, 30 ], [ DnbClient.configured?, SettingsService.get(:dnb_search_limit) ]
+    status = MetadataProviderStatus.for_provider("dnb")
+    assert_equal [ "unknown", nil ], [ status.status, status.rate_limited_until ]
+
+    save_group("languages", { metadata_prefer_default_language: "true" })
+    assert_response :success
+    assert SettingsService.get(:metadata_prefer_default_language)
+  end
+
+  test "testing the Deutsche Nationalbibliothek connects only when it is enabled and records a working catalogue" do
+    sign_in_as(@admin)
+    DnbClient.stub(:test_connection, -> { flunk "should not connect" }) { probe("dnb") }
+    assert_response :success
+    assert_equal({ "tone" => "error", "message" => "Deutsche Nationalbibliothek is not enabled." }, response.parsed_body.fetch("outcome"))
+
+    SettingsService.set(:dnb_enabled, true)
+    MetadataProviderStatus.create!(provider: "dnb", status: "down", last_error: "timeout")
+    DnbClient.stub(:test_connection, RemoteResult::Failed.new(DnbClient::ConnectionError.new("down"))) { probe("dnb") }
+    assert_equal({ "tone" => "error", "message" => "Deutsche Nationalbibliothek connection failed." }, response.parsed_body.fetch("outcome"))
+    assert_equal "down", MetadataProviderStatus.for_provider("dnb").status
+
+    DnbClient.stub(:test_connection, RemoteResult::Ok.new(true)) { probe("dnb") }
+    assert_equal({ "tone" => "success", "message" => "Deutsche Nationalbibliothek connection successful!" }, response.parsed_body.fetch("outcome"))
+    assert_equal "healthy", MetadataProviderStatus.for_provider("dnb").status
   end
 
   test "every probe and health service a card names exists" do

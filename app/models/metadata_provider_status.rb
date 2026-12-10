@@ -39,6 +39,7 @@ class MetadataProviderStatus < ApplicationRecord
       when /\Ahardcover_/ then "hardcover"
       when /\Agoogle_books_/ then "google_books"
       when /\Aopen_library_/ then "openlibrary"
+      when /\Adnb_/ then "dnb"
       when "metadata_source", "metadata_provider_priority" then :all
       end
     end

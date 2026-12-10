@@ -17,7 +17,7 @@ import (
 
 const sqliteMagic = "SQLite format 3\x00"
 
-var SupportedRevisions = []string{"20261130103000"}
+var SupportedRevisions = []string{"20261210120000"}
 
 var (
 	ErrNotSQLite         = errors.New("file is not a sqlite database")

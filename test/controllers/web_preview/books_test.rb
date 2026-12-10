@@ -3,10 +3,12 @@
 require "test_helper"
 require_relative "../../test_helpers/consumer_test_helper"
 require_relative "../../test_helpers/web_preview_test_helper"
+require_relative "../../test_helpers/dnb_test_helper"
 
 class WebPreview::BooksTest < ActionDispatch::IntegrationTest
   include ConsumerTestHelper
   include WebPreviewTestHelper
+  include DnbTestHelper
   include ActiveJob::TestHelper
 
   WORK = "openlibrary:OL900W"
@@ -103,6 +105,72 @@ class WebPreview::BooksTest < ActionDispatch::IntegrationTest
       assert_response :service_unavailable
       assert_equal "search_unavailable", response.parsed_body.fetch("error")
     end
+  end
+
+  test "discover tells a catalogue that cannot be reached from one that refuses the search" do
+    sign_in_as(@member)
+    [ HardcoverClient, GoogleBooksClient, OpenLibraryClient, DnbClient, ComicVineClient ].each do |client|
+      { client::ConnectionError => [ :service_unavailable, "search_unavailable" ], client::Error => [ :bad_gateway, "search_failed" ] }.each do |error, (status, code)|
+        MetadataService.stub(:each_provider_search, ->(*, **) { raise error, "down" }) do
+          preview_get web_preview_api_discover_path(q: "middlemarch"), user: @member
+        end
+        assert_response status, error.name
+        assert_equal code, response.parsed_body.fetch("error"), error.name
+      end
+    end
+  end
+
+  test "a Deutsche Nationalbibliothek work is found, opens with its source and cover, and is requested once" do
+    SettingsService.set(:metadata_source, "dnb")
+    sign_in_as(@member)
+    VCR.turned_off do
+      stub_dnb(dnb_fixture("print_book"))
+      body = discover("harry potter", user: @member)
+      assert_equal [ [ "Deutsche Nationalbibliothek" ], [] ], body.values_at("providers", "unavailable")
+      item = body.fetch("items").sole
+      assert_equal({ "source" => "dnb", "id" => "958577617" }, item.fetch("book").except("metadata"))
+      assert_equal "Deutsche Nationalbibliothek", item.fetch("source_name")
+
+      [ {}, { metadata: item.dig("book", "metadata") } ].each do |params|
+        book = book_json(user: @member, source: "dnb", id: "958577617", **params)
+        assert_equal [ "dnb:958577617", "catalogue", "Harry Potter und der Stein der Weisen", "J. K. Rowling", 1998 ], book.values_at("id", "details", "title", "author", "year")
+        assert_equal({ "name" => "Deutsche Nationalbibliothek", "url" => "https://d-nb.info/958577617" }, book.fetch("source"))
+        assert_equal({ "url" => "https://portal.dnb.de/opac/mvb/cover?isbn=9783551551672", "style" => WebPreview::BookPage.cover_style("dnb:958577617") }, book.fetch("cover"))
+      end
+
+      %w[created existing].each do |outcome|
+        post web_preview_api_book_requests_path(source: "dnb", source_id: "958577617"), headers: account_headers(@member), as: :json
+        assert_equal outcome, response.parsed_body.fetch("outcome")
+      end
+    end
+    requested = Book.find_by!(dnb_id: "958577617")
+    assert_equal [ "Harry Potter und der Stein der Weisen", "dnb", 1 ], [ requested.title, requested.metadata_source, requested.requests.count ]
+    assert_equal({ source: "dnb", id: "958577617" }, WebPreview::BookPage.path_for(requested))
+  end
+
+  test "a Deutsche Nationalbibliothek address never contacts the catalogue while it is off, and an unreachable one is said plainly" do
+    sign_in_as(@member)
+    VCR.turned_off do
+      lookup = stub_dnb(dnb_fixture("print_book"))
+      book = book_json(user: @member, source: "dnb", id: "958577617")
+      assert_equal [ "missing", nil ], book.values_at("details", "title")
+      assert_no_difference "Request.count" do
+        post web_preview_api_book_requests_path(source: "dnb", source_id: "958577617"), headers: account_headers(@member), as: :json
+      end
+      assert_response :unprocessable_entity
+      assert_not_requested lookup
+    end
+
+    BookMetadataLookupService.stub(:call, ->(*) { raise DnbClient::ConnectionError, "offline" }) do
+      assert_equal "missing", book_json(user: @member, source: "dnb", id: "958577617").fetch("details")
+    end
+  end
+
+  test "a shelved book is found through the Deutsche Nationalbibliothek record it was requested from" do
+    @ebook.update!(dnb_id: "958577617")
+    sign_in_as(@member)
+    book = book_json(user: @member, source: "dnb", id: "958577617")
+    assert_equal [ "library", "in_library" ], [ book.fetch("details"), format_of(book, "ebook").fetch("state") ]
   end
 
   test "discover says when no catalogue is switched on and refuses a malformed query" do
@@ -400,9 +468,11 @@ class WebPreview::BooksTest < ActionDispatch::IntegrationTest
 
   test "the Book page and discover addresses load the preview shell, and the API keeps the account and access checks" do
     sign_in_as(@member)
-    get "/preview/books/openlibrary/OL900W"
-    assert_response :success
-    assert_select "#shelfarr-boot"
+    MetadataSources::NAMES.each_key do |source|
+      get web_preview_book_path(source: source, source_id: "OL900W")
+      assert_response :success, source
+      assert_select "#shelfarr-boot"
+    end
     get "/preview/discover"
     assert_response :success
     get "/preview/books/elsewhere/OL900W"
@@ -422,6 +492,26 @@ class WebPreview::BooksTest < ActionDispatch::IntegrationTest
       request_ebook(user: @member)
       assert_response :unprocessable_entity
       assert_equal "invalid_csrf", response.parsed_body.fetch("error")
+    end
+  end
+
+  test "Warm Find honors the lower of the saved DNB limit and its own page cap" do
+    sign_in_as(@member)
+    SettingsService.set(:metadata_source, "dnb")
+    SettingsService.set(:dnb_enabled, true)
+    SettingsService.set(:dnb_search_limit, 1)
+    records = dnb_response(
+      dnb_book_record(idn: "958577617", title: "Harry Potter 1", isbn: "9783551551672"),
+      dnb_book_record(idn: "958577618", title: "Harry Potter 2", isbn: "9783551551689")
+    )
+
+    VCR.turned_off do
+      capped = stub_dnb(records, query: { "maximumRecords" => "1" })
+      preview_get web_preview_api_discover_path(q: "Harry Potter"), user: @member
+
+      assert_response :success
+      assert_requested capped, times: 1
+      assert_equal [ "958577617" ], response.parsed_body.fetch("items").map { |item| item.dig("book", "id") }
     end
   end
 end
