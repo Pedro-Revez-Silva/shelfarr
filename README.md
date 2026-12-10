@@ -36,7 +36,7 @@ Think Jellyseerr, but for books. Your users request ebooks and audiobooks; Shelf
 
 ## Features
 
-- **Book Discovery** — Search millions of titles via Hardcover, Google Books and Open Library
+- **Book Discovery** — Search millions of titles via Hardcover, Google Books, Open Library and the Deutsche Nationalbibliothek
 - **Hardcover Discover, Reading Lists & Authors** — Browse trending books, releases, genres, public lists, and author catalogs; preview your Hardcover Want to Read shelf or lists and request what you choose; follow authors for new releases. Nothing is requested until you confirm a preview. See [Hardcover discovery, reading lists, and authors](docs/hardcover.md)
 - **Smart Acquisition** — Search Prowlarr, Jackett or Newznab/NZBHydra2 indexers; download via qBittorrent, Decypharr, Deluge, Transmission, SABnzbd or NZBGet
 - **Direct Downloads** — Ebooks and audiobooks from Anna's Archive, ebooks from Z-Library, and public-domain audiobooks from LibriVox — no torrent client needed
@@ -244,7 +244,7 @@ Shelfarr supports OpenID Connect for single sign-on with identity providers like
 
 | Service | Purpose |
 |---------|---------|
-| **Open Library** / **Google Books** / **Hardcover** | Book metadata and search |
+| **Open Library** / **Google Books** / **Hardcover** / **Deutsche Nationalbibliothek** | Book metadata and search |
 | **Hardcover** | Discovery, Want to Read and list sync, author monitoring ([guide](docs/hardcover.md)) |
 | **Prowlarr** / **Jackett** / **NZBHydra2** | Indexer management |
 | **qBittorrent**, **Decypharr**, **Deluge**, **Transmission** | Torrent downloads |

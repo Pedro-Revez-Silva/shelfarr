@@ -1,9 +1,15 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require_relative "../test_helpers/dnb_test_helper"
 
 class MetadataServiceTest < ActiveSupport::TestCase
+  include DnbTestHelper
+
+  DNB_SETTINGS = %w[dnb_enabled dnb_search_limit metadata_prefer_default_language default_language].freeze
+
   setup do
+    Setting.where(key: DNB_SETTINGS).delete_all
     @original_source = SettingsService.get(:metadata_source)
     @original_token = SettingsService.get(:hardcover_api_token)
     @original_hardcover_search_limit = SettingsService.get(:hardcover_search_limit)
@@ -20,6 +26,7 @@ class MetadataServiceTest < ActiveSupport::TestCase
   end
 
   teardown do
+    Setting.where(key: DNB_SETTINGS).delete_all
     SettingsService.set(:metadata_source, @original_source || "auto")
     SettingsService.set(:hardcover_api_token, @original_token || "")
     SettingsService.set(:hardcover_search_limit, @original_hardcover_search_limit || 10)
@@ -826,6 +833,337 @@ class MetadataServiceTest < ActiveSupport::TestCase
     assert_equal %w[google_books comic_vine], results.map(&:source)
   end
 
+  test "search uses only DNB when it is the selected source" do
+    SettingsService.set(:metadata_source, "dnb")
+
+    VCR.turned_off do
+      request = stub_dnb(dnb_fixture("print_book"), query: { "maximumRecords" => "20" })
+
+      result = MetadataService.search("Harry Potter").sole
+
+      assert_equal "dnb", result.source
+      assert_equal "dnb:958577617", result.work_id
+      assert_equal "https://d-nb.info/958577617", result.source_url
+      assert_equal "de", result.language
+      assert_requested request
+    end
+    assert_equal "healthy", MetadataProviderStatus.for_provider("dnb").status
+  end
+
+  test "automatic search sends nothing to DNB until it is enabled" do
+    SettingsService.set(:metadata_source, "auto")
+    assert_not_includes MetadataService.enabled_metadata_providers, "dnb"
+
+    DnbClient.stub(:search, ->(*, **) { flunk "DNB should not be searched" }) do
+      assert_equal [], MetadataService.search_provider("dnb", "quest")
+    end
+
+    SettingsService.set(:dnb_enabled, true)
+    assert_includes MetadataService.enabled_metadata_providers, "dnb"
+  end
+
+  test "search uses the configured DNB limit" do
+    SettingsService.set(:dnb_enabled, true)
+    SettingsService.set(:dnb_search_limit, 7)
+
+    VCR.turned_off do
+      request = stub_dnb(dnb_response, query: { "maximumRecords" => "7" })
+
+      assert_equal [], MetadataService.search_provider("dnb", "quest")
+      assert_requested request
+    end
+  end
+
+  test "a query DNB rejects does not degrade the provider" do
+    SettingsService.set(:dnb_enabled, true)
+
+    VCR.turned_off do
+      stub_dnb(dnb_diagnostic(10, "Query syntax error"))
+      outcome = MetadataService.search_provider("dnb", "quest", with_outcome: true)
+
+      assert_not outcome.failed
+      assert MetadataProviderStatus.for_provider("dnb").available?
+    end
+  end
+
+  test "a DNB outage degrades the provider without failing the search" do
+    SettingsService.set(:dnb_enabled, true)
+
+    VCR.turned_off do
+      stub_dnb("", status: 429)
+      outcome = MetadataService.search_provider("dnb", "quest", with_outcome: true)
+
+      assert outcome.failed
+      assert_equal [], outcome.results
+      assert_equal "rate_limited", MetadataProviderStatus.for_provider("dnb").status
+    end
+  end
+
+  test "search merges a DNB edition with the Hardcover book that lists its ISBN" do
+    SettingsService.set(:metadata_source, "auto")
+    SettingsService.set(:metadata_provider_priority, "hardcover,dnb")
+    SettingsService.set(:hardcover_api_token, "test_token")
+    SettingsService.set(:open_library_enabled, false)
+    SettingsService.set(:google_books_enabled, false)
+    SettingsService.set(:dnb_enabled, true)
+
+    VCR.turned_off do
+      stub_dnb(dnb_fixture("print_book"))
+      stub_hardcover_search([
+        { "id" => 328491, "title" => "Harry Potter and the Philosopher's Stone", "author_names" => [ "J.K. Rowling" ],
+          "release_year" => 1997, "isbns" => [ "9780747532699", "9783551551672" ] }
+      ])
+
+      result = MetadataService.search("Harry Potter").sole
+      assert_equal %w[hardcover dnb], result.sources.map { |source| source[:source] }
+      assert_equal "Harry Potter and the Philosopher's Stone", result.title
+
+      SettingsService.set(:metadata_provider_priority, "dnb,hardcover")
+      result = MetadataService.search("Harry Potter").sole
+      assert_equal %w[dnb hardcover], result.sources.map { |source| source[:source] }
+      assert_equal "Harry Potter und der Stein der Weisen", result.title
+    end
+  end
+
+  test "searching an ISBN merges the DNB edition with the Open Library work that lists it" do
+    SettingsService.set(:metadata_source, "auto")
+    SettingsService.set(:metadata_provider_priority, "openlibrary,dnb")
+    SettingsService.set(:hardcover_enabled, false)
+    SettingsService.set(:google_books_enabled, false)
+    SettingsService.set(:open_library_enabled, true)
+    SettingsService.set(:dnb_enabled, true)
+
+    VCR.turned_off do
+      stub_dnb(dnb_fixture("print_book"), query: { "query" => "num=9783551551672" })
+      stub_request(:get, "#{OpenLibraryClient::BASE_URL}/search.json")
+        .with(query: hash_including("q" => "9783551551672", "fields" => /\bisbn\b/))
+        .to_return(
+          status: 200,
+          headers: { "Content-Type" => "application/json" },
+          body: { "docs" => [ {
+            "key" => "/works/OL82563W", "title" => "Harry Potter and the Philosopher's Stone",
+            "author_name" => [ "J. K. Rowling" ], "first_publish_year" => 1997,
+            "isbn" => [ "9788884516107", "9783551551672" ]
+          } ] }.to_json
+        )
+
+      result = MetadataService.search("9783551551672").sole
+
+      assert_equal %w[openlibrary:OL82563W dnb:958577617], result.sources.pluck(:work_id)
+    end
+  end
+
+  test "an Open Library work merges with the DNB edition it lists in either provider order" do
+    SettingsService.set(:metadata_source, "auto")
+    SettingsService.set(:hardcover_enabled, false)
+    SettingsService.set(:google_books_enabled, false)
+    SettingsService.set(:open_library_enabled, true)
+    SettingsService.set(:dnb_enabled, true)
+
+    VCR.turned_off do
+      stub_dnb(dnb_response(
+        dnb_book_record(idn: "958577617", title: "Der Stein der Weisen", author: "Rowling, J. K.", year: 1998, isbn: "9783551551672"),
+        dnb_book_record(idn: "1111111111", title: "Der Stein der Weisen", author: "Rowling, J. K.", year: 1999, isbn: "9783551318688")
+      ))
+      stub_openlibrary_search([ {
+        "key" => "/works/OL82563W", "title" => "Der Stein der Weisen", "author_name" => [ "J. K. Rowling" ],
+        "first_publish_year" => 1998, "isbn" => [ "9783551318688" ]
+      } ])
+
+      [ "openlibrary,dnb", "dnb,openlibrary" ].each do |priority|
+        SettingsService.set(:metadata_provider_priority, priority)
+
+        groups = MetadataService.search("harry potter").map { |result| result.sources.pluck(:work_id).sort }
+
+        assert_equal [ %w[dnb:1111111111 openlibrary:OL82563W], %w[dnb:958577617] ], groups.sort, priority
+      end
+    end
+  end
+
+  test "search groups a German edition with both providers it matches in every provider order" do
+    SettingsService.set(:metadata_source, "auto")
+    SettingsService.set(:hardcover_api_token, "test_token")
+    SettingsService.set(:open_library_enabled, false)
+    SettingsService.set(:dnb_enabled, true)
+
+    VCR.turned_off do
+      stub_dnb(dnb_response(
+        dnb_book_record(idn: "958577617", title: "Der Stein der Weisen", author: "Rowling, J. K.", year: 1998, isbn: "9783551551672")
+      ))
+      stub_google_books_search([ google_books_item("gb-de", "Der Stein der Weisen", "J. K. Rowling", published_date: "1998") ])
+      stub_hardcover_search([
+        { "id" => 328491, "title" => "The Philosopher's Stone", "author_names" => [ "J. K. Rowling" ],
+          "release_year" => 1997, "isbns" => [ "9783551551672" ] }
+      ])
+
+      %w[google_books hardcover dnb].permutation.each do |priority|
+        SettingsService.set(:metadata_provider_priority, priority.join(","))
+
+        result = MetadataService.search("harry potter").sole
+
+        assert_equal priority, result.sources.pluck(:source)
+        assert_equal "isbn:9783551551672", result.canonical_key
+      end
+    end
+  end
+
+  test "a Hardcover work keeps the Google Books edition sharing its title while DNB is off" do
+    SettingsService.set(:metadata_source, "auto")
+    SettingsService.set(:metadata_prefer_default_language, false)
+    SettingsService.set(:metadata_provider_priority, "hardcover,google_books")
+    SettingsService.set(:hardcover_api_token, "test_token")
+    SettingsService.set(:open_library_enabled, false)
+    assert_not DnbClient.configured?
+
+    title = "Harry Potter und der Stein der Weisen"
+    hardcover = HardcoverClient::SearchResult.new(
+      id: "328491", title: title, author: "J.K. Rowling", description: nil, release_year: 1998, cover_url: nil,
+      has_audiobook: nil, has_ebook: nil, series_name: nil, series_position: nil, isbns: []
+    )
+
+    VCR.turned_off do
+      stub_google_books_search([
+        google_books_item("gb-long", "#{title}: Roman", "J.K. Rowling", isbn_13: "9783551551672", published_date: "1998"),
+        google_books_item("gb-short", title, "J.K. Rowling", isbn_13: "9783551551672", published_date: "1998")
+      ])
+
+      results = HardcoverClient.stub(:search, ->(*, **) { [ hardcover ] }) { MetadataService.search("harry potter") }
+
+      assert_equal [ %w[hardcover:328491 google_books:gb-short], %w[google_books:gb-long] ],
+        results.map { |result| result.sources.pluck(:work_id) }
+      assert_equal "isbn:9783551551672", results.first.canonical_key
+      assert_equal true, results.first.has_ebook
+    end
+  end
+
+  test "a Hardcover work never hides a translation it lists while DNB and language ranking are off" do
+    SettingsService.set(:metadata_prefer_default_language, false)
+    assert_not DnbClient.configured?
+    SettingsService.set(:metadata_provider_priority, "hardcover,google_books")
+
+    hardcover = HardcoverClient::SearchResult.new(
+      id: "328491", title: "Harry Potter and the Philosopher's Stone", author: "J.K. Rowling", description: nil,
+      release_year: 1997, cover_url: nil, has_audiobook: true, has_ebook: true, series_name: nil, series_position: nil,
+      isbns: [ "9783551551672" ]
+    )
+    google = GoogleBooksClient::SearchResult.new(
+      id: "gb-de", title: "Harry Potter und der Stein der Weisen", author: "J.K. Rowling", description: nil,
+      published_date: "1998", cover_url: nil, has_ebook: false, language: "de", isbn_13: "9783551551672"
+    )
+    results = [
+      MetadataSearch::ResultNormalizer.call("hardcover", hardcover),
+      MetadataSearch::ResultNormalizer.call("google_books", google)
+    ]
+
+    assert_equal [ hardcover.title, google.title ], MetadataService.aggregate_provider_results(results).map(&:title)
+  end
+
+  test "book_details asks DNB only when it is enabled or selected" do
+    SettingsService.set(:metadata_source, "auto")
+
+    VCR.turned_off do
+      request = stub_dnb(dnb_fixture("print_book"))
+
+      assert_nil MetadataService.book_details("dnb:958577617")
+      assert_not_requested request
+
+      SettingsService.set(:metadata_source, "dnb")
+      assert_equal "Harry Potter und der Stein der Weisen", MetadataService.book_details("dnb:958577617").title
+      assert_requested request
+
+      SettingsService.set(:metadata_source, "auto")
+      SettingsService.set(:dnb_enabled, true)
+      assert_equal "Carlsen", MetadataService.book_details("dnb:958577617").publisher
+    end
+  end
+
+  test "book_details handles dnb work_id" do
+    SettingsService.set(:dnb_enabled, true)
+
+    VCR.turned_off do
+      stub_dnb(dnb_fixture("audiobook"), query: { "query" => "idn=1379107830" })
+
+      result = MetadataService.book_details("dnb:1379107830")
+
+      assert_kind_of MetadataService::SearchResult, result
+      assert_equal "dnb:1379107830", result.work_id
+      assert_equal "Die Känguru-Rebellion", result.title
+      assert_equal "Marc-Uwe Kling", result.author
+      assert_equal 2026, result.year
+      assert_equal true, result.has_audiobook
+      assert_nil result.has_ebook
+      assert_equal "Deutsche Nationalbibliothek", result.source_name
+      assert_equal "https://d-nb.info/1379107830", result.source_url
+    end
+  end
+
+  test "test_connections includes DNB only when enabled" do
+    SettingsService.set(:hardcover_enabled, false)
+    SettingsService.set(:google_books_enabled, false)
+    SettingsService.set(:open_library_enabled, false)
+    assert_not MetadataService.test_connections.key?(:dnb)
+
+    SettingsService.set(:dnb_enabled, true)
+    VCR.turned_off do
+      stub_dnb(dnb_fixture("print_book"))
+      assert RemoteResult.succeeded?(MetadataService.test_connections.fetch(:dnb))
+    end
+  end
+
+  test "the default language does not affect ranking unless preferred" do
+    SettingsService.set(:metadata_provider_priority, "hardcover,google_books,dnb")
+    SettingsService.set(:default_language, "de")
+
+    assert_equal %w[hardcover google_books dnb], MetadataService.aggregate_provider_results(mixed_language_results).map(&:source)
+  end
+
+  test "the preferred language ranks first and keeps provider priority within each group" do
+    SettingsService.set(:metadata_provider_priority, "hardcover,google_books,dnb")
+    SettingsService.set(:metadata_prefer_default_language, true)
+    SettingsService.set(:default_language, "de")
+
+    results = mixed_language_results + [
+      metadata_provider_result(source: "google_books", source_id: "gb-de", title: "Zweite deutsche Ausgabe", language: "de")
+    ]
+
+    assert_equal %w[google_books:gb-de dnb:d1 hardcover:hc1 google_books:gb1],
+      MetadataService.aggregate_provider_results(results).map(&:work_id)
+    assert_equal [ "google_books:gb-de" ], MetadataService.aggregate_provider_results(results, limit: 1).map(&:work_id)
+  end
+
+  test "a regional default language matches its base language" do
+    SettingsService.set(:metadata_prefer_default_language, true)
+    SettingsService.set(:default_language, "pt-BR")
+
+    results = [
+      metadata_provider_result(source: "hardcover", source_id: "hc1", title: "Original"),
+      metadata_provider_result(source: "google_books", source_id: "gb1", title: "Tradução", language: "pt")
+    ]
+
+    assert_equal %w[google_books hardcover], MetadataService.aggregate_provider_results(results).map(&:source)
+  end
+
+  test "a blank default language leaves ranking unchanged" do
+    SettingsService.set(:metadata_provider_priority, "hardcover,google_books,dnb")
+    SettingsService.set(:metadata_prefer_default_language, true)
+    SettingsService.set(:default_language, "")
+
+    assert_equal %w[hardcover google_books dnb], MetadataService.aggregate_provider_results(mixed_language_results).map(&:source)
+  end
+
+  test "the preferred language never outranks the requested content kind" do
+    SettingsService.set(:metadata_prefer_default_language, true)
+    SettingsService.set(:default_language, "de")
+
+    results = [
+      metadata_provider_result(source: "dnb", source_id: "d1", title: "Deutscher Roman", language: "de"),
+      metadata_provider_result(source: "google_books", source_id: "gb1", title: "English Comic", language: "en",
+        content_kind: "graphic", classification_confidence: 90)
+    ]
+
+    assert_equal %w[google_books dnb], MetadataService.aggregate_provider_results(results, content_kind: "graphic").map(&:source)
+  end
+
   test "search_google_books returns empty array when provider disabled" do
     SettingsService.set(:google_books_enabled, false)
 
@@ -844,8 +1182,16 @@ class MetadataServiceTest < ActiveSupport::TestCase
 
   private
 
+  def mixed_language_results
+    [
+      metadata_provider_result(source: "hardcover", source_id: "hc1", title: "English Original"),
+      metadata_provider_result(source: "google_books", source_id: "gb1", title: "English Reprint", language: "en"),
+      metadata_provider_result(source: "dnb", source_id: "d1", title: "Deutsche Ausgabe", language: "de")
+    ]
+  end
+
   def metadata_provider_result(source:, source_id:, title:, author: "Author", year: 1937,
-    content_kind: "book", classification_confidence: 10)
+    content_kind: "book", classification_confidence: 10, language: nil)
     MetadataSearch::ProviderResult.new(
       source: source,
       source_id: source_id,
@@ -858,7 +1204,7 @@ class MetadataServiceTest < ActiveSupport::TestCase
       isbn_13: nil,
       publisher: nil,
       page_count: nil,
-      language: nil,
+      language: language,
       series_name: nil,
       series_position: nil,
       has_ebook: nil,

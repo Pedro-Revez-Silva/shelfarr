@@ -1,5 +1,5 @@
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_22_120000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_10_120000) do
   create_table "acquisition_providers", force: :cascade do |t|
     t.boolean "allow_private_network", default: false, null: false
     t.string "api_key"
@@ -63,6 +63,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_22_120000) do
     t.string "cover_url"
     t.datetime "created_at", null: false
     t.text "description"
+    t.string "dnb_id"
     t.string "file_path"
     t.string "google_books_id"
     t.string "hardcover_id"
@@ -87,6 +88,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_22_120000) do
     t.index ["book_type"], name: "index_books_on_book_type"
     t.index ["comic_vine_id"], name: "index_books_on_comic_vine_id"
     t.index ["content_kind"], name: "index_books_on_content_kind"
+    t.index ["dnb_id"], name: "index_books_on_dnb_id"
     t.index ["google_books_id"], name: "index_books_on_google_books_id"
     t.index ["hardcover_id"], name: "index_books_on_hardcover_id"
     t.index ["isbn"], name: "index_books_on_isbn"

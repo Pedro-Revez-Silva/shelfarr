@@ -257,6 +257,22 @@ module Admin
       respond_with_flash(alert: "Open Library error: #{e.message}")
     end
 
+    def test_dnb
+      unless DnbClient.configured?
+        respond_with_flash(alert: "Deutsche Nationalbibliothek is not enabled.")
+        return
+      end
+
+      if RemoteResult.succeeded?(DnbClient.test_connection)
+        MetadataProviderStatus.for_provider("dnb").record_success!
+        respond_with_flash(notice: "Deutsche Nationalbibliothek connection successful!")
+      else
+        respond_with_flash(alert: "Deutsche Nationalbibliothek connection failed.")
+      end
+    rescue DnbClient::Error => e
+      respond_with_flash(alert: "Deutsche Nationalbibliothek error: #{e.message}")
+    end
+
     def test_comic_vine
       unless ComicVineClient.configured?
         respond_with_flash(alert: "Comic Vine is not configured. Enable it and enter an API key first.")

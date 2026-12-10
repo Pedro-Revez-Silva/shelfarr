@@ -1,9 +1,11 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require_relative "../../../test_helpers/dnb_test_helper"
 
 class API::V1::RequestsControllerTest < ActionDispatch::IntegrationTest
   include ActiveJob::TestHelper
+  include DnbTestHelper
 
   setup do
     SettingsService.set(:api_token, "apitoken")
@@ -33,6 +35,47 @@ class API::V1::RequestsControllerTest < ActionDispatch::IntegrationTest
     assert_equal "API Request Book", body.dig("requests", 0, "book", "title")
     assert_equal "api", body.dig("requests", 0, "request", "created_via")
     assert_equal "api", body.dig("requests", 0, "request", "external_source")
+  end
+
+  test "does not contact DNB for a request while it is disabled" do
+    VCR.turned_off do
+      request = stub_dnb(dnb_fixture("print_book"))
+
+      post api_v1_requests_path,
+        headers: { "Authorization" => "Bearer apitoken" },
+        params: {
+          username: @user.username,
+          work_id: "dnb:958577617",
+          book_type: "ebook",
+          title: "Supplied Title",
+          author: "Supplied Author"
+        }
+
+      assert_not_requested request
+    end
+
+    assert_response :created
+    book = Book.find_by!(dnb_id: "958577617")
+    assert_equal "Supplied Title", book.title
+    assert_nil book.publisher
+  end
+
+  test "fills a requested book from DNB when it is the selected source" do
+    SettingsService.set(:metadata_source, "dnb")
+
+    VCR.turned_off do
+      stub_dnb(dnb_fixture("print_book"), query: { "query" => "idn=958577617" })
+
+      post api_v1_requests_path,
+        headers: { "Authorization" => "Bearer apitoken" },
+        params: { username: @user.username, work_id: "dnb:958577617", book_type: "ebook" }
+    end
+
+    assert_response :created
+    book = Book.find_by!(dnb_id: "958577617")
+    assert_equal "Harry Potter und der Stein der Weisen", book.title
+    assert_equal "J. K. Rowling", book.author
+    assert_equal "Carlsen", book.publisher
   end
 
   test "normalizes legacy graphic content kinds from API requests" do

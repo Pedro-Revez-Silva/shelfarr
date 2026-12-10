@@ -39,10 +39,10 @@ class SearchController < ApplicationController
     else
       begin
         aggregate_results = search_metadata(@query)
-      rescue HardcoverClient::ConnectionError, GoogleBooksClient::ConnectionError, OpenLibraryClient::ConnectionError, ComicVineClient::ConnectionError => e
+      rescue HardcoverClient::ConnectionError, GoogleBooksClient::ConnectionError, OpenLibraryClient::ConnectionError, DnbClient::ConnectionError, ComicVineClient::ConnectionError => e
         error = "Unable to connect to metadata service. Please try again later."
         Rails.logger.error("Metadata service connection error: #{e.message}")
-      rescue HardcoverClient::Error, GoogleBooksClient::Error, OpenLibraryClient::Error, ComicVineClient::Error, MetadataService::Error => e
+      rescue HardcoverClient::Error, GoogleBooksClient::Error, OpenLibraryClient::Error, DnbClient::Error, ComicVineClient::Error, MetadataService::Error => e
         error = "Search failed. Please try again."
         Rails.logger.error("Metadata service error: #{e.message}")
       end
@@ -165,7 +165,7 @@ class SearchController < ApplicationController
     end
   rescue IOError, ActionController::Live::ClientDisconnected
     Rails.logger.info("Search results stream disconnected")
-  rescue HardcoverClient::ConnectionError, GoogleBooksClient::ConnectionError, OpenLibraryClient::ConnectionError, ComicVineClient::ConnectionError => e
+  rescue HardcoverClient::ConnectionError, GoogleBooksClient::ConnectionError, OpenLibraryClient::ConnectionError, DnbClient::ConnectionError, ComicVineClient::ConnectionError => e
     Rails.logger.error("Metadata service connection error: #{e.message}")
     write_search_results_stream(
       results: [],
@@ -173,7 +173,7 @@ class SearchController < ApplicationController
       loading: false,
       page: @search_page
     )
-  rescue HardcoverClient::Error, GoogleBooksClient::Error, OpenLibraryClient::Error, ComicVineClient::Error, MetadataService::Error => e
+  rescue HardcoverClient::Error, GoogleBooksClient::Error, OpenLibraryClient::Error, DnbClient::Error, ComicVineClient::Error, MetadataService::Error => e
     Rails.logger.error("Metadata service error: #{e.message}")
     write_search_results_stream(results: [], error: "Search failed. Please try again.", loading: false, page: @search_page)
   rescue StandardError => e
@@ -518,10 +518,12 @@ class SearchController < ApplicationController
       enrich_google_books_details(source_id)
     when "openlibrary"
       enrich_openlibrary_details(source_id)
+    when "dnb"
+      enrich_dnb_details(source_id)
     else
       false
     end
-  rescue HardcoverClient::Error, GoogleBooksClient::Error, OpenLibraryClient::Error, ComicVineClient::Error, MetadataService::Error => e
+  rescue HardcoverClient::Error, GoogleBooksClient::Error, OpenLibraryClient::Error, DnbClient::Error, ComicVineClient::Error, MetadataService::Error => e
     Rails.logger.warn("[SearchController] Details enrichment failed for #{work_id}: #{e.message}")
     RemoteResult::Failed.new(e)
   end
@@ -600,6 +602,24 @@ class SearchController < ApplicationController
     @first_publish_year = @first_publish_year.presence || parse_year(details.first_publish_date)
     @description = @description.presence || details.description
     @genres = @genres.presence || Array(details.subjects).compact_blank.first(5).join(", ")
+    true
+  end
+
+  def enrich_dnb_details(source_id)
+    return false unless DnbClient.configured?
+
+    @details_enrichment_attempted = true
+    details = DnbClient.book(source_id)
+    @title = @title.presence || details.title
+    @author = @author.presence || details.author
+    @cover_url = @cover_url.presence || details.cover_url
+    @first_publish_year = @first_publish_year.presence || details.release_year
+    @description = @description.presence || details.description
+    @publisher = @publisher.presence || details.publisher
+    @language = @language.presence || details.language
+    @series = @series.presence || details.series_name
+    @series_position = @series_position.presence || details.series_position
+    @genres = @genres.presence || details.subjects.first(5).join(", ")
     true
   end
 

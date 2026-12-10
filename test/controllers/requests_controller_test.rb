@@ -1,9 +1,11 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require_relative "../test_helpers/dnb_test_helper"
 
 class RequestsControllerTest < ActionDispatch::IntegrationTest
   include ActiveJob::TestHelper
+  include DnbTestHelper
 
   setup do
     @user = users(:one)
@@ -488,6 +490,25 @@ class RequestsControllerTest < ActionDispatch::IntegrationTest
     }
     assert_response :success
     assert_select "h2", "Test Book"
+  end
+
+  test "new contacts DNB only when it is enabled" do
+    navigation = { work_id: "dnb:958577617", title: "Supplied Title", author: "Supplied Author" }
+
+    VCR.turned_off do
+      request = stub_dnb(dnb_fixture("print_book"))
+
+      get new_request_path, params: navigation
+      assert_response :success
+      assert_not_requested request
+      assert_select "input[name=publisher][value=Carlsen]", count: 0
+
+      SettingsService.set(:dnb_enabled, true)
+      get new_request_path, params: navigation
+      assert_response :success
+      assert_requested request
+      assert_select "input[name=publisher][value=Carlsen]"
+    end
   end
 
   test "new offers both formats and leaves the choice unselected" do

@@ -93,6 +93,12 @@ class Admin::SettingsControllerTest < ActionDispatch::IntegrationTest
     assert_select "a[href='#{test_open_library_admin_settings_path}']", text: "Test Open Library Connection"
     assert_select "a[href='#{test_comic_vine_admin_settings_path}']", text: "Test Comic Vine Connection"
     assert_select "select[name='settings[metadata_source]'] option[value='comic_vine']", text: "Comic Vine"
+    assert_select "a[href='#{test_dnb_admin_settings_path}']", text: "Test Deutsche Nationalbibliothek Connection"
+    assert_select "select[name='settings[metadata_source]'] option[value='dnb']", text: "Deutsche Nationalbibliothek"
+    assert_select "h2", text: "Deutsche Nationalbibliothek"
+    assert_select "[name='settings[dnb_enabled]']"
+    assert_select "[name='settings[dnb_search_limit]']"
+    assert_select "[name='settings[metadata_prefer_default_language]']"
   end
 
   test "index posts connection tests with the current form" do
@@ -3046,6 +3052,65 @@ class Admin::SettingsControllerTest < ActionDispatch::IntegrationTest
 
     assert_redirected_to admin_settings_path
     assert_match /open boom/, flash[:alert]
+  end
+
+  test "test_dnb fails when disabled" do
+    DnbClient.stub(:test_connection, -> { flunk "should not connect" }) do
+      post test_dnb_admin_settings_url
+    end
+
+    assert_redirected_to admin_settings_path
+    assert_equal "Deutsche Nationalbibliothek is not enabled.", flash[:alert]
+  end
+
+  test "test_dnb marks the provider healthy after success" do
+    SettingsService.set(:dnb_enabled, true)
+    MetadataProviderStatus.create!(provider: "dnb", status: "down", last_error: "timeout")
+
+    DnbClient.stub(:test_connection, RemoteResult::Ok.new(true)) do
+      post test_dnb_admin_settings_url
+    end
+
+    assert_redirected_to admin_settings_path
+    assert_equal "Deutsche Nationalbibliothek connection successful!", flash[:notice]
+    assert_equal "healthy", MetadataProviderStatus.for_provider("dnb").status
+  ensure
+    Setting.where(key: "dnb_enabled").delete_all
+  end
+
+  test "test_dnb reports a failed connection" do
+    SettingsService.set(:dnb_enabled, true)
+
+    DnbClient.stub(:test_connection, RemoteResult::Failed.new(DnbClient::ConnectionError.new("down"))) do
+      post test_dnb_admin_settings_url
+    end
+
+    assert_redirected_to admin_settings_path
+    assert_equal "Deutsche Nationalbibliothek connection failed.", flash[:alert]
+  ensure
+    Setting.where(key: "dnb_enabled").delete_all
+  end
+
+  test "test_dnb requires an admin" do
+    sign_out
+
+    post test_dnb_admin_settings_url
+
+    assert_redirected_to new_session_path
+  end
+
+  test "bulk update of dnb settings clears the provider status" do
+    MetadataProviderStatus.create!(provider: "dnb", status: "down", last_error: "timeout", rate_limited_until: 5.minutes.from_now)
+
+    patch bulk_update_admin_settings_url, params: { settings: { dnb_enabled: "true", dnb_search_limit: "30" } }
+
+    assert SettingsService.get(:dnb_enabled)
+    assert_equal 30, SettingsService.get(:dnb_search_limit)
+    status = MetadataProviderStatus.for_provider("dnb")
+    assert_equal "unknown", status.status
+    assert_nil status.rate_limited_until
+  ensure
+    Setting.where(key: %w[dnb_enabled dnb_search_limit]).delete_all
   end
 
   test "test_comic_vine fails when not configured" do
