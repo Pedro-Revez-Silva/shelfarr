@@ -427,7 +427,7 @@ class SequenceMarker
     end
 
     def quote_cluster?(cluster)
-      cluster.each_char.all? { |char| TitleKey.quote_character?(char) }
+      cluster.each_char.all? { |char| TitleKey.quote_character?(char) || char == "\u200D" }
     end
 
     def explicit_volume?(tokens)

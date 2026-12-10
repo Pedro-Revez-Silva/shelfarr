@@ -2188,7 +2188,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       ReleaseScorer.score(SearchResult.new(title: title, seeders: 10), for_request).breakdown[:title]
     end
 
-    [ "'", "’", "‘", "\u201B", "\u2032", "\u02BC", "\u02BB", "´", "`", "'\u200D" ].each do |apostrophe|
+    [ "'", "’", "‘", "\u201B", "\u2032", "\u02BC", "\u02BB", "´", "`", "'\u200D", "\u200D'", "'\u200D'" ].each do |apostrophe|
       score = title_score.call("Jane Example - The Lighthouse#{apostrophe}s Wedding (epub)")
       assert_operator score, :<, 100, "apostrophe #{apostrophe.inspect}"
     end
@@ -2197,10 +2197,16 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     susan_request = Request.create!(book: susan_book, user: @user, status: :pending, language: "en")
     assert_operator title_score.call("The Lighthouse's Wedding English EPUB", susan_request), :<, 100
     assert_operator title_score.call("The Lighthouse'\u200Ds Wedding English EPUB", susan_request), :<, 100
+    assert_operator title_score.call("The Lighthouse\u200D's Wedding English EPUB", susan_request), :<, 100
     assert_operator title_score.call("The Lighthouse''s Wedding English EPUB", susan_request), :<, 100
     assert_equal "The Lighthouse - ' ' English EPUB", SequenceMarker.without_author_credit("The Lighthouse - 'S Wedding' English EPUB", author: "Susan Wedding", protected_title: "The Lighthouse")
     assert_equal "' ' The Lighthouse English EPUB", SequenceMarker.without_author_credit("'S Wedding' The Lighthouse English EPUB", author: "Susan Wedding", protected_title: "The Lighthouse")
     assert_equal "  - The Lighthouse English EPUB", SequenceMarker.without_author_credit("S. Wedding - The Lighthouse English EPUB", author: "Susan Wedding", protected_title: "The Lighthouse")
+
+    initial_author_book = Book.create!(title: "The Lighthouse", author: "S Wedding", book_type: :ebook)
+    initial_author_request = Request.create!(book: initial_author_book, user: @user, status: :pending, language: "en")
+    assert_operator title_score.call("The Lighthouse'\u200Ds Wedding English EPUB", initial_author_request), :<, 100
+    assert_operator title_score.call("The Lighthouse\u200D's Wedding English EPUB", initial_author_request), :<, 100
 
     assert_operator title_score.call("Jane Example - The Lighthouse's Secret (epub)"), :<, 100
     assert_operator title_score.call("Jane Example - The Lighthouse's (epub)"), :<, 100

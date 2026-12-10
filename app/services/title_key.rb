@@ -123,7 +123,7 @@ class TitleKey
   end
 
   def self.ends_with_intra_word_apostrophe?(text)
-    text.to_s.match?(/[\p{L}\p{N}\p{M}]#{APOSTROPHE_RUN_PATTERN}\u200D*\z/)
+    text.to_s.delete("\u200D").match?(/[\p{L}\p{N}\p{M}]#{APOSTROPHE_RUN_PATTERN}\z/)
   end
 
   def self.fold_decimal_digits(text)
@@ -151,7 +151,7 @@ class TitleKey
   def apostrophe_phrase_form
     return nil unless @text.match?(APOSTROPHE_PATTERN)
 
-    segments = @text.delete("\"").split(APOSTROPHE_RUN_PATTERN, -1)
+    segments = @text.delete("\"\u200D").split(APOSTROPHE_RUN_PATTERN, -1)
     tokens = []
     boundaries = Set[0]
     previous_ended_with_word = false
