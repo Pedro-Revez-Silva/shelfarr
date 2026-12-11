@@ -871,6 +871,7 @@ class SearchJob < ApplicationJob
 
   def strong_indexer_match?(results, request, require_complete_title: false)
     threshold = SettingsService.get(:min_match_confidence)
+    auto_select_enabled = SettingsService.get(:auto_select_enabled)
 
     Array(results).any? do |tagged_result|
       result = indexer_result_from(tagged_result)
@@ -883,6 +884,7 @@ class SearchJob < ApplicationJob
       # Generic subtitles ("A Novel") can find another book by the same
       # author. Keep those candidates, but do not let them stop later queries.
       next false if (require_complete_title || tail_result) && score.breakdown[:title] != 100
+      next false if auto_select_enabled && score.breakdown[:auto_select_allowed] == false
 
       penalized_indexer_score(tagged_result, request, raw_score: score) >= threshold
     end

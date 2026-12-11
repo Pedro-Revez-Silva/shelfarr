@@ -41,32 +41,14 @@ class ReleaseScorer
   DELIMITED_NARRATOR_CREDIT = /
     (?:\s+-\s+|\s*,\s*)
     (?:read|narrated)\s+by\s+
-    [[:alpha:]][[:alpha:]\s.'\-]{1,60}
-    (?=\s*(?:[\(\[\-|]|\b(?:english|eng|m4b|m4a|mp3|flac|audiobook|unabridged|abridged)\b|\z))
+    [[:alpha:]][[:alpha:].']*(?:-[[:alpha:].']+|\s+[[:alpha:]][[:alpha:].']*){0,4}
+    (?=\s*(?:[\(\[\-|,]|\b(?:english|eng|m4b|m4a|mp3|flac|audiobook|unabridged|abridged)\b|\z))
   /ix
-  BRACKETED_SERIES_QUALIFIER = /
-    [\(\[]
-    \s*
-    (?<series>[^\)\]]+?)
-    \s*(?:,\s*)?
-    (?:book|vol\.?|volume|part|tome|band|tomo|deel|\#)
-    \s*0*(?<number>\d+)
-    \s*
-    [\)\]]
-  /ix
-  DERIVATIVE_SERIES_WORDS = %w[
-    reimagining reimaginings variation variations parody parodies
-    companion companions guide guides summary summaries workbook workbooks
-    sequel sequels spinoff spinoffs retelling retellings annotated
-    fan fanfic fanfiction tribute homage
-    bundle omnibus boxset collection trilogy
-    zombies kitties vampires
-  ].to_set.freeze
+  MULTI_FILE_STRUCTURE_TAG = /\bmulti[\s\-_]?file\b/i
   LEADING_SERIES_ARTICLE = /\A(?:the|a|an)\s+/i
   private_constant :RELEASE_NOISE_WORDS, :RELEASE_STOPWORDS, :TRAILING_SCENE_GROUP,
     :BRACKETED_ARCHIVE_TAG, :TRAILING_ZIP_EXTENSION, :BRACKETED_NARRATOR_CREDIT,
-    :DELIMITED_NARRATOR_CREDIT, :BRACKETED_SERIES_QUALIFIER,
-    :DERIVATIVE_SERIES_WORDS, :LEADING_SERIES_ARTICLE
+    :DELIMITED_NARRATOR_CREDIT, :MULTI_FILE_STRUCTURE_TAG, :LEADING_SERIES_ARTICLE
 
   Result = Data.define(:total, :breakdown, :detected_languages, :detected_format, :total_before_file_size) do
     def initialize(total:, breakdown:, detected_languages:, detected_format:, total_before_file_size: total)
@@ -322,16 +304,20 @@ class ReleaseScorer
 
   def cleaned_release_title_for_extra_words
     cleaned = prepared_release_title
-    cleaned = strip_matches_outside_title(cleaned, TRAILING_SCENE_GROUP)
     cleaned = strip_matches_outside_title(cleaned, BRACKETED_ARCHIVE_TAG)
     cleaned = strip_matches_outside_title(cleaned, TRAILING_ZIP_EXTENSION)
+    cleaned = strip_matches_outside_title(cleaned, TRAILING_SCENE_GROUP)
     ReleaseParserService::MULTI_LANGUAGE_PATTERNS.each do |pattern|
       cleaned = strip_matches_outside_title(cleaned, pattern)
     end
+    if @parsed[:format] == :audiobook || @book.audiobook?
+      ReleaseParserService::AUDIOBOOK_SINGLE_FILE_PATTERNS.each do |pattern|
+        cleaned = strip_matches_outside_title(cleaned, pattern)
+      end
+      cleaned = strip_matches_outside_title(cleaned, MULTI_FILE_STRUCTURE_TAG)
+    end
     cleaned = strip_matches_outside_title(cleaned, BRACKETED_NARRATOR_CREDIT)
-    cleaned = strip_matches_outside_title(cleaned, DELIMITED_NARRATOR_CREDIT)
-    cleaned = strip_unlisted_series_qualifiers(cleaned) if @book.series.blank?
-    cleaned
+    strip_matches_outside_title(cleaned, DELIMITED_NARRATOR_CREDIT)
   end
 
   def strip_matches_outside_title(source, pattern)
@@ -343,41 +329,6 @@ class ReleaseScorer
       span = match.begin(0)...match.end(0)
       spans.any? { |title_span| spans_overlap?(span, title_span) } ? match[0] : " "
     end
-  end
-
-  def strip_unlisted_series_qualifiers(source)
-    return source unless BRACKETED_SERIES_QUALIFIER.match?(source)
-
-    spans = protected_title_spans(source)
-    source.gsub(BRACKETED_SERIES_QUALIFIER) do
-      match = Regexp.last_match
-      span = match.begin(0)...match.end(0)
-      if spans.any? { |title_span| spans_overlap?(span, title_span) } ||
-          !legitimate_unlisted_series_qualifier?(match[:series], match[:number])
-        match[0]
-      else
-        " "
-      end
-    end
-  end
-
-  def legitimate_unlisted_series_qualifier?(series_text, position_number)
-    if @book.series_position.present? && @book.series_position.to_s.match?(/\A0*\d+\z/)
-      return false unless @book.series_position.to_i == position_number.to_i
-    end
-
-    series_tokens = TitleKey.new(series_text).canonical.split
-    return false if series_tokens.empty?
-    return false if series_tokens.any? { |token| DERIVATIVE_SERIES_WORDS.include?(token) }
-
-    disallowed_phrases = (title_phrase_lists + author_phrase_lists).reject(&:empty?)
-    disallowed_phrases.none? { |phrase| contains_token_subsequence?(series_tokens, phrase) }
-  end
-
-  def contains_token_subsequence?(tokens, phrase)
-    return false if phrase.empty? || phrase.length > tokens.length
-
-    0.upto(tokens.length - phrase.length).any? { |index| tokens[index, phrase.length] == phrase }
   end
 
   def protected_title_spans(source)

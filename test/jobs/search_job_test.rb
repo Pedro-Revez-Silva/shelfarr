@@ -3500,6 +3500,30 @@ class SearchJobTest < ActiveJob::TestCase
     end
   end
 
+  test "strong_indexer_match? does not stop search on an ineligible derivative when auto-select is enabled" do
+    SettingsService.set(:auto_select_enabled, true)
+    SettingsService.set(:min_match_confidence, 70)
+    SettingsService.set(:ebook_approved_formats, [])
+    SettingsService.set(:ebook_rejected_formats, [])
+    book = Book.create!(title: "Pride and Prejudice", author: "Jane Austen", book_type: :ebook)
+    request = Request.create!(book: book, user: users(:one), status: :pending, language: "en")
+    derivative = tagged_indexer_result(
+      guid: "derivative-1",
+      title: "Pride and Prejudice and Zombies - Jane Austen English EPUB"
+    )
+    original = tagged_indexer_result(
+      guid: "original-1",
+      title: "Pride and Prejudice - Jane Austen English EPUB"
+    )
+    job = SearchJob.new
+
+    assert_not job.send(:strong_indexer_match?, [ derivative ], request)
+    assert job.send(:strong_indexer_match?, [ original ], request)
+
+    SettingsService.set(:auto_select_enabled, false)
+    assert job.send(:strong_indexer_match?, [ derivative ], request)
+  end
+
   private
 
   def tagged_indexer_result(guid:, title:)

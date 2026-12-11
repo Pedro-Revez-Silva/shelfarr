@@ -2187,6 +2187,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       "Jane Austen - Pride and Prejudice (epub)",
       "Jane.Austen.Pride.and.Prejudice.2000.RETAiL.EPUB.eBook-NODE",
       "Jane.Austen.Pride.and.Prejudice.2000.RETAiL.EPUB-eBook-NODE",
+      "Jane.Austen.Pride.and.Prejudice.2000.RETAiL.EPUB.eBook-NODE.zip",
       "Pride and Prejudice - Austen, Jane [EPUB] [English]",
       "Jane Austen - Pride and Prejudice [MULTI] [EPUB]"
     ].each do |release_title|
@@ -2225,6 +2226,23 @@ class ReleaseScorerTest < ActiveSupport::TestCase
 
     assert_equal 100, librivox.breakdown[:title], librivox.breakdown.inspect
     assert librivox.breakdown[:auto_select_allowed], librivox.breakdown.inspect
+
+    one_file = ReleaseScorer.score(
+      SearchResult.new(title: "Pride and Prejudice - Jane Austen - English M4B (One File)", seeders: 25),
+      austen_request
+    )
+    assert_equal 100, one_file.breakdown[:title], one_file.breakdown.inspect
+    assert one_file.breakdown[:auto_select_allowed], one_file.breakdown.inspect
+
+    narrator_retelling = ReleaseScorer.score(
+      SearchResult.new(
+        title: "Pride and Prejudice - Read by Elizabeth Klett - A Modern Retelling [English] - Jane Austen M4B",
+        seeders: 25
+      ),
+      austen_request
+    )
+    assert_equal 100, narrator_retelling.breakdown[:title], narrator_retelling.breakdown.inspect
+    assert_not narrator_retelling.breakdown[:auto_select_allowed], narrator_retelling.breakdown.inspect
 
     hail_mary = Book.create!(title: "Project Hail Mary", author: "Andy Weir", book_type: :audiobook)
     hail_mary_request = Request.create!(book: hail_mary, user: @user, status: :pending, language: "en")
@@ -2281,10 +2299,10 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     unlisted = ReleaseScorer.score(SearchResult.new(title: article_omitted, seeders: 50), kings_request)
 
     assert_equal 100, unlisted.breakdown[:title], unlisted.breakdown.inspect
-    assert unlisted.breakdown[:auto_select_allowed], unlisted.breakdown.inspect
+    assert_not unlisted.breakdown[:auto_select_allowed], unlisted.breakdown.inspect
 
-    derivative_series = ReleaseScorer.score(
-      SearchResult.new(title: "Pride and Prejudice [Jane Austen Reimaginings Book 9] (epub)", seeders: 10),
+    adaptation_series = ReleaseScorer.score(
+      SearchResult.new(title: "Pride and Prejudice (Modern Adaptation Book 1) - Jane Austen English EPUB", seeders: 10),
       Request.create!(
         book: Book.create!(title: "Pride and Prejudice", author: "Jane Austen", book_type: :ebook),
         user: @user,
@@ -2292,7 +2310,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
         language: "en"
       )
     )
-    assert_not derivative_series.breakdown[:auto_select_allowed]
+    assert_not adaptation_series.breakdown[:auto_select_allowed]
   end
 
   test "treats equivalent padded and unpadded comic issue numbers identically for auto-select" do
