@@ -351,8 +351,14 @@ class ReleaseScorer
   end
 
   def plausible_narrator_credit_names?(names)
-    words = names.to_s.downcase.scan(/[[:alpha:].]+/)
-    words.any? && words.none? { |word| NON_NARRATOR_CREDIT_WORDS.include?(word) }
+    tokens = names.to_s.downcase.scan(/[[:alpha:].]+/)
+    return false if tokens.empty?
+
+    tokens.none? do |token|
+      next false if token.match?(/\A(?:[[:alpha:]]\.)+\z/)
+
+      token.scan(/[[:alpha:]]+/).any? { |word| NON_NARRATOR_CREDIT_WORDS.include?(word) }
+    end
   end
 
   def protected_title_spans(source)
