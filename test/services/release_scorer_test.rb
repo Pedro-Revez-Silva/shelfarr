@@ -2277,15 +2277,6 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     )
     assert multi_narrator.breakdown[:auto_select_allowed], multi_narrator.breakdown.inspect
 
-    slash_narrator = ReleaseScorer.score(
-      SearchResult.new(
-        title: "Good Omens - Terry Pratchett and Neil Gaiman [Narrated by David Tennant / Michael Sheen] English M4B",
-        seeders: 25
-      ),
-      Request.create!(book: multi_narrator_book, user: @user, status: :pending, language: "en")
-    )
-    assert slash_narrator.breakdown[:auto_select_allowed], slash_narrator.breakdown.inspect
-
     curly_narrator = ReleaseScorer.score(
       SearchResult.new(
         title: "Pride and Prejudice - Jane Austen [Narrated by Richard O’Brien] English M4B",
@@ -2300,8 +2291,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       "Pride and Prejudice - Jane Austen [Narrated by A.J Beckles] English M4B",
       "Pride and Prejudice - Jane Austen [Narrated by A.J.Beckles] English M4B",
       "Pride and Prejudice - Jane Austen [Narrated by A.J.Beckles.] English M4B",
-      "Pride and Prejudice - Jane Austen [Narrated by A.Smith] English M4B",
-      "Pride and Prejudice - Jane Austen [Narrated by A.Smith / C.Stewart] English M4B"
+      "Pride and Prejudice - Jane Austen [Narrated by A.Smith] English M4B"
     ].each do |release_title|
       initialed_narrator = ReleaseScorer.score(
         SearchResult.new(title: release_title, seeders: 25),
@@ -2340,6 +2330,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     [
       "Pride and Prejudice - Jane Austen [Narrated by Elizabeth Klett / A.New.Ending] English M4B",
       "Pride and Prejudice - Jane Austen [Narrated by Elizabeth Klett / A.New. Ending] English M4B",
+      "Pride and Prejudice - Jane Austen [Narrated by Elizabeth Klett / A.New Ending] English M4B",
+      "Pride and Prejudice - Jane Austen [Narrated by Elizabeth Klett / A.Remix] English M4B",
       "Pride and Prejudice - Jane Austen [Narrated by Elizabeth Klett / A.Remix.] English M4B"
     ].each do |release_title|
       dotted_subtitle_narrator = ReleaseScorer.score(

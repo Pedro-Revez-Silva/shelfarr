@@ -41,19 +41,18 @@ class ReleaseScorer
   BRACKETED_NARRATOR_CREDIT = /
     [\(\[]\s*
     (?:(?:read|narrated)\s+by|narrator\s*[:\-])\s+
-    (?<names>#{NARRATOR_NAME_WORD}(?:(?:\s*[,&\/]\s*|\s+)#{NARRATOR_NAME_WORD}){0,8})
+    (?<names>#{NARRATOR_NAME_WORD}(?:(?:\s*[,&]\s*|\s+)#{NARRATOR_NAME_WORD}){0,8})
     \s*[\)\]]
   /ix
   NON_NARRATOR_CREDIT_WORDS = %w[
-    an the retelling variation adaptation parody summary workbook
-    companion guide sequel annotated reimagining spinoff fanfic
+    retelling variation adaptation parody summary workbook
+    companion guide sequel annotated reimagining spinoff fanfic remix
   ].to_set.freeze
-  INITIALED_NAME_TOKEN = /\A(?:(?:[[:alpha:]]\.){1,3}[[:alpha:]]*|(?:[[:alpha:]]\.){2,3}[[:alpha:]]{2,}\.)\z/
   MULTI_FILE_STRUCTURE_TAG = /\bmulti[\s\-_]?file\b/i
   LEADING_SERIES_ARTICLE = /\A(?:the|a|an)\s+/i
   private_constant :RELEASE_NOISE_WORDS, :RELEASE_STOPWORDS, :TRAILING_SCENE_GROUP,
     :BRACKETED_ARCHIVE_TAG, :TRAILING_ZIP_EXTENSION, :NARRATOR_NAME_WORD,
-    :BRACKETED_NARRATOR_CREDIT, :NON_NARRATOR_CREDIT_WORDS, :INITIALED_NAME_TOKEN,
+    :BRACKETED_NARRATOR_CREDIT, :NON_NARRATOR_CREDIT_WORDS,
     :MULTI_FILE_STRUCTURE_TAG, :LEADING_SERIES_ARTICLE
 
   Result = Data.define(:total, :breakdown, :detected_languages, :detected_format, :total_before_file_size) do
@@ -352,14 +351,8 @@ class ReleaseScorer
   end
 
   def plausible_narrator_credit_names?(names)
-    tokens = names.to_s.downcase.scan(/[[:alpha:].]+/)
-    return false if tokens.empty?
-
-    tokens.none? do |token|
-      words = token.scan(/[[:alpha:]]+/)
-      words.any? { |word| NON_NARRATOR_CREDIT_WORDS.include?(word) } ||
-        (!token.match?(INITIALED_NAME_TOKEN) && words.include?("a"))
-    end
+    words = names.to_s.downcase.scan(/[[:alpha:]]+/)
+    words.any? && words.none? { |word| NON_NARRATOR_CREDIT_WORDS.include?(word) }
   end
 
   def protected_title_spans(source)
