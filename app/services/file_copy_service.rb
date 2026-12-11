@@ -4915,9 +4915,17 @@ class FileCopyService
     end
 
     def pinned_directory_children(directory, max_entries: nil)
-      duplicate = directory.dup
-      listing = Dir.for_fd(duplicate.fileno)
-      duplicate.autoclose = false
+      # SMB keeps a directory search on the open file description readdir
+      # advances. Duplicating the pinned descriptor shares that description, so
+      # closing the listing leaves the search live and renameat2 returns EACCES.
+      descriptor = native_openat(
+        directory.fileno,
+        ".",
+        File::RDONLY | File::NOFOLLOW | File::NONBLOCK,
+        0
+      )
+      listing = Dir.for_fd(descriptor)
+      descriptor = nil
       children = []
       listing.each_child do |entry|
         if max_entries && children.length >= max_entries
@@ -4929,7 +4937,7 @@ class FileCopyService
       children.sort
     ensure
       listing&.close
-      duplicate&.close unless duplicate&.closed?
+      IO.for_fd(descriptor).close unless descriptor.nil?
     end
 
     def utf8_directory_entry(entry)

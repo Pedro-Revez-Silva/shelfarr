@@ -5237,6 +5237,33 @@ class FileCopyServiceTest < ActiveSupport::TestCase
     assert_equal 0o640, File.stat(File.join(destination, "chapter.mp3")).mode & 0o777
   end
 
+  test "mv_directory_noreplace releases the directory search handle before rename" do
+    skip "Linux directory fdinfo is required" unless RUBY_PLATFORM.include?("linux")
+
+    source = File.join(@tmp_dir, "staging-tree")
+    destination = File.join(@dest_dir, "published-tree")
+    FileUtils.mkdir_p(File.join(source, "disc"))
+    File.binwrite(File.join(source, "chapter.mp3"), "one")
+    File.binwrite(File.join(source, "disc", "chapter.mp3"), "two")
+    real_rename = FileCopyService.method(:native_rename_noreplace)
+
+    # SMB rejects renameat2 while a directory search cursor is still open.
+    # A duplicated listing descriptor shares that cursor with the pinned directory.
+    FileCopyService.stub(:native_rename_noreplace, lambda { |source_fd, source_name, destination_fd, destination_name|
+      if directory_search_handle_open?(source)
+        raise Errno::EACCES, "renameat2"
+      end
+
+      real_rename.call(source_fd, source_name, destination_fd, destination_name)
+    }) do
+      FileCopyService.mv_directory_noreplace(source, destination, root: @dest_dir)
+    end
+
+    assert_not File.exist?(source)
+    assert_equal "one", File.binread(File.join(destination, "chapter.mp3"))
+    assert_equal "two", File.binread(File.join(destination, "disc", "chapter.mp3"))
+  end
+
   test "mv_directory_noreplace never merges into an existing directory" do
     source = File.join(@tmp_dir, "staging-tree")
     destination = File.join(@dest_dir, "published-tree")
@@ -5854,6 +5881,27 @@ class FileCopyServiceTest < ActiveSupport::TestCase
     end
     assert_not File.exist?(destination)
     assert_equal replacement, File.binread(path)
+  end
+
+  # Closing a dup of a directory fd does not drop the kernel search cursor,
+  # because both descriptors share one open file description.
+  def directory_search_handle_open?(path)
+    identity = File.stat(path)
+    Dir.each_child("/proc/self/fd") do |entry|
+      next unless /\A\d+\z/.match?(entry)
+
+      descriptor = Integer(entry, 10)
+      stat = begin
+        File.stat("/proc/self/fd/#{descriptor}")
+      rescue Errno::ENOENT, Errno::EBADF
+        next
+      end
+      next unless stat.directory? && stat.dev == identity.dev && stat.ino == identity.ino
+
+      position = File.binread("/proc/self/fdinfo/#{descriptor}")[/^pos:\s*(\d+)/, 1]
+      return true if position && Integer(position, 10) != 0
+    end
+    false
   end
 
   def assert_remove_source_file_retains_same_size_rewrite!(path, replacement)
