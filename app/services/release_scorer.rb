@@ -14,6 +14,60 @@ class ReleaseScorer
     health: 5
   }.freeze
 
+  RELEASE_NOISE_WORDS = %w[
+    epub pdf mobi azw azw3 fb2 ebook audiobook audio cbr cbz m4a m4b mp3 flac
+    retail proper repack vbr unabridged abridged
+    novel novels graphic comic comics manga
+    file files cd cds disc discs
+    hour hours hr hrs min mins minute minutes kbps
+    chapters chaptered single collected
+    edition editions printing reprint revised updated complete
+    published publication copyright
+    read narrated narrator
+    volume
+  ].freeze
+  RELEASE_STOPWORDS = %w[a an the of and or to for by with from in on at as].freeze
+  TRAILING_SCENE_GROUP = /
+    (?<=[\.\-\s_])
+    (?:epub|ebook|pdf|mobi|azw3|azw|fb2|m4b|m4a|mp3|flac|retail|cbr|cbz)
+    (?:[\.\-\s_]+(?:epub|ebook|pdf|mobi|azw3|azw|fb2|m4b|m4a|mp3|flac|retail|cbr|cbz))*
+    -
+    [A-Za-z][A-Za-z0-9]{1,30}
+    \s*\z
+  /ix
+  BRACKETED_ARCHIVE_TAG = /[\(\[]\s*(?:audiobook\s+)?zip\s*[\)\]]/i
+  TRAILING_ZIP_EXTENSION = /\.zip(?![[:alnum:]])/i
+  BRACKETED_NARRATOR_CREDIT = /[\(\[]\s*(?:(?:read|narrated)\s+by|narrator\s*[:\-])\s+[^\)\]]+[\)\]]/i
+  DELIMITED_NARRATOR_CREDIT = /
+    (?:\s+-\s+|\s*,\s*)
+    (?:read|narrated)\s+by\s+
+    [[:alpha:]][[:alpha:]\s.'\-]{1,60}
+    (?=\s*(?:[\(\[\-|]|\b(?:english|eng|m4b|m4a|mp3|flac|audiobook|unabridged|abridged)\b|\z))
+  /ix
+  BRACKETED_SERIES_QUALIFIER = /
+    [\(\[]
+    \s*
+    (?<series>[^\)\]]+?)
+    \s*(?:,\s*)?
+    (?:book|vol\.?|volume|part|tome|band|tomo|deel|\#)
+    \s*0*(?<number>\d+)
+    \s*
+    [\)\]]
+  /ix
+  DERIVATIVE_SERIES_WORDS = %w[
+    reimagining reimaginings variation variations parody parodies
+    companion companions guide guides summary summaries workbook workbooks
+    sequel sequels spinoff spinoffs retelling retellings annotated
+    fan fanfic fanfiction tribute homage
+    bundle omnibus boxset collection trilogy
+    zombies kitties vampires
+  ].to_set.freeze
+  LEADING_SERIES_ARTICLE = /\A(?:the|a|an)\s+/i
+  private_constant :RELEASE_NOISE_WORDS, :RELEASE_STOPWORDS, :TRAILING_SCENE_GROUP,
+    :BRACKETED_ARCHIVE_TAG, :TRAILING_ZIP_EXTENSION, :BRACKETED_NARRATOR_CREDIT,
+    :DELIMITED_NARRATOR_CREDIT, :BRACKETED_SERIES_QUALIFIER,
+    :DERIVATIVE_SERIES_WORDS, :LEADING_SERIES_ARTICLE
+
   Result = Data.define(:total, :breakdown, :detected_languages, :detected_format, :total_before_file_size) do
     def initialize(total:, breakdown:, detected_languages:, detected_format:, total_before_file_size: total)
       super(
@@ -55,6 +109,7 @@ class ReleaseScorer
       !explicit_format_conflict? &&
       !ambiguous_title_alias_match? &&
       !sequel_title_conflict? &&
+      !extra_title_words? &&
       (@comic_issue_match.nil? || issue_status == :exact) &&
       size_limit[:allowed]
     breakdown = {
@@ -102,6 +157,10 @@ class ReleaseScorer
   class << self
     def score(search_result, request)
       new(search_result, request).score
+    end
+
+    def extra_title_words?(search_result, request)
+      new(search_result, request).send(:extra_title_words?)
     end
 
     def file_size_assessment(size_bytes, book_type)
@@ -249,6 +308,189 @@ class ReleaseScorer
     return false if variants.length < 3
 
     !exact_normalized_title_match?(@book.title)
+  end
+
+  def extra_title_words?
+    return false if @comic_issue_match
+    return false unless comparable_titles.any? { |title| exact_normalized_title_match?(title) }
+
+    forms = TitleKey.new(SequenceMarker.neutralize(cleaned_release_title_for_extra_words)).forms
+    return false if forms.empty?
+
+    forms.all? { |form| leftover_title_tokens(form).any? }
+  end
+
+  def cleaned_release_title_for_extra_words
+    cleaned = prepared_release_title
+    cleaned = strip_matches_outside_title(cleaned, TRAILING_SCENE_GROUP)
+    cleaned = strip_matches_outside_title(cleaned, BRACKETED_ARCHIVE_TAG)
+    cleaned = strip_matches_outside_title(cleaned, TRAILING_ZIP_EXTENSION)
+    ReleaseParserService::MULTI_LANGUAGE_PATTERNS.each do |pattern|
+      cleaned = strip_matches_outside_title(cleaned, pattern)
+    end
+    cleaned = strip_matches_outside_title(cleaned, BRACKETED_NARRATOR_CREDIT)
+    cleaned = strip_matches_outside_title(cleaned, DELIMITED_NARRATOR_CREDIT)
+    cleaned = strip_unlisted_series_qualifiers(cleaned) if @book.series.blank?
+    cleaned
+  end
+
+  def strip_matches_outside_title(source, pattern)
+    return source unless pattern.match?(source)
+
+    spans = protected_title_spans(source)
+    source.gsub(pattern) do
+      match = Regexp.last_match
+      span = match.begin(0)...match.end(0)
+      spans.any? { |title_span| spans_overlap?(span, title_span) } ? match[0] : " "
+    end
+  end
+
+  def strip_unlisted_series_qualifiers(source)
+    return source unless BRACKETED_SERIES_QUALIFIER.match?(source)
+
+    spans = protected_title_spans(source)
+    source.gsub(BRACKETED_SERIES_QUALIFIER) do
+      match = Regexp.last_match
+      span = match.begin(0)...match.end(0)
+      if spans.any? { |title_span| spans_overlap?(span, title_span) } ||
+          !legitimate_unlisted_series_qualifier?(match[:series], match[:number])
+        match[0]
+      else
+        " "
+      end
+    end
+  end
+
+  def legitimate_unlisted_series_qualifier?(series_text, position_number)
+    if @book.series_position.present? && @book.series_position.to_s.match?(/\A0*\d+\z/)
+      return false unless @book.series_position.to_i == position_number.to_i
+    end
+
+    series_tokens = TitleKey.new(series_text).canonical.split
+    return false if series_tokens.empty?
+    return false if series_tokens.any? { |token| DERIVATIVE_SERIES_WORDS.include?(token) }
+
+    disallowed_phrases = (title_phrase_lists + author_phrase_lists).reject(&:empty?)
+    disallowed_phrases.none? { |phrase| contains_token_subsequence?(series_tokens, phrase) }
+  end
+
+  def contains_token_subsequence?(tokens, phrase)
+    return false if phrase.empty? || phrase.length > tokens.length
+
+    0.upto(tokens.length - phrase.length).any? { |index| tokens[index, phrase.length] == phrase }
+  end
+
+  def protected_title_spans(source)
+    comparable_titles.flat_map do |title|
+      words = title.to_s.scan(/[[:alnum:]]+/)
+      next [] if words.empty?
+
+      pattern = Regexp.new(
+        "(?<![[:alnum:]])#{words.map { |word| Regexp.escape(word) }.join("[^[:alnum:]]+")}(?![[:alnum:]])",
+        Regexp::IGNORECASE
+      )
+      spans = []
+      offset = 0
+      while (match = pattern.match(source, offset))
+        spans << (match.begin(0)...match.end(0))
+        break if match.end(0) <= offset
+
+        offset = match.end(0)
+      end
+      spans
+    end
+  end
+
+  def spans_overlap?(left, right)
+    left.begin < right.end && right.begin < left.end
+  end
+
+  def leftover_title_tokens(form)
+    tokens = form.split
+    covered = covered_token_positions(tokens, covered_metadata_phrases)
+    tokens.each_with_index.filter_map do |token, index|
+      next if covered[index]
+      next if ignorable_release_token?(token)
+
+      token
+    end
+  end
+
+  def covered_token_positions(tokens, phrases)
+    covered = Array.new(tokens.length, false)
+    phrases.each do |phrase|
+      next if phrase.empty? || phrase.length > tokens.length
+
+      0.upto(tokens.length - phrase.length) do |index|
+        next unless tokens[index, phrase.length] == phrase
+        next if covered[index, phrase.length].any?
+
+        covered.fill(true, index, phrase.length)
+      end
+    end
+    covered
+  end
+
+  def ignorable_release_token?(token)
+    return true if token.match?(/\A\d+(?:kbps)?\z/)
+    return true if RELEASE_STOPWORDS.include?(token)
+
+    ignorable_release_tokens.include?(token)
+  end
+
+  def ignorable_release_tokens
+    @ignorable_release_tokens ||= (RELEASE_NOISE_WORDS + ReleaseParserService.language_tokens).to_set
+  end
+
+  def covered_metadata_phrases
+    @covered_metadata_phrases ||= metadata_phrase_lists.sort_by { |phrase| -phrase.length }
+  end
+
+  def metadata_phrase_lists
+    (title_phrase_lists + author_phrase_lists + series_phrase_lists + supplemental_metadata_phrase_lists).reject(&:empty?).uniq
+  end
+
+  def title_phrase_lists
+    @title_phrase_lists ||= phrase_lists_for(@book.title)
+  end
+
+  def author_phrase_lists
+    @author_phrase_lists ||= SearchTitleVariantService.call(@book.author).flat_map do |variant|
+      forms = TitleKey.new(SequenceMarker.neutralize(variant)).forms.map(&:split)
+      reversed = forms.filter_map do |tokens|
+        [ tokens.last, *tokens[0...-1] ] if tokens.length >= 2
+      end
+      comma_flipped = if variant.include?(",")
+        surname, given = variant.split(",", 2).map(&:strip)
+        if surname.present? && given.present?
+          TitleKey.new(SequenceMarker.neutralize("#{given} #{surname}")).forms.map(&:split)
+        else
+          []
+        end
+      else
+        []
+      end
+      forms + reversed + comma_flipped
+    end.reject(&:empty?).uniq
+  end
+
+  def series_phrase_lists
+    SearchTitleVariantService.call(@book.series).flat_map do |variant|
+      candidates = [ variant ]
+      stripped = variant.sub(LEADING_SERIES_ARTICLE, "")
+      candidates << stripped if stripped.present? && stripped != variant
+      candidates.flat_map { |candidate| TitleKey.new(SequenceMarker.neutralize(candidate)).forms.map(&:split) }
+    end
+  end
+
+  def supplemental_metadata_phrase_lists
+    [ @book.series_position, @book.narrator ].flat_map { |text| phrase_lists_for(text) }
+  end
+
+  def phrase_lists_for(text)
+    SearchTitleVariantService.call(text).flat_map do |variant|
+      TitleKey.new(SequenceMarker.neutralize(variant)).forms.map(&:split)
+    end
   end
 
   def calculate_author_score

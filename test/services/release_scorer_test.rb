@@ -2160,6 +2160,191 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     refute limited.breakdown[:auto_select_allowed]
   end
 
+  test "does not auto-select a release that adds words to the requested title" do
+    SettingsService.set(:ebook_approved_formats, [])
+    SettingsService.set(:ebook_rejected_formats, [])
+    SettingsService.set(:ebook_preferred_formats, [])
+    book = Book.create!(title: "Pride and Prejudice", author: "Jane Austen", book_type: :ebook)
+    request = Request.create!(book: book, user: @user, status: :pending, language: "en")
+
+    [
+      "Seth Grahame-Smith - [Pride and Prejudice and Zombies 01] - Pride and Prejudice and Zombies and Jane Austen (retail) (epub)",
+      "Jane.Austen.&.Pamela.Jane.&.Deborah.Guyol-Pride.and.Prejudice.and.Kitties.(epub)",
+      "Jane Austens Pride and Prejudice Sequel Bundle (Linda Berdoll - Mr Darcy Takes a Wife) (epub)",
+      "Jane.Austen.-.The.Annotated.Pride.and.Prejudice.-.David.M.Shapard.(epub)",
+      "Jane.Austen.-.Pride.and.Prejudice.-.Laura.Wood.(retail).(epub)",
+      "Rose Fairbanks - [Jane Austen Reimaginings 09] - The Secrets of Pemberley - A Pride and Prejudice Variation (epub)",
+      "Summary of Pride and Prejudice (epub)",
+      "Workbook for Pride and Prejudice - Jane Austen (epub)"
+    ].each do |release_title|
+      score = ReleaseScorer.score(SearchResult.new(title: release_title, seeders: nil, download_url: "http://example.com/book.nzb"), request)
+
+      assert_equal 100, score.breakdown[:title], release_title
+      assert_not score.breakdown[:auto_select_allowed], release_title
+    end
+
+    [
+      "Jane Austen - Pride and Prejudice (epub)",
+      "Jane.Austen.Pride.and.Prejudice.2000.RETAiL.EPUB.eBook-NODE",
+      "Jane.Austen.Pride.and.Prejudice.2000.RETAiL.EPUB-eBook-NODE",
+      "Pride and Prejudice - Austen, Jane [EPUB] [English]",
+      "Jane Austen - Pride and Prejudice [MULTI] [EPUB]"
+    ].each do |release_title|
+      score = ReleaseScorer.score(SearchResult.new(title: release_title, seeders: nil, download_url: "http://example.com/book.nzb"), request)
+
+      assert_equal 100, score.breakdown[:title], release_title
+      assert score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
+    end
+
+    group_disguise = ReleaseScorer.score(
+      SearchResult.new(
+        title: "Jane.Austen.Pride.and.Prejudice.and.Zombies.English.EPUB-ZOMBIES",
+        seeders: nil,
+        download_url: "http://example.com/book.nzb"
+      ),
+      request
+    )
+    assert_equal 100, group_disguise.breakdown[:title]
+    assert_not group_disguise.breakdown[:auto_select_allowed]
+  end
+
+  test "keeps built-in LibriVox audiobook zip and delimited narrator credits auto-selectable" do
+    SettingsService.set(:audiobook_approved_formats, [])
+    SettingsService.set(:audiobook_rejected_formats, [])
+    SettingsService.set(:audiobook_preferred_formats, [])
+    austen = Book.create!(title: "Pride and Prejudice", author: "Jane Austen", book_type: :audiobook)
+    austen_request = Request.create!(book: austen, user: @user, status: :pending, language: "en")
+    librivox = ReleaseScorer.score(
+      SearchResult.new(
+        title: "Pride and Prejudice - Jane Austen [AUDIOBOOK ZIP] [English] (2006)",
+        seeders: nil,
+        download_url: "https://librivox.org/archive.zip"
+      ),
+      austen_request
+    )
+
+    assert_equal 100, librivox.breakdown[:title], librivox.breakdown.inspect
+    assert librivox.breakdown[:auto_select_allowed], librivox.breakdown.inspect
+
+    hail_mary = Book.create!(title: "Project Hail Mary", author: "Andy Weir", book_type: :audiobook)
+    hail_mary_request = Request.create!(book: hail_mary, user: @user, status: :pending, language: "en")
+    narrated = ReleaseScorer.score(
+      SearchResult.new(title: "Project Hail Mary (Read by Ray Porter) - Andy Weir English M4B", seeders: 25),
+      hail_mary_request
+    )
+
+    assert_equal 100, narrated.breakdown[:title], narrated.breakdown.inspect
+    assert narrated.breakdown[:auto_select_allowed], narrated.breakdown.inspect
+  end
+
+  test "keeps a subtitle or series qualifier auto-selectable while rejecting derivative series" do
+    SettingsService.set(:audiobook_approved_formats, [])
+    SettingsService.set(:audiobook_rejected_formats, [])
+    SettingsService.set(:audiobook_preferred_formats, [])
+    hail_mary = Book.create!(
+      title: "Project Hail Mary: A Novel",
+      author: "Andy Weir",
+      book_type: :audiobook,
+      narrator: "Ray Porter"
+    )
+    hail_mary_request = Request.create!(book: hail_mary, user: @user, status: :pending, language: "en")
+    titled = ReleaseScorer.score(
+      SearchResult.new(
+        title: "Andy Weir - Project Hail Mary A Novel - Ray Porter English Audiobook M4B",
+        seeders: 50
+      ),
+      hail_mary_request
+    )
+
+    assert_equal 100, titled.breakdown[:title], titled.breakdown.inspect
+    assert titled.breakdown[:auto_select_allowed], titled.breakdown.inspect
+
+    kings = Book.create!(
+      title: "The Way of Kings",
+      author: "Brandon Sanderson",
+      book_type: :audiobook,
+      series: "The Stormlight Archive",
+      series_position: "1"
+    )
+    kings_request = Request.create!(book: kings, user: @user, status: :pending, language: "en")
+    series_title = "The Way of Kings (The Stormlight Archive Book 1) - Brandon Sanderson English M4B"
+    article_omitted = "The Way of Kings (Stormlight Archive Book 1) - Brandon Sanderson English M4B"
+    listed = ReleaseScorer.score(SearchResult.new(title: series_title, seeders: 50), kings_request)
+    omitted = ReleaseScorer.score(SearchResult.new(title: article_omitted, seeders: 50), kings_request)
+
+    assert_equal 100, listed.breakdown[:title], listed.breakdown.inspect
+    assert listed.breakdown[:auto_select_allowed], listed.breakdown.inspect
+    assert_equal 100, omitted.breakdown[:title], omitted.breakdown.inspect
+    assert omitted.breakdown[:auto_select_allowed], omitted.breakdown.inspect
+
+    kings.update!(series: nil, series_position: nil)
+    unlisted = ReleaseScorer.score(SearchResult.new(title: article_omitted, seeders: 50), kings_request)
+
+    assert_equal 100, unlisted.breakdown[:title], unlisted.breakdown.inspect
+    assert unlisted.breakdown[:auto_select_allowed], unlisted.breakdown.inspect
+
+    derivative_series = ReleaseScorer.score(
+      SearchResult.new(title: "Pride and Prejudice [Jane Austen Reimaginings Book 9] (epub)", seeders: 10),
+      Request.create!(
+        book: Book.create!(title: "Pride and Prejudice", author: "Jane Austen", book_type: :ebook),
+        user: @user,
+        status: :pending,
+        language: "en"
+      )
+    )
+    assert_not derivative_series.breakdown[:auto_select_allowed]
+  end
+
+  test "treats equivalent padded and unpadded comic issue numbers identically for auto-select" do
+    comic = Book.create!(
+      title: "Saga #54",
+      author: "Brian K. Vaughan",
+      book_type: :comicbook,
+      content_kind: :graphic,
+      comic_vine_id: "4000-437-padding",
+      issue_number: "54",
+      series: "Saga",
+      series_position: "54"
+    )
+    comic_request = Request.create!(book: comic, user: @user, status: :pending, language: "en")
+
+    unpadded = ReleaseScorer.score(
+      SearchResult.new(title: "Saga #54 (Digital) (Zone-Empire) English CBZ", seeders: 10),
+      comic_request
+    )
+    padded = ReleaseScorer.score(
+      SearchResult.new(title: "Saga #054 (Digital) (Zone-Empire) English CBZ", seeders: 10),
+      comic_request
+    )
+
+    assert_equal :exact, unpadded.breakdown[:issue_match]
+    assert_equal :exact, padded.breakdown[:issue_match]
+    assert unpadded.breakdown[:auto_select_allowed], unpadded.breakdown.inspect
+    assert padded.breakdown[:auto_select_allowed], padded.breakdown.inspect
+  end
+
+  test "does not auto-select single-character CJK continuation titles" do
+    SettingsService.set(:audiobook_approved_formats, [])
+    SettingsService.set(:audiobook_rejected_formats, [])
+    SettingsService.set(:audiobook_preferred_formats, [])
+    book = Book.create!(title: "三体", author: "刘慈欣", book_type: :audiobook)
+    request = Request.create!(book: book, user: @user, status: :pending, language: "zh")
+
+    continuation = ReleaseScorer.score(
+      SearchResult.new(title: "刘慈欣 - 三体 续 [CHS] M4B", seeders: 10),
+      request
+    )
+    original = ReleaseScorer.score(
+      SearchResult.new(title: "刘慈欣 - 三体 [CHS] M4B", seeders: 10),
+      request
+    )
+
+    assert_equal 100, continuation.breakdown[:title]
+    assert_not continuation.breakdown[:auto_select_allowed]
+    assert_equal 100, original.breakdown[:title]
+    assert original.breakdown[:auto_select_allowed]
+  end
+
   test "comic releases ignore ebook and audiobook file size limits" do
     SettingsService.set(:ebook_max_file_size, "1 MB")
     SettingsService.set(:audiobook_max_file_size, "1 MB")

@@ -788,6 +788,86 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     end
   end
 
+  test "does not auto-select a derivative that extends the requested title" do
+    SettingsService.set(:auto_select_confidence_threshold, 90)
+    SettingsService.set(:auto_select_min_seeders, 1)
+    SettingsService.set(:ebook_approved_formats, [])
+    SettingsService.set(:ebook_rejected_formats, [])
+    SettingsService.set(:ebook_preferred_formats, [ "epub" ])
+    @book.update!(title: "Pride and Prejudice", author: "Jane Austen", book_type: :ebook)
+
+    releases = [
+      [ "Jane Austen - Pride and Prejudice (epub)", 1_200_000 ],
+      [ "Jane.Austen.Pride.and.Prejudice.2000.RETAiL.EPUB.eBook-NODE", 2_000_000 ],
+      [ "Seth Grahame-Smith - [Pride and Prejudice and Zombies 01] - Pride and Prejudice and Zombies and Jane Austen (retail) (epub)", 900_000 ],
+      [ "Jane.Austen.&.Pamela.Jane.&.Deborah.Guyol-Pride.and.Prejudice.and.Kitties.(epub)", 850_000 ],
+      [ "Jane Austens Pride and Prejudice Sequel Bundle (Linda Berdoll - Mr Darcy Takes a Wife) (epub)", 3_000_000 ],
+      [ "Jane.Austen.-.The.Annotated.Pride.and.Prejudice.-.David.M.Shapard.(epub)", 1_500_000 ],
+      [ "Jane.Austen.-.Pride.and.Prejudice.-.Laura.Wood.(retail).(epub)", 1_100_000 ],
+      [ "Rose Fairbanks - [Jane Austen Reimaginings 09] - The Secrets of Pemberley - A Pride and Prejudice Variation (epub)", 338.kilobytes ],
+      [ "Summary of Pride and Prejudice (epub)", 400_000 ],
+      [ "Workbook for Pride and Prejudice - Jane Austen (epub)", 750_000 ]
+    ]
+    results = releases.map do |title, size_bytes|
+      result = create_search_result(
+        title: title,
+        size_bytes: size_bytes,
+        seeders: nil,
+        magnet_url: nil,
+        download_url: "http://example.com/#{SecureRandom.hex(4)}.nzb",
+        confidence_score: nil,
+        detected_language: nil
+      )
+      result.calculate_score!
+      result
+    end
+    novel = results[0]
+    scene = results[1]
+    fanfic = results[7]
+    derivatives = results.drop(2)
+
+    assert_equal 100, novel.confidence_score, novel.score_breakdown.inspect
+    assert_equal 100, fanfic.confidence_score, fanfic.score_breakdown.inspect
+    assert_operator fanfic.size_bytes, :<, novel.size_bytes
+
+    assert_enqueued_with(job: DownloadJob) do
+      selection = AutoSelectService.call(@request)
+
+      assert selection.success?, selection.reason.to_s
+      assert_equal novel, selection.search_result
+    end
+
+    assert novel.reload.selected?
+    assert_not scene.reload.selected?
+    assert_equal true, scene.score_breakdown["auto_select_allowed"]
+    derivatives.each do |result|
+      assert @request.search_results.exists?(id: result.id), result.title
+      assert_not result.reload.selected?, result.title
+      assert_equal false, result.score_breakdown["auto_select_allowed"], result.title
+    end
+  end
+
+  test "rejects pre-upgrade persisted derivative search results at auto-select time" do
+    SettingsService.set(:auto_select_confidence_threshold, 90)
+    SettingsService.set(:auto_select_min_seeders, 1)
+    @book.update!(title: "Pride and Prejudice", author: "Jane Austen", book_type: :ebook)
+
+    stale_derivative = create_search_result(
+      title: "Rose Fairbanks - [Jane Austen Reimaginings 09] - The Secrets of Pemberley - A Pride and Prejudice Variation (epub)",
+      size_bytes: 338.kilobytes,
+      seeders: 20,
+      confidence_score: 100,
+      detected_language: "en",
+      score_breakdown: { "title" => 100, "author" => 100, "auto_select_allowed" => true }
+    )
+
+    selection = AutoSelectService.call(@request)
+
+    assert_not selection.success?
+    assert_equal :no_matching_results, selection.reason
+    assert_not stale_derivative.reload.selected?
+  end
+
   test "selection result error reason works" do
     result = AutoSelectService::SelectionResult.new(selected: false, reason: :error)
 
