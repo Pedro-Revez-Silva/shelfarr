@@ -238,7 +238,8 @@ class SearchResultSnapshot
         "collection_id" => bounded_text(result.collection_id),
         "collection_title" => bounded_text(result.collection_title),
         "issue_number" => bounded_text(result.issue_number),
-        "release_date" => bounded_text(result.release_date)
+        "release_date" => bounded_text(result.release_date),
+        "language" => bounded_identity(result.language)
       }
     end
 
@@ -268,7 +269,8 @@ class SearchResultSnapshot
         collection_id: result["collection_id"],
         collection_title: result["collection_title"],
         issue_number: result["issue_number"],
-        release_date: result["release_date"]
+        release_date: result["release_date"],
+        language: result["language"]
       )
     rescue KeyError, TypeError, ArgumentError => error
       RemoteResult::Failed.new(error)

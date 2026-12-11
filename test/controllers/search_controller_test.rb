@@ -694,6 +694,42 @@ class SearchControllerTest < ActionDispatch::IntegrationTest
     assert_match "Bella must choose between friendship and love.", response.body
   end
 
+  test "details enriches dnb metadata" do
+    details = DnbClient::Edition.new(
+      id: "958577617", title: "Tintenherz", author: "Cornelia Funke", description: "Meggie liest.", release_year: 2003,
+      publisher: "Dressler", isbn_10: nil, isbn_13: "9783791504650", language: "de", series_name: "Tintenwelt",
+      series_position: "1", subjects: [ "Jugendbuch", "Fantasy" ], has_audiobook: false, has_ebook: false,
+      cover_url: "https://portal.dnb.de/opac/mvb/cover?isbn=9783791504650"
+    )
+
+    DnbClient.stub(:configured?, true) do
+      DnbClient.stub(:book, details) do
+        get search_details_path, params: { modal: "1", work_id: "dnb:958577617", title: "Tintenherz" }
+      end
+    end
+
+    assert_response :success
+    assert_select "dd", text: "Dressler"
+    assert_select "dd", text: "Jugendbuch, Fantasy"
+    assert_select "img[src='https://portal.dnb.de/opac/mvb/cover?isbn=9783791504650'][onerror*='no-cover.svg']"
+    assert_select "a[href='https://d-nb.info/958577617']", text: "Deutsche Nationalbibliothek"
+    assert_match "Meggie liest.", response.body
+  end
+
+  test "details still renders when dnb is unreachable or disabled" do
+    DnbClient.stub(:configured?, true) do
+      DnbClient.stub(:book, ->(*) { raise DnbClient::ConnectionError, "down" }) do
+        get search_details_path, params: { modal: "1", work_id: "dnb:958577617", title: "Tintenherz", author: "Cornelia Funke" }
+      end
+    end
+    assert_response :success
+
+    DnbClient.stub(:book, ->(*) { flunk "should not be called" }) do
+      get search_details_path, params: { modal: "1", work_id: "dnb:958577617", title: "Tintenherz", author: "Cornelia Funke" }
+    end
+    assert_response :success
+  end
+
   test "details does not forward descriptions to the request URL" do
     original_cache = Rails.cache
     Rails.cache = ActiveSupport::Cache::MemoryStore.new

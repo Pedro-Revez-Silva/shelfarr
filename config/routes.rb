@@ -158,6 +158,7 @@ Rails.application.routes.draw do
         post :test_hardcover
         post :test_google_books
         post :test_open_library
+        post :test_dnb
         post :test_comic_vine
         post :test_oidc
         post :test_webhook

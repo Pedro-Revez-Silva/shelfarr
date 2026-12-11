@@ -57,7 +57,8 @@ Request body:
     "isbn": "9780441172719",
     "open_library_work_id": "OL893415W",
     "open_library_edition_id": "OL26712345M",
-    "hardcover_id": "789"
+    "hardcover_id": "789",
+    "dnb_id": "1234567890"
   }
 }
 ```

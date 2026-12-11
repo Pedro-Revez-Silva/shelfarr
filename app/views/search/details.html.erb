@@ -72,7 +72,7 @@
   <div class="grid gap-6 lg:grid-cols-[280px_minmax(0,1fr)]">
     <div class="lg:sticky lg:top-6">
       <% if @cover_url.present? %>
-        <img src="<%= @cover_url %>" alt="Cover of <%= @title %>" class="mx-auto w-full max-w-72 rounded-lg object-cover shadow-lg ring-1 ring-gray-800">
+        <img src="<%= @cover_url %>" alt="Cover of <%= @title %>" class="mx-auto w-full max-w-72 rounded-lg object-cover shadow-lg ring-1 ring-gray-800" onerror="this.onerror=null; this.src='<%= public_asset_path('images/no-cover.svg') %>';">
       <% else %>
         <div class="mx-auto flex aspect-[2/3] w-full max-w-72 items-center justify-center rounded-lg bg-gray-800 text-gray-500 ring-1 ring-gray-700">No cover</div>
       <% end %>

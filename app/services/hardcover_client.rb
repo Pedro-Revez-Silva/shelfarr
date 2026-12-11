@@ -66,8 +66,12 @@ class HardcoverClient
 
   SearchResult = Data.define(
     :id, :title, :author, :description, :release_year,
-    :cover_url, :has_audiobook, :has_ebook, :series_name, :series_position
+    :cover_url, :has_audiobook, :has_ebook, :series_name, :series_position, :isbns
   ) do
+    def initialize(isbns: [], **attributes)
+      super
+    end
+
     def work_id
       "hardcover:#{id}"
     end
@@ -940,7 +944,8 @@ class HardcoverClient
         has_audiobook: doc["has_audiobook"] || false,
         has_ebook: doc["has_ebook"] || false,
         series_name: nil,
-        series_position: nil
+        series_position: nil,
+        isbns: Array(doc["isbns"])
       )
     end
 
