@@ -38,17 +38,11 @@ class ReleaseScorer
   BRACKETED_ARCHIVE_TAG = /[\(\[]\s*(?:audiobook\s+)?zip\s*[\)\]]/i
   TRAILING_ZIP_EXTENSION = /\.zip(?![[:alnum:]])/i
   BRACKETED_NARRATOR_CREDIT = /[\(\[]\s*(?:(?:read|narrated)\s+by|narrator\s*[:\-])\s+[^\)\]]+[\)\]]/i
-  DELIMITED_NARRATOR_CREDIT = /
-    (?:\s+-\s+|\s*,\s*)
-    (?:read|narrated)\s+by\s+
-    [[:alpha:]][[:alpha:].']*(?:-[[:alpha:].']+)*(?:\s+[[:alpha:]][[:alpha:].']*(?:-[[:alpha:].']+)*){0,4}
-    (?=\s*(?:[\(\[\-|,]|\b(?:english|eng|m4b|m4a|mp3|flac|audiobook|unabridged|abridged|\d{2,3}kbps)\b|\z))
-  /ix
   MULTI_FILE_STRUCTURE_TAG = /\bmulti[\s\-_]?file\b/i
   LEADING_SERIES_ARTICLE = /\A(?:the|a|an)\s+/i
   private_constant :RELEASE_NOISE_WORDS, :RELEASE_STOPWORDS, :TRAILING_SCENE_GROUP,
     :BRACKETED_ARCHIVE_TAG, :TRAILING_ZIP_EXTENSION, :BRACKETED_NARRATOR_CREDIT,
-    :DELIMITED_NARRATOR_CREDIT, :MULTI_FILE_STRUCTURE_TAG, :LEADING_SERIES_ARTICLE
+    :MULTI_FILE_STRUCTURE_TAG, :LEADING_SERIES_ARTICLE
 
   Result = Data.define(:total, :breakdown, :detected_languages, :detected_format, :total_before_file_size) do
     def initialize(total:, breakdown:, detected_languages:, detected_format:, total_before_file_size: total)
@@ -308,7 +302,6 @@ class ReleaseScorer
     cleaned = strip_matches_outside_title(cleaned, TRAILING_ZIP_EXTENSION)
     cleaned = strip_matches_outside_title(cleaned, TRAILING_SCENE_GROUP)
     cleaned = strip_matches_outside_title(cleaned, BRACKETED_NARRATOR_CREDIT)
-    cleaned = strip_matches_outside_title(cleaned, DELIMITED_NARRATOR_CREDIT)
     ReleaseParserService::MULTI_LANGUAGE_PATTERNS.each do |pattern|
       cleaned = strip_matches_outside_title(cleaned, pattern)
     end

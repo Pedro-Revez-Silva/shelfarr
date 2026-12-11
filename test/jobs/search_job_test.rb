@@ -3562,6 +3562,44 @@ class SearchJobTest < ActiveJob::TestCase
     assert_equal [ "pdf-1" ], results.map { |entry| entry[:result].guid }
   end
 
+  test "generic indexer search surfaces authentication error when unrestricted earlier results are all filtered out" do
+    SettingsService.set(:indexer_search_scope, "unrestricted")
+    SettingsService.set(:auto_select_enabled, true)
+    book = Book.create!(title: "Pride and Prejudice", author: "Jane Austen", book_type: :ebook)
+    request = Request.create!(book: book, user: users(:one), status: :pending, language: "en")
+    video_result = IndexerClients::Result.new(
+      guid: "video-1",
+      title: "Pride and Prejudice 2005 1080p BluRay",
+      indexer: "TestIndexer",
+      size_bytes: 2.gigabytes,
+      seeders: 50,
+      leechers: 0,
+      download_url: "https://downloads.example/video-1",
+      magnet_url: nil,
+      info_url: "https://indexer.example/video-1",
+      published_at: Time.current
+    )
+    attempts = [
+      SearchJob::SearchAttempt.new(name: :primary, query: "Pride and Prejudice Jane Austen", score_penalty: 0),
+      SearchJob::SearchAttempt.new(name: :fallback, query: "Pride and Prejudice", score_penalty: 0)
+    ]
+    calls = 0
+    job = SearchJob.new
+
+    assert_raises(IndexerClients::Base::AuthenticationError) do
+      IndexerClient.stub(:search, lambda { |_query, **_kwargs|
+        calls += 1
+        raise IndexerClients::Base::AuthenticationError, "HTTP 403" if calls > 1
+
+        [ video_result ]
+      }) do
+        job.send(:search_generic_indexer_attempts, request, categories: [], attempts: attempts)
+      end
+    end
+
+    assert_equal 2, calls
+  end
+
   private
 
   def tagged_indexer_result(guid:, title:)

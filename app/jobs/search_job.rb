@@ -984,7 +984,7 @@ class SearchJob < ApplicationJob
         results = merge_indexer_results(results, attempt_results)
       rescue IndexerClients::Base::AuthenticationError
         # Every remaining attempt would fail the same way; let the caller surface it.
-        break if results.any? || Array(starting_results).any?
+        break if retained_indexer_candidates?(merge_indexer_results(starting_results, results), request)
 
         raise
       rescue IndexerClients::Base::Error => e
@@ -1001,6 +1001,13 @@ class SearchJob < ApplicationJob
     raise last_error if last_error && results.empty? && Array(starting_results).empty?
 
     results
+  end
+
+  def retained_indexer_candidates?(results, request)
+    return false if results.empty?
+    return true unless SettingsService.unrestricted_indexer_search_scope?
+
+    results.any? { |tagged_result| broad_result_candidate?(tagged_result, request) }
   end
 
   def generic_indexer_attempts(request)

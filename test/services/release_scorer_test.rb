@@ -2244,9 +2244,18 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     assert_equal 100, narrator_retelling.breakdown[:title], narrator_retelling.breakdown.inspect
     assert_not narrator_retelling.breakdown[:auto_select_allowed], narrator_retelling.breakdown.inspect
 
+    unbracketed_retelling = ReleaseScorer.score(
+      SearchResult.new(
+        title: "Pride and Prejudice - Jane Austen - Read by Elizabeth Klett Unabridged Modern Retelling M4B 64kbps [English]",
+        seeders: 25
+      ),
+      austen_request
+    )
+    assert_not unbracketed_retelling.breakdown[:auto_select_allowed], unbracketed_retelling.breakdown.inspect
+
     narrator_with_bitrate = ReleaseScorer.score(
       SearchResult.new(
-        title: "Pride and Prejudice - Jane Austen - Read by Elizabeth Klett M4B 64kbps [English]",
+        title: "Pride and Prejudice - Jane Austen (Read by Elizabeth Klett) M4B 64kbps [English]",
         seeders: 25
       ),
       austen_request
@@ -2255,7 +2264,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
 
     hyphenated_narrator = ReleaseScorer.score(
       SearchResult.new(
-        title: "Pride and Prejudice - Jane Austen - Read by Ana María de la Cruz-Smith English M4B",
+        title: "Pride and Prejudice - Jane Austen [Narrated by Ana María de la Cruz-Smith] One File M4B [English]",
         seeders: 25
       ),
       austen_request
