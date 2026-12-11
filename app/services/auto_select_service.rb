@@ -127,6 +127,7 @@ class AutoSelectService
       .matches_language(@requested_language)
       .best_first
       .select(&:auto_select_allowed_by_preferences?)
+      .reject { |result| ReleaseScorer.extra_title_words?(result, @request) }
       .reject { |result| previously_failed?(result, blocked_hashes, blocked_guids) }
   end
 
