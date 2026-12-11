@@ -2304,6 +2304,15 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     )
     assert_not mixed_bracketed_narrator.breakdown[:auto_select_allowed], mixed_bracketed_narrator.breakdown.inspect
 
+    slash_retelling_narrator = ReleaseScorer.score(
+      SearchResult.new(
+        title: "Pride and Prejudice - Jane Austen [Narrated by Elizabeth Klett / A Modern Retelling] English M4B",
+        seeders: 25
+      ),
+      austen_request
+    )
+    assert_not slash_retelling_narrator.breakdown[:auto_select_allowed], slash_retelling_narrator.breakdown.inspect
+
     stored_dl_narrator_book = Book.create!(
       title: "Pride and Prejudice",
       author: "Jane Austen",

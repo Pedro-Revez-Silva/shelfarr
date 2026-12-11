@@ -41,15 +41,19 @@ class ReleaseScorer
   BRACKETED_NARRATOR_CREDIT = /
     [\(\[]\s*
     (?:(?:read|narrated)\s+by|narrator\s*[:\-])\s+
-    #{NARRATOR_NAME_WORD}
-    (?:(?:\s*[,&\/]\s*|\s+)#{NARRATOR_NAME_WORD}){0,8}
+    (?<names>#{NARRATOR_NAME_WORD}(?:(?:\s*[,&\/]\s*|\s+)#{NARRATOR_NAME_WORD}){0,8})
     \s*[\)\]]
   /ix
+  NON_NARRATOR_CREDIT_WORDS = %w[
+    a an the retelling variation adaptation parody summary workbook
+    companion guide sequel annotated reimagining spinoff fanfic
+  ].to_set.freeze
   MULTI_FILE_STRUCTURE_TAG = /\bmulti[\s\-_]?file\b/i
   LEADING_SERIES_ARTICLE = /\A(?:the|a|an)\s+/i
   private_constant :RELEASE_NOISE_WORDS, :RELEASE_STOPWORDS, :TRAILING_SCENE_GROUP,
     :BRACKETED_ARCHIVE_TAG, :TRAILING_ZIP_EXTENSION, :NARRATOR_NAME_WORD,
-    :BRACKETED_NARRATOR_CREDIT, :MULTI_FILE_STRUCTURE_TAG, :LEADING_SERIES_ARTICLE
+    :BRACKETED_NARRATOR_CREDIT, :NON_NARRATOR_CREDIT_WORDS,
+    :MULTI_FILE_STRUCTURE_TAG, :LEADING_SERIES_ARTICLE
 
   Result = Data.define(:total, :breakdown, :detected_languages, :detected_format, :total_before_file_size) do
     def initialize(total:, breakdown:, detected_languages:, detected_format:, total_before_file_size: total)
@@ -308,7 +312,7 @@ class ReleaseScorer
     cleaned = strip_matches_outside_spans(cleaned, BRACKETED_ARCHIVE_TAG, protected_title_spans(cleaned))
     cleaned = strip_matches_outside_spans(cleaned, TRAILING_ZIP_EXTENSION, protected_title_spans(cleaned))
     cleaned = strip_matches_outside_spans(cleaned, TRAILING_SCENE_GROUP, protected_title_spans(cleaned))
-    cleaned = strip_matches_outside_spans(cleaned, BRACKETED_NARRATOR_CREDIT, protected_title_spans(cleaned))
+    cleaned = strip_bracketed_narrator_credits(cleaned, protected_title_spans(cleaned))
     ReleaseParserService::MULTI_LANGUAGE_PATTERNS.each do |pattern|
       cleaned = strip_matches_outside_spans(cleaned, pattern, protected_metadata_spans(cleaned))
     end
@@ -329,6 +333,26 @@ class ReleaseScorer
       span = match.begin(0)...match.end(0)
       spans.any? { |protected_span| spans_overlap?(span, protected_span) } ? match[0] : " "
     end
+  end
+
+  def strip_bracketed_narrator_credits(source, spans)
+    return source unless BRACKETED_NARRATOR_CREDIT.match?(source)
+
+    source.gsub(BRACKETED_NARRATOR_CREDIT) do
+      match = Regexp.last_match
+      span = match.begin(0)...match.end(0)
+      if spans.any? { |protected_span| spans_overlap?(span, protected_span) } ||
+          !plausible_narrator_credit_names?(match[:names])
+        match[0]
+      else
+        " "
+      end
+    end
+  end
+
+  def plausible_narrator_credit_names?(names)
+    words = names.to_s.downcase.scan(/[[:alpha:]]+/)
+    words.any? && words.none? { |word| NON_NARRATOR_CREDIT_WORDS.include?(word) }
   end
 
   def protected_title_spans(source)
