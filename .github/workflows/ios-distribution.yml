@@ -1,0 +1,34 @@
+name: iOS distribution
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: "Three-part calendar version, such as 2026.11.9"
+        type: string
+        required: true
+      build_number:
+        description: "Increasing Apple build number, such as 5"
+        type: string
+        required: true
+      method:
+        description: "App Store Connect/TestFlight, or an IPA for registered devices"
+        type: choice
+        options: [app-store-connect, release-testing]
+        default: app-store-connect
+      upload:
+        description: "Upload the verified IPA to App Store Connect (default branch or v2 only)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  require-v2:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Refuse iOS distribution from Shelfarr 1.x main
+        run: |
+          echo '::error::iOS distribution runs from the v2 branch. Re-run with --ref v2 (or select Branch: v2 in the Actions UI).'
+          exit 1
