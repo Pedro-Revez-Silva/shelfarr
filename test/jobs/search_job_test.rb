@@ -3500,6 +3500,120 @@ class SearchJobTest < ActiveJob::TestCase
     end
   end
 
+  test "strong_indexer_match? does not stop search on an ineligible derivative when auto-select is enabled" do
+    SettingsService.set(:auto_select_enabled, true)
+    SettingsService.set(:min_match_confidence, 70)
+    SettingsService.set(:ebook_approved_formats, [])
+    SettingsService.set(:ebook_rejected_formats, [])
+    book = Book.create!(title: "Pride and Prejudice", author: "Jane Austen", book_type: :ebook)
+    request = Request.create!(book: book, user: users(:one), status: :pending, language: "en")
+    derivative = tagged_indexer_result(
+      guid: "derivative-1",
+      title: "Pride and Prejudice and Zombies - Jane Austen English EPUB"
+    )
+    original = tagged_indexer_result(
+      guid: "original-1",
+      title: "Pride and Prejudice - Jane Austen English EPUB"
+    )
+    job = SearchJob.new
+
+    assert_not job.send(:strong_indexer_match?, [ derivative ], request)
+    assert job.send(:strong_indexer_match?, [ original ], request)
+
+    SettingsService.set(:auto_select_enabled, false)
+    assert job.send(:strong_indexer_match?, [ derivative ], request)
+  end
+
+  test "generic indexer search preserves earlier results when a follow-up attempt raises authentication error" do
+    SettingsService.set(:auto_select_enabled, true)
+    SettingsService.set(:min_match_confidence, 70)
+    SettingsService.set(:ebook_approved_formats, [ "epub" ])
+    book = Book.create!(title: "Pride and Prejudice", author: "Jane Austen", book_type: :ebook)
+    request = Request.create!(book: book, user: users(:one), status: :pending, language: "en")
+    pdf_result = IndexerClients::Result.new(
+      guid: "pdf-1",
+      title: "Pride and Prejudice - Jane Austen [PDF] [English]",
+      indexer: "TestIndexer",
+      size_bytes: 1.megabyte,
+      seeders: 10,
+      leechers: 0,
+      download_url: "https://downloads.example/pdf-1",
+      magnet_url: nil,
+      info_url: "https://indexer.example/pdf-1",
+      published_at: Time.current
+    )
+    attempts = [
+      SearchJob::SearchAttempt.new(name: :primary, query: "Pride and Prejudice Jane Austen", score_penalty: 0),
+      SearchJob::SearchAttempt.new(name: :fallback, query: "Pride and Prejudice", score_penalty: 0)
+    ]
+    calls = 0
+    job = SearchJob.new
+
+    results = IndexerClient.stub(:search, lambda { |_query, **_kwargs|
+      calls += 1
+      raise IndexerClients::Base::AuthenticationError, "HTTP 403" if calls > 1
+
+      [ pdf_result ]
+    }) do
+      job.send(:search_generic_indexer_attempts, request, categories: [], attempts: attempts)
+    end
+
+    assert_equal 2, calls
+    assert_equal [ "pdf-1" ], results.map { |entry| entry[:result].guid }
+
+    SettingsService.set(:indexer_search_scope, "unrestricted")
+    unrestricted_calls = 0
+    unrestricted_results = IndexerClient.stub(:search, lambda { |_query, **_kwargs|
+      unrestricted_calls += 1
+      raise IndexerClients::Base::AuthenticationError, "HTTP 403" if unrestricted_calls > 1
+
+      [ pdf_result ]
+    }) do
+      job.send(:search_generic_indexer_attempts, request, categories: [], attempts: attempts)
+    end
+
+    assert_equal 2, unrestricted_calls
+    assert_equal [ "pdf-1" ], unrestricted_results.map { |entry| entry[:result].guid }
+  end
+
+  test "generic indexer search surfaces authentication error when unrestricted earlier results are all filtered out" do
+    SettingsService.set(:indexer_search_scope, "unrestricted")
+    SettingsService.set(:auto_select_enabled, true)
+    book = Book.create!(title: "Pride and Prejudice", author: "Jane Austen", book_type: :ebook)
+    request = Request.create!(book: book, user: users(:one), status: :pending, language: "en")
+    video_result = IndexerClients::Result.new(
+      guid: "video-1",
+      title: "Pride and Prejudice 2005 1080p BluRay",
+      indexer: "TestIndexer",
+      size_bytes: 2.gigabytes,
+      seeders: 50,
+      leechers: 0,
+      download_url: "https://downloads.example/video-1",
+      magnet_url: nil,
+      info_url: "https://indexer.example/video-1",
+      published_at: Time.current
+    )
+    attempts = [
+      SearchJob::SearchAttempt.new(name: :primary, query: "Pride and Prejudice Jane Austen", score_penalty: 0),
+      SearchJob::SearchAttempt.new(name: :fallback, query: "Pride and Prejudice", score_penalty: 0)
+    ]
+    calls = 0
+    job = SearchJob.new
+
+    assert_raises(IndexerClients::Base::AuthenticationError) do
+      IndexerClient.stub(:search, lambda { |_query, **_kwargs|
+        calls += 1
+        raise IndexerClients::Base::AuthenticationError, "HTTP 403" if calls > 1
+
+        [ video_result ]
+      }) do
+        job.send(:search_generic_indexer_attempts, request, categories: [], attempts: attempts)
+      end
+    end
+
+    assert_equal 2, calls
+  end
+
   private
 
   def tagged_indexer_result(guid:, title:)
