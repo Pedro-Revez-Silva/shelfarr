@@ -48,11 +48,12 @@ class ReleaseScorer
     retelling variation adaptation parody summary workbook
     companion guide sequel annotated reimagining spinoff fanfic remix
   ].to_set.freeze
+  BARE_CREDIT_ARTICLES = %w[a an the].to_set.freeze
   MULTI_FILE_STRUCTURE_TAG = /\bmulti[\s\-_]?file\b/i
   LEADING_SERIES_ARTICLE = /\A(?:the|a|an)\s+/i
   private_constant :RELEASE_NOISE_WORDS, :RELEASE_STOPWORDS, :TRAILING_SCENE_GROUP,
     :BRACKETED_ARCHIVE_TAG, :TRAILING_ZIP_EXTENSION, :NARRATOR_NAME_WORD,
-    :BRACKETED_NARRATOR_CREDIT, :NON_NARRATOR_CREDIT_WORDS,
+    :BRACKETED_NARRATOR_CREDIT, :NON_NARRATOR_CREDIT_WORDS, :BARE_CREDIT_ARTICLES,
     :MULTI_FILE_STRUCTURE_TAG, :LEADING_SERIES_ARTICLE
 
   Result = Data.define(:total, :breakdown, :detected_languages, :detected_format, :total_before_file_size) do
@@ -351,8 +352,13 @@ class ReleaseScorer
   end
 
   def plausible_narrator_credit_names?(names)
-    words = names.to_s.downcase.scan(/[[:alpha:]]+/)
-    words.any? && words.none? { |word| NON_NARRATOR_CREDIT_WORDS.include?(word) }
+    tokens = names.to_s.downcase.scan(/[[:alpha:].]+/)
+    return false if tokens.empty?
+
+    tokens.none? do |token|
+      BARE_CREDIT_ARTICLES.include?(token) ||
+        token.scan(/[[:alpha:]]+/).any? { |word| NON_NARRATOR_CREDIT_WORDS.include?(word) }
+    end
   end
 
   def protected_title_spans(source)

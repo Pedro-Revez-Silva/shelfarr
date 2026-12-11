@@ -2332,7 +2332,9 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       "Pride and Prejudice - Jane Austen [Narrated by Elizabeth Klett / A.New. Ending] English M4B",
       "Pride and Prejudice - Jane Austen [Narrated by Elizabeth Klett / A.New Ending] English M4B",
       "Pride and Prejudice - Jane Austen [Narrated by Elizabeth Klett / A.Remix] English M4B",
-      "Pride and Prejudice - Jane Austen [Narrated by Elizabeth Klett / A.Remix.] English M4B"
+      "Pride and Prejudice - Jane Austen [Narrated by Elizabeth Klett / A.Remix.] English M4B",
+      "Pride and Prejudice - Jane Austen [Narrated by Elizabeth Klett, A New Ending] English M4B",
+      "Pride and Prejudice - Jane Austen [Narrated by Elizabeth Klett & A New Ending] English M4B"
     ].each do |release_title|
       dotted_subtitle_narrator = ReleaseScorer.score(
         SearchResult.new(title: release_title, seeders: 25),
