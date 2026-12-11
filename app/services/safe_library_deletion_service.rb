@@ -630,19 +630,9 @@ class SafeLibraryDeletionService
   end
 
   def raw_children_for(directory)
-    descriptor = native_openat(
-      directory.fileno,
-      ".",
-      File::RDONLY | File::NOFOLLOW | File::NONBLOCK
-    )
-    handle = IO.new(descriptor, "rb", autoclose: true)
-    handle.close_on_exec = true
-    listing = Dir.for_fd(handle.fileno)
-    handle.autoclose = false
-    listing.each_child.to_a
-  ensure
-    listing&.close
-    handle&.close unless handle&.closed?
+    FilesystemSyscalls.with_directory_listing(directory) do |listing|
+      listing.each_child.to_a
+    end
   end
 
   def native_openat(directory_fd, basename, flags)

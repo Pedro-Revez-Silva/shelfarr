@@ -4915,28 +4915,17 @@ class FileCopyService
     end
 
     def pinned_directory_children(directory, max_entries: nil)
-      descriptor = native_openat(
-        directory.fileno,
-        ".",
-        File::RDONLY | File::NOFOLLOW | File::NONBLOCK,
-        0
-      )
-      handle = IO.new(descriptor, "rb", autoclose: true)
-      handle.close_on_exec = true
-      listing = Dir.for_fd(handle.fileno)
-      handle.autoclose = false
-      children = []
-      listing.each_child do |entry|
-        if max_entries && children.length >= max_entries
-          raise UnsafePathError, "source tree contains too many entries"
-        end
+      FilesystemSyscalls.with_directory_listing(directory) do |listing|
+        children = []
+        listing.each_child do |entry|
+          if max_entries && children.length >= max_entries
+            raise UnsafePathError, "source tree contains too many entries"
+          end
 
-        children << utf8_directory_entry(entry)
+          children << utf8_directory_entry(entry)
+        end
+        children.sort
       end
-      children.sort
-    ensure
-      listing&.close
-      handle&.close unless handle&.closed?
     end
 
     def utf8_directory_entry(entry)
