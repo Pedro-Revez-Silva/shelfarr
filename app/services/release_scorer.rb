@@ -48,11 +48,12 @@ class ReleaseScorer
     an the retelling variation adaptation parody summary workbook
     companion guide sequel annotated reimagining spinoff fanfic
   ].to_set.freeze
+  INITIALED_NAME_TOKEN = /\A(?:[[:alpha:]]\.){1,3}[[:alpha:]]*\z/
   MULTI_FILE_STRUCTURE_TAG = /\bmulti[\s\-_]?file\b/i
   LEADING_SERIES_ARTICLE = /\A(?:the|a|an)\s+/i
   private_constant :RELEASE_NOISE_WORDS, :RELEASE_STOPWORDS, :TRAILING_SCENE_GROUP,
     :BRACKETED_ARCHIVE_TAG, :TRAILING_ZIP_EXTENSION, :NARRATOR_NAME_WORD,
-    :BRACKETED_NARRATOR_CREDIT, :NON_NARRATOR_CREDIT_WORDS,
+    :BRACKETED_NARRATOR_CREDIT, :NON_NARRATOR_CREDIT_WORDS, :INITIALED_NAME_TOKEN,
     :MULTI_FILE_STRUCTURE_TAG, :LEADING_SERIES_ARTICLE
 
   Result = Data.define(:total, :breakdown, :detected_languages, :detected_format, :total_before_file_size) do
@@ -355,7 +356,9 @@ class ReleaseScorer
     return false if tokens.empty?
 
     tokens.none? do |token|
-      token == "a" || token.scan(/[[:alpha:]]+/).any? { |word| NON_NARRATOR_CREDIT_WORDS.include?(word) }
+      words = token.scan(/[[:alpha:]]+/)
+      words.any? { |word| NON_NARRATOR_CREDIT_WORDS.include?(word) } ||
+        (!token.match?(INITIALED_NAME_TOKEN) && words.include?("a"))
     end
   end
 
