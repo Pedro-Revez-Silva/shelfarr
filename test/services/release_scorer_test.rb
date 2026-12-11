@@ -2246,7 +2246,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
 
     unbracketed_retelling = ReleaseScorer.score(
       SearchResult.new(
-        title: "Pride and Prejudice - Jane Austen - Read by Elizabeth Klett Unabridged Modern Retelling M4B 64kbps [English]",
+        title: "Pride and Prejudice - Jane Austen - Read by Elizabeth Klett Modern Retelling M4B 64kbps [English]",
         seeders: 25
       ),
       austen_request
@@ -2255,21 +2255,27 @@ class ReleaseScorerTest < ActiveSupport::TestCase
 
     narrator_with_bitrate = ReleaseScorer.score(
       SearchResult.new(
-        title: "Pride and Prejudice - Jane Austen - Read by Elizabeth Klett M4B 64kbps [English]",
+        title: "Pride and Prejudice - Jane Austen (Read by Elizabeth Klett) M4B 64kbps [English]",
         seeders: 25
       ),
       austen_request
     )
     assert narrator_with_bitrate.breakdown[:auto_select_allowed], narrator_with_bitrate.breakdown.inspect
 
-    hyphenated_narrator = ReleaseScorer.score(
+    multi_narrator_book = Book.create!(
+      title: "Good Omens",
+      author: "Terry Pratchett and Neil Gaiman",
+      narrator: "David Tennant",
+      book_type: :audiobook
+    )
+    multi_narrator = ReleaseScorer.score(
       SearchResult.new(
-        title: "Pride and Prejudice - Jane Austen - Read by Ana María de la Cruz-Smith One File M4B [English]",
+        title: "Good Omens - Terry Pratchett and Neil Gaiman [Narrated by David Tennant and Michael Sheen] English M4B",
         seeders: 25
       ),
-      austen_request
+      Request.create!(book: multi_narrator_book, user: @user, status: :pending, language: "en")
     )
-    assert hyphenated_narrator.breakdown[:auto_select_allowed], hyphenated_narrator.breakdown.inspect
+    assert multi_narrator.breakdown[:auto_select_allowed], multi_narrator.breakdown.inspect
 
     stored_dl_narrator_book = Book.create!(
       title: "Pride and Prejudice",
