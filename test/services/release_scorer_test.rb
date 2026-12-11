@@ -2295,14 +2295,17 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     )
     assert curly_narrator.breakdown[:auto_select_allowed], curly_narrator.breakdown.inspect
 
-    initialed_narrator = ReleaseScorer.score(
-      SearchResult.new(
-        title: "Pride and Prejudice - Jane Austen [Narrated by A.J. Beckles] English M4B",
-        seeders: 25
-      ),
-      austen_request
-    )
-    assert initialed_narrator.breakdown[:auto_select_allowed], initialed_narrator.breakdown.inspect
+    [
+      "Pride and Prejudice - Jane Austen [Narrated by A.J. Beckles] English M4B",
+      "Pride and Prejudice - Jane Austen [Narrated by A.J Beckles] English M4B",
+      "Pride and Prejudice - Jane Austen [Narrated by A.J.Beckles] English M4B"
+    ].each do |release_title|
+      initialed_narrator = ReleaseScorer.score(
+        SearchResult.new(title: release_title, seeders: 25),
+        austen_request
+      )
+      assert initialed_narrator.breakdown[:auto_select_allowed], "#{release_title} #{initialed_narrator.breakdown.inspect}"
+    end
 
     mixed_bracketed_narrator = ReleaseScorer.score(
       SearchResult.new(

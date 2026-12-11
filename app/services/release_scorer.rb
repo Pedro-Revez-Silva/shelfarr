@@ -45,7 +45,7 @@ class ReleaseScorer
     \s*[\)\]]
   /ix
   NON_NARRATOR_CREDIT_WORDS = %w[
-    a an the retelling variation adaptation parody summary workbook
+    an the retelling variation adaptation parody summary workbook
     companion guide sequel annotated reimagining spinoff fanfic
   ].to_set.freeze
   MULTI_FILE_STRUCTURE_TAG = /\bmulti[\s\-_]?file\b/i
@@ -355,9 +355,7 @@ class ReleaseScorer
     return false if tokens.empty?
 
     tokens.none? do |token|
-      next false if token.match?(/\A(?:[[:alpha:]]\.)+\z/)
-
-      token.scan(/[[:alpha:]]+/).any? { |word| NON_NARRATOR_CREDIT_WORDS.include?(word) }
+      token == "a" || token.scan(/[[:alpha:]]+/).any? { |word| NON_NARRATOR_CREDIT_WORDS.include?(word) }
     end
   end
 
