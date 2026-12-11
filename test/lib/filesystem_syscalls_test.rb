@@ -137,19 +137,50 @@ class FilesystemSyscallsTest < ActiveSupport::TestCase
   end
 
   test "openat sets close-on-exec atomically" do
-    descriptor = FilesystemSyscalls.openat(
-      @directory.fileno,
-      ".",
-      flags: File::RDONLY | File::NOFOLLOW | File::NONBLOCK
-    )
-    handle = IO.new(descriptor, "rb", autoclose: true)
+    expected_cloexec = FilesystemSyscalls.send(:cloexec_flag)
+    assert expected_cloexec.positive? if RUBY_PLATFORM.include?("linux") || RUBY_PLATFORM.include?("darwin")
+    real_native_function = FilesystemSyscalls.method(:native_function)
+    captured_flags = {}
+    wrapped_native_function = lambda do |name, *args, **kwargs|
+      function = real_native_function.call(name, *args, **kwargs)
+      if name == :openat || name == :openat_create
+        lambda do |*call_args|
+          captured_flags[name] = call_args[2]
+          function.call(*call_args)
+        end
+      else
+        function
+      end
+    end
 
+    descriptor, created_descriptor = FilesystemSyscalls.stub(:native_function, wrapped_native_function) do
+      [
+        FilesystemSyscalls.openat(
+          @directory.fileno,
+          ".",
+          flags: File::RDONLY | File::NOFOLLOW | File::NONBLOCK
+        ),
+        FilesystemSyscalls.openat(
+          @directory.fileno,
+          "cloexec-created.txt",
+          flags: File::WRONLY | File::CREAT | File::EXCL | File::NOFOLLOW,
+          mode: 0o600
+        )
+      ]
+    end
+    handle = IO.new(descriptor, "rb", autoclose: true)
+    created = IO.new(created_descriptor, "wb", autoclose: true)
+
+    assert_equal expected_cloexec, captured_flags.fetch(:openat) & expected_cloexec
+    assert_equal expected_cloexec, captured_flags.fetch(:openat_create) & expected_cloexec
     assert handle.close_on_exec?
-    probe = "begin; IO.for_fd(#{descriptor}, autoclose: false).stat; print('open'); rescue Errno::EBADF; print('closed'); end"
+    assert created.close_on_exec?
+    probe = "print([#{descriptor}, #{created_descriptor}].map { |fd| begin; IO.for_fd(fd, autoclose: false).stat; 'open'; rescue Errno::EBADF; 'closed'; end }.join(','))"
     inherited = IO.popen([ RbConfig.ruby, "-e", probe ], close_others: false, &:read)
     assert $?.success?
-    assert_equal "closed", inherited
+    assert_equal "closed,closed", inherited
   ensure
+    created&.close unless created&.closed?
     handle&.close unless handle&.closed?
   end
 
