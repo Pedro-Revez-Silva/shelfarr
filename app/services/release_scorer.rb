@@ -48,7 +48,7 @@ class ReleaseScorer
     an the retelling variation adaptation parody summary workbook
     companion guide sequel annotated reimagining spinoff fanfic
   ].to_set.freeze
-  INITIALED_NAME_TOKEN = /\A(?:(?:[[:alpha:]]\.){1,3}[[:alpha:]]?|(?:[[:alpha:]]\.){2,3}[[:alpha:]]{2,}\.?)\z/
+  INITIALED_NAME_TOKEN = /\A(?:(?:[[:alpha:]]\.){1,3}[[:alpha:]]*|(?:[[:alpha:]]\.){2,3}[[:alpha:]]{2,}\.)\z/
   MULTI_FILE_STRUCTURE_TAG = /\bmulti[\s\-_]?file\b/i
   LEADING_SERIES_ARTICLE = /\A(?:the|a|an)\s+/i
   private_constant :RELEASE_NOISE_WORDS, :RELEASE_STOPWORDS, :TRAILING_SCENE_GROUP,
