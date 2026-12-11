@@ -135,4 +135,97 @@ class FilesystemSyscallsTest < ActiveSupport::TestCase
   ensure
     file&.close unless file&.closed?
   end
+
+  test "openat sets close-on-exec atomically" do
+    expected_cloexec = FilesystemSyscalls.send(:cloexec_flag)
+    assert expected_cloexec.positive? if RUBY_PLATFORM.include?("linux") || RUBY_PLATFORM.include?("darwin")
+    real_native_function = FilesystemSyscalls.method(:native_function)
+    captured_flags = {}
+    wrapped_native_function = lambda do |name, *args, **kwargs|
+      function = real_native_function.call(name, *args, **kwargs)
+      if name == :openat || name == :openat_create
+        lambda do |*call_args|
+          captured_flags[name] = call_args[2]
+          function.call(*call_args)
+        end
+      else
+        function
+      end
+    end
+
+    descriptor, created_descriptor = FilesystemSyscalls.stub(:native_function, wrapped_native_function) do
+      [
+        FilesystemSyscalls.openat(
+          @directory.fileno,
+          ".",
+          flags: File::RDONLY | File::NOFOLLOW | File::NONBLOCK
+        ),
+        FilesystemSyscalls.openat(
+          @directory.fileno,
+          "cloexec-created.txt",
+          flags: File::WRONLY | File::CREAT | File::EXCL | File::NOFOLLOW,
+          mode: 0o600
+        )
+      ]
+    end
+    handle = IO.new(descriptor, "rb", autoclose: true)
+    created = IO.new(created_descriptor, "wb", autoclose: true)
+
+    assert_equal expected_cloexec, captured_flags.fetch(:openat) & expected_cloexec
+    assert_equal expected_cloexec, captured_flags.fetch(:openat_create) & expected_cloexec
+    assert handle.close_on_exec?
+    assert created.close_on_exec?
+    probe = "print([#{descriptor}, #{created_descriptor}].map { |fd| begin; IO.for_fd(fd, autoclose: false).stat; 'open'; rescue Errno::EBADF; 'closed'; end }.join(','))"
+    inherited = IO.popen([ RbConfig.ruby, "-e", probe ], close_others: false, &:read)
+    assert $?.success?
+    assert_equal "closed,closed", inherited
+  ensure
+    created&.close unless created&.closed?
+    handle&.close unless handle&.closed?
+  end
+
+  test "with_directory_listing enumerates via a separate close-on-exec open file description and closes it" do
+    File.binwrite(File.join(@temporary_directory, "chapter.mp3"), "audio")
+    real_for_fd = Dir.method(:for_fd)
+    retained_listing = nil
+    listing_fd = nil
+    listing_close_on_exec = nil
+
+    assert_equal 0, @directory.pos
+
+    entries = Dir.stub(:for_fd, lambda { |fd|
+      listing_fd = fd
+      listing_close_on_exec = IO.for_fd(fd, autoclose: false).close_on_exec?
+      retained_listing = real_for_fd.call(fd)
+    }) do
+      FilesystemSyscalls.with_directory_listing(@directory) { |listing| listing.each_child.to_a }
+    end
+
+    assert_equal [ "chapter.mp3" ], entries
+    assert_equal 0, @directory.pos
+    assert_not_equal @directory.fileno, listing_fd
+    assert listing_close_on_exec
+    assert_not_nil retained_listing
+    assert_raises(IOError) { retained_listing.fileno }
+    assert_raises(Errno::EBADF) { IO.for_fd(listing_fd, autoclose: false).stat }
+  end
+
+  test "with_directory_listing lists a readable non-searchable empty directory without mutating the pinned descriptor" do
+    empty_directory = File.join(@temporary_directory, "nonsearchable")
+    Dir.mkdir(empty_directory, 0o444)
+    directory = File.open(empty_directory, File::RDONLY | File::NOFOLLOW | File::NONBLOCK)
+    real_for_fd = Dir.method(:for_fd)
+    retained_listing = nil
+
+    entries = Dir.stub(:for_fd, lambda { |fd| retained_listing = real_for_fd.call(fd) }) do
+      FilesystemSyscalls.with_directory_listing(directory) { |listing| listing.each_child.to_a }
+    end
+
+    assert_empty entries
+    assert_equal 0, directory.pos if RUBY_PLATFORM.include?("linux")
+    assert_raises(IOError) { retained_listing.fileno }
+  ensure
+    directory&.close unless directory&.closed?
+    File.chmod(0o700, empty_directory) if File.exist?(empty_directory)
+  end
 end
