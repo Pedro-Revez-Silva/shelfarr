@@ -7,13 +7,14 @@ module MetadataSearch
       :sources, :editions, :confidence, :content_kind, :available_book_types,
       :resource_kind, :classification_evidence, :classification_confidence, :categories, :subjects,
       :collection_source, :collection_id, :collection_title, :issue_number,
-      :release_date
+      :release_date, :language
 
     def initialize(canonical_key:, title:, author:, year:, description:, cover_url:,
       series_name:, series_position:, has_ebook:, has_audiobook:, sources:, editions:, confidence:,
       content_kind: "book", available_book_types: nil, collection_source: nil, collection_id: nil,
       collection_title: nil, issue_number: nil, release_date: nil, resource_kind: "work",
-      classification_evidence: [], classification_confidence: 0, categories: [], subjects: [])
+      classification_evidence: [], classification_confidence: 0, categories: [], subjects: [],
+      language: nil)
       @canonical_key = canonical_key
       @title = title
       @author = author
@@ -39,6 +40,7 @@ module MetadataSearch
       @collection_title = collection_title
       @issue_number = issue_number
       @release_date = release_date
+      @language = language
     end
 
     def source

@@ -169,6 +169,7 @@ func TestDiscoverFollowsTheShelfarrOpenLibrarySettingsWithoutWritingProviderHeal
 		{"blank means default", []string{`INSERT INTO settings (key, value, value_type) VALUES ('open_library_enabled', '', 'boolean')`}, "available", nil, "20"},
 		{"another provider selected", []string{`INSERT INTO settings (key, value, value_type) VALUES ('metadata_source', ' hardcover' || char(10), 'string')`}, "provider_not_selected", nil, ""},
 		{"google selected", []string{`INSERT INTO settings (key, value, value_type) VALUES ('metadata_source', 'google_books', 'string')`}, "provider_not_selected", nil, ""},
+		{"dnb selected", []string{`INSERT INTO settings (key, value, value_type) VALUES ('metadata_source', 'dnb', 'string')`}, "provider_not_selected", nil, ""},
 		{"open library selected", []string{`INSERT INTO settings (key, value, value_type) VALUES ('metadata_source', 'openlibrary', 'string')`}, "available", nil, "20"},
 		{"auto", []string{`INSERT INTO settings (key, value, value_type) VALUES ('metadata_source', 'auto', 'string')`}, "available", nil, "20"},
 		{"unknown source", []string{`INSERT INTO settings (key, value, value_type) VALUES ('metadata_source', 'Hardcover', 'string')`}, "available", nil, "20"},

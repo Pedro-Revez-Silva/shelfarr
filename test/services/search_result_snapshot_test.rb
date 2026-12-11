@@ -55,6 +55,19 @@ class SearchResultSnapshotTest < ActiveSupport::TestCase
     assert_operator cached.bytesize, :<=, SearchResultSnapshot::MAX_PAYLOAD_BYTES
   end
 
+  test "restores the language of a result" do
+    attributes = { user: @user, query: "dune", content_kind: "book" }
+    token = SearchResultSnapshot.create(**attributes, provider_count: 1)
+    german = MetadataSearch::Candidate.new(
+      canonical_key: "dnb:1", title: "Tintenherz", author: nil, year: nil, description: nil, cover_url: nil,
+      series_name: nil, series_position: nil, has_ebook: nil, has_audiobook: nil,
+      sources: [ { source: "dnb", source_id: "1" } ], editions: [], confidence: 70, language: "de"
+    )
+    SearchResultSnapshot.write(**attributes, id: token, results: [ german, candidate(1) ], complete: true, failed_providers: [], provider_count: 1)
+
+    assert_equal [ "de", nil ], SearchResultSnapshot.fetch(**attributes, id: token).results.map(&:language)
+  end
+
   test "keeps three snapshots and evicts only the oldest" do
     tokens = %w[one two three four].map do |query|
       SearchResultSnapshot.create(user: @user, query: query, content_kind: "book", provider_count: 1)

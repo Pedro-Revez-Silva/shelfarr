@@ -29,6 +29,54 @@ module MetadataSearch
       assert_nil ResultNormalizer.call("hardcover", result.with(id: "175280/unsafe")).source_url
     end
 
+    test "carries the ISBNs Hardcover lists and tolerates results without them" do
+      attributes = {
+        id: "1", title: "Book", author: nil, description: nil, release_year: nil, cover_url: nil,
+        has_audiobook: false, has_ebook: false, series_name: nil, series_position: nil
+      }
+
+      assert_equal [ "9783551551672" ], ResultNormalizer.call("hardcover", HardcoverClient::SearchResult.new(**attributes, isbns: [ "9783551551672" ])).isbns
+      assert_equal [], ResultNormalizer.call("hardcover", HardcoverClient::SearchResult.new(**attributes)).isbns
+    end
+
+    test "maps a DNB edition" do
+      normalized = ResultNormalizer.call("dnb", dnb_edition)
+
+      assert_equal "dnb:958577617", normalized.work_id
+      assert_equal "Deutsche Nationalbibliothek", normalized.source_name
+      assert_equal "https://d-nb.info/958577617", normalized.source_url
+      assert_equal "Tintenherz", normalized.title
+      assert_equal "Cornelia Funke", normalized.author
+      assert_equal 2003, normalized.year
+      assert_equal "Dressler", normalized.publisher
+      assert_equal "3791504657", normalized.isbn_10
+      assert_equal "9783791504650", normalized.isbn_13
+      assert_equal "de", normalized.language
+      assert_equal "Tintenwelt", normalized.series_name
+      assert_equal "1", normalized.series_position
+      assert_equal "https://portal.dnb.de/opac/mvb/cover?isbn=9783791504650", normalized.cover_url
+      assert_equal [ "Jugendbuch" ], normalized.subjects
+      assert_equal "work", normalized.resource_kind
+      assert_equal "book", normalized.content_kind
+      assert_equal 500, normalized.description.length
+    end
+
+    test "a DNB edition reports the formats it is and leaves the others unknown" do
+      print = ResultNormalizer.call("dnb", dnb_edition)
+      assert_nil print.has_ebook
+      assert_nil print.has_audiobook
+
+      assert_equal true, ResultNormalizer.call("dnb", dnb_edition.with(has_ebook: true)).has_ebook
+      assert_equal true, ResultNormalizer.call("dnb", dnb_edition.with(has_audiobook: true)).has_audiobook
+    end
+
+    test "DNB subjects supply graphic classification evidence" do
+      normalized = ResultNormalizer.call("dnb", dnb_edition.with(subjects: [ "Comic" ]))
+
+      assert_equal "graphic", normalized.content_kind
+      assert_equal [ "subject:Comic" ], normalized.classification_evidence
+    end
+
     test "retains Google categories and emits graphic classification evidence" do
       result = GoogleBooksClient::SearchResult.new(
         id: "gb1",
@@ -60,7 +108,8 @@ module MetadataSearch
         first_publish_year: 2012,
         cover_id: nil,
         edition_count: 1,
-        subjects: [ "Graphic novels" ]
+        subjects: [ "Graphic novels" ],
+        isbns: [ "9781607066019" ]
       )
 
       normalized = ResultNormalizer.call("openlibrary", result)
@@ -70,6 +119,9 @@ module MetadataSearch
       assert_equal [ "subject:Graphic novels" ], normalized.classification_evidence
       assert_equal [ "Graphic novels" ], normalized.subjects
       assert_equal "https://openlibrary.org/works/OL123W", normalized.source_url
+      assert_equal [ "9781607066019" ], normalized.isbns
+      assert_nil normalized.isbn_10
+      assert_nil normalized.isbn_13
     end
 
     test "uses requested kind as weak fallback when provider evidence is absent" do
@@ -125,6 +177,7 @@ module MetadataSearch
 
       assert_equal [], google.categories
       assert_equal [], open_library.subjects
+      assert_equal [], open_library.isbns
       assert_equal "book", google.content_kind
       assert_equal "book", open_library.content_kind
     end
@@ -173,6 +226,17 @@ module MetadataSearch
         collection_title: "Saga",
         web_url: nil,
         raw_payload: {}
+      )
+    end
+
+    private
+
+    def dnb_edition
+      DnbClient::Edition.new(
+        id: "958577617", title: "Tintenherz", author: "Cornelia Funke", description: "x" * 600, release_year: 2003,
+        publisher: "Dressler", isbn_10: "3791504657", isbn_13: "9783791504650", language: "de",
+        series_name: "Tintenwelt", series_position: "1", subjects: [ "Jugendbuch" ], has_audiobook: false,
+        has_ebook: false, cover_url: "https://portal.dnb.de/opac/mvb/cover?isbn=9783791504650"
       )
     end
   end

@@ -312,6 +312,20 @@ describe("Discover in the Rails preview", () => {
     expect(screen.queryByText(/classic search/i)).toBeNull();
   });
 
+  test("a German National Library result links to its Book page, which names the catalogue it came from", async () => {
+    const found = { ...answer, providers: ["Deutsche Nationalbibliothek"], items: answer.items.map((item) => ({ ...item, book: { source: "dnb" as const, id: "958577617", metadata: null }, source_name: "Deutsche Nationalbibliothek" })) };
+    const german = book({ id: "dnb:958577617", also: ["openlibrary:OL900W"], source: { name: "Deutsche Nationalbibliothek", url: "https://d-nb.info/958577617" } });
+    const server = standardServer()
+      .on("GET", /\/api\/v1\/discover\?/, () => ({ body: found }))
+      .on("GET", /\/api\/v1\/books\/dnb\/958577617/, () => ({ body: { account: ACCOUNT, book: german } }));
+    renderApp({ server, url: "/sub/preview/discover?q=middlemarch" });
+    const link = await screen.findByRole("link", { name: "Middlemarch" });
+    expect(link.getAttribute("href")).toBe("/sub/preview/books/dnb/958577617?q=middlemarch");
+    await userEvent.click(link);
+    const source = await screen.findByRole("link", { name: "Deutsche Nationalbibliothek (opens in a new tab)" });
+    expect(source.getAttribute("href")).toBe("https://d-nb.info/958577617");
+  });
+
   test("says when some catalogues could not be reached, so results may be incomplete", async () => {
     const server = standardServer().on("GET", /\/api\/v1\/discover\?/, () => ({ body: { ...answer, providers: ["Hardcover", "Open Library"], unavailable: ["Hardcover"] } }));
     renderApp({ server, url: "/sub/preview/discover?q=middlemarch" });

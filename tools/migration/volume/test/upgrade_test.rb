@@ -28,7 +28,7 @@ module Migration
         after = harness.capture(volume)
         assert_clean Comparison.call(before, after, allowances: Contracts.upgrade.merge(new_tables_empty: true))
         assert_equal candidate_versions, applied_versions(after)
-        assert_equal 22, (applied_versions(after) - applied_versions(before)).size
+        assert_equal 23, (applied_versions(after) - applied_versions(before)).size
         assert_equal Layout::DATABASES.sort, after.files.keys.grep(/\Aproduction[a-z_]*\.sqlite3\z/).sort
       end
 
@@ -55,7 +55,7 @@ module Migration
         after = harness.capture(volume)
         assert_clean Comparison.call(before, after, allowances: Contracts.upgrade.merge(new_tables_empty: true))
         assert_equal candidate_versions, applied_versions(after)
-        assert_equal 5, (applied_versions(after) - applied_versions(before)).size
+        assert_equal 6, (applied_versions(after) - applied_versions(before)).size
       end
 
       def test_repeat_startup_changes_nothing_and_never_regenerates_keys

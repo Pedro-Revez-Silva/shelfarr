@@ -21,12 +21,13 @@ module Migration
 
     ADDED_COLUMNS = {
       "api_tokens" => %w[issued_via replaces_api_token_id connection_key],
+      "books" => %w[dnb_id],
       "downloads" => %w[blocklisted_info_hash blocklisted_release_guid],
       "search_results" => %w[info_hash],
       "users" => %w[hardcover_sign_in_generation]
     }.freeze
     DEFAULTED_COLUMNS = { "users" => { "hardcover_sign_in_generation" => DefaultedColumn.new(type: "INTEGER", default: "0", value: [ "integer", 0 ]) } }.freeze
-    ADDED_INDEXES = { "api_tokens" => %w[index_api_tokens_on_user_id_and_connection_key], "books" => %w[index_books_on_consumer_title] }.freeze
+    ADDED_INDEXES = { "api_tokens" => %w[index_api_tokens_on_user_id_and_connection_key], "books" => %w[index_books_on_consumer_title index_books_on_dnb_id] }.freeze
     GROWING_TABLES = %w[schema_migrations].freeze
 
     module_function

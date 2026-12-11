@@ -27,7 +27,7 @@ module WebPreview
             id: "languages",
             title: "Languages",
             summary: "Which languages people can ask for, and how closely a release must match.",
-            fields: %i[default_language enabled_languages],
+            fields: %i[default_language enabled_languages metadata_prefer_default_language],
             advanced: %i[min_match_confidence]
           },
           {
@@ -83,6 +83,16 @@ module WebPreview
             fields: %i[open_library_enabled],
             advanced: %i[open_library_search_limit],
             probes: [ { id: "open_library", label: "Test", uses: "saved" } ]
+          },
+          {
+            id: "dnb",
+            heading: "Catalogues",
+            title: "Deutsche Nationalbibliothek",
+            summary: "Book details from the German National Library, with the best coverage of German titles. No key needed.",
+            toggle: :dnb_enabled,
+            fields: %i[dnb_enabled],
+            advanced: %i[dnb_search_limit],
+            probes: [ { id: "dnb", label: "Test", uses: "saved" } ]
           },
           {
             id: "comic_vine",
@@ -390,6 +400,8 @@ module WebPreview
       google_books_enabled: "Use Google Books",
       google_books_api_key: "API key",
       google_books_search_limit: "Results per search",
+      dnb_enabled: "Use Deutsche Nationalbibliothek",
+      dnb_search_limit: "Results per search",
       comic_vine_enabled: "Use Comic Vine",
       comic_vine_api_key: "API key",
       comic_vine_search_limit: "Results per search",

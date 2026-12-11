@@ -1,8 +1,11 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require_relative "../../../test_helpers/dnb_test_helper"
 
 class API::V1::SearchControllerTest < ActionDispatch::IntegrationTest
+  include DnbTestHelper
+
   setup do
     SettingsService.set(:api_token, "apitoken")
   end
@@ -34,6 +37,36 @@ class API::V1::SearchControllerTest < ActionDispatch::IntegrationTest
     assert_equal "API Search Book", body.dig("results", 0, "title")
     assert_equal "Open Library", body.dig("results", 0, "source_name")
     assert_equal "https://openlibrary.org/works/OL_API_SEARCH_123W", body.dig("results", 0, "source_url")
+  end
+
+  test "reports dnb failures" do
+    {
+      DnbClient::ConnectionError => [ :service_unavailable, "Unable to connect to metadata service" ],
+      DnbClient::RateLimitError => [ :bad_gateway, "dnb failed" ]
+    }.each do |error, (status, message)|
+      MetadataService.stub(:search, ->(*, **) { raise error, "dnb failed" }) do
+        get api_v1_search_path, headers: { "Authorization" => "Bearer apitoken" }, params: { q: "tintenherz" }
+      end
+
+      assert_response status
+      assert_equal [ message ], JSON.parse(response.body)["errors"]
+    end
+  end
+
+  test "returns no results while dnb is rate limited" do
+    SettingsService.set(:metadata_source, "dnb")
+
+    VCR.turned_off do
+      request = stub_dnb("", status: 429)
+
+      get api_v1_search_path, headers: { "Authorization" => "Bearer apitoken" }, params: { q: "tintenherz" }
+
+      assert_requested request
+    end
+
+    assert_response :success
+    assert_equal({ "results" => [] }, JSON.parse(response.body))
+    assert_equal "rate_limited", MetadataProviderStatus.for_provider("dnb").status
   end
 
   test "returns aggregated candidate fields" do

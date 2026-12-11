@@ -28,7 +28,7 @@ type OpenLibrarySettings struct {
 	PausedUntil time.Time
 }
 
-var otherMetadataProviders = map[string]bool{"hardcover": true, "google_books": true, "comic_vine": true}
+var otherMetadataProviders = map[string]bool{"hardcover": true, "google_books": true, "dnb": true, "comic_vine": true}
 
 func rubyStrip(value string) string {
 	return strings.Trim(value, " \t\n\v\f\r\x00")

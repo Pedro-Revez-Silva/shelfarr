@@ -12,9 +12,9 @@ class API::V1::SearchController < API::V1::ApplicationController
 
     results = MetadataService.search(query, limit: search_limit, content_kind: normalized_content_kind)
     render json: { results: results.map { |result| search_result_payload(result) } }
-  rescue HardcoverClient::ConnectionError, GoogleBooksClient::ConnectionError, OpenLibraryClient::ConnectionError, ComicVineClient::ConnectionError
+  rescue HardcoverClient::ConnectionError, GoogleBooksClient::ConnectionError, OpenLibraryClient::ConnectionError, DnbClient::ConnectionError, ComicVineClient::ConnectionError
     render json: { errors: [ "Unable to connect to metadata service" ] }, status: :service_unavailable
-  rescue HardcoverClient::Error, GoogleBooksClient::Error, OpenLibraryClient::Error, ComicVineClient::Error, MetadataService::Error => e
+  rescue HardcoverClient::Error, GoogleBooksClient::Error, OpenLibraryClient::Error, DnbClient::Error, ComicVineClient::Error, MetadataService::Error => e
     render json: { errors: [ e.message.presence || "Search failed" ] }, status: :bad_gateway
   end
 
