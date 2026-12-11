@@ -407,7 +407,7 @@ class RequestRetryTest < ActiveSupport::TestCase
     )
     fallback = request.search_results.create!(
       guid: "retry-replace-next",
-      title: "Fallback Replacement Next",
+      title: "Fallback Replacement [EPUB]",
       status: :rejected,
       confidence_score: 95,
       detected_language: "en",
