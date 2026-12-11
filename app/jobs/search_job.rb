@@ -984,6 +984,8 @@ class SearchJob < ApplicationJob
         results = merge_indexer_results(results, attempt_results)
       rescue IndexerClients::Base::AuthenticationError
         # Every remaining attempt would fail the same way; let the caller surface it.
+        break if results.any? || Array(starting_results).any?
+
         raise
       rescue IndexerClients::Base::Error => e
         Rails.logger.warn "[SearchJob] #{IndexerClient.display_name} generic attempt failed for request ##{request.id} (attempt: #{attempt.name}, error: #{e.class})"

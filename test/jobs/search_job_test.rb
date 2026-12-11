@@ -3524,6 +3524,44 @@ class SearchJobTest < ActiveJob::TestCase
     assert job.send(:strong_indexer_match?, [ derivative ], request)
   end
 
+  test "generic indexer search preserves earlier results when a follow-up attempt raises authentication error" do
+    SettingsService.set(:auto_select_enabled, true)
+    SettingsService.set(:min_match_confidence, 70)
+    SettingsService.set(:ebook_approved_formats, [ "epub" ])
+    book = Book.create!(title: "Pride and Prejudice", author: "Jane Austen", book_type: :ebook)
+    request = Request.create!(book: book, user: users(:one), status: :pending, language: "en")
+    pdf_result = IndexerClients::Result.new(
+      guid: "pdf-1",
+      title: "Pride and Prejudice - Jane Austen [PDF] [English]",
+      indexer: "TestIndexer",
+      size_bytes: 1.megabyte,
+      seeders: 10,
+      leechers: 0,
+      download_url: "https://downloads.example/pdf-1",
+      magnet_url: nil,
+      info_url: "https://indexer.example/pdf-1",
+      published_at: Time.current
+    )
+    attempts = [
+      SearchJob::SearchAttempt.new(name: :primary, query: "Pride and Prejudice Jane Austen", score_penalty: 0),
+      SearchJob::SearchAttempt.new(name: :fallback, query: "Pride and Prejudice", score_penalty: 0)
+    ]
+    calls = 0
+    job = SearchJob.new
+
+    results = IndexerClient.stub(:search, lambda { |_query, **_kwargs|
+      calls += 1
+      raise IndexerClients::Base::AuthenticationError, "HTTP 403" if calls > 1
+
+      [ pdf_result ]
+    }) do
+      job.send(:search_generic_indexer_attempts, request, categories: [], attempts: attempts)
+    end
+
+    assert_equal 2, calls
+    assert_equal [ "pdf-1" ], results.map { |entry| entry[:result].guid }
+  end
+
   private
 
   def tagged_indexer_result(guid:, title:)

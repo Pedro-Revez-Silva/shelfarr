@@ -41,8 +41,8 @@ class ReleaseScorer
   DELIMITED_NARRATOR_CREDIT = /
     (?:\s+-\s+|\s*,\s*)
     (?:read|narrated)\s+by\s+
-    [[:alpha:]][[:alpha:].']*(?:-[[:alpha:].']+|\s+[[:alpha:]][[:alpha:].']*){0,4}
-    (?=\s*(?:[\(\[\-|,]|\b(?:english|eng|m4b|m4a|mp3|flac|audiobook|unabridged|abridged)\b|\z))
+    [[:alpha:]][[:alpha:].']*(?:-[[:alpha:].']+)*(?:\s+[[:alpha:]][[:alpha:].']*(?:-[[:alpha:].']+)*){0,4}
+    (?=\s*(?:[\(\[\-|,]|\b(?:english|eng|m4b|m4a|mp3|flac|audiobook|unabridged|abridged|\d{2,3}kbps)\b|\z))
   /ix
   MULTI_FILE_STRUCTURE_TAG = /\bmulti[\s\-_]?file\b/i
   LEADING_SERIES_ARTICLE = /\A(?:the|a|an)\s+/i
@@ -307,6 +307,8 @@ class ReleaseScorer
     cleaned = strip_matches_outside_title(cleaned, BRACKETED_ARCHIVE_TAG)
     cleaned = strip_matches_outside_title(cleaned, TRAILING_ZIP_EXTENSION)
     cleaned = strip_matches_outside_title(cleaned, TRAILING_SCENE_GROUP)
+    cleaned = strip_matches_outside_title(cleaned, BRACKETED_NARRATOR_CREDIT)
+    cleaned = strip_matches_outside_title(cleaned, DELIMITED_NARRATOR_CREDIT)
     ReleaseParserService::MULTI_LANGUAGE_PATTERNS.each do |pattern|
       cleaned = strip_matches_outside_title(cleaned, pattern)
     end
@@ -316,8 +318,7 @@ class ReleaseScorer
       end
       cleaned = strip_matches_outside_title(cleaned, MULTI_FILE_STRUCTURE_TAG)
     end
-    cleaned = strip_matches_outside_title(cleaned, BRACKETED_NARRATOR_CREDIT)
-    strip_matches_outside_title(cleaned, DELIMITED_NARRATOR_CREDIT)
+    cleaned
   end
 
   def strip_matches_outside_title(source, pattern)

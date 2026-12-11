@@ -2244,6 +2244,24 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     assert_equal 100, narrator_retelling.breakdown[:title], narrator_retelling.breakdown.inspect
     assert_not narrator_retelling.breakdown[:auto_select_allowed], narrator_retelling.breakdown.inspect
 
+    narrator_with_bitrate = ReleaseScorer.score(
+      SearchResult.new(
+        title: "Pride and Prejudice - Jane Austen - Read by Elizabeth Klett M4B 64kbps [English]",
+        seeders: 25
+      ),
+      austen_request
+    )
+    assert narrator_with_bitrate.breakdown[:auto_select_allowed], narrator_with_bitrate.breakdown.inspect
+
+    hyphenated_narrator = ReleaseScorer.score(
+      SearchResult.new(
+        title: "Pride and Prejudice - Jane Austen - Read by Ana María de la Cruz-Smith English M4B",
+        seeders: 25
+      ),
+      austen_request
+    )
+    assert hyphenated_narrator.breakdown[:auto_select_allowed], hyphenated_narrator.breakdown.inspect
+
     hail_mary = Book.create!(title: "Project Hail Mary", author: "Andy Weir", book_type: :audiobook)
     hail_mary_request = Request.create!(book: hail_mary, user: @user, status: :pending, language: "en")
     narrated = ReleaseScorer.score(
