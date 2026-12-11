@@ -38,6 +38,7 @@ module DownloadClients
         needs_tag_reconciliation = true
       end
 
+      result = nil
       begin
         response = if torrent_data.present?
           upload_torrent_file(torrent_data, options)
@@ -46,40 +47,37 @@ module DownloadClients
           connection.post("api/v2/torrents/add", params)
         end
 
-        case response.status
+        result = case response.status
         when 200, 202
           success_response = parse_add_torrent_success_response(response.body)
-          return nil unless success_response
-
-          if success_response[:torrent_id].present?
+          if success_response.nil?
+            nil
+          elsif success_response[:torrent_id].present?
             if dispatch_tag
               tag_delete_attempted = true
               needs_tag_reconciliation = !dispatch_tag_deleted?(dispatch_tag)
             end
-            return success_response[:torrent_id]
-          end
-
-          # Return pre-computed hash if available (eliminates race condition)
-          if precomputed_hash.present?
+            success_response[:torrent_id]
+          elsif precomputed_hash.present?
             Rails.logger.info "[Qbittorrent] Using pre-computed hash: #{precomputed_hash}"
 
             # Verify torrent was actually added (qBittorrent returns "Ok." even when it fails silently)
             if verify_torrent_added(precomputed_hash)
-              return precomputed_hash
+              precomputed_hash
             else
               Rails.logger.error "[Qbittorrent] Torrent #{precomputed_hash} not found after adding to #{config.name} - " \
                                  "qBittorrent may have rejected it (check disk permissions, save path, or duplicate torrent)"
-              return nil
+              nil
             end
+          else
+            Rails.logger.warn "[Qbittorrent] Falling back to tagged hash detection for #{dispatch_tag}"
+            hash = find_torrent_hash_by_dispatch_tag(dispatch_tag, category: category)
+            if hash.present?
+              tag_delete_attempted = true
+              needs_tag_reconciliation = !dispatch_tag_deleted?(dispatch_tag)
+            end
+            hash
           end
-
-          Rails.logger.warn "[Qbittorrent] Falling back to tagged hash detection for #{dispatch_tag}"
-          hash = find_torrent_hash_by_dispatch_tag(dispatch_tag, category: category)
-          if hash.present?
-            tag_delete_attempted = true
-            needs_tag_reconciliation = !dispatch_tag_deleted?(dispatch_tag)
-          end
-          hash
         when 409
           handle_add_conflict(precomputed_hash)
         when 401, 403
@@ -99,6 +97,11 @@ module DownloadClients
           schedule_abandoned_dispatch_tag_cleanup(dispatch_tag)
         end
       end
+
+      # qBittorrent may still reach a URL this process could not. Only a missed
+      # hash after a transient fetch is reported as a connection failure.
+      raise_transient_torrent_fetch!(prepared) if result.blank?
+      result
     rescue Faraday::Error => e
       raise Base::ConnectionError, "Failed to connect to qBittorrent: #{e.message}"
     end
@@ -252,7 +255,7 @@ module DownloadClients
       if RemoteResult.failed?(source) || source.blank?
         raise Base::Error, "Could not safely fetch torrent source" if validate_source_url
 
-        return { url: url }
+        return url_fallback(url, source)
       end
 
       resolved_url = source[:url].presence || url
@@ -264,7 +267,7 @@ module DownloadClients
       if torrent_data.blank?
         raise Base::Error, "Torrent source did not return a valid torrent file" if validate_source_url
 
-        return { url: resolved_url }
+        return url_fallback(resolved_url, source)
       end
 
       hash = extract_hash_from_torrent_data(torrent_data)
@@ -319,20 +322,60 @@ module DownloadClients
 
         return { url: current_url, torrent_data: response.body } if response.success? && response.body.present?
 
-        return { url: current_url }
+        return http_fallback(current_url, response.status)
       end
 
-      Rails.logger.warn "[Qbittorrent] Too many redirects while fetching torrent: #{normalized_url.truncate(100)}"
+      # The URL can carry a Prowlarr API key, so it stays out of the log.
+      Rails.logger.warn "[Qbittorrent] Too many redirects while fetching torrent"
       { url: current_url }
     rescue URI::InvalidURIError => e
-      Rails.logger.warn "[Qbittorrent] Invalid torrent URL for hash extraction: #{e.message}"
+      Rails.logger.warn "[Qbittorrent] Invalid torrent URL for hash extraction: #{e.class}"
       RemoteResult::Failed.new(e)
     rescue Faraday::Error => e
-      Rails.logger.warn "[Qbittorrent] Failed to download torrent file: #{e.message}"
+      Rails.logger.warn "[Qbittorrent] Failed to download torrent file: #{e.class}"
       RemoteResult::Failed.new(e)
     rescue => e
-      Rails.logger.warn "[Qbittorrent] Unexpected error extracting hash: #{e.class} - #{e.message}"
+      Rails.logger.warn "[Qbittorrent] Unexpected error extracting hash: #{e.class}"
       RemoteResult::Failed.new(e)
+    end
+
+    def http_fallback(url, status)
+      fallback = { url: url }
+      status = status.to_i
+      fallback[:transient_fetch_failure] = status if transient_http_status?(status)
+      fallback
+    end
+
+    def url_fallback(url, source)
+      fallback = { url: url }
+      failure = if source.is_a?(Hash)
+        source[:transient_fetch_failure]
+      elsif transient_transport_failure?(source)
+        true
+      end
+      fallback[:transient_fetch_failure] = failure if failure
+      fallback
+    end
+
+    def transient_transport_failure?(source)
+      return false unless RemoteResult.failed?(source)
+
+      error = source.error
+      error.is_a?(Faraday::ConnectionFailed) ||
+        error.is_a?(Faraday::TimeoutError) ||
+        error.is_a?(Faraday::SSLError)
+    end
+
+    def raise_transient_torrent_fetch!(prepared)
+      failure = prepared[:transient_fetch_failure]
+      return unless failure
+
+      message = if failure.is_a?(Integer)
+        "Torrent source returned HTTP #{failure}"
+      else
+        "Failed to fetch torrent source"
+      end
+      raise Base::ConnectionError, message
     end
 
     # Extract the torrent info hash from bencoded torrent content.
@@ -358,7 +401,7 @@ module DownloadClients
 
       uri.to_s
     rescue URI::InvalidURIError => e
-      Rails.logger.warn "[Qbittorrent] Invalid torrent URL for hash extraction: #{e.message}"
+      Rails.logger.warn "[Qbittorrent] Invalid torrent URL for hash extraction: #{e.class}"
       RemoteResult::Failed.new(e)
     end
 

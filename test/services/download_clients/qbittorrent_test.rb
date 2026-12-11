@@ -1305,6 +1305,167 @@ class DownloadClients::QbittorrentTest < ActiveSupport::TestCase
     end
   end
 
+  test "add_torrent raises ConnectionError when a transient unguarded torrent fetch leaves no hash" do
+    torrent_url = "http://prowlarr.example:9696/1/download?apikey=secret-key&id=115"
+    failures = [
+      [ "HTTP 408", -> { stub_request(:get, torrent_url).to_return(status: 408, body: "timeout") }, "Torrent source returned HTTP 408" ],
+      [ "HTTP 425", -> { stub_request(:get, torrent_url).to_return(status: 425, body: "early") }, "Torrent source returned HTTP 425" ],
+      [ "HTTP 429", -> { stub_request(:get, torrent_url).to_return(status: 429, body: "busy") }, "Torrent source returned HTTP 429" ],
+      [ "HTTP 500", -> { stub_request(:get, torrent_url).to_return(status: 500, body: "down") }, "Torrent source returned HTTP 500" ],
+      [ "HTTP 503", -> { stub_request(:get, torrent_url).to_return(status: 503, body: "unavailable") }, "Torrent source returned HTTP 503" ],
+      [ "timeout", -> { stub_request(:get, torrent_url).to_timeout }, "Failed to fetch torrent source" ],
+      [ "read timeout", -> { stub_request(:get, torrent_url).to_raise(Net::ReadTimeout.new("Net::ReadTimeout")) }, "Failed to fetch torrent source" ],
+      [ "connection failure", -> { stub_request(:get, torrent_url).to_raise(Errno::ECONNREFUSED) }, "Failed to fetch torrent source" ],
+      [ "SSL error", -> { stub_request(:get, torrent_url).to_raise(OpenSSL::SSL::SSLError.new("certificate verify failed")) }, "Failed to fetch torrent source" ]
+    ]
+
+    VCR.turned_off do
+      failures.each do |label, stub_fetch, expected_message|
+        WebMock.reset!
+        clear_enqueued_jobs
+        stub_qbit_login!
+        stub_webapi_version!("2.8.3")
+        stub_fetch.call
+        sent_tag = nil
+        add_request = stub_request(:post, "http://localhost:8080/api/v2/torrents/add")
+          .with { |request|
+            sent_tag = add_torrent_params(request)["tags"]
+            add_torrent_params(request)["urls"] == torrent_url
+          }
+          .to_return(status: 200, body: "Ok.")
+        stub_request(:get, %r{http://localhost:8080/api/v2/torrents/info})
+          .to_return(
+            status: 200,
+            headers: { "Content-Type" => "application/json" },
+            body: [].to_json
+          )
+        delete_request = stub_request(:post, "http://localhost:8080/api/v2/torrents/deleteTags")
+          .to_return(status: 200, body: "")
+
+        log = StringIO.new
+        logger = ActiveSupport::Logger.new(log)
+        Rails.logger.broadcast_to(logger)
+        error = begin
+          assert_raises(DownloadClients::Base::ConnectionError, label) do
+            @client.stub(:sleep, nil) { @client.add_torrent(torrent_url) }
+          end
+        ensure
+          Rails.logger.stop_broadcasting_to(logger)
+        end
+
+        assert_instance_of DownloadClients::Base::ConnectionError, error, label
+        assert_equal expected_message, error.message, label
+        assert_not_includes error.message, "secret-key", label
+        assert_not_includes error.message, torrent_url, label
+        assert_not_includes log.string, "secret-key", label
+        assert_not_includes log.string, torrent_url, label
+        assert_requested add_request, times: 1
+        assert_match(/\Ashelfarr-[0-9a-f]{16}\z/, sent_tag, label)
+        assert_requested delete_request, times: 1
+        assert_enqueued_with(job: QbittorrentDispatchTagCleanupJob, args: [ @client_record.id, sent_tag ])
+      end
+    end
+  end
+
+  test "add_torrent raises ConnectionError when qBittorrent rejects a URL after a transient fetch" do
+    torrent_url = "http://prowlarr.example:9696/1/download?apikey=secret-key&id=400"
+
+    VCR.turned_off do
+      stub_qbit_login!
+      stub_webapi_version!("2.8.3")
+      stub_request(:get, torrent_url).to_return(status: 503, body: "unavailable")
+      add_request = stub_request(:post, "http://localhost:8080/api/v2/torrents/add")
+        .with { |request| add_torrent_params(request)["urls"] == torrent_url }
+        .to_return(status: 400, body: "Fails to add torrent")
+      stub_request(:post, "http://localhost:8080/api/v2/torrents/deleteTags").to_return(status: 200, body: "")
+
+      error = assert_raises(DownloadClients::Base::ConnectionError) do
+        @client.add_torrent(torrent_url)
+      end
+
+      assert_instance_of DownloadClients::Base::ConnectionError, error
+      assert_equal "Torrent source returned HTTP 503", error.message
+      assert_not_includes error.message, "secret-key"
+      assert_requested add_request
+    end
+  end
+
+  test "add_torrent keeps the URL fallback when a transient fetch still produces a tagged hash" do
+    torrent_url = "http://prowlarr.example:9696/1/download?apikey=secret-key&id=503"
+
+    VCR.turned_off do
+      stub_qbit_login!
+      stub_request(:get, torrent_url).to_return(status: 503, body: "unavailable")
+      sent_url = nil
+      stub_request(:post, "http://localhost:8080/api/v2/torrents/add")
+        .with { |request|
+          sent_url = add_torrent_params(request)["urls"]
+          true
+        }
+        .to_return(status: 200, body: "Ok.")
+      stub_tagged_hash_poll("tagged503")
+
+      result = @client.stub(:sleep, nil) { @client.add_torrent(torrent_url) }
+
+      assert_equal "tagged503", result
+      assert_equal torrent_url, sent_url
+    end
+  end
+
+  test "add_torrent returns nil when an unguarded torrent fetch is not transient and no hash appears" do
+    torrent_url = "http://prowlarr.example:9696/1/download?apikey=secret-key&id=missing"
+    failures = {
+      "404" => -> { stub_request(:get, torrent_url).to_return(status: 404, body: "Not Found") },
+      "403" => -> { stub_request(:get, torrent_url).to_return(status: 403, body: "Indexer grab limit reached") },
+      "empty body" => -> { stub_request(:get, torrent_url).to_return(status: 200, body: "") },
+      "corrupt torrent" => -> { stub_request(:get, torrent_url).to_return(status: 200, body: "<html>Login required</html>") }
+    }
+
+    VCR.turned_off do
+      failures.each do |label, stub_fetch|
+        WebMock.reset!
+        clear_enqueued_jobs
+        stub_qbit_login!
+        stub_webapi_version!("2.8.3")
+        stub_fetch.call
+        add_request = stub_request(:post, "http://localhost:8080/api/v2/torrents/add")
+          .with { |request| add_torrent_params(request)["urls"] == torrent_url }
+          .to_return(status: 200, body: "Ok.")
+        stub_request(:get, %r{http://localhost:8080/api/v2/torrents/info})
+          .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: [].to_json)
+        stub_request(:post, "http://localhost:8080/api/v2/torrents/deleteTags").to_return(status: 200, body: "")
+
+        result = @client.stub(:sleep, nil) { @client.add_torrent(torrent_url) }
+
+        assert_nil result, label
+        assert_requested add_request, times: 1
+      end
+    end
+  end
+
+  test "add_torrent returns nil when a fetched torrent is rejected by qBittorrent" do
+    info_dict = { "name" => "Book.epub", "piece length" => 16_384, "pieces" => "x" * 20, "length" => 100 }
+    torrent_data = { "info" => info_dict }.bencode
+    expected_hash = Digest::SHA1.hexdigest(info_dict.bencode).downcase
+    @client_record.update!(torrent_verification_max_attempts: 1, torrent_verification_wait_time: 0)
+
+    VCR.turned_off do
+      stub_qbit_login!
+      stub_request(:get, "http://tracker.example.com/download/123.torrent")
+        .to_return(status: 200, headers: { "Content-Type" => "application/x-bittorrent" }, body: torrent_data)
+      stub_request(:post, "http://localhost:8080/api/v2/torrents/add")
+        .to_return(status: 200, body: "Ok.")
+      stub_request(:get, "http://localhost:8080/api/v2/torrents/info?hashes=#{expected_hash}")
+        .to_return(
+          status: 200,
+          headers: { "Content-Type" => "application/json" },
+          body: [].to_json
+        )
+
+      assert_nil @client.add_torrent("http://tracker.example.com/download/123.torrent")
+    end
+  end
+
   test "add_torrent falls back to polling when torrent file is invalid" do
     VCR.turned_off do
       stub_request(:post, "http://localhost:8080/api/v2/auth/login")
