@@ -38,10 +38,19 @@ class ReleaseScorer
   BRACKETED_ARCHIVE_TAG = /[\(\[]\s*(?:audiobook\s+)?zip\s*[\)\]]/i
   TRAILING_ZIP_EXTENSION = /\.zip(?![[:alnum:]])/i
   BRACKETED_NARRATOR_CREDIT = /[\(\[]\s*(?:(?:read|narrated)\s+by|narrator\s*[:\-])\s+[^\)\]]+[\)\]]/i
+  NARRATOR_STOP_TOKEN = /(?:english|eng|m4b|m4a|mp3|flac|audiobook|unabridged|abridged|multi|dual|dl|ml|one[\s\-_]?file|single[\s\-_]?file|multi[\s\-_]?file|\d{2,3}kbps)\b/i
+  NARRATOR_WORD = /(?!#{NARRATOR_STOP_TOKEN})[[:alpha:]][[:alpha:].']*(?:-[[:alpha:].']+)*/i
+  DELIMITED_NARRATOR_CREDIT = /
+    (?:\s+-\s+|\s*,\s*)
+    (?:read|narrated)\s+by\s+
+    #{NARRATOR_WORD}(?:\s+#{NARRATOR_WORD}){0,4}
+    (?=\s*(?:[\(\[\-|,]|#{NARRATOR_STOP_TOKEN}|\z))
+  /ix
   MULTI_FILE_STRUCTURE_TAG = /\bmulti[\s\-_]?file\b/i
   LEADING_SERIES_ARTICLE = /\A(?:the|a|an)\s+/i
   private_constant :RELEASE_NOISE_WORDS, :RELEASE_STOPWORDS, :TRAILING_SCENE_GROUP,
     :BRACKETED_ARCHIVE_TAG, :TRAILING_ZIP_EXTENSION, :BRACKETED_NARRATOR_CREDIT,
+    :NARRATOR_STOP_TOKEN, :NARRATOR_WORD, :DELIMITED_NARRATOR_CREDIT,
     :MULTI_FILE_STRUCTURE_TAG, :LEADING_SERIES_ARTICLE
 
   Result = Data.define(:total, :breakdown, :detected_languages, :detected_format, :total_before_file_size) do
@@ -298,36 +307,38 @@ class ReleaseScorer
 
   def cleaned_release_title_for_extra_words
     cleaned = prepared_release_title
-    cleaned = strip_matches_outside_title(cleaned, BRACKETED_ARCHIVE_TAG)
-    cleaned = strip_matches_outside_title(cleaned, TRAILING_ZIP_EXTENSION)
-    cleaned = strip_matches_outside_title(cleaned, TRAILING_SCENE_GROUP)
-    cleaned = strip_matches_outside_title(cleaned, BRACKETED_NARRATOR_CREDIT)
+    cleaned = strip_matches_outside_metadata(cleaned, BRACKETED_ARCHIVE_TAG)
+    cleaned = strip_matches_outside_metadata(cleaned, TRAILING_ZIP_EXTENSION)
+    cleaned = strip_matches_outside_metadata(cleaned, TRAILING_SCENE_GROUP)
+    cleaned = strip_matches_outside_metadata(cleaned, BRACKETED_NARRATOR_CREDIT)
+    cleaned = strip_matches_outside_metadata(cleaned, DELIMITED_NARRATOR_CREDIT)
     ReleaseParserService::MULTI_LANGUAGE_PATTERNS.each do |pattern|
-      cleaned = strip_matches_outside_title(cleaned, pattern)
+      cleaned = strip_matches_outside_metadata(cleaned, pattern)
     end
     if @parsed[:format] == :audiobook || @book.audiobook?
       ReleaseParserService::AUDIOBOOK_SINGLE_FILE_PATTERNS.each do |pattern|
-        cleaned = strip_matches_outside_title(cleaned, pattern)
+        cleaned = strip_matches_outside_metadata(cleaned, pattern)
       end
-      cleaned = strip_matches_outside_title(cleaned, MULTI_FILE_STRUCTURE_TAG)
+      cleaned = strip_matches_outside_metadata(cleaned, MULTI_FILE_STRUCTURE_TAG)
     end
     cleaned
   end
 
-  def strip_matches_outside_title(source, pattern)
+  def strip_matches_outside_metadata(source, pattern)
     return source unless pattern.match?(source)
 
-    spans = protected_title_spans(source)
+    spans = protected_metadata_spans(source)
     source.gsub(pattern) do
       match = Regexp.last_match
       span = match.begin(0)...match.end(0)
-      spans.any? { |title_span| spans_overlap?(span, title_span) } ? match[0] : " "
+      spans.any? { |protected_span| spans_overlap?(span, protected_span) } ? match[0] : " "
     end
   end
 
-  def protected_title_spans(source)
-    comparable_titles.flat_map do |title|
-      words = title.to_s.scan(/[[:alnum:]]+/)
+  def protected_metadata_spans(source)
+    protected_texts = comparable_titles + [ @book.author, @book.narrator, @book.series ].compact_blank
+    protected_texts.flat_map do |text|
+      words = text.to_s.scan(/[[:alnum:]]+/)
       next [] if words.empty?
 
       pattern = Regexp.new(

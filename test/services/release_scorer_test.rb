@@ -2255,7 +2255,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
 
     narrator_with_bitrate = ReleaseScorer.score(
       SearchResult.new(
-        title: "Pride and Prejudice - Jane Austen (Read by Elizabeth Klett) M4B 64kbps [English]",
+        title: "Pride and Prejudice - Jane Austen - Read by Elizabeth Klett M4B 64kbps [English]",
         seeders: 25
       ),
       austen_request
@@ -2264,12 +2264,27 @@ class ReleaseScorerTest < ActiveSupport::TestCase
 
     hyphenated_narrator = ReleaseScorer.score(
       SearchResult.new(
-        title: "Pride and Prejudice - Jane Austen [Narrated by Ana María de la Cruz-Smith] One File M4B [English]",
+        title: "Pride and Prejudice - Jane Austen - Read by Ana María de la Cruz-Smith One File M4B [English]",
         seeders: 25
       ),
       austen_request
     )
     assert hyphenated_narrator.breakdown[:auto_select_allowed], hyphenated_narrator.breakdown.inspect
+
+    stored_dl_narrator_book = Book.create!(
+      title: "Pride and Prejudice",
+      author: "Jane Austen",
+      narrator: "DL Jones",
+      book_type: :audiobook
+    )
+    stored_dl_narrator = ReleaseScorer.score(
+      SearchResult.new(
+        title: "Pride and Prejudice - Jane Austen - Read by DL Jones [English] M4B",
+        seeders: 25
+      ),
+      Request.create!(book: stored_dl_narrator_book, user: @user, status: :pending, language: "en")
+    )
+    assert stored_dl_narrator.breakdown[:auto_select_allowed], stored_dl_narrator.breakdown.inspect
 
     hail_mary = Book.create!(title: "Project Hail Mary", author: "Andy Weir", book_type: :audiobook)
     hail_mary_request = Request.create!(book: hail_mary, user: @user, status: :pending, language: "en")

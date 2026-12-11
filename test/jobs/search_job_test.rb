@@ -3560,6 +3560,20 @@ class SearchJobTest < ActiveJob::TestCase
 
     assert_equal 2, calls
     assert_equal [ "pdf-1" ], results.map { |entry| entry[:result].guid }
+
+    SettingsService.set(:indexer_search_scope, "unrestricted")
+    unrestricted_calls = 0
+    unrestricted_results = IndexerClient.stub(:search, lambda { |_query, **_kwargs|
+      unrestricted_calls += 1
+      raise IndexerClients::Base::AuthenticationError, "HTTP 403" if unrestricted_calls > 1
+
+      [ pdf_result ]
+    }) do
+      job.send(:search_generic_indexer_attempts, request, categories: [], attempts: attempts)
+    end
+
+    assert_equal 2, unrestricted_calls
+    assert_equal [ "pdf-1" ], unrestricted_results.map { |entry| entry[:result].guid }
   end
 
   test "generic indexer search surfaces authentication error when unrestricted earlier results are all filtered out" do
