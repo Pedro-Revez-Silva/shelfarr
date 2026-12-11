@@ -37,7 +37,7 @@ class ReleaseScorer
   /ix
   BRACKETED_ARCHIVE_TAG = /[\(\[]\s*(?:audiobook\s+)?zip\s*[\)\]]/i
   TRAILING_ZIP_EXTENSION = /\.zip(?![[:alnum:]])/i
-  NARRATOR_NAME_WORD = /[[:alpha:]][[:alpha:].'’‘]*(?:-[[:alpha:].'’‘][[:alpha:].'’‘]+)*/i
+  NARRATOR_NAME_WORD = /(?:[[:alpha:]]-[[:alpha:]]|[[:alpha:]][[:alpha:].'’‘]*(?:-[[:alpha:].'’‘][[:alpha:].'’‘]+)*)/i
   BRACKETED_NARRATOR_CREDIT = /
     [\(\[]\s*
     (?:(?:read|narrated)\s+by|narrator\s*[:\-])\s+
