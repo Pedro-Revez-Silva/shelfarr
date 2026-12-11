@@ -37,12 +37,19 @@ class ReleaseScorer
   /ix
   BRACKETED_ARCHIVE_TAG = /[\(\[]\s*(?:audiobook\s+)?zip\s*[\)\]]/i
   TRAILING_ZIP_EXTENSION = /\.zip(?![[:alnum:]])/i
-  BRACKETED_NARRATOR_CREDIT = /[\(\[]\s*(?:(?:read|narrated)\s+by|narrator\s*[:\-])\s+[^\)\]]+[\)\]]/i
+  NARRATOR_NAME_WORD = /[[:alpha:]][[:alpha:].']*(?:-[[:alpha:].']+)*/i
+  BRACKETED_NARRATOR_CREDIT = /
+    [\(\[]\s*
+    (?:(?:read|narrated)\s+by|narrator\s*[:\-])\s+
+    #{NARRATOR_NAME_WORD}
+    (?:(?:\s*[,&]\s*|\s+)#{NARRATOR_NAME_WORD}){0,8}
+    \s*[\)\]]
+  /ix
   MULTI_FILE_STRUCTURE_TAG = /\bmulti[\s\-_]?file\b/i
   LEADING_SERIES_ARTICLE = /\A(?:the|a|an)\s+/i
   private_constant :RELEASE_NOISE_WORDS, :RELEASE_STOPWORDS, :TRAILING_SCENE_GROUP,
-    :BRACKETED_ARCHIVE_TAG, :TRAILING_ZIP_EXTENSION, :BRACKETED_NARRATOR_CREDIT,
-    :MULTI_FILE_STRUCTURE_TAG, :LEADING_SERIES_ARTICLE
+    :BRACKETED_ARCHIVE_TAG, :TRAILING_ZIP_EXTENSION, :NARRATOR_NAME_WORD,
+    :BRACKETED_NARRATOR_CREDIT, :MULTI_FILE_STRUCTURE_TAG, :LEADING_SERIES_ARTICLE
 
   Result = Data.define(:total, :breakdown, :detected_languages, :detected_format, :total_before_file_size) do
     def initialize(total:, breakdown:, detected_languages:, detected_format:, total_before_file_size: total)

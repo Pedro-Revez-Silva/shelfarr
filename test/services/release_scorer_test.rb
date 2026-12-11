@@ -2277,6 +2277,15 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     )
     assert multi_narrator.breakdown[:auto_select_allowed], multi_narrator.breakdown.inspect
 
+    mixed_bracketed_narrator = ReleaseScorer.score(
+      SearchResult.new(
+        title: "Good Omens - Terry Pratchett and Neil Gaiman [Narrated by David Tennant - A Modern Retelling] English M4B",
+        seeders: 25
+      ),
+      Request.create!(book: multi_narrator_book, user: @user, status: :pending, language: "en")
+    )
+    assert_not mixed_bracketed_narrator.breakdown[:auto_select_allowed], mixed_bracketed_narrator.breakdown.inspect
+
     stored_dl_narrator_book = Book.create!(
       title: "Pride and Prejudice",
       author: "Jane Austen",
