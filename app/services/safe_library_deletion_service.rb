@@ -630,13 +630,19 @@ class SafeLibraryDeletionService
   end
 
   def raw_children_for(directory)
-    duplicate = directory.dup
-    listing = Dir.for_fd(duplicate.fileno)
-    duplicate.autoclose = false
+    descriptor = native_openat(
+      directory.fileno,
+      ".",
+      File::RDONLY | File::NOFOLLOW | File::NONBLOCK
+    )
+    handle = IO.new(descriptor, "rb", autoclose: true)
+    handle.close_on_exec = true
+    listing = Dir.for_fd(handle.fileno)
+    handle.autoclose = false
     listing.each_child.to_a
   ensure
     listing&.close
-    duplicate&.close unless duplicate&.closed?
+    handle&.close unless handle&.closed?
   end
 
   def native_openat(directory_fd, basename, flags)

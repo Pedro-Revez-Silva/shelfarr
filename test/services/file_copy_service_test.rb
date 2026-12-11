@@ -5359,6 +5359,81 @@ class FileCopyServiceTest < ActiveSupport::TestCase
     assert_empty Dir.children(outside)
   end
 
+  test "pinned_directory_children enumerates through a separate open file description" do
+    dir = File.join(@tmp_dir, "pinned-children")
+    FileUtils.mkdir_p(dir)
+    File.binwrite(File.join(dir, "02.mp3"), "two")
+    File.binwrite(File.join(dir, "01.mp3"), "one")
+    real_for_fd = Dir.method(:for_fd)
+
+    File.open(dir, File::RDONLY | File::NOFOLLOW | File::NONBLOCK) do |directory|
+      assert_equal 0, directory.pos
+      listing_fd = nil
+      listing_close_on_exec = nil
+
+      Dir.stub(:for_fd, lambda { |fd|
+        listing_fd = fd
+        listing_close_on_exec = IO.for_fd(fd, autoclose: false).close_on_exec?
+        real_for_fd.call(fd)
+      }) do
+        entries = FileCopyService.send(:pinned_directory_children, directory)
+
+        assert_equal [ "01.mp3", "02.mp3" ], entries
+        assert_equal 0, directory.pos
+        assert_not_equal directory.fileno, listing_fd
+        assert listing_close_on_exec
+      end
+
+      failed_fd = nil
+
+      Dir.stub(:for_fd, lambda { |fd|
+        failed_fd = fd
+        raise Errno::EMFILE
+      }) do
+        assert_raises(Errno::EMFILE) do
+          FileCopyService.send(:pinned_directory_children, directory)
+        end
+      end
+
+      assert_raises(Errno::EBADF) { IO.for_fd(failed_fd, autoclose: false).stat }
+    end
+  end
+
+  test "mv_directory_noreplace leaves source directory open file description untouched before rename" do
+    source = File.join(@tmp_dir, "staging-tree")
+    destination = File.join(@dest_dir, "published-tree")
+    FileUtils.mkdir_p(File.join(source, "disc"))
+    File.binwrite(File.join(source, "01.mp3"), "one")
+    File.binwrite(File.join(source, "disc", "02.mp3"), "two")
+    expected_manifest = FileCopyService.directory_content_manifest(source, root: @tmp_dir)
+    real_open_child = FileCopyService.method(:open_pinned_directory_child)
+    real_rename = FileCopyService.method(:native_rename_noreplace)
+    pinned_source = nil
+    rename_source_pos = nil
+
+    FileCopyService.stub(:open_pinned_directory_child, lambda { |parent, basename|
+      opened = real_open_child.call(parent, basename)
+      pinned_source = opened if basename == File.basename(source)
+      opened
+    }) do
+      FileCopyService.stub(:native_rename_noreplace, lambda { |source_fd, source_name, destination_fd, destination_name|
+        rename_source_pos = pinned_source.pos
+        raise Errno::EACCES, "renameat2" unless rename_source_pos.zero?
+
+        real_rename.call(source_fd, source_name, destination_fd, destination_name)
+      }) do
+        FileCopyService.mv_directory_noreplace(source, destination, root: @dest_dir)
+      end
+    end
+
+    assert_not_nil pinned_source
+    assert_equal 0, rename_source_pos
+    assert pinned_source.closed?
+    assert_not File.exist?(source)
+    assert_equal expected_manifest,
+      FileCopyService.directory_content_manifest(destination, root: @dest_dir)
+  end
+
   test "mv_noreplace publishes and removes the source" do
     dest_file = File.join(@dest_dir, "output.txt")
 

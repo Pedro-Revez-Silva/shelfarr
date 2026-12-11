@@ -4915,9 +4915,16 @@ class FileCopyService
     end
 
     def pinned_directory_children(directory, max_entries: nil)
-      duplicate = directory.dup
-      listing = Dir.for_fd(duplicate.fileno)
-      duplicate.autoclose = false
+      descriptor = native_openat(
+        directory.fileno,
+        ".",
+        File::RDONLY | File::NOFOLLOW | File::NONBLOCK,
+        0
+      )
+      handle = IO.new(descriptor, "rb", autoclose: true)
+      handle.close_on_exec = true
+      listing = Dir.for_fd(handle.fileno)
+      handle.autoclose = false
       children = []
       listing.each_child do |entry|
         if max_entries && children.length >= max_entries
@@ -4929,7 +4936,7 @@ class FileCopyService
       children.sort
     ensure
       listing&.close
-      duplicate&.close unless duplicate&.closed?
+      handle&.close unless handle&.closed?
     end
 
     def utf8_directory_entry(entry)

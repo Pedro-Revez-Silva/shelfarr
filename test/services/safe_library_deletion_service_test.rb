@@ -235,6 +235,43 @@ class SafeLibraryDeletionServiceTest < ActiveSupport::TestCase
     end
   end
 
+  test "children_for enumerates through a separate open file description" do
+    File.binwrite(File.join(@root, "track.mp3"), "audio bytes")
+    real_for_fd = Dir.method(:for_fd)
+
+    File.open(@root, File::RDONLY | File::NOFOLLOW | File::NONBLOCK) do |directory|
+      assert_equal 0, directory.pos
+      listing_fd = nil
+      listing_close_on_exec = nil
+
+      Dir.stub(:for_fd, lambda { |fd|
+        listing_fd = fd
+        listing_close_on_exec = IO.for_fd(fd, autoclose: false).close_on_exec?
+        real_for_fd.call(fd)
+      }) do
+        children = SafeLibraryDeletionService.new(@book).send(:children_for, directory)
+
+        assert_includes children, "track.mp3"
+        assert_equal 0, directory.pos
+        assert_not_equal directory.fileno, listing_fd
+        assert listing_close_on_exec
+      end
+
+      failed_fd = nil
+
+      Dir.stub(:for_fd, lambda { |fd|
+        failed_fd = fd
+        raise Errno::EMFILE
+      }) do
+        assert_raises(Errno::EMFILE) do
+          SafeLibraryDeletionService.new(@book).send(:children_for, directory)
+        end
+      end
+
+      assert_raises(Errno::EBADF) { IO.for_fd(failed_fd, autoclose: false).stat }
+    end
+  end
+
   test "supports the configured comic library root" do
     SettingsService.set(:comicbook_output_path, @root)
     @book.update!(book_type: :comicbook)
