@@ -2335,14 +2335,17 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     )
     assert_not punctuated_retelling_narrator.breakdown[:auto_select_allowed], punctuated_retelling_narrator.breakdown.inspect
 
-    dotted_subtitle_narrator = ReleaseScorer.score(
-      SearchResult.new(
-        title: "Pride and Prejudice - Jane Austen [Narrated by Elizabeth Klett / A.New.Ending] English M4B",
-        seeders: 25
-      ),
-      austen_request
-    )
-    assert_not dotted_subtitle_narrator.breakdown[:auto_select_allowed], dotted_subtitle_narrator.breakdown.inspect
+    [
+      "Pride and Prejudice - Jane Austen [Narrated by Elizabeth Klett / A.New.Ending] English M4B",
+      "Pride and Prejudice - Jane Austen [Narrated by Elizabeth Klett / A.New. Ending] English M4B",
+      "Pride and Prejudice - Jane Austen [Narrated by Elizabeth Klett / A.Remix.] English M4B"
+    ].each do |release_title|
+      dotted_subtitle_narrator = ReleaseScorer.score(
+        SearchResult.new(title: release_title, seeders: 25),
+        austen_request
+      )
+      assert_not dotted_subtitle_narrator.breakdown[:auto_select_allowed], "#{release_title} #{dotted_subtitle_narrator.breakdown.inspect}"
+    end
 
     stored_dl_narrator_book = Book.create!(
       title: "Pride and Prejudice",
