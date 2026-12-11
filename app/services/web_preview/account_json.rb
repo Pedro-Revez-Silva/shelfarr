@@ -9,7 +9,8 @@ module WebPreview
       "library:read" => "Read and download the library",
       "progress:write" => "Save reading and listening progress",
       "requests:admin" => "Manage everyone's requests",
-      "users:write" => "Create users"
+      "users:write" => "Create users",
+      "admin:configure" => "Configure this server (AI agent setup)"
     }.freeze
 
     def initialize(user, routes:)

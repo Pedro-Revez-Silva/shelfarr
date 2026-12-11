@@ -1,0 +1,95 @@
+<% primary_class = "rounded-md px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white cursor-pointer" %>
+<% secondary_class = "rounded-md px-4 py-2 bg-gray-700 hover:bg-gray-600 text-white cursor-pointer" %>
+<% box_class = "rounded-lg border border-gray-700 bg-gray-900/60 p-5" %>
+<% code_class = "block w-full rounded-lg border border-gray-700 bg-gray-950 text-gray-100 font-mono text-sm px-3 py-2 mt-2" %>
+<% status_classes = {
+  "healthy" => "bg-green-900/60 text-green-200",
+  "configured" => "bg-blue-900/60 text-blue-200",
+  "pending" => "bg-gray-700 text-gray-200",
+  "warning" => "bg-amber-900/60 text-amber-200",
+  "down" => "bg-red-900/60 text-red-200"
+} %>
+
+<div class="mx-auto max-w-3xl space-y-8">
+  <header>
+    <p class="text-sm text-gray-400 mb-2"><%= link_to "Configure step by step instead", admin_setup_wizard_path, class: "text-blue-400 hover:text-blue-300" %></p>
+    <h1 class="font-bold text-4xl text-white mb-2">Set up with your AI agent</h1>
+    <p class="text-gray-400">Start a short-lived session, connect Claude Code, Codex, Cursor or any MCP client, and let your agent configure and test Shelfarr. Every change is checked by Shelfarr and listed below.</p>
+  </header>
+
+  <% if @started %>
+    <section id="agent-session-started" class="rounded-lg border border-amber-500/50 bg-amber-950/30 p-5" aria-labelledby="agent-started-heading">
+      <h2 id="agent-started-heading" class="font-bold text-xl text-white mb-2">Session started</h2>
+      <p class="text-amber-200 mb-4">This token is shown only once and works for 2 hours. Paste one of these into your agent, then come back here to watch progress and answer secret requests.</p>
+      <label class="block text-gray-300 font-medium" for="agent-claude-command">Claude Code</label>
+      <textarea id="agent-claude-command" readonly rows="3" class="<%= code_class %>"><%= @started[:claude_code_command] %></textarea>
+      <label class="block text-gray-300 font-medium mt-4" for="agent-mcp-json">MCP JSON (Codex, OpenCode, Cursor, Claude Desktop)</label>
+      <textarea id="agent-mcp-json" readonly rows="10" class="<%= code_class %>"><%= @started[:mcp_json] %></textarea>
+      <label class="block text-gray-300 font-medium mt-4" for="agent-starter-prompt">Starter prompt</label>
+      <textarea id="agent-starter-prompt" readonly rows="4" class="<%= code_class %>"><%= @started[:starter_prompt] %></textarea>
+    </section>
+  <% end %>
+
+  <section class="<%= box_class %>" aria-labelledby="agent-checklist-heading">
+    <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+      <h2 id="agent-checklist-heading" class="font-bold text-xl text-white">Setup progress</h2>
+      <%= link_to "Refresh", admin_setup_wizard_agent_path, class: "text-sm text-blue-400 hover:text-blue-300" %>
+    </div>
+    <ul class="space-y-3">
+      <% @status[:checklist].each do |item| %>
+        <li id="agent-check-<%= item[:id] %>" class="flex items-start gap-3">
+          <span class="rounded-full px-2 py-0.5 text-xs font-medium <%= status_classes.fetch(item[:status], "bg-gray-700 text-gray-200") %>"><%= item[:status].humanize %></span>
+          <span>
+            <span class="block text-white font-medium"><%= item[:label] %></span>
+            <span class="block text-sm text-gray-400"><%= item[:detail] %></span>
+          </span>
+        </li>
+      <% end %>
+    </ul>
+  </section>
+
+  <section class="<%= box_class %>" aria-labelledby="agent-secrets-heading">
+    <h2 id="agent-secrets-heading" class="font-bold text-xl text-white mb-2">Secret requests</h2>
+    <p class="text-sm text-gray-400 mb-4">When your agent needs an API key or password it asks here. What you type is saved straight to Shelfarr and is never sent to your AI.</p>
+    <% if @status[:pending_handoffs].empty? %>
+      <p class="text-gray-400">No secret requests are waiting.</p>
+    <% else %>
+      <div class="space-y-4">
+        <% @status[:pending_handoffs].each do |handoff| %>
+          <%= render "handoff_form", handoff: handoff %>
+        <% end %>
+      </div>
+    <% end %>
+  </section>
+
+  <section class="<%= box_class %>" aria-labelledby="agent-sessions-heading">
+    <h2 id="agent-sessions-heading" class="font-bold text-xl text-white mb-2">Agent sessions</h2>
+    <p class="text-sm text-gray-400 mb-4">MCP address: <code class="text-gray-200"><%= @status[:mcp_url] %></code></p>
+    <% if @status[:sessions].empty? %>
+      <p class="text-gray-400 mb-4">No agent session is active.</p>
+    <% else %>
+      <ul class="space-y-3 mb-4">
+        <% @status[:sessions].each do |session| %>
+          <li class="flex flex-wrap items-center justify-between gap-3">
+            <span class="text-gray-200"><%= session[:name] %> · <code><%= session[:token_prefix] %>…</code><% if session[:expires_at] %> · ends <%= time_ago_in_words(Time.iso8601(session[:expires_at])) %> from now<% end %></span>
+            <%= button_to "End session & revoke", admin_setup_wizard_agent_session_path(session[:id]), method: :delete, class: secondary_class %>
+          </li>
+        <% end %>
+      </ul>
+    <% end %>
+    <%= button_to "Start agent setup session", admin_setup_wizard_agent_sessions_path, method: :post, class: primary_class %>
+  </section>
+
+  <section class="<%= box_class %>" aria-labelledby="agent-activity-heading">
+    <h2 id="agent-activity-heading" class="font-bold text-xl text-white mb-2">Recent agent activity</h2>
+    <% if @status[:recent_activity].empty? %>
+      <p class="text-gray-400">Nothing yet.</p>
+    <% else %>
+      <ul class="space-y-2 text-sm">
+        <% @status[:recent_activity].each do |entry| %>
+          <li class="text-gray-300"><span class="text-gray-500"><%= time_ago_in_words(Time.iso8601(entry[:at])) %> ago</span> · <%= entry[:summary] %></li>
+        <% end %>
+      </ul>
+    <% end %>
+  </section>
+</div>

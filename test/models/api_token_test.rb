@@ -40,4 +40,17 @@ class APITokenTest < ActiveSupport::TestCase
     assert_not token.valid?
     assert token.errors[:scopes].any?
   end
+
+  test "admin:configure is a privileged scope that only works for administrators" do
+    assert_includes APIToken::PRIVILEGED_SCOPES, APIToken::ADMIN_CONFIGURE
+    assert_not_includes APIToken::SELF_SERVICE_SCOPES, APIToken::ADMIN_CONFIGURE
+
+    admin_token, = APIToken.issue!(name: "Agent", user: users(:two), scopes: [ APIToken::ADMIN_CONFIGURE ], issued_via: APIToken::AGENT_SETUP)
+    member_token, = APIToken.issue!(name: "Agent", user: users(:one), scopes: [ APIToken::ADMIN_CONFIGURE ])
+
+    assert admin_token.has_scope?(APIToken::ADMIN_CONFIGURE)
+    assert admin_token.agent_setup?
+    assert_not member_token.has_scope?(APIToken::ADMIN_CONFIGURE)
+    assert_not member_token.agent_setup?
+  end
 end

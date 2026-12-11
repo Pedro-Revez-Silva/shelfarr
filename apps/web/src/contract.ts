@@ -341,6 +341,7 @@ export type DiscoverAnswer = z.infer<typeof discoverSchema>;
 
 export const setupSearchSchema = z.object({
   step: z.string().max(40).optional().catch(undefined),
+  mode: z.enum(["agent"]).optional().catch(undefined),
 });
 
 export const discoverSearchSchema = z.object({

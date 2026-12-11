@@ -11,6 +11,7 @@ import { CardActions, SettingControl, SettingsCard, useScope } from "../primitiv
 import { useIsAdministrator } from "../queries";
 import { AdministratorsOnly, LeaveDialog, NotInThisRuntime } from "../ServerCategoryPage";
 import { ServerShell } from "../ServerShell";
+import { AgentSetupPanel } from "./AgentSetupPanel";
 import type { SetupValues } from "./api";
 import type { SetupCard, SetupState } from "./contract";
 import { useSaveSetupStep, useSetupState, useSetupWriting, useSkipSetup } from "./queries";
@@ -38,7 +39,8 @@ export function ServerSetupPage() {
 
 function SetupView() {
   useDocumentTitle("Set up Shelfarr · Server");
-  const { step } = useSearch({ from: "/server/setup" });
+  const { step, mode } = useSearch({ from: "/server/setup" });
+  const agent = mode === "agent";
   const session = useSession();
   const admin = useIsAdministrator();
   const setup = useSetupState(step);
@@ -56,8 +58,14 @@ function SetupView() {
       <Loading label="Loading setup…" />
     ) : !admin || (setup.isError && failureKind(setup.error) === "not_found") ? (
       <AdministratorsOnly />
+    ) : agent ? (
+      <>
+        <SetupModes agent />
+        <AgentSetupPanel />
+      </>
     ) : setup.data ? (
       <>
+        <SetupModes agent={false} />
         {setup.isStale && setup.isRefetchError && !setup.isFetching ? <StaleStep
             onRetry={() => {
               document.querySelector<HTMLElement>(".setup-step-title")?.focus();
@@ -92,6 +100,21 @@ function SetupView() {
     >
       {body}
     </ServerShell>
+  );
+}
+
+function SetupModes({ agent }: { agent: boolean }) {
+  return (
+    <nav className="setup-modes" aria-label="How to set up">
+      <Link to="/server/setup" search={{ mode: "agent" }} className="setup-mode" aria-current={agent ? "page" : undefined}>
+        <span className="setup-mode-title">Set up with your AI agent</span>
+        <span className="setup-mode-summary">Your agent connects over MCP, tests each service and asks you for secrets here.</span>
+      </Link>
+      <Link to="/server/setup" search={{}} className="setup-mode" aria-current={agent ? undefined : "page"}>
+        <span className="setup-mode-title">Configure step by step</span>
+        <span className="setup-mode-summary">Fill in Prowlarr, qBittorrent, folders and Audiobookshelf yourself.</span>
+      </Link>
+    </nav>
   );
 }
 
