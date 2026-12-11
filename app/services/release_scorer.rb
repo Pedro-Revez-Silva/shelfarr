@@ -41,19 +41,18 @@ class ReleaseScorer
   BRACKETED_NARRATOR_CREDIT = /
     [\(\[]\s*
     (?:(?:read|narrated)\s+by|narrator\s*[:\-])\s+
-    (?<names>#{NARRATOR_NAME_WORD}(?:(?:\s*[,&]\s*|\s+)#{NARRATOR_NAME_WORD}){0,8})
+    (?<names>#{NARRATOR_NAME_WORD}(?:\s+#{NARRATOR_NAME_WORD}){0,5})
     \s*[\)\]]
   /ix
   NON_NARRATOR_CREDIT_WORDS = %w[
     retelling variation adaptation parody summary workbook
     companion guide sequel annotated reimagining spinoff fanfic remix
   ].to_set.freeze
-  BARE_CREDIT_ARTICLES = %w[a an the].to_set.freeze
   MULTI_FILE_STRUCTURE_TAG = /\bmulti[\s\-_]?file\b/i
   LEADING_SERIES_ARTICLE = /\A(?:the|a|an)\s+/i
   private_constant :RELEASE_NOISE_WORDS, :RELEASE_STOPWORDS, :TRAILING_SCENE_GROUP,
     :BRACKETED_ARCHIVE_TAG, :TRAILING_ZIP_EXTENSION, :NARRATOR_NAME_WORD,
-    :BRACKETED_NARRATOR_CREDIT, :NON_NARRATOR_CREDIT_WORDS, :BARE_CREDIT_ARTICLES,
+    :BRACKETED_NARRATOR_CREDIT, :NON_NARRATOR_CREDIT_WORDS,
     :MULTI_FILE_STRUCTURE_TAG, :LEADING_SERIES_ARTICLE
 
   Result = Data.define(:total, :breakdown, :detected_languages, :detected_format, :total_before_file_size) do
@@ -352,13 +351,8 @@ class ReleaseScorer
   end
 
   def plausible_narrator_credit_names?(names)
-    tokens = names.to_s.downcase.scan(/[[:alpha:].]+/)
-    return false if tokens.empty?
-
-    tokens.none? do |token|
-      BARE_CREDIT_ARTICLES.include?(token) ||
-        token.scan(/[[:alpha:]]+/).any? { |word| NON_NARRATOR_CREDIT_WORDS.include?(word) }
-    end
+    words = names.to_s.downcase.scan(/[[:alpha:]]+/)
+    words.any? && words.none? { |word| NON_NARRATOR_CREDIT_WORDS.include?(word) }
   end
 
   def protected_title_spans(source)

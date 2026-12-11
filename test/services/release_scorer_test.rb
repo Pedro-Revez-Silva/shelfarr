@@ -2291,7 +2291,9 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       "Pride and Prejudice - Jane Austen [Narrated by A.J Beckles] English M4B",
       "Pride and Prejudice - Jane Austen [Narrated by A.J.Beckles] English M4B",
       "Pride and Prejudice - Jane Austen [Narrated by A.J.Beckles.] English M4B",
-      "Pride and Prejudice - Jane Austen [Narrated by A.Smith] English M4B"
+      "Pride and Prejudice - Jane Austen [Narrated by A.Smith] English M4B",
+      "Pride and Prejudice - Jane Austen [Narrated by A J Beckles] English M4B",
+      "Pride and Prejudice - Jane Austen [Narrated by An Nguyen] English M4B"
     ].each do |release_title|
       initialed_narrator = ReleaseScorer.score(
         SearchResult.new(title: release_title, seeders: 25),
