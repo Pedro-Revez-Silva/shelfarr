@@ -2295,6 +2295,15 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     )
     assert curly_narrator.breakdown[:auto_select_allowed], curly_narrator.breakdown.inspect
 
+    initialed_narrator = ReleaseScorer.score(
+      SearchResult.new(
+        title: "Pride and Prejudice - Jane Austen [Narrated by A.J. Beckles] English M4B",
+        seeders: 25
+      ),
+      austen_request
+    )
+    assert initialed_narrator.breakdown[:auto_select_allowed], initialed_narrator.breakdown.inspect
+
     mixed_bracketed_narrator = ReleaseScorer.score(
       SearchResult.new(
         title: "Good Omens - Terry Pratchett and Neil Gaiman [Narrated by David Tennant - A Modern Retelling] English M4B",

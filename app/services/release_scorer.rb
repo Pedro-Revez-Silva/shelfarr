@@ -351,7 +351,7 @@ class ReleaseScorer
   end
 
   def plausible_narrator_credit_names?(names)
-    words = names.to_s.downcase.scan(/[[:alpha:]]+/)
+    words = names.to_s.downcase.scan(/[[:alpha:].]+/)
     words.any? && words.none? { |word| NON_NARRATOR_CREDIT_WORDS.include?(word) }
   end
 
