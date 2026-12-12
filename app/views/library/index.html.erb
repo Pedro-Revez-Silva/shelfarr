@@ -11,7 +11,10 @@
         <%= @owned_library_connection ? "Everything available to read now or back up, in one catalog." : "Books stored on this server and ready to read or listen to." %>
       </p>
     </div>
-    <span class="text-sm text-gray-500"><%= @total_titles %> <%= "title".pluralize(@total_titles) %></span>
+    <div class="flex items-center gap-4">
+      <%= link_to "Kindle view", kindle_path, class: "text-sm text-blue-400 hover:text-blue-300" %>
+      <span class="text-sm text-gray-500"><%= @total_titles %> <%= "title".pluralize(@total_titles) %></span>
+    </div>
   </div>
 
   <nav class="mb-6 flex flex-wrap gap-2" aria-label="Library filters">

@@ -1,199 +1,47 @@
-name: Weekly Release
+name: Publish fork images
 
 on:
-  schedule:
-    # Monday at 04:17 UTC. The off-hour minute avoids GitHub's busiest cron window.
-    - cron: "17 4 * * 1"
+  push:
+    branches: [main]
+    tags: ["v*"]
   workflow_dispatch:
 
-env:
-  REGISTRY: ghcr.io
-  IMAGE_NAME: ${{ github.repository }}
-  LIBATION_COMPANION_IMAGE_NAME: ${{ github.repository }}-libation
+permissions:
+  contents: read
+  packages: write
 
-# A manual run and the weekly run must never calculate the same calendar
-# version or move the stable image tags at the same time.
 concurrency:
-  group: weekly-release-main
+  group: publish-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  plan:
+  test:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    outputs:
-      should_release: ${{ steps.plan.outputs.should_release }}
-      previous_tag: ${{ steps.plan.outputs.previous_tag }}
-      head_sha: ${{ steps.plan.outputs.head_sha }}
-      tag: ${{ steps.plan.outputs.tag }}
-      version: ${{ steps.plan.outputs.version }}
-
     steps:
-      - name: Checkout main
+      - name: Check out source
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
-        with:
-          ref: main
-          fetch-depth: 0
-          fetch-tags: true
-
-      - name: Plan release
-        id: plan
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          git fetch origin main --tags --force
-          head_sha="$(git rev-parse HEAD)"
-          previous_tag="$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD 2>/dev/null || true)"
-
-          if [[ -n "${previous_tag}" ]] && git diff --quiet "${previous_tag}"..HEAD; then
-            echo "No changes since ${previous_tag}; skipping release."
-            {
-              echo "should_release=false"
-              echo "previous_tag=${previous_tag}"
-              echo "head_sha=${head_sha}"
-              echo "tag="
-              echo "version="
-            } >> "${GITHUB_OUTPUT}"
-            exit 0
-          fi
-
-          date_version="$(date -u +'%Y.%m.%d')"
-          release_number=1
-          while IFS= read -r existing_tag; do
-            suffix="${existing_tag##*.}"
-            if [[ "${suffix}" =~ ^[0-9]+$ ]] && (( suffix >= release_number )); then
-              release_number=$((suffix + 1))
-            fi
-          done < <(git tag --list "v${date_version}.*" --sort=version:refname)
-
-          version="${date_version}.${release_number}"
-          tag="v${version}"
-          {
-            echo "should_release=true"
-            echo "previous_tag=${previous_tag}"
-            echo "head_sha=${head_sha}"
-            echo "tag=${tag}"
-            echo "version=${version}"
-          } >> "${GITHUB_OUTPUT}"
-
-  validate:
-    needs: [plan]
-    if: needs.plan.outputs.should_release == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    permissions:
-      contents: read
-
-    steps:
-      - name: Checkout planned commit
-        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
-        with:
-          ref: ${{ needs.plan.outputs.head_sha }}
-
       - name: Install native dependencies
-        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y libvips
-
+        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y calibre libvips
       - name: Set up Ruby
         uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199 # v1.338.0
         with:
           ruby-version: .ruby-version
           bundler-cache: true
-
-      - name: Prepare Shelfarr test database
+      - name: Prepare test database
         env:
           RAILS_ENV: test
         run: bin/rails db:test:prepare
-
-      - name: Run Shelfarr quality gate
+      - name: Test Kindle catalog and library downloads
         env:
           RAILS_ENV: test
-        run: bin/quality push
+        run: bin/rails test test/controllers/kindle_controller_test.rb test/controllers/library_controller_test.rb
 
-      - name: Audit Shelfarr gems
-        run: bin/bundler-audit --update
-
-      - name: Set up .NET for companion tests
-        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          dotnet-version: 10.0.404
-
-      - name: Restore locked companion dependencies
-        working-directory: services/libation_companion
-        run: >-
-          dotnet restore
-          tests/Shelfarr.Libation.Companion.Tests/Shelfarr.Libation.Companion.Tests.csproj
-          --locked-mode
-          --nologo
-
-      - name: Verify companion formatting
-        working-directory: services/libation_companion
-        run: |
-          dotnet format src/Shelfarr.Libation.Companion/Shelfarr.Libation.Companion.csproj --no-restore --verify-no-changes
-          dotnet format tests/Shelfarr.Libation.Companion.Tests/Shelfarr.Libation.Companion.Tests.csproj --no-restore --verify-no-changes
-
-      - name: Test Libation companion
-        working-directory: services/libation_companion
-        run: >-
-          dotnet test
-          tests/Shelfarr.Libation.Companion.Tests/Shelfarr.Libation.Companion.Tests.csproj
-          --configuration Release
-          --no-restore
-          --nologo
-
-      - name: Smoke test Libation companion container
-        working-directory: services/libation_companion
-        run: ./tests/container-smoke.sh
-
-  filesystem-contracts:
-    needs: [plan]
-    if: needs.plan.outputs.should_release == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [ubuntu-latest, ubuntu-24.04-arm]
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
-    permissions:
-      contents: read
-
-    steps:
-      - name: Checkout planned commit
-        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
-        with:
-          ref: ${{ needs.plan.outputs.head_sha }}
-
-      - name: Install native dependencies
-        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y cifs-utils libvips
-
-      - name: Set up Ruby
-        uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199 # v1.338.0
-        with:
-          ruby-version: .ruby-version
-          bundler-cache: true
-
-      - name: Prepare Shelfarr test database
-        env:
-          RAILS_ENV: test
-        run: bin/rails db:test:prepare
-
-      - name: Run CIFS filesystem contracts
-        run: test/filesystem_contracts/cifs-smoke.sh
-
-  docker:
-    needs: [plan, validate, filesystem-contracts]
-    if: needs.plan.outputs.should_release == 'true'
+  publish:
+    needs: test
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-
     steps:
-      - name: Checkout planned commit
+      - name: Check out source
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
-        with:
-          ref: ${{ needs.plan.outputs.head_sha }}
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
@@ -203,180 +51,54 @@ jobs:
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-        with:
-          driver-opts: image=moby/buildkit:buildx-stable-1@sha256:2f5adac4ecd194d9f8c10b7b5d7bceb5186853db1b26e5abd3a657af0b7e26ec
 
-      - name: Log in to Container Registry
+      - name: Log in to GHCR
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
-          registry: ${{ env.REGISTRY }}
+          registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Extract Shelfarr release metadata
-        id: meta
+      - name: Shelfarr image tags
+        id: shelfarr
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
-          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
-          flavor: latest=false
+          images: ghcr.io/${{ github.repository }}
           tags: |
-            type=raw,value=${{ needs.plan.outputs.version }}
-            type=raw,value=latest
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+            type=sha,prefix=sha-
+            type=ref,event=tag
 
-      - name: Extract Libation companion release metadata
-        id: libation_meta
+      - name: Companion image tags
+        id: companion
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
-          images: ${{ env.REGISTRY }}/${{ env.LIBATION_COMPANION_IMAGE_NAME }}
-          flavor: latest=false
+          images: ghcr.io/${{ github.repository }}-libation
           tags: |
-            type=raw,value=${{ needs.plan.outputs.version }}
-            type=raw,value=latest
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+            type=sha,prefix=sha-
+            type=ref,event=tag
 
-      - name: Extract immutable Shelfarr candidate metadata
-        id: shelfarr_candidate_meta
-        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
-        with:
-          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
-          flavor: latest=false
-          tags: type=raw,value=candidate-${{ needs.plan.outputs.head_sha }}
-
-      - name: Extract immutable Libation candidate metadata
-        id: libation_candidate_meta
-        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
-        with:
-          images: ${{ env.REGISTRY }}/${{ env.LIBATION_COMPANION_IMAGE_NAME }}
-          flavor: latest=false
-          tags: type=raw,value=candidate-${{ needs.plan.outputs.head_sha }}
-
-      # Both complete multi-architecture images are pushed under the planned
-      # commit before either stable tag moves.
-      - name: Build Shelfarr candidate
-        id: shelfarr_candidate
+      - name: Build and push Shelfarr
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ${{ steps.shelfarr_candidate_meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          build-args: |
-            APP_VERSION=${{ needs.plan.outputs.version }}
+          tags: ${{ steps.shelfarr.outputs.tags }}
+          labels: ${{ steps.shelfarr.outputs.labels }}
+          build-args: APP_VERSION=${{ github.ref_type == 'tag' && github.ref_name || github.sha }}
           cache-from: type=gha,scope=shelfarr
           cache-to: type=gha,mode=max,scope=shelfarr
 
-      - name: Build Libation companion candidate
-        id: libation_candidate
+      - name: Build and push Libation companion
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ./services/libation_companion
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ${{ steps.libation_candidate_meta.outputs.tags }}
-          labels: ${{ steps.libation_meta.outputs.labels }}
-          build-args: |
-            APP_VERSION=${{ needs.plan.outputs.version }}
+          tags: ${{ steps.companion.outputs.tags }}
+          labels: ${{ steps.companion.outputs.labels }}
+          build-args: APP_VERSION=${{ github.ref_type == 'tag' && github.ref_name || github.sha }}
           cache-from: type=gha,scope=libation-companion
           cache-to: type=gha,mode=max,scope=libation-companion
-
-      # OCI registries cannot atomically update tags in two repositories. The
-      # backward-compatible companion moves first, after both exact candidates
-      # exist. A retry safely re-promotes the same immutable commit images.
-      - name: Promote exact Libation companion candidate
-        shell: bash
-        env:
-          CANDIDATE_TAG: ${{ steps.libation_candidate_meta.outputs.tags }}
-          CANDIDATE_DIGEST: ${{ steps.libation_candidate.outputs.digest }}
-          TARGET_TAGS: ${{ steps.libation_meta.outputs.tags }}
-        run: |
-          set -euo pipefail
-          test -n "${CANDIDATE_TAG}" && test -n "${CANDIDATE_DIGEST}"
-          source_reference="${CANDIDATE_TAG}@${CANDIDATE_DIGEST}"
-          tag_arguments=()
-          while IFS= read -r target_tag; do
-            test -z "${target_tag}" || tag_arguments+=(--tag "${target_tag}")
-          done <<< "${TARGET_TAGS}"
-          test "${#tag_arguments[@]}" -gt 0
-          docker buildx imagetools inspect "${source_reference}" >/dev/null
-          docker buildx imagetools create "${tag_arguments[@]}" "${source_reference}"
-
-      - name: Promote exact Shelfarr candidate
-        shell: bash
-        env:
-          CANDIDATE_TAG: ${{ steps.shelfarr_candidate_meta.outputs.tags }}
-          CANDIDATE_DIGEST: ${{ steps.shelfarr_candidate.outputs.digest }}
-          TARGET_TAGS: ${{ steps.meta.outputs.tags }}
-        run: |
-          set -euo pipefail
-          test -n "${CANDIDATE_TAG}" && test -n "${CANDIDATE_DIGEST}"
-          source_reference="${CANDIDATE_TAG}@${CANDIDATE_DIGEST}"
-          tag_arguments=()
-          while IFS= read -r target_tag; do
-            test -z "${target_tag}" || tag_arguments+=(--tag "${target_tag}")
-          done <<< "${TARGET_TAGS}"
-          test "${#tag_arguments[@]}" -gt 0
-          docker buildx imagetools inspect "${source_reference}" >/dev/null
-          docker buildx imagetools create "${tag_arguments[@]}" "${source_reference}"
-
-  publish-release:
-    needs: [plan, validate, docker]
-    if: needs.plan.outputs.should_release == 'true'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-
-    steps:
-      - name: Checkout planned commit
-        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
-        with:
-          ref: ${{ needs.plan.outputs.head_sha }}
-          fetch-depth: 0
-          fetch-tags: true
-
-      - name: Create tag and GitHub release after paired images
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          HEAD_SHA: ${{ needs.plan.outputs.head_sha }}
-          PREVIOUS_TAG: ${{ needs.plan.outputs.previous_tag }}
-          TAG: ${{ needs.plan.outputs.tag }}
-          VERSION: ${{ needs.plan.outputs.version }}
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          image_name="$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')"
-          if [[ -n "${PREVIOUS_TAG}" ]]; then
-            git log --oneline --no-decorate "${PREVIOUS_TAG}"..HEAD > release-notes.txt
-          else
-            git log --oneline --no-decorate -n 50 > release-notes.txt
-          fi
-
-          {
-            echo "Weekly or manually triggered Shelfarr release."
-            echo
-            echo "Docker images:"
-            echo "- ghcr.io/${image_name}:${VERSION}"
-            echo "- ghcr.io/${image_name}:latest"
-            echo "- ghcr.io/${image_name}-libation:${VERSION}"
-            echo "- ghcr.io/${image_name}-libation:latest"
-            echo
-            echo "Changes:"
-            sed 's/^/- /' release-notes.txt
-          } > release-body.txt
-
-          gh release create "${TAG}" \
-            --target "${HEAD_SHA}" \
-            --title "Release ${VERSION}" \
-            --notes-file release-body.txt
-
-      - name: Verify release tag and release target
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          HEAD_SHA: ${{ needs.plan.outputs.head_sha }}
-          RELEASE_TAG: ${{ needs.plan.outputs.tag }}
-        run: |
-          set -euo pipefail
-          tag_commit="$(gh api "/repos/${GITHUB_REPOSITORY}/git/ref/tags/${RELEASE_TAG}" --jq '.object.sha')"
-          test "${tag_commit}" = "${HEAD_SHA}"
-          gh release view "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null

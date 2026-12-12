@@ -24,6 +24,8 @@
 
 Think Jellyseerr, but for books. Your users request ebooks and audiobooks; Shelfarr searches your indexers and direct sources, downloads the best release and delivers it to Audiobookshelf — the same request-and-automate workflow the video stack gets from Jellyseerr + Sonarr/Radarr.
 
+This fork adds a [Kindle-friendly library page and GHCR build workflow](docs/kindle.md).
+
 <p align="center">
   <a href="https://shelfarr.org"><strong>Website</strong></a> &nbsp;·&nbsp;
   <a href="https://shelfarr.org/getting-started.html"><strong>Documentation</strong></a> &nbsp;·&nbsp;

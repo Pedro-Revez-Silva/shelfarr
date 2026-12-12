@@ -10,6 +10,8 @@ Rails.application.routes.draw do
   get "auth/failure", to: "auth/omniauth_callbacks#failure"
 
   root "dashboard#index"
+  get "kindle", to: "kindle#index", as: :kindle
+  get "kindle/books/:id/download", to: "kindle#download", as: :kindle_download
 
   get "search", to: "search#index"
   get "search/details", to: "search#details"
