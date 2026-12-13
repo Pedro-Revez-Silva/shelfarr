@@ -2520,6 +2520,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     assert_operator title_score.call("The Lighthouse'\u200Ds Wedding English EPUB", susan_request), :<, 100
     assert_operator title_score.call("The Lighthouse\u200D's Wedding English EPUB", susan_request), :<, 100
     assert_operator title_score.call("The Lighthouse''s Wedding English EPUB", susan_request), :<, 100
+    assert_operator title_score.call("The Lighthouse\uFF07s Wedding [English] (epub)", susan_request), :<, 100
+    assert_operator title_score.call("The Lighthouse\uFF40s Wedding [English] (epub)", susan_request), :<, 100
     assert_equal "The Lighthouse - ' ' English EPUB", SequenceMarker.without_author_credit("The Lighthouse - 'S Wedding' English EPUB", author: "Susan Wedding", protected_title: "The Lighthouse")
     assert_equal "' ' The Lighthouse English EPUB", SequenceMarker.without_author_credit("'S Wedding' The Lighthouse English EPUB", author: "Susan Wedding", protected_title: "The Lighthouse")
     assert_equal "  - The Lighthouse English EPUB", SequenceMarker.without_author_credit("S. Wedding - The Lighthouse English EPUB", author: "Susan Wedding", protected_title: "The Lighthouse")
@@ -2528,6 +2530,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     initial_author_request = Request.create!(book: initial_author_book, user: @user, status: :pending, language: "en")
     assert_operator title_score.call("The Lighthouse'\u200Ds Wedding English EPUB", initial_author_request), :<, 100
     assert_operator title_score.call("The Lighthouse\u200D's Wedding English EPUB", initial_author_request), :<, 100
+    assert_operator title_score.call("The Lighthouse\uFF07s Wedding [English] (epub)", initial_author_request), :<, 100
+    assert_operator title_score.call("The Lighthouse\uFF40s Wedding [English] (epub)", initial_author_request), :<, 100
 
     assert_operator title_score.call("Jane Example - The Lighthouse's Secret (epub)"), :<, 100
     assert_operator title_score.call("Jane Example - The Lighthouse's (epub)"), :<, 100

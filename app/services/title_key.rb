@@ -32,21 +32,21 @@ class TitleKey
     "XV" => "15"
   }.freeze
 
-  APOSTROPHE_CHARACTERS = "`'´’‘\u201B\u2032\u02BB\u02BC"
-  QUOTE_CHARACTERS = "#{APOSTROPHE_CHARACTERS}\""
+  APOSTROPHE_CHARACTERS = "`'´’‘\u201B\u2032\u02BB\u02BC\uFF07\uFF40\u1FEF"
+  QUOTE_CHARACTERS = "#{APOSTROPHE_CHARACTERS}\"\uFF02"
   APOSTROPHE_PATTERN = /[#{APOSTROPHE_CHARACTERS}]/
   APOSTROPHE_RUN_PATTERN = /[#{APOSTROPHE_CHARACTERS}]+/
   private_constant :APOSTROPHE_CHARACTERS, :QUOTE_CHARACTERS, :APOSTROPHE_PATTERN, :APOSTROPHE_RUN_PATTERN,
     :ROMAN_NUMBER_TOKENS, :DECIMAL_DIGIT_ZERO
 
   PhraseForm = Data.define(:tokens, :boundaries) do
-    def phrase_matches(phrase_tokens, short_title:)
+    def phrase_matches(phrase_tokens, short_title:, respect_boundaries: true)
       return [] if phrase_tokens.empty? || phrase_tokens.length > tokens.length
 
       max_start = short_title ? 0 : tokens.length - phrase_tokens.length
       (0..max_start).filter_map do |start_index|
         end_index = start_index + phrase_tokens.length
-        next unless boundaries.include?(start_index) && boundaries.include?(end_index)
+        next if respect_boundaries && !(boundaries.include?(start_index) && boundaries.include?(end_index))
         next unless tokens[start_index, phrase_tokens.length] == phrase_tokens
 
         end_index

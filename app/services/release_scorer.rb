@@ -208,13 +208,13 @@ class ReleaseScorer
     end
   end
 
-  def exact_title_phrase_match?(release_form, book_tokens, short_title:)
-    release_form.phrase_matches(book_tokens, short_title: short_title).any? do |end_index|
+  def exact_title_phrase_match?(release_form, book_tokens, short_title:, respect_apostrophe_boundaries: true)
+    release_form.phrase_matches(book_tokens, short_title: short_title, respect_boundaries: respect_apostrophe_boundaries).any? do |end_index|
       !SequenceMarker.leading_sequel_numeral?(release_form.tokens[end_index..], after_phrase: book_tokens)
     end
   end
 
-  def exact_normalized_title_match?(book_title)
+  def exact_normalized_title_match?(book_title, respect_apostrophe_boundaries: true)
     return false if SequenceMarker.conflict?(book_title, prepared_release_title)
 
     book_key = TitleKey.new(SequenceMarker.neutralize(book_title))
@@ -222,7 +222,12 @@ class ReleaseScorer
     book_key.forms.any? do |title|
       book_tokens = title.split
       release_key.phrase_forms.any? do |release_form|
-        exact_title_phrase_match?(release_form, book_tokens, short_title: book_key.short?)
+        exact_title_phrase_match?(
+          release_form,
+          book_tokens,
+          short_title: book_key.short?,
+          respect_apostrophe_boundaries: respect_apostrophe_boundaries
+        )
       end
     end
   end
@@ -276,12 +281,12 @@ class ReleaseScorer
 
   def extra_title_words?
     return false if @comic_issue_match
-    return false unless comparable_titles.any? { |title| exact_normalized_title_match?(title) }
+    return false unless comparable_titles.any? { |title| exact_normalized_title_match?(title, respect_apostrophe_boundaries: false) }
 
-    forms = TitleKey.new(SequenceMarker.neutralize(cleaned_release_title_for_extra_words)).forms
-    return false if forms.empty?
+    phrase_forms = TitleKey.new(SequenceMarker.neutralize(cleaned_release_title_for_extra_words)).phrase_forms
+    return false if phrase_forms.empty?
 
-    forms.all? { |form| leftover_title_tokens(form).any? }
+    phrase_forms.all? { |form| leftover_title_tokens(form).any? }
   end
 
   def cleaned_release_title_for_extra_words
@@ -365,9 +370,9 @@ class ReleaseScorer
     left.begin < right.end && right.begin < left.end
   end
 
-  def leftover_title_tokens(form)
-    tokens = form.split
-    covered = covered_token_positions(tokens, covered_metadata_phrases)
+  def leftover_title_tokens(phrase_form)
+    tokens = phrase_form.tokens
+    covered = covered_token_positions(phrase_form, covered_metadata_phrases)
     tokens.each_with_index.filter_map do |token, index|
       next if covered[index]
       next if ignorable_release_token?(token)
@@ -376,12 +381,15 @@ class ReleaseScorer
     end
   end
 
-  def covered_token_positions(tokens, phrases)
+  def covered_token_positions(phrase_form, phrases)
+    tokens = phrase_form.tokens
+    boundaries = phrase_form.boundaries
     covered = Array.new(tokens.length, false)
     phrases.each do |phrase|
       next if phrase.empty? || phrase.length > tokens.length
 
       0.upto(tokens.length - phrase.length) do |index|
+        next unless boundaries.include?(index) && boundaries.include?(index + phrase.length)
         next unless tokens[index, phrase.length] == phrase
         next if covered[index, phrase.length].any?
 
