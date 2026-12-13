@@ -3,7 +3,7 @@ import type { ReaderEngine } from "./engine";
 import { places, readAlong, type EpubBook, type EpubContents, type EpubLocation, type EpubNavItem, type EpubRendition, type PreparedManifest } from "./shared";
 
 export type Chapter = { href: string; label: string; depth: number };
-export type EpubPosition = { page: number; total: number; chapter: number; href: string };
+export type EpubPosition = { page: number; total: number; chapter: number; href: string; progress: number };
 
 export type EpubCallbacks = {
   position: (position: EpubPosition) => void;
@@ -23,9 +23,26 @@ export type NarrationHooks = {
 
 export type EpubSource = ArrayBuffer | { directory: string };
 export type EpubColors = { ink: string; surface: string; highlight?: string };
+export type FontChoice = "publisher" | "serif" | "sans";
+export type SpacingChoice = "compact" | "comfortable" | "relaxed";
+type EpubStyle = { fontSize: number; font: FontChoice; spacing: SpacingChoice };
 
 export const FONT_SIZES = { min: 80, max: 180, step: 10, initial: 105 } as const;
+const FONT_FAMILIES: Record<FontChoice, string | null> = {
+  publisher: null,
+  serif: 'Georgia, "Iowan Old Style", "Palatino Linotype", "Times New Roman", serif',
+  sans: 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif',
+};
+const LINE_HEIGHTS: Record<SpacingChoice, string> = { compact: "1.45", comfortable: "1.7", relaxed: "1.95" };
+export const DEFAULT_STYLE: EpubStyle = { fontSize: FONT_SIZES.initial, font: "serif", spacing: "comfortable" };
+export const IMAGE_RULES: Record<string, Record<string, string>> = {
+  img: { "max-width": "100% !important", height: "auto !important", "object-fit": "contain !important" },
+  svg: { "max-width": "100% !important" },
+};
 export const NARRATED_CLASS = "shelfarr-read-along-active";
+const TYPOGRAPHY_STYLE = "shelfarr-typography";
+const OWN_FONT = "pre, code, kbd, samp, tt";
+const OUTRANK = ":not(#shelfarr-reader):not(#shelfarr-choice)";
 const STREAMED_OUT = /^(?:audio|video)\//;
 const STREAMED_SECTION_FAILED = "Part of this book couldn't be loaded from the server. Check your connection, then reload the page to keep reading.";
 
@@ -38,6 +55,42 @@ function flatten(items: EpubNavItem[], depth = 0, into: Chapter[] = []): Chapter
     flatten(item.subitems ?? [], depth + 1, into);
   }
   return into;
+}
+
+export function themeRules(colors: EpubColors): Record<string, Record<string, string>> {
+  return {
+    body: { color: `${colors.ink} !important`, background: `${colors.surface} !important` },
+    "body *": { color: "inherit !important" },
+    a: { color: "inherit" },
+    ...IMAGE_RULES,
+    ...(colors.highlight ? { [`.${NARRATED_CLASS}`]: { background: `${colors.highlight} !important`, "border-radius": "3px", "box-shadow": `0 0 0 3px ${colors.highlight}`, transition: "background-color .2s" } } : {}),
+  };
+}
+
+export function typographyCss(style: Pick<EpubStyle, "font">): string {
+  const rules = [`body *${OUTRANK} { line-height: inherit !important; }`];
+  if (FONT_FAMILIES[style.font]) rules.push(`body :not(${OWN_FONT})${OUTRANK} { font-family: inherit !important; }`);
+  return rules.join("\n");
+}
+
+export function applyTypographyStyle(document: Document, css: string): void {
+  let node = document.getElementById(TYPOGRAPHY_STYLE);
+  if (!node) {
+    node = document.createElement("style");
+    node.id = TYPOGRAPHY_STYLE;
+    (document.head ?? document.documentElement).append(node);
+  }
+  node.textContent = css;
+}
+
+export function keepImageShapes(document: Document): void {
+  for (const element of document.querySelectorAll("svg, image")) {
+    if (element.getAttribute("preserveAspectRatio")?.trim().toLowerCase() === "none") element.setAttribute("preserveAspectRatio", "xMidYMid meet");
+  }
+}
+
+function clampSize(size: number): number {
+  return Math.max(FONT_SIZES.min, Math.min(FONT_SIZES.max, size));
 }
 
 function usableLocator(locator: Locator | null): Locator | null {
@@ -65,6 +118,7 @@ export class EpubSession {
   private swiped = false;
   private active = true;
   private fontSize: number = FONT_SIZES.initial;
+  private style: EpubStyle = DEFAULT_STYLE;
   private stream: string | null = null;
   private narration: NarrationHooks | null = null;
   private readonly now: () => number;
@@ -77,7 +131,9 @@ export class EpubSession {
     this.callbacks = callbacks;
   }
 
-  async open(source: EpubSource, locator: Locator | null, colors: EpubColors): Promise<Chapter[]> {
+  async open(source: EpubSource, locator: Locator | null, colors: EpubColors, style: EpubStyle = DEFAULT_STYLE): Promise<Chapter[]> {
+    this.style = style;
+    this.fontSize = clampSize(style.fontSize);
     const { ePub, DOMPurify } = this.engine;
     const options: { replacements: "blobUrl"; requestMethod?: (url: string, type?: string) => Promise<unknown> } = { replacements: "blobUrl" };
     if (!(source instanceof ArrayBuffer)) {
@@ -101,11 +157,9 @@ export class EpubSession {
     this.viewport.replaceChildren();
     const rendition = book.renderTo(this.viewport, { width: "100%", height: "100%", spread: "none", allowScriptedContent: false, allowPopups: false });
     this.rendition = rendition;
-    rendition.themes.default({
-      body: { color: `${colors.ink} !important`, background: `${colors.surface} !important`, "font-family": "Georgia, serif !important", "line-height": "1.7 !important" },
-      a: { color: "inherit" },
-      ...(colors.highlight ? { [`.${NARRATED_CLASS}`]: { background: `${colors.highlight} !important`, "border-radius": "3px", "box-shadow": `0 0 0 3px ${colors.highlight}`, transition: "background-color .2s" } } : {}),
-    });
+    rendition.themes.default(themeRules(colors));
+    this.applyColors(rendition, colors);
+    this.applyTypography(rendition);
     rendition.themes.fontSize(`${this.fontSize}%`);
     rendition.on("relocated", (location) => this.relocated(location));
     rendition.on("resized", () => this.reflowed());
@@ -237,19 +291,52 @@ export class EpubSession {
   }
 
   changeTextSize(delta: number): Promise<number> {
+    return this.relayout((rendition) => {
+      this.fontSize = clampSize(this.fontSize + delta);
+      rendition.themes.fontSize(`${this.fontSize}%`);
+    }).then(() => this.fontSize);
+  }
+
+  changeTypography(change: Partial<Pick<EpubStyle, "font" | "spacing">>): Promise<void> {
+    return this.relayout((rendition) => {
+      this.style = { ...this.style, ...change };
+      this.applyTypography(rendition);
+    });
+  }
+
+  changeColors(colors: EpubColors): void {
+    const rendition = this.rendition;
+    if (!this.active || !rendition) return;
+    rendition.themes.default(themeRules(colors));
+    this.applyColors(rendition, colors);
+  }
+
+  private applyColors(rendition: EpubRendition, colors: EpubColors): void {
+    rendition.themes.override("color", colors.ink, true);
+    rendition.themes.override("background", colors.surface, true);
+  }
+
+  private applyTypography(rendition: EpubRendition): void {
+    const family = FONT_FAMILIES[this.style.font];
+    if (family) rendition.themes.override("font-family", family, true);
+    else rendition.themes.removeOverride("font-family");
+    rendition.themes.override("line-height", LINE_HEIGHTS[this.style.spacing], true);
+    const css = typographyCss(this.style);
+    for (const contents of rendition.getContents()) applyTypographyStyle(contents.document, css);
+  }
+
+  private relayout(apply: (rendition: EpubRendition) => void): Promise<void> {
     const change = this.reflow.then(async () => {
       const rendition = this.rendition;
-      if (!this.active || !rendition || !this.ready) return this.fontSize;
+      if (!this.active || !rendition || !this.ready) return;
       const heard = this.narration?.heardAnchor();
       if (heard) this.readingAnchor = heard;
       const anchor = this.layoutAnchor();
-      this.fontSize = Math.max(FONT_SIZES.min, Math.min(FONT_SIZES.max, this.fontSize + delta));
-      rendition.themes.fontSize(`${this.fontSize}%`);
+      apply(rendition);
       await places.settleFrames(rendition);
-      if (!this.active) return this.fontSize;
+      if (!this.active) return;
       if (anchor) await rendition.display(anchor);
       await rendition.reportLocation();
-      return this.fontSize;
     });
     this.reflow = change.catch(() => undefined);
     return change;
@@ -453,13 +540,16 @@ export class EpubSession {
   private relocated(location: EpubLocation): void {
     if (!this.active || !this.book) return;
     const start = location.start;
-    this.callbacks.position({ page: start.displayed.page, total: start.displayed.total, chapter: start.index + 1, href: start.href });
+    const progress = Math.min(1, (start.index + start.displayed.page / Math.max(1, start.displayed.total)) / Math.max(1, this.book.spine.length));
+    this.callbacks.position({ page: start.displayed.page, total: start.displayed.total, chapter: start.index + 1, href: start.href, progress });
   }
 
   private bookInput(contents: EpubContents): void {
     const document = contents.document;
     const frame = contents.window.frameElement;
     frame?.setAttribute("title", "Book text");
+    keepImageShapes(document);
+    applyTypographyStyle(document, typographyCss(this.style));
     document.addEventListener("keydown", (event) => this.callbacks.key(event));
     for (const anchor of places.bookLinks(document)) {
       anchor.onclick = (event) => {

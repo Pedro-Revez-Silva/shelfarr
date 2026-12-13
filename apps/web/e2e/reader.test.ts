@@ -122,6 +122,22 @@ async function changed(page: Page, before: string): Promise<string> {
   return location(page);
 }
 
+async function chapterNames(page: Page): Promise<string[]> {
+  await page.getByRole("button", { name: "Contents", exact: true }).click();
+  const names = await page.getByRole("navigation", { name: "Table of contents" }).locator(".toc-entry").allInnerTexts();
+  await page.keyboard.press("Escape");
+  return names.map((name) => name.trim());
+}
+
+async function chooseChapter(page: Page, label: string) {
+  await page.getByRole("button", { name: "Contents", exact: true }).click();
+  await page.getByRole("navigation", { name: "Table of contents" }).getByRole("button", { name: label, exact: true }).click();
+}
+
+async function trackShown(page: Page, number: number, total: number, options: { timeout?: number } = {}) {
+  await page.locator(".player-track").filter({ hasText: `Track ${number} of ${total}` }).filter({ hasText: `Part ${number}` }).waitFor(options);
+}
+
 async function blur(page: Page) {
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
 }
@@ -234,9 +250,9 @@ describe("the Go online EPUB reader", () => {
     expect(await page.locator(".epub-viewport iframe").getAttribute("title")).toBe("Book text");
     const frame = page.frameLocator(".epub-viewport iframe");
     await frame.getByRole("heading", { name: "The Lantern Ledger" }).waitFor();
-    expect(await page.getByLabel("Chapter").locator("option").allInnerTexts()).toEqual(["The Lantern Ledger", "Harbor Copper", "Willow Summit", "The ending"]);
+    expect(await chapterNames(page)).toEqual(["The Lantern Ledger", "Harbor Copper", "Willow Summit", "The ending"]);
     await stays(books.text, [], 2000);
-    await page.getByLabel("Chapter").selectOption({ label: "Harbor Copper" });
+    await chooseChapter(page, "Harbor Copper");
     await frame.getByText("An outside address must not open from the book").waitFor();
     await waitForRow(books.text, (row) => row.version === 1);
     expect(await frame.locator("script, iframe, form, input, [onclick], [onerror]").count()).toBe(0);
@@ -321,19 +337,21 @@ describe("the Go online EPUB reader", () => {
     await page.setViewportSize(desktop);
     await Bun.sleep(1200);
     expect(await location(page)).toBe(place);
-    await page.getByRole("button", { name: "Larger", exact: true }).click();
+    await page.getByRole("button", { name: "Appearance", exact: true }).click();
+    await page.getByRole("button", { name: "Larger text" }).click();
     await page.getByText("115%").waitFor();
-    await page.getByRole("button", { name: "Smaller", exact: true }).click();
+    await page.getByRole("button", { name: "Smaller text" }).click();
     await page.getByText("105%").waitFor();
-    await page.getByLabel("Chapter").focus();
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Contents", exact: true }).focus();
     await stays(books.text, [reading], 2500);
 
-    await page.getByLabel("Chapter").selectOption({ label: "Willow Summit" });
+    await chooseChapter(page, "Willow Summit");
     await page.frameLocator(".epub-viewport iframe").getByRole("heading", { name: "Willow Summit" }).waitFor();
     const chapter = await waitForRow(books.text, (row) => row.version === 6);
     expect(locatorOf(chapter).href).toBe("OEBPS/three.xhtml");
     expect(await location(page)).toMatch(/^Page 1 of \d+ · Chapter 3$/);
-    await page.getByLabel("Chapter").selectOption({ label: "The ending" });
+    await chooseChapter(page, "The ending");
     await page.locator(".epub-location").filter({ hasText: /^Page ([2-9]|\d\d+) of \d+ · Chapter 3$/ }).waitFor();
     const ending = page.frameLocator(".epub-viewport iframe").getByText("The ending of the sampler.");
     const shown = await ending.boundingBox();
@@ -390,7 +408,7 @@ describe("the Go online EPUB reader", () => {
     expect(rows(books.manga)).toEqual([seeded]);
 
     await page.setViewportSize(desktop);
-    await page.getByLabel("Chapter").selectOption({ label: "Start" });
+    await chooseChapter(page, "Start");
     await page.locator(".epub-location").filter({ hasText: /^Page 1 of 1 · Chapter 1$/ }).waitFor();
     await expectPicture(page, "cover", COVER);
     const cover = await waitForRow(books.manga, (row) => row.version === 2);
@@ -432,7 +450,7 @@ describe("the Go online EPUB reader", () => {
   test("a page of text beside a picture keeps a text place through saving, reopening and resizing", async () => {
     const { context, page, seen } = await signedIn();
     await openReader(page, books.mixed);
-    await page.getByLabel("Chapter").selectOption({ label: "Words and a picture" });
+    await chooseChapter(page, "Words and a picture");
     await page.frameLocator(".epub-viewport iframe").getByRole("heading", { name: "Words and a picture" }).waitFor();
     let picture = await shownPicture(page);
     for (let turn = 0; turn < 30 && !picture; turn += 1) {
@@ -698,17 +716,17 @@ describe("the Go online audiobook player", () => {
     await page.goto(`${server.origin}/preview/library/${books.audio}`);
     await page.getByRole("link", { name: /^Start listening Reader Spoken Sampler/ }).click();
     await page.waitForURL(`**/preview/library/${books.audio}/read`);
-    await page.getByText("Track 1 of 3: Part 1.wav").waitFor();
+    await trackShown(page, 1, 3);
     await page.getByText("Paused").waitFor({ timeout: 20_000 });
     expect(await page.getByLabel("Position in this track").getAttribute("aria-valuetext")).toBe("0:00 of 0:24");
     await stays(books.audio, [], 1500);
     const tracks = await readerAsset(page, books.audio);
 
-    await page.getByRole("button", { name: "Play" }).click();
-    await page.getByRole("button", { name: "Pause" }).waitFor();
+    await page.getByRole("button", { name: "Play", exact: true }).click();
+    await page.getByRole("button", { name: "Pause", exact: true }).waitFor();
     await playedUntil(page, 6.2);
     const paused = Date.now();
-    await page.getByRole("button", { name: "Pause" }).click();
+    await page.getByRole("button", { name: "Pause", exact: true }).click();
     const first = await waitForRow(books.audio, (row) => Math.abs((row.position_seconds ?? 0) - 6.2) < 1.2 && railsTime(row.observed_at) >= paused - 200);
     expect(first.asset_id).toBe(tracks[0]?.id ?? "");
     expect(first.locator).toBeNull();
@@ -720,20 +738,20 @@ describe("the Go online audiobook player", () => {
     expect(Math.abs((await audio(page)).time - held)).toBeLessThan(0.6);
     await stays(books.audio, [first], 1500);
 
-    await page.getByRole("button", { name: "Play" }).click();
-    await page.getByRole("button", { name: "Pause" }).waitFor();
+    await page.getByRole("button", { name: "Play", exact: true }).click();
+    await page.getByRole("button", { name: "Pause", exact: true }).waitFor();
     const rewound = (await audio(page)).time;
     expect(rewound).toBeGreaterThanOrEqual(held - 5.6);
     expect(rewound).toBeLessThan(held - 4);
     await Bun.sleep(3000);
     expect(rows(books.audio)).toEqual([first]);
-    await page.getByRole("button", { name: "Pause" }).click();
+    await page.getByRole("button", { name: "Pause", exact: true }).click();
     await Bun.sleep(1500);
     expect(rows(books.audio)).toEqual([first]);
-    await page.getByRole("button", { name: "Play" }).click();
+    await page.getByRole("button", { name: "Play", exact: true }).click();
     expect(Math.abs((await audio(page)).time - (rewound + 3))).toBeLessThan(1.2);
     await playedUntil(page, held + 2);
-    await page.getByRole("button", { name: "Pause" }).click();
+    await page.getByRole("button", { name: "Pause", exact: true }).click();
     const past = await waitForRow(books.audio, (row) => row.version > first.version);
     expect(past.position_seconds ?? 0).toBeGreaterThan(held + 1.5);
 
@@ -744,10 +762,11 @@ describe("the Go online audiobook player", () => {
     expect(Math.abs((sought.position_seconds ?? 0) - ((past.position_seconds ?? 0) + 1))).toBeLessThan(1.01);
     expect(railsTime(sought.observed_at)).toBeGreaterThanOrEqual(seekAt - 50);
 
-    await page.getByLabel("Speed").selectOption("1.5");
+    await page.getByRole("button", { name: /^Playback speed/ }).click();
+    await page.getByRole("dialog", { name: "Playback speed" }).getByRole("button", { name: "1.5×" }).click();
     expect((await audio(page)).rate).toBe(1.5);
     await page.getByRole("button", { name: "Next track" }).click();
-    await page.getByText("Track 2 of 3: Part 2.wav").waitFor();
+    await trackShown(page, 2, 3);
     const second = await waitForRow(books.audio, (row) => row.asset_id === (tracks[1]?.id ?? ""));
     expect(second.position_seconds).toBe(0);
     await page.getByText("Paused").waitFor();
@@ -760,14 +779,14 @@ describe("the Go online audiobook player", () => {
     await page.keyboard.press("ArrowLeft");
     await page.keyboard.press("ArrowLeft");
     await waitForRow(books.audio, (row) => row.asset_id === (tracks[1]?.id ?? "") && (row.position_seconds ?? 0) >= 15);
-    await page.getByRole("button", { name: "Play" }).click();
-    await page.getByText("Track 3 of 3: Part 3.wav").waitFor({ timeout: 20_000 });
+    await page.getByRole("button", { name: "Play", exact: true }).click();
+    await trackShown(page, 3, 3, { timeout: 20_000 });
     const continued = await waitForRow(books.audio, (row) => row.asset_id === (tracks[2]?.id ?? ""));
     expect(continued.position_seconds ?? 0).toBeLessThan(2);
-    await page.getByRole("button", { name: "Pause" }).waitFor();
+    await page.getByRole("button", { name: "Pause", exact: true }).waitFor();
     expect((await audio(page)).paused).toBe(false);
     expect((await audio(page)).src).toContain(`/preview/api/v1/accounts/${member}/library/${books.audio}/assets/${tracks[2]?.id ?? ""}`);
-    await page.getByRole("button", { name: "Pause" }).click();
+    await page.getByRole("button", { name: "Pause", exact: true }).click();
     await page.screenshot({ path: join(artifacts.out(), "reader-audio-desktop.png") });
     await clean(page, seen);
     await context.close();
@@ -777,15 +796,15 @@ describe("the Go online audiobook player", () => {
     const { context, page } = await signedIn();
     await page.goto(`${server.origin}/preview/library/${books.audio}/read`);
     await page.getByText("Paused").waitFor({ timeout: 20_000 });
-    await page.getByRole("button", { name: "Play" }).click();
+    await page.getByRole("button", { name: "Play", exact: true }).click();
     await playedUntil(page, 2.5);
     await page.getByRole("link", { name: "Back to the book" }).click();
     await page.waitForURL(`**/preview/library/${books.audio}`);
     const left = await waitForRow(books.audio, (row) => (row.position_seconds ?? 0) >= 2);
     await page.goto(`${server.origin}/preview/library/${books.audio}/read`);
     await page.getByText("Paused").waitFor({ timeout: 20_000 });
-    await page.getByRole("button", { name: "Play" }).click();
-    await page.getByRole("button", { name: "Pause" }).waitFor();
+    await page.getByRole("button", { name: "Play", exact: true }).click();
+    await page.getByRole("button", { name: "Pause", exact: true }).waitFor();
     server.execute("DELETE FROM sessions WHERE user_id = ?", member);
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     await page.getByRole("heading", { name: "Your session ended" }).waitFor();

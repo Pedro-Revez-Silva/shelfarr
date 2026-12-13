@@ -619,6 +619,8 @@ export const readerPublicationSchema = z.object({
   progress: storedProgressSchema.nullable(),
   classic_reader: z.object({ url: sitePath, read_along: z.boolean() }).optional(),
   read_along_audiobook: z.object({ id: identifier, title: z.string(), progress: storedProgressSchema.nullable() }).optional(),
+  cover_url: httpsUrl.nullable().optional().catch(undefined),
+  cover_style: z.enum(coverStyles).optional().catch(undefined),
 });
 export type ReaderPublication = z.infer<typeof readerPublicationSchema>;
 

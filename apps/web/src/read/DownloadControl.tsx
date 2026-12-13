@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { CheckIcon, DownloadIcon } from "../reader/icons";
+import { Popover } from "../reader/Popover";
 import { downloads, type DownloadRecord, type DownloadState } from "./classic";
 import { transferFraction, transferShown } from "./transfer";
 
@@ -40,6 +42,22 @@ function describe(view: View, older: boolean, size: string, listening: boolean):
   }
 }
 
+function badge(view: View, older: boolean): string {
+  const { state } = view;
+  switch (state.kind) {
+    case "none":
+      return "Download";
+    case "downloading":
+      return `${percent(Math.min(state.total, state.done + view.received), state.total)}%`;
+    case "paused":
+      return "Paused";
+    case "failed":
+      return "Stopped";
+    case "ready":
+      return older ? "Update" : "Offline";
+  }
+}
+
 function noteOf(view: View, older: boolean): string | null {
   const { state } = view;
   if (state.kind === "downloading" && state.update) return "The current download stays available until the update finishes.";
@@ -56,6 +74,7 @@ export function DownloadControl({ base, account, id, publication, supported, lis
   const [view, setView] = useState<View | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const [dismissedNote, setDismissedNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const confirmTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -127,6 +146,7 @@ export function DownloadControl({ base, account, id, publication, supported, lis
   const start = async () => {
     setBusy(true);
     setNote(null);
+    setDismissedNote(null);
     const persistence = downloads.requestPersistence();
     try {
       if (!(await downloads.confirmAccount({ base, account, maxAgeDays, current }))) {
@@ -169,46 +189,96 @@ export function DownloadControl({ base, account, id, publication, supported, lis
     }
   };
 
+  const description = describe(view, older, size, listening);
+  const status = (
+    <p className="sr-only" role="status" aria-live="polite">
+      {description}
+    </p>
+  );
+
+  if (state.kind === "none") {
+    return (
+      <section className="read-download" aria-labelledby={heading} data-offline-state="none">
+        <h2 id={heading} className="sr-only">
+          Offline reading
+        </h2>
+        {status}
+        <div className="read-download-start" title={description}>
+          <button type="button" className="reader-pill reader-pill--accent" disabled={busy} onClick={() => void start()}>
+            <DownloadIcon />
+            Download
+          </button>
+          <span className="read-download-size" aria-hidden="true">
+            {size}
+          </span>
+        </div>
+        {shownNote && shownNote !== dismissedNote ? (
+          <div className="read-download-note" role="alert">
+            <p>{shownNote}</p>
+            <button type="button" className="button button--subtle" onClick={() => setDismissedNote(shownNote)}>
+              Dismiss
+            </button>
+          </div>
+        ) : null}
+      </section>
+    );
+  }
+
   return (
-    <section className="offline-copy offline-copy--compact read-download" aria-labelledby={heading} data-offline-state={older ? "update" : state.kind}>
+    <section className="read-download" aria-labelledby={heading} data-offline-state={older ? "update" : state.kind}>
       <h2 id={heading} className="sr-only">
         Offline reading
       </h2>
-      <p className="offline-copy-status" role="status" aria-live="polite">
-        {state.kind === "ready" ? <span aria-hidden="true">✓ </span> : null}
-        {describe(view, older, size, listening)}
-      </p>
-      {progress ? <progress className="offline-copy-progress" max={1} value={fraction} aria-label="Download progress" /> : null}
-      {shownNote ? <p className="offline-copy-bytes">{shownNote}</p> : null}
-      <div className="offline-copy-actions">
-        {primary ? (
-          <button type="button" className="button button--primary" disabled={busy} onClick={() => void start()}>
-            {primary}
-          </button>
-        ) : null}
-        {secondary ? (
-          <button type="button" className={confirming ? "button button--danger" : "button button--subtle"} disabled={busy} onClick={() => void stop()}>
-            {secondary}
-          </button>
-        ) : null}
-        {state.kind !== "none" ? (
+      {status}
+      <Popover
+        label="Download options"
+        title={description}
+        active={state.kind === "ready" && !older}
+        className={shownNote ? "read-download-noted" : undefined}
+        triggerClassName={`read-download-trigger read-download-trigger--${older ? "update" : state.kind}`}
+        trigger={
+          <>
+            {state.kind === "ready" && !older ? <CheckIcon /> : <DownloadIcon />}
+            <span className="reader-pill-text">{badge(view, older)}</span>
+          </>
+        }
+        panelClassName="read-download-panel"
+        panelLabel="Offline reading"
+      >
+        <p className="read-download-summary" aria-hidden="true">
+          {state.kind === "ready" ? (older ? "An older edition is kept on this device" : `Kept on this device · ${size}`) : "Offline copy"}
+        </p>
+        {progress ? <progress className="offline-copy-progress" max={1} value={fraction} aria-label="Download progress" /> : null}
+        {shownNote ? <p className="offline-copy-bytes">{shownNote}</p> : null}
+        <div className="offline-copy-actions">
+          {primary ? (
+            <button type="button" className="button button--primary" disabled={busy} onClick={() => void start()}>
+              {primary}
+            </button>
+          ) : null}
+          {secondary ? (
+            <button type="button" className={confirming ? "button button--danger" : "button button--subtle"} disabled={busy} onClick={() => void stop()}>
+              {secondary}
+            </button>
+          ) : null}
           <a className="button button--subtle" href={downloadsHref}>
             Manage downloads
           </a>
-        ) : null}
-      </div>
+        </div>
+      </Popover>
     </section>
   );
 }
 
 function Frame({ heading, text, state }: { heading: string; text: string; state: string }) {
   return (
-    <section className="offline-copy offline-copy--compact read-download" aria-labelledby={heading} data-offline-state={state}>
+    <section className="read-download" aria-labelledby={heading} data-offline-state={state}>
       <h2 id={heading} className="sr-only">
         Offline reading
       </h2>
-      <p className="offline-copy-status" role="status">
-        {text}
+      <p className="read-download-unavailable" role="status" title={text}>
+        <DownloadIcon />
+        <span className="read-download-unavailable-text">{text}</span>
       </p>
     </section>
   );

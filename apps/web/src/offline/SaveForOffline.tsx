@@ -7,6 +7,7 @@ import { bookKey, type FailureKind, type SavedBook } from "./model";
 import { keepStorage, saveCopy, SaveFailure, saveLockName } from "./save";
 import { FAILURES, RETRYABLE, formatDay } from "./text";
 import { ensureWorker } from "./worker";
+import { support as downloadSupport } from "../../../../app/javascript/consumer_offline.js";
 
 type CopyState =
   | { kind: "checking" }
@@ -241,11 +242,31 @@ export function OfflineNotSavable({ kind, fallback, compact }: { kind: string; f
   );
 }
 
+export function OfflineListening({ href }: { href: string }) {
+  const { boot } = useServices();
+  const offline = useOffline();
+  const heading = useId();
+  if ((!boot.read && !offline?.confirmation) || !downloadSupport().ok) return null;
+  return (
+    <section className="offline-copy offline-copy--listen" aria-labelledby={heading} data-state="in-player">
+      <h2 id={heading} className="offline-copy-heading">
+        Offline listening
+      </h2>
+      <p className="offline-copy-status">Open the player and choose Download to keep this audiobook on this device and listen without a connection.</p>
+      <div className="offline-copy-actions">
+        <a className="button" href={href}>
+          Download in the player
+        </a>
+      </div>
+    </section>
+  );
+}
+
 export function OfflineChoice({ publication }: { publication: PublicationSummary }) {
   const { api, mode, boot } = useServices();
   const offline = useOffline();
   if (mode !== "rails") return null;
-  if (boot.read) return <OfflineInReader href={publication.reader_url} />;
+  if (boot.read || (publication.action === "listen" && offline?.confirmation)) return downloadSupport().ok ? <OfflineInReader href={publication.reader_url} /> : null;
   if (!offline?.confirmation) return null;
   const savable = publication.action === "read" && publication.format_label === "Ebook";
   return (

@@ -32,13 +32,21 @@ function message(state: SaveState): string {
   }
 }
 
+const SHORT: Partial<Record<SaveState["kind"], string>> = { idle: "Autosave on", saving: "Saving…", saved: "Saved" };
+
 export function SaveStatus({ state, onRetry, onKeep, onUseRemote, onDismiss }: Props) {
   const urgent = state.kind === "uncertain" || state.kind === "token_refused" || state.kind === "rejected" || state.kind === "conflict" || state.kind === "stopped";
   const announced = urgent ? "alert" : state.kind === "remote" ? "status" : undefined;
+  const short = urgent ? undefined : SHORT[state.kind];
   return (
-    <div className={`save-status${urgent ? " save-status--attention" : ""}`} data-state={state.kind}>
+    <div className={`save-status${urgent ? " save-status--attention" : short ? " save-status--compact" : ""}`} data-state={state.kind}>
       <p role={announced} className="save-status-text">
-        {message(state)}
+        {short ? (
+          <span className="save-status-short" aria-hidden="true">
+            {short}
+          </span>
+        ) : null}
+        <span className="save-status-full">{message(state)}</span>
       </p>
       {state.kind === "uncertain" || state.kind === "token_refused" ? (
         <button type="button" className="button" onClick={onRetry}>

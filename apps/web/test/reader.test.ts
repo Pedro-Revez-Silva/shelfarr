@@ -7,7 +7,7 @@ import { readerEnvelopeSchema } from "../src/contract";
 import { AudioSession } from "../src/reader/audio";
 import { bookRemaining, chapterAt, parseClock, segmentAt, trackChapters } from "../src/reader/chapters";
 import { loadEngine, type ReaderEngine } from "../src/reader/engine";
-import { EpubSession } from "../src/reader/epub";
+import { applyTypographyStyle, EpubSession, keepImageShapes, themeRules, typographyCss } from "../src/reader/epub";
 import { NarrationSession } from "../src/reader/narration";
 import { readAlong } from "../src/reader/shared";
 import { pageKey, playKey } from "../src/reader/keys";
@@ -246,6 +246,8 @@ describe("Go reader links", () => {
 });
 
 class FakeAudio extends EventTarget {
+  volume = 1;
+  muted = false;
   currentTime = 0;
   duration = 24;
   paused = true;
@@ -333,6 +335,33 @@ describe("the audiobook player rules", () => {
     expect(recorded.at(-1)).toEqual({ asset_id: ASSET, position_seconds: 0 });
     player.setRate(1.5);
     expect(recorded).toHaveLength(4);
+    player.destroy();
+  });
+});
+
+describe("audiobook volume", () => {
+  test("the volume slider and mute keep each other in step, and unmuting silence brings the sound back", async () => {
+    const element = new FakeAudio();
+    const player = new AudioSession(element as unknown as HTMLAudioElement, audioTracks, null, { record: () => undefined, flush: () => undefined, failed: () => undefined });
+    expect(player.getState()).toMatchObject({ volume: 1, muted: false });
+    await settle();
+    player.setVolume(0.4);
+    player.toggleMute();
+    player.setVolume(0);
+    expect([element.muted, element.volume]).toEqual([true, 0]);
+    player.setVolume(0.6);
+    expect([element.muted, element.volume]).toEqual([false, 0.6]);
+    player.toggleMute();
+    player.toggleMute();
+    expect([element.muted, element.volume]).toEqual([false, 0.6]);
+    player.setVolume(-1);
+    expect([element.muted, element.volume]).toEqual([false, 0]);
+    player.toggleMute();
+    expect([element.muted, element.volume]).toEqual([true, 0]);
+    player.toggleMute();
+    expect([element.muted, element.volume]).toEqual([false, 1]);
+    player.setVolume(3);
+    expect(player.getState()).toMatchObject({ volume: 1, muted: false });
     player.destroy();
   });
 });
@@ -505,6 +534,7 @@ function fakeEngine(options: { now: { value: number }; contents?: () => unknown[
   const hooks: ((contents: unknown) => void)[] = [];
   let abandoned: (() => void) | null = null;
   let current: FakeLocation = options.location ?? pageAt(1);
+  const themed: { defaults: Record<string, Record<string, string>>[]; overrides: Record<string, string>; priority: Record<string, boolean | undefined> } = { defaults: [], overrides: {}, priority: {} };
   const rendition = {
     display: async (target?: string) => {
       const release = abandoned;
@@ -539,7 +569,15 @@ function fakeEngine(options: { now: { value: number }; contents?: () => unknown[
       listeners[event] = listener;
     },
     hooks: { content: { register: (hook: (contents: unknown) => void) => hooks.push(hook) } },
-    themes: { default: () => undefined, fontSize: () => undefined },
+    themes: {
+      default: (rules: Record<string, Record<string, string>>) => themed.defaults.push(rules),
+      fontSize: (size: string) => (themed.overrides["font-size"] = size),
+      override: (name: string, value: string, priority?: boolean) => {
+        themed.overrides[name] = value;
+        themed.priority[name] = priority;
+      },
+      removeOverride: (name: string) => delete themed.overrides[name],
+    },
     getContents: () => (options.contents ? options.contents() : []),
     currentLocation: () => current,
     getRange: () => null,
@@ -563,12 +601,27 @@ function fakeEngine(options: { now: { value: number }; contents?: () => unknown[
   };
   const purifier = Object.assign(() => undefined, { sanitize: (html: string) => html, addHook: () => undefined, removeHook: () => undefined });
   const created: unknown[][] = [];
-  return { engine: { ePub: (...input: unknown[]) => (created.push(input), book), DOMPurify: purifier } as unknown as ReaderEngine, book, created, displayed, hooks, opened, unpacked };
+  return { engine: { ePub: (...input: unknown[]) => (created.push(input), book), DOMPurify: purifier } as unknown as ReaderEngine, book, created, displayed, hooks, opened, unpacked, themed };
 }
 
 const progressionOf = (value: unknown) => (value as { locator: { locations: { cfi: string } } }).locator.locations.cfi;
 
 describe("EPUB session review regressions", () => {
+  test("page colours change only while the book is open, and win over the book's own colours", async () => {
+    const { engine, themed } = fakeEngine({ now: { value: 0 } });
+    const session = new EpubSession(engine, document.createElement("div"), ASSET, { position: () => undefined, moved: () => undefined, key: () => undefined, failed: () => undefined });
+    session.changeColors({ ink: "#111", surface: "#eee" });
+    expect(themed.defaults).toEqual([]);
+    await session.open(new ArrayBuffer(1), null, { ink: "#000", surface: "#fff" });
+    session.changeColors({ ink: "#111", surface: "#eee" });
+    expect([themed.overrides["color"], themed.overrides["background"]]).toEqual(["#111", "#eee"]);
+    expect(themed.priority).toMatchObject({ color: true, background: true });
+    expect(themed.defaults.at(-1)?.["body"]?.["color"]).toBe("#111 !important");
+    session.destroy();
+    session.changeColors({ ink: "#222", surface: "#ddd" });
+    expect(themed.overrides["color"]).toBe("#111");
+  });
+
   test("queued turns during a slow render are each saved with their own input time, and a turn that moves nothing saves nothing", async () => {
     const now = { value: 0 };
     const releases: (() => void)[] = [];
@@ -943,5 +996,53 @@ describe("EPUB session boundaries", () => {
     } finally {
       URL.revokeObjectURL = original;
     }
+  });
+});
+
+describe("the reader's typography reaches the book's own paragraphs", () => {
+  test("a chosen font and spacing win over the book's paragraph styles, while code keeps its own font", () => {
+    const outrank = ":not(#shelfarr-reader):not(#shelfarr-choice)";
+    expect(typographyCss({ font: "sans" })).toBe(`body *${outrank} { line-height: inherit !important; }\nbody :not(pre, code, kbd, samp, tt)${outrank} { font-family: inherit !important; }`);
+    expect(typographyCss({ font: "publisher" })).toBe(`body *${outrank} { line-height: inherit !important; }`);
+  });
+
+  test("each page of the book holds one typography sheet that a new choice replaces", async () => {
+    const page = new DOMParser().parseFromString("<html><head></head><body><p>Text</p></body></html>", "text/html");
+    applyTypographyStyle(page, typographyCss({ font: "serif" }));
+    applyTypographyStyle(page, typographyCss({ font: "publisher" }));
+    expect([...page.querySelectorAll("style")].map((node) => [node.id, node.textContent])).toEqual([["shelfarr-typography", typographyCss({ font: "publisher" })]]);
+
+    const book = new DOMParser().parseFromString("<html><head></head><body><p>Text</p></body></html>", "text/html");
+    const contents = { document: book, window: { frameElement: null }, sectionIndex: 0 };
+    const { engine, hooks } = fakeEngine({ now: { value: 0 }, contents: () => [contents] });
+    const session = new EpubSession(engine, document.createElement("div"), ASSET, { position: () => undefined, moved: () => undefined, key: () => undefined, failed: () => undefined });
+    await session.open(new ArrayBuffer(1), null, { ink: "#000", surface: "#fff" }, { fontSize: 100, font: "publisher", spacing: "compact" });
+    hooks.forEach((hook) => hook(contents));
+    expect(book.getElementById("shelfarr-typography")?.textContent).toBe(typographyCss({ font: "publisher" }));
+    await session.changeTypography({ font: "sans" });
+    expect(book.getElementById("shelfarr-typography")?.textContent).toContain("font-family: inherit !important");
+    expect(book.querySelectorAll("style#shelfarr-typography")).toHaveLength(1);
+    session.destroy();
+  });
+});
+
+describe("pictures in a book keep their shape", () => {
+  test("images shrink to the page without being stretched, whatever the theme", () => {
+    for (const colors of [{ ink: "#211c16", surface: "#fffdf9" }, { ink: "#ece3d4", surface: "#1b1713", highlight: "#3d261c" }]) {
+      const rules = themeRules(colors);
+      expect(rules["img"]).toEqual({ "max-width": "100% !important", height: "auto !important", "object-fit": "contain !important" });
+      expect(rules["svg"]).toEqual({ "max-width": "100% !important" });
+      expect(rules["body"]).toEqual({ color: `${colors.ink} !important`, background: `${colors.surface} !important` });
+      expect(rules["body"]?.["font-family"]).toBeUndefined();
+    }
+  });
+
+  test("a cover drawn to fill its box keeps its proportions, and other drawings are left alone", () => {
+    const page = new DOMParser().parseFromString(
+      '<html><body><svg id="cover" preserveAspectRatio="none" viewBox="0 0 600 900"><image id="art" preserveAspectRatio=" NONE " width="600" height="900" href="cover.jpg"></image></svg><svg id="chart" preserveAspectRatio="xMinYMin slice"></svg><svg id="plain"></svg></body></html>',
+      "text/html",
+    );
+    keepImageShapes(page);
+    expect(["cover", "art", "chart", "plain"].map((id) => page.getElementById(id)?.getAttribute("preserveAspectRatio") ?? null)).toEqual(["xMidYMid meet", "xMidYMid meet", "xMinYMin slice", null]);
   });
 });

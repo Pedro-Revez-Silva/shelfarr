@@ -2,6 +2,7 @@ import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
 import type { Locator, PageEngine, ProgressPlace, ReaderAsset, ReaderPublication, StoredProgress } from "../contract";
 import { failureKind } from "../api/errors";
+import { useReadingStatus } from "../queries";
 import { LockedScreen } from "../components/LockedScreen";
 import { ErrorPanel, Loading } from "../components/States";
 import { useAccountRevalidation } from "../revalidation";
@@ -13,9 +14,12 @@ import { isPageFormat } from "./pages";
 import { PagesReader } from "./PagesReader";
 import { LEAVE_WAIT_MS, ProgressSession } from "./progress";
 import { ReaderFrame } from "./ReaderFrame";
+import { ReadingStatus, settleStatus, type StatusHandle, type StatusSaver } from "./ReadingStatus";
 import { readerPublicationId } from "./links";
 import { SaveStatus } from "./SaveStatus";
 import { useOffline } from "../offline/context";
+import { DownloadIcon } from "./icons";
+import { Popover } from "./Popover";
 import { savedEpub } from "../offline/model";
 import { useRememberedPlace } from "../offline/remembered";
 import { OfflineNotSavable, SaveForOffline } from "../offline/SaveForOffline";
@@ -112,6 +116,11 @@ export function remoteOpening(publication: ReaderPublication, current: ReaderAss
   return { kind: "open", opening: { asset, start: remote.locator, savedElsewhere: false } };
 }
 
+function statusFailure(error: unknown): string {
+  if (failureKind(error) === "network") return "The status wasn't saved. Check your connection, then try again.";
+  return "The status wasn't saved. Reload the page and try again.";
+}
+
 const REMOTE_UNAVAILABLE = "The other device's place is in a file this reader doesn't list any more, so it can't be shown here. Your account keeps it until you turn a page.";
 
 function OpenReader({ publication, engine, pageEngine }: { publication: ReaderPublication } & Engines) {
@@ -155,7 +164,7 @@ function OpenReader({ publication, engine, pageEngine }: { publication: ReaderPu
 
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
-      if (session.unsaved) event.preventDefault();
+      if (session.unsaved || statusSave.current?.unsaved()) event.preventDefault();
     };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
@@ -172,8 +181,24 @@ function OpenReader({ publication, engine, pageEngine }: { publication: ReaderPu
   const registerLeave = useCallback((leave: (() => void | Promise<void>) | null) => {
     leaving.current = leave;
   }, []);
+  const statusSave = useRef<StatusHandle | null>(null);
+  const registerStatus = useCallback((handle: StatusHandle | null) => {
+    statusSave.current = handle;
+  }, []);
+  const { mutateAsync: putStatus } = useReadingStatus(publication.id);
+  const saveStatus = useCallback<StatusSaver>(
+    async (status) => {
+      try {
+        await putStatus(status);
+        return { ok: true };
+      } catch (error) {
+        return { ok: false, message: statusFailure(error) };
+      }
+    },
+    [putStatus],
+  );
   const beforeLeave = useCallback(async () => {
-    await Promise.all([leaving.current?.(), session.drain(LEAVE_WAIT_MS)]);
+    await Promise.all([leaving.current?.(), session.drain(LEAVE_WAIT_MS), settleStatus(statusSave.current, LEAVE_WAIT_MS)]);
   }, [session]);
   const listening = publication.book_type === "audiobook";
   const goToRemotePlace = () => {
@@ -217,10 +242,11 @@ function OpenReader({ publication, engine, pageEngine }: { publication: ReaderPu
       <Unreadable publication={publication} />
     );
   const epub = savedEpub(publication);
-  const tools = epub ? (
+  const fallback = publication.classic_reader?.url ?? null;
+  const offlineTools = !offline?.confirmation ? null : epub ? (
     <SaveForOffline id={publication.id} title={publication.title} currentAsset={epub.id} load={async () => publication} compact />
-  ) : publication.assets.length > 0 ? (
-    <OfflineNotSavable kind={listening ? "listen" : (UNSAVED_FORMATS[asset?.format ?? ""] ?? "")} fallback={publication.classic_reader?.url ?? null} compact />
+  ) : publication.assets.length > 0 && fallback ? (
+    <OfflineNotSavable kind={listening ? "listen" : (UNSAVED_FORMATS[asset?.format ?? ""] ?? "")} fallback={fallback} compact />
   ) : null;
   const elsewhere = listening ? null : savedCopy.elsewhere(asset?.id ?? null);
   const openElsewhere = () => {
@@ -247,32 +273,56 @@ function OpenReader({ publication, engine, pageEngine }: { publication: ReaderPu
       changingFile.current = false;
     }
   };
+  const tools = (
+    <>
+      {!listening && publication.assets.length > 1 ? (
+        <details className="reader-menu">
+          <summary className="reader-pill">Choose a file</summary>
+          <div className="reader-menu-panel">
+            <ul className="reader-file-choices">
+              {publication.assets.map((file) => (
+                <li key={file.id}>
+                  {file.id === asset?.id ? (
+                    <span aria-current="true">{file.filename}</span>
+                  ) : (
+                    <a className="reader-file-choice" href={fileAddress(file.id)} onClick={(event) => void openFile(event)}>
+                      {file.filename}
+                      {file.read_along?.status === "available" ? " · Read-along" : ""}
+                    </a>
+                  )}
+                </li>
+              ))}
+            </ul>
+            {fileProblem ? <p role="alert">Your place could not be saved. Try again before changing files.</p> : null}
+          </div>
+        </details>
+      ) : null}
+      <ReadingStatus initial={publication.reading_status} save={saveStatus} register={registerStatus} />
+      {offlineTools ? (
+        <Popover label="Offline copy" trigger={<><DownloadIcon /><span className="reader-pill-text">Offline</span></>} panelClassName="reader-offline-panel" panelLabel="Offline reading">
+          {offlineTools}
+        </Popover>
+      ) : null}
+    </>
+  );
   return (
-    <ReaderFrame id={publication.id} title={publication.title} author={publication.author} kind={listening ? "Listening" : "Reading"} footer={footer} tools={tools} beforeLeave={beforeLeave}>
+    <ReaderFrame
+      id={publication.id}
+      title={publication.title}
+      author={publication.author}
+      kind={listening ? "Listening" : "Reading"}
+      layout={publication.assets.length === 0 ? "plain" : listening ? "listening" : "reading"}
+      footer={footer}
+      tools={tools}
+      beforeLeave={beforeLeave}
+    >
       {remoteNote ? (
-        <p className="notice reader-notice" role="status">
+        <p className="reader-chip reader-notes" role="status">
           {remoteNote}
         </p>
       ) : null}
-      {!listening && publication.assets.length > 1 ? (
-        <details className="notice reader-notice">
-          <summary>Choose a file</summary>
-          <ul className="reader-file-choices">
-            {publication.assets.map((file) => (
-              <li key={file.id}>
-                {file.id === asset?.id ? <span aria-current="true">{file.filename}</span> : (
-                  <a className="button" href={fileAddress(file.id)} onClick={(event) => void openFile(event)}>
-                    {file.filename}{file.read_along?.status === "available" ? " · Read-along" : ""}
-                  </a>
-                )}
-              </li>
-            ))}
-          </ul>
-          {fileProblem ? <p role="alert">Your place could not be saved. Try again before changing files.</p> : null}
-        </details>
-      ) : null}
       {elsewhere ? (
-        <div className="notice reader-notice reader-offer" role="note">
+        <div className="reader-chip reader-notes reader-offer" role="note">
           <p>{elsewhere.text}</p>
           <button type="button" className="button" onClick={openElsewhere}>
             {elsewhere.action}

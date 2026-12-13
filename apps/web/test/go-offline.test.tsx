@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { resetFirstPage } from "../src/components/PageHeading";
 import type { GoView } from "../src/contract";
 import { GoApp } from "../src/go/GoApp";
@@ -450,6 +450,7 @@ describe("the online reader with a saved copy", () => {
       render(<GoApp boot={{ ...goBoot("reader"), reader_engine: "/preview/assets/reader-engine.0123456789abcdef.js", offline: OFFLINE }} fetcher={server.fetcher} store={store} />);
       const header = (await screen.findByRole("heading", { level: 1, name: "Saved Book" })).closest("header") as HTMLElement;
       expect(await within(header).findByText(/Saved on this device on/)).toBeTruthy();
+      fireEvent.click(within(header).getByRole("button", { name: "Offline copy" }));
       expect(within(header).getByRole("button", { name: "Remove saved copy" })).toBeTruthy();
       await waitFor(() => expect(store.saved.get("5|7")?.accountPlace?.version).toBe(4));
       expect(store.saved.get("5|7")?.accountPlace?.observedAt).toBe(serverProgress().observed_at);

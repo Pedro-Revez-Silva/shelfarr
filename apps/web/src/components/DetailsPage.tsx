@@ -9,7 +9,7 @@ import { Cover } from "./Cover";
 import { PageHeading } from "./PageHeading";
 import { ReadingStatusForm } from "./ReadingStatusForm";
 import { ErrorPanel, Loading } from "./States";
-import { OfflineNotSavable, SaveForOffline } from "../offline/SaveForOffline";
+import { OfflineListening, OfflineNotSavable, SaveForOffline } from "../offline/SaveForOffline";
 import { SendToKobo, sendsToKobo } from "../devices/kobo/SendToKobo";
 import { LibraryFileManagement, RemovedFromLibrary, RetryOutcome, type Removal, type Retry } from "./LibraryManagement";
 import { AudioChapterEditor } from "./AudioChapterEditor";
@@ -142,7 +142,9 @@ function Details({ publication, retry, removal, downloadFailed }: { publication:
 
           {epub ? (
             <SaveForOffline id={publication.id} title={publication.title} currentAsset={epub} load={(signal) => api.reader(publication.id, signal)} />
-          ) : readerLink ? (
+          ) : available && readerLink && mode === "rails" && publication.action === "listen" ? (
+            <OfflineListening href={publication.reader_url} />
+          ) : available && readerLink ? (
             <OfflineNotSavable kind={publication.action === "listen" ? "listen" : publication.format_label} fallback={mode === "rails" ? publication.reader_url : null} />
           ) : null}
 

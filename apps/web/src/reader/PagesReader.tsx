@@ -1,8 +1,10 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import type { Locator, PageEngine, ProgressPlace, ReaderAsset, StoredProgress } from "../contract";
 import { Loading } from "../components/States";
 import { useServices } from "../services";
 import { guardedFetch, PageEngineError, PageSession, pageResources, pdfEngineLoader, type PageFetcher, type PageView } from "./pages";
+import { ChevronIcon } from "./icons";
+import { ReaderTools, StatusHost } from "./ReaderFrame";
 import { PageError, type PageFormat } from "./shared";
 
 type Props = {
@@ -128,50 +130,32 @@ export function PagesReader({ asset, start, savedElsewhere, pageEngine, record, 
   };
   return (
     <section className="pages" aria-label={format === "pdf" ? "PDF pages" : "Comic pages"}>
-      <div className="reader-toolbar">
-        <form className="page-jump" onSubmit={jump}>
-          <label htmlFor={inputId}>Page</label>
-          <input
-            id={inputId}
-            type="number"
-            inputMode="numeric"
-            min={1}
-            max={count || undefined}
-            step={1}
-            required
-            value={draft}
-            disabled={!ready}
-            onChange={(event) => setDraft(event.currentTarget.value)}
-          />
-          <span className="page-total">{count > 0 ? `of ${count}` : ""}</span>
-          <button type="submit" className="button" disabled={!ready}>
-            Go to page
-          </button>
-        </form>
+      <ReaderTools>
         <div className="zoom-controls" role="group" aria-label="Zoom">
-          <button type="button" className="button" disabled={!ready} aria-disabled={!view?.zoomed} onClick={() => zoom((current) => current.zoomOut())}>
-            Zoom out
+          <button type="button" className="reader-pill" aria-label="Zoom out" title="Zoom out" disabled={!ready} aria-disabled={!view?.zoomed} onClick={() => zoom((current) => current.zoomOut())}>
+            <span aria-hidden="true">−</span>
           </button>
-          <button type="button" className="button" disabled={!ready} aria-disabled={!view?.zoomed} onClick={() => zoom((current) => current.fitPage())}>
-            Fit page
+          <button type="button" className="reader-pill zoom-value" aria-label="Fit page" title="Fit page" disabled={!ready} aria-disabled={!view?.zoomed} onClick={() => zoom((current) => current.fitPage())}>
+            <span aria-live="polite">{zoomLabel(view)}</span>
           </button>
-          <button type="button" className="button" disabled={!ready} aria-disabled={(view?.zoom ?? 1) >= 4} onClick={() => zoom((current) => current.zoomIn())}>
-            Zoom in
+          <button type="button" className="reader-pill" aria-label="Zoom in" title="Zoom in" disabled={!ready} aria-disabled={(view?.zoom ?? 1) >= 4} onClick={() => zoom((current) => current.zoomIn())}>
+            <span aria-hidden="true">+</span>
           </button>
-          <span className="zoom-value" aria-live="polite">
-            {zoomLabel(view)}
-          </span>
         </div>
-      </div>
-      {notice ? (
-        <p className="notice reader-notice" role="note">
-          {notice}
-        </p>
-      ) : null}
-      {failure ? (
-        <p className="form-error reader-error" role="alert">
-          {failure}
-        </p>
+      </ReaderTools>
+      {notice || failure ? (
+        <div className="reader-notes">
+          {notice ? (
+            <p className="reader-chip" role="note">
+              {notice}
+            </p>
+          ) : null}
+          {failure ? (
+            <p className="form-error reader-error" role="alert">
+              {failure}
+            </p>
+          ) : null}
+        </div>
       ) : null}
       <div className="pages-stage">
         <div className="pages-view" ref={stage} />
@@ -182,14 +166,39 @@ export function PagesReader({ asset, start, savedElsewhere, pageEngine, record, 
         ) : null}
       </div>
       <div className="page-controls">
-        <button type="button" className="button" disabled={!ready} aria-disabled={position <= 1} onClick={() => session.current?.previous()}>
-          <span aria-hidden="true">←</span> Previous page
+        <button type="button" className="page-turn" aria-label="Previous page" title="Previous page" disabled={!ready} aria-disabled={position <= 1} onClick={() => session.current?.previous()}>
+          <ChevronIcon direction="left" />
         </button>
-        <p className="epub-location" aria-live="polite">
-          {position > 0 ? `Page ${position} of ${count}` : phase === "opening" ? "Opening…" : ""}
-        </p>
-        <button type="button" className="button" disabled={!ready} aria-disabled={position >= count} onClick={() => session.current?.next()}>
-          Next page <span aria-hidden="true">→</span>
+        <div className="page-progress">
+          <form className="page-jump" onSubmit={jump}>
+            <label htmlFor={inputId}>Page</label>
+            <input
+              id={inputId}
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={count || undefined}
+              step={1}
+              required
+              value={draft}
+              disabled={!ready}
+              onChange={(event) => setDraft(event.currentTarget.value)}
+            />
+            <span className="page-total">{count > 0 ? `of ${count}` : ""}</span>
+            <button type="submit" className="reader-pill page-go" disabled={!ready}>
+              Go to page
+            </button>
+          </form>
+          <p className="epub-location sr-only" aria-live="polite">
+            {position > 0 ? `Page ${position} of ${count}` : phase === "opening" ? "Opening…" : ""}
+          </p>
+          <span className="page-progress-track" aria-hidden="true">
+            <span className="page-progress-fill" style={{ "--progress": `${count > 0 ? Math.round((position / count) * 1000) / 10 : 0}%` } as CSSProperties} />
+          </span>
+        </div>
+        <StatusHost className="page-status" />
+        <button type="button" className="page-turn" aria-label="Next page" title="Next page" disabled={!ready} aria-disabled={position >= count} onClick={() => session.current?.next()}>
+          <ChevronIcon direction="right" />
         </button>
       </div>
     </section>

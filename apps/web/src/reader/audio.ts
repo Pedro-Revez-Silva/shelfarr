@@ -12,6 +12,8 @@ export type AudioState = {
   position: number;
   duration: number;
   rate: number;
+  volume: number;
+  muted: boolean;
   problem: AudioProblem;
 };
 
@@ -21,7 +23,7 @@ export type AudioCallbacks = {
   failed: () => void;
 };
 
-export const PLAYBACK_RATES = [0.75, 1, 1.25, 1.5, 1.75, 2] as const;
+export const PLAYBACK_RATES = [0.75, 1, 1.25, 1.5, 1.75, 2, 2.5] as const;
 const SKIP_BACK = 15;
 const SKIP_FORWARD = 30;
 
@@ -38,6 +40,7 @@ export class AudioSession {
   private restore: Restore;
   private switching = false;
   private playWhenReady = false;
+  private stopAtEnd?: boolean;
   private awaitingTransition = false;
   private source = 0;
   private active = true;
@@ -49,7 +52,7 @@ export class AudioSession {
     this.checkpoints = new ListeningCheckpoints({ record: (place) => this.callbacks.record(place) });
     const savedTrack = saved ? tracks.findIndex((track) => track.id === saved.asset_id) : -1;
     this.restore = savedTrack >= 0 ? { track: savedTrack, position: saved?.position_seconds ?? 0 } : null;
-    this.snapshot = { track: Math.max(savedTrack, 0), ready: false, playing: false, buffering: false, finished: false, position: 0, duration: Number.NaN, rate: 1, problem: null };
+    this.snapshot = { track: Math.max(savedTrack, 0), ready: false, playing: false, buffering: false, finished: false, position: 0, duration: Number.NaN, rate: 1, volume: audio.volume, muted: audio.muted, problem: null };
     const handlers: [keyof HTMLMediaElementEventMap, () => void][] = [
       ["loadedmetadata", () => this.loaded()],
       ["timeupdate", () => this.progressed()],
@@ -59,6 +62,7 @@ export class AudioSession {
       ["canplay", () => this.update({ buffering: false })],
       ["ended", () => this.ended()],
       ["error", () => this.loadFailed()],
+      ["volumechange", () => this.update({ volume: audio.volume, muted: audio.muted })],
     ];
     for (const [name, handler] of handlers) audio.addEventListener(name, handler);
     this.detach = () => {
@@ -109,6 +113,8 @@ export class AudioSession {
   }
 
   pause(): void {
+    this.playWhenReady = false;
+    this.stopAtEnd = true;
     this.audio.pause();
   }
 
@@ -143,6 +149,19 @@ export class AudioSession {
     this.audio.defaultPlaybackRate = rate;
     this.audio.playbackRate = rate;
     this.update({ rate });
+  }
+
+  setVolume(volume: number): void {
+    const level = Math.max(0, Math.min(1, volume));
+    this.audio.volume = level;
+    if (level > 0 && this.audio.muted) this.audio.muted = false;
+    this.update({ volume: this.audio.volume, muted: this.audio.muted });
+  }
+
+  toggleMute(): void {
+    this.audio.muted = !this.audio.muted;
+    if (!this.audio.muted && this.audio.volume === 0) this.audio.volume = 1;
+    this.update({ volume: this.audio.volume, muted: this.audio.muted });
   }
 
   showRemote(progress: StoredProgress): void {
@@ -225,11 +244,12 @@ export class AudioSession {
     this.restore = null;
     this.snapshot = { ...this.snapshot, track: next };
     this.awaitingTransition = true;
-    this.open(true);
+    this.open(!this.stopAtEnd);
   }
 
   private started(): void {
     if (!this.active) return;
+    this.stopAtEnd = false;
     this.update({ playing: true, buffering: false, finished: false, problem: null });
     if (!this.awaitingTransition) return;
     this.awaitingTransition = false;
