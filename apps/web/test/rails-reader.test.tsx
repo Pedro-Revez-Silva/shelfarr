@@ -1,6 +1,7 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { App } from "../src/App";
 import { resetFirstPage } from "../src/components/PageHeading";
 import { readerEnvelopeSchema, type Boot, type GoBoot, type PublicationDetail } from "../src/contract";
@@ -71,9 +72,80 @@ describe("the reader served by Rails", () => {
     expect(screen.queryByText("Choose a file")).toBeNull();
     expect(screen.getByRole("link", { name: "Back to the book" }).getAttribute("href")).toBe(`${MOUNT}/library/8`);
     expect(screen.getByText("This book can't be saved here yet: this reader keeps EPUBs offline, not audiobooks.")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Download it in the web reader" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Offline copy" }));
     expect(screen.getByRole("link", { name: "Download it in the web reader" }).getAttribute("href")).toBe("/sub/read/8");
     expect(server.called("GET", /\/library\/8\/reader$/)[0]?.headers["x-shelfarr-account"]).toBe(ACCOUNT);
     expect(server.called("PUT", /progress$/)).toEqual([]);
+  });
+
+  test("the shared reader keeps an autosaving reading status beside the book's title, and says when a save fails", async () => {
+    const publication = { id: "8", title: "Spoken Sampler", author: null, book_type: "audiobook", content_kind: "book", reading_status: "in_progress", assets: [track], other_formats: [], progress: null };
+    let answer: () => unknown = () => ({ body: { account: ACCOUNT, publication: detail({ id: "8", title: "Spoken Sampler", reading_status: "finished" }) } });
+    const server = readerServer(() => ({ ...signedIn(), offline_expires_in: 3600 }), publication).on("PUT", /\/api\/v1\/library\/8\/reading_status$/, () => answer() as never);
+    renderReader(server);
+    await screen.findByRole("heading", { level: 1, name: "Spoken Sampler" });
+    const bar = screen.getByRole("banner");
+    expect([within(bar).getByText("Listening").className, within(bar).getByText("Spoken Sampler").className]).toEqual(["reader-kind", "reader-bar-book"]);
+    const field = within(bar).getByLabelText("Reading status") as HTMLSelectElement;
+    expect(field.value).toBe("in_progress");
+    await userEvent.selectOptions(field, "finished");
+    expect(await screen.findByText("Reading status saved. Your saved place is kept.")).toBeTruthy();
+    expect(server.called("PUT", /reading_status$/).map((request) => [request.body, request.headers["x-shelfarr-account"]])).toEqual([[{ status: "finished" }, ACCOUNT]]);
+    answer = () => ({ status: 422, body: { error: "invalid_reading_status", message: "That status can't be used." } });
+    await userEvent.selectOptions(field, "unread");
+    expect((await within(bar).findByRole("alert")).textContent).toContain("The status wasn't saved. Reload the page and try again.");
+    answer = () => Promise.reject(new TypeError("Failed to fetch"));
+    await userEvent.click(within(bar).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(within(bar).getByRole("alert").textContent).toContain("The status wasn't saved. Check your connection, then try again."));
+  });
+
+  test("leaving the shared reader waits for the reading status chosen last", async () => {
+    const publication = { id: "8", title: "Spoken Sampler", author: null, book_type: "audiobook", content_kind: "book", reading_status: "in_progress", assets: [track], other_formats: [], progress: null };
+    const answers: (() => void)[] = [];
+    const server = readerServer(() => ({ ...signedIn(), offline_expires_in: 3600 }), publication).on(
+      "PUT",
+      /\/api\/v1\/library\/8\/reading_status$/,
+      (request) =>
+        new Promise((release) => answers.push(() => release({ body: { account: ACCOUNT, publication: detail({ id: "8", reading_status: (request.body as { status: PublicationDetail["reading_status"] }).status }) } }))) as never,
+    );
+    const left: string[] = [];
+    const assign = spyOn(window.location, "assign").mockImplementation((href: string | URL) => void left.push(String(href)));
+    const back = spyOn(window.history, "back").mockImplementation(() => void left.push("back"));
+    try {
+      renderReader(server);
+      await screen.findByRole("heading", { level: 1, name: "Spoken Sampler" });
+      const field = within(screen.getByRole("banner")).getByLabelText("Reading status");
+      await userEvent.selectOptions(field, "finished");
+      await userEvent.selectOptions(field, "unread");
+      await waitFor(() => expect(answers).toHaveLength(1));
+      const unload = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(unload);
+      expect(unload.defaultPrevented).toBe(true);
+      await userEvent.click(screen.getByRole("link", { name: /^Back/ }));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(left).toEqual([]);
+      answers[0]!();
+      await waitFor(() => expect(answers).toHaveLength(2));
+      expect(left).toEqual([]);
+      answers[1]!();
+      await waitFor(() => expect(left).toHaveLength(1));
+      expect(server.called("PUT", /reading_status$/).map((request) => request.body)).toEqual([{ status: "finished" }, { status: "unread" }]);
+      const settled = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(settled);
+      expect(settled.defaultPrevented).toBe(false);
+    } finally {
+      assign.mockRestore();
+      back.mockRestore();
+    }
+  });
+
+  test("a book with no file to open offers no offline copy", async () => {
+    const publication = { id: "8", title: "Empty Shelf", author: null, book_type: "ebook", content_kind: "book", reading_status: "unread", assets: [], other_formats: [], progress: null, classic_reader: { url: "/sub/read/8", read_along: false } };
+    renderReader(readerServer(() => ({ ...signedIn(), offline_expires_in: 3600 }), publication));
+    await screen.findByRole("heading", { level: 1, name: "Empty Shelf" });
+    expect(screen.queryByRole("button", { name: "Offline copy" })).toBeNull();
+    expect(screen.queryByText(/can't be saved here yet/)).toBeNull();
   });
 
   test("a book with several files lets the reader choose another without changing the saved place", async () => {
@@ -192,7 +264,26 @@ describe("the Go runtime keeps its offline controls", () => {
     render(<GoApp boot={{ version: 1, runtime: "go", view: "reader", mount: "/preview", api: "/preview/api/v1", offline: { worker: "/preview/offline-worker.js", scope: "/preview/library/", downloads: "/preview/library/downloads" }, reader_engine: "/preview/assets/reader-engine.0123456789abcdef.js" }} fetcher={server.fetcher} store={new MemoryOfflineStore()} />);
     await screen.findByRole("heading", { level: 1, name: "Go Sampler" });
     expect(screen.queryByText(/can't be saved here yet/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Offline copy" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Download it in the web reader" })).toBeNull();
+  });
+});
+
+describe("the Go runtime's book details", () => {
+  test("an audiobook's details offer neither the player's download nor a Rails fallback", async () => {
+    const audiobook = detail({ id: "8", title: "Go Spoken", action: "listen", book_type: "audiobook", format_label: "Audiobook", reader_url: "/preview/library/8/read", files: [{ ...detail().files[0]!, format: "mp3" }] });
+    const server = new FakeServer()
+      .on("GET", /\/auth\/bootstrap$/, () => ({ body: { ...signedIn(), offline_expires_in: 3600 } }))
+      .on("GET", /\/api\/v1\/session$/, () => ({ body: session() }))
+      .on("GET", /\/api\/v1\/library\/8$/, () => ({ body: { account: ACCOUNT, publication: audiobook } }));
+    resetFirstPage();
+    window.history.replaceState(null, "", "/preview/library/8");
+    render(<GoApp boot={{ version: 1, runtime: "go", view: "details", mount: "/preview", api: "/preview/api/v1", offline: { worker: "/preview/offline-worker.js", scope: "/preview/library/", downloads: "/preview/library/downloads" } }} fetcher={server.fetcher} store={new MemoryOfflineStore()} />);
+    await screen.findByRole("heading", { level: 1, name: "Go Spoken" });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(screen.queryByRole("heading", { name: "Offline listening" })).toBeNull();
+    expect(screen.queryByText(/can't be saved here yet/)).toBeNull();
+    expect(screen.queryByRole("link", { name: /^Download (it in the web reader|in the player)$/ })).toBeNull();
   });
 });
 
@@ -239,6 +330,32 @@ describe("offline copies from the Rails library", () => {
     expect(await screen.findByText("This book can't be saved here yet: this reader keeps EPUBs offline, not PDFs.")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Download it in the web reader" }).getAttribute("href")).toBe("/sub/read/9");
     expect(screen.getByRole("link", { name: /Start reading/ }).getAttribute("href")).toBe(`${MOUNT}/read/9`);
+  });
+
+  test("an audiobook's details point to the player's download instead of saying audiobooks can't be saved", async () => {
+    const audiobook = detail({ id: "8", title: "Spoken", action: "listen", book_type: "audiobook", format_label: "Audiobook", reader_url: "/sub/read/8", files: [{ ...detail().files[0]!, format: "mp3" }] });
+    const server = libraryServer(() => ({ ...signedIn(), offline_expires_in: 3600 })).on("GET", /\/api\/v1\/library\/8$/, () => ({ body: { account: ACCOUNT, publication: audiobook } }));
+    const restore = withWorker();
+    try {
+      renderRails(server, `${MOUNT}/library/8`);
+      const section = (await screen.findByRole("heading", { name: "Offline listening" })).closest("section") as HTMLElement;
+      expect(within(section).getByText(/choose Download to keep this audiobook on this device/)).toBeTruthy();
+      expect(within(section).getByRole("link", { name: "Download in the player" }).getAttribute("href")).toBe("/sub/read/8");
+      expect(screen.queryByText(/can't be saved here yet/)).toBeNull();
+      expect(screen.queryByRole("heading", { name: "Offline reading" })).toBeNull();
+    } finally {
+      restore();
+    }
+  });
+
+  test("an audiobook whose files are unavailable offers nothing to download", async () => {
+    const audiobook = detail({ id: "8", title: "Spoken", action: "listen", book_type: "audiobook", format_label: "Audiobook", availability: "unavailable", reader_url: "/sub/read/8", files: [] });
+    const server = libraryServer(() => ({ ...signedIn(), offline_expires_in: 3600 })).on("GET", /\/api\/v1\/library\/8$/, () => ({ body: { account: ACCOUNT, publication: audiobook } }));
+    renderRails(server, `${MOUNT}/library/8`);
+    expect(await screen.findByText(/The files for this book are not available on the server right now/)).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(screen.queryByRole("heading", { name: "Offline listening" })).toBeNull();
+    expect(screen.queryByRole("link", { name: /^Download (it in the web reader|in the player)$/ })).toBeNull();
   });
 
   test("nothing offline is offered when the bootstrap names another account or nobody", async () => {

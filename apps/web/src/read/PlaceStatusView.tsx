@@ -39,12 +39,20 @@ function message(status: PlaceStatus): string {
   }
 }
 
+const SHORT: Partial<Record<PlaceStatus["kind"], string>> = { idle: "Autosave on", kept: "Syncing…", syncing: "Saving…", saved: "Saved" };
+
 export function PlaceStatusView({ status, onRetry, onKeep, onUseRemote, onDismiss }: Props) {
   const urgent = ATTENTION.has(status.kind);
+  const short = urgent ? undefined : SHORT[status.kind];
   return (
-    <div className={`save-status${urgent ? " save-status--attention" : ""}`} data-state={status.kind}>
+    <div className={`save-status${urgent ? " save-status--attention" : short ? " save-status--compact" : ""}`} data-state={status.kind}>
       <p role={urgent ? "alert" : status.kind === "remote" ? "status" : undefined} className="save-status-text">
-        {message(status)}
+        {short ? (
+          <span className="save-status-short" aria-hidden="true">
+            {short}
+          </span>
+        ) : null}
+        <span className="save-status-full">{message(status)}</span>
       </p>
       {RETRYABLE.has(status.kind) ? (
         <button type="button" className="button" onClick={onRetry}>

@@ -23,7 +23,7 @@ declare module "*/app/javascript/consumer_epub_places.js" {
     on(event: "resized", listener: () => void): void;
     on(event: "displayerror", listener: (reason: unknown) => void): void;
     hooks: { content: { register(hook: (contents: EpubContents) => void): void } };
-    themes: { default(rules: Record<string, Record<string, string>>): void; fontSize(size: string): void };
+    themes: { default(rules: Record<string, Record<string, string>>): void; fontSize(size: string): void; override(name: string, value: string, priority?: boolean): void; removeOverride(name: string): void };
     getContents(): EpubContents[];
     currentLocation(): EpubLocation | undefined;
     location?: EpubLocation;

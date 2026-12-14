@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { pageEngineSchema, readAlongSummarySchema, readerAssetSchema, storedProgressSchema } from "../contract";
+import { httpsUrl, pageEngineSchema, readAlongSummarySchema, readerAssetSchema, storedProgressSchema } from "../contract";
 
 const sitePath = z.string().regex(/^\/(?!\/)/, "Expected a path on this server");
 const identifier = z.string().regex(/^[1-9]\d{0,18}$/);
@@ -63,6 +63,7 @@ export const classicPublicationSchema = z.object({
   progress_url: sitePath,
   progress_scope: z.object({ account: identifier, base: z.string() }),
   cover_style: z.string().optional(),
+  cover_url: httpsUrl.nullable().optional().catch(undefined),
   assets: z.array(classicAssetSchema),
   offline: z.object({ supported: z.boolean() }).optional(),
   read_along_audiobook: pairedAudiobookSchema.optional(),

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { bootSchema, libraryFiltersSchema, librarySchema, publicationDetailSchema, sessionSchema } from "../src/contract";
+import { bootSchema, libraryFiltersSchema, librarySchema, publicationDetailSchema, readerPublicationSchema, sessionSchema } from "../src/contract";
 import { readBoot, readCsrfToken, BootError } from "../src/boot";
 import { libraryInventorySchema, serverSettingsSchema } from "../src/server/contract";
 import { ACCOUNT, boot, detail, page, session, summary } from "./helpers";
@@ -22,6 +22,16 @@ describe("the browser contract", () => {
     const path = "/shelf/preview/library_files/7/download";
     expect(publicationDetailSchema.parse(detail({ download_url: path })).download_url).toBe(path);
     expect(publicationDetailSchema.parse(detail({ download_url: "//example.test/download" })).download_url).toBeUndefined();
+  });
+
+  test("a reader publication keeps a safe cover and drops one the browser shouldn't load", () => {
+    const publication = { id: "8", title: "Spoken Sampler", author: null, book_type: "audiobook", content_kind: "book", reading_status: "unread", assets: [], other_formats: [], progress: null };
+    const read = (extra: Record<string, unknown>) => readerPublicationSchema.parse({ ...publication, ...extra });
+    expect(read({ cover_url: "https://covers.test/a.jpg", cover_style: "moss" })).toMatchObject({ cover_url: "https://covers.test/a.jpg", cover_style: "moss" });
+    expect(read({ cover_url: null }).cover_url).toBeNull();
+    expect(read({}).cover_url).toBeUndefined();
+    expect(read({ cover_url: "http://covers.test/a.jpg", cover_style: "neon" })).toMatchObject({ cover_url: undefined, cover_style: undefined, title: "Spoken Sampler" });
+    expect(read({ cover_url: "https://user:secret@covers.test/a.jpg" }).cover_url).toBeUndefined();
   });
 
   const bad: [string, unknown][] = [

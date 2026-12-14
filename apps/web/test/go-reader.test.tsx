@@ -21,7 +21,11 @@ describe("the Go reader view", () => {
     window.history.replaceState(null, "", "/preview/library/8/read");
     render(<GoApp boot={{ ...goBoot("reader"), reader_engine: "/preview/assets/reader-engine.0123456789abcdef.js" }} fetcher={server.fetcher} />);
     await screen.findByRole("heading", { level: 1, name: "Spoken Sampler" });
-    expect(screen.getByText(/Track 1 of 2:/).textContent).toBe("Track 1 of 2: Part 1.wav");
+    expect(screen.getByText("Track 1 of 2").className).toBe("player-track-badge");
+    expect(document.querySelector(".player-track-name")?.textContent).toBe("Part 1");
+    expect(screen.getByRole("list", { name: "Tracks" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Previous track" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Next track" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Back to the book" }).getAttribute("href")).toBe("/preview/library/8");
     expect(document.title).toBe("Spoken Sampler · Shelfarr");
     const [request] = server.called("GET", /\/library\/8\/reader$/);
@@ -88,18 +92,22 @@ describe("the Go audiobook chapters", () => {
       await waitFor(() => expect((slider as HTMLInputElement).disabled).toBe(false));
       expect(playerText(".player-chapter")).toBe("Chapter 2 of 3");
       expect([slider.getAttribute("max"), (slider as HTMLInputElement).value, slider.getAttribute("aria-valuetext")]).toEqual(["900", "100", "1:40 of 15:00, 13:20 left in this chapter"]);
-      expect(playerText(".player-times")).toBe("1:4013:20 left");
-      expect([...document.querySelectorAll(".player-overall > span")].map((span) => span.textContent)).toEqual(["11:40 of 1:00:00 in this track", "1:18:20 left in the book"]);
-      const list = document.querySelector("details.player-chapters") as HTMLDetailsElement;
-      expect([list.open, within(list).getByText("Chapters in this track (3)").tagName]).toEqual([false, "SUMMARY"]);
-      fireEvent.click(within(list).getByText("Chapters in this track (3)"));
-      await waitFor(() => expect(list.open).toBe(true));
+      expect(playerText(".player-times")).toBe("1:40-13:20");
+      expect([...document.querySelectorAll(".player-overall > span")].map((span) => span.textContent)).toEqual(["1:18:20 left in the book"]);
+      expect(screen.getByRole("heading", { level: 2, name: "Chapters in this track (3)" })).toBeTruthy();
+      const list = screen.getByRole("list", { name: "Chapters in this track" });
       const choices = within(list).getAllByRole("button");
-      expect(choices.map((choice) => [choice.getAttribute("aria-label"), choice.textContent, choice.getAttribute("aria-current")])).toEqual([
-        ["Opening, 10:00", "Opening10:00", null],
-        ["Chapter 2, 15:00", "Chapter 215:00", "true"],
-        ["The Storm, 35:00", "The Storm35:00", null],
+      expect(choices.map((choice) => [choice.getAttribute("aria-label"), choice.getAttribute("aria-current")])).toEqual([
+        ["Opening, 10:00", null],
+        ["Chapter 2, 15:00", "true"],
+        ["The Storm, 35:00", null],
       ]);
+      expect([screen.getByRole("button", { name: "Previous chapter" }), screen.getByRole("button", { name: "Next chapter" })].every((button) => !(button as HTMLButtonElement).disabled)).toBe(true);
+      const toggle = screen.getByRole("button", { name: "Chapters" });
+      expect(toggle.getAttribute("aria-expanded")).toBe("false");
+      fireEvent.click(toggle);
+      expect([toggle.getAttribute("aria-expanded"), document.getElementById(toggle.getAttribute("aria-controls") ?? "")?.getAttribute("data-open")]).toEqual(["true", "true"]);
+      expect(screen.getByRole("button", { name: "Tracks, track 1 of 2" })).toBeTruthy();
     } finally {
       restore();
     }
@@ -111,7 +119,6 @@ describe("the Go audiobook chapters", () => {
       const server = openPlayer(chapteredTracks, savedAt(tracks[0]!.id, 700));
       const slider = await screen.findByRole("slider", { name: "Position in this chapter" });
       await waitFor(() => expect((slider as HTMLInputElement).disabled).toBe(false));
-      fireEvent.click(screen.getByText("Chapters in this track (3)"));
       fireEvent.click(await screen.findByRole("button", { name: "The Storm, 35:00" }));
       expect(audioElement().currentTime).toBe(1500);
       await waitFor(() => expect(playerText(".player-chapter")).toBe("The Storm"));
@@ -146,8 +153,12 @@ describe("the Go audiobook chapters", () => {
     const restore = mediaLengths({ [tracks[0]!.url]: 3600, [tracks[1]!.url]: 1800 });
     try {
       openPlayer(chapteredTracks, savedAt(tracks[0]!.id, 700));
-      const field = (await screen.findByRole("textbox", { name: "Go to a time in this chapter" })) as HTMLInputElement;
-      await waitFor(() => expect(field.disabled).toBe(false));
+      const slider = (await screen.findByRole("slider", { name: "Position in this chapter" })) as HTMLInputElement;
+      await waitFor(() => expect(slider.disabled).toBe(false));
+      expect(screen.queryByRole("textbox", { name: "Go to a time in this chapter" })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Go to a time" }));
+      const field = screen.getByRole("textbox", { name: "Go to a time in this chapter" }) as HTMLInputElement;
+      expect(document.activeElement).toBe(field);
       const go = screen.getByRole("button", { name: "Go" });
       const error = () => document.getElementById(field.getAttribute("aria-describedby")?.split(" ")[1] ?? "")?.textContent ?? null;
       fireEvent.change(field, { target: { value: "1:2" } });
@@ -162,6 +173,7 @@ describe("the Go audiobook chapters", () => {
       fireEvent.change(field, { target: { value: "5:03" } });
       fireEvent.submit(field.form!);
       expect([audioElement().currentTime, field.value, field.getAttribute("aria-invalid")]).toEqual([903, "", "false"]);
+      expect(screen.getByRole("button", { name: "Go to a time" }).getAttribute("aria-expanded")).toBe("false");
       await waitFor(() => expect(playerText(".player-chapter")).toBe("Chapter 2 of 3"));
     } finally {
       restore();
@@ -172,8 +184,10 @@ describe("the Go audiobook chapters", () => {
     const restore = mediaLengths({ [tracks[0]!.url]: 3600 });
     try {
       openPlayer(chapteredTracks, savedAt(tracks[0]!.id, 590));
-      const field = await screen.findByRole<HTMLInputElement>("textbox", { name: "Go to a time in this chapter" });
-      await waitFor(() => expect(field.disabled).toBe(false));
+      const slider = await screen.findByRole<HTMLInputElement>("slider", { name: "Position in this chapter" });
+      await waitFor(() => expect(slider.disabled).toBe(false));
+      fireEvent.click(screen.getByRole("button", { name: "Go to a time" }));
+      const field = screen.getByRole<HTMLInputElement>("textbox", { name: "Go to a time in this chapter" });
       fireEvent.change(field, { target: { value: "5:00" } });
       audioElement().currentTime = 605;
       fireEvent(audioElement(), new Event("timeupdate"));
@@ -191,7 +205,8 @@ describe("the Go audiobook chapters", () => {
       openPlayer([{ ...tracks[0]!, audio_timeline: { duration_seconds: 24, chapters: [{ title: "Backwards", start_seconds: 10, end_seconds: 4 }] } }, { ...tracks[1]!, audio_timeline: { duration_seconds: "unknown" } }]);
       const slider = (await screen.findByRole("slider", { name: "Position in this track" })) as HTMLInputElement;
       await waitFor(() => expect(slider.disabled).toBe(false));
-      expect([slider.getAttribute("max"), playerText(".player-times"), document.querySelector(".player-chapter"), document.querySelector(".player-chapters"), document.querySelector(".player-overall")]).toEqual(["24", "0:000:24", null, null, null]);
+      expect([slider.getAttribute("max"), playerText(".player-times"), document.querySelector(".player-chapter"), screen.queryByRole("list", { name: /Chapters/ }), document.querySelector(".player-overall")]).toEqual(["24", "0:00-0:24", null, null, null]);
+      fireEvent.click(screen.getByRole("button", { name: "Go to a time" }));
       const field = screen.getByRole("textbox", { name: "Go to a time in this track" });
       fireEvent.keyDown(field, { key: " " });
       expect(audioElement().paused).toBe(true);

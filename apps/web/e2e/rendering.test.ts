@@ -193,11 +193,11 @@ describe("keyboard use", () => {
     });
     await view.keyboard.press("Tab");
     stops.push(await active());
-    for (let step = 0; step < 6; step += 1) {
+    for (let step = 0; step < 7; step += 1) {
       await view.keyboard.press("Tab");
       stops.push(await active());
     }
-    expect(stops).toEqual(["A:←Back to the book", "SELECT:Chapter", "BUTTON:Smaller", "BUTTON:Larger", "IFRAME:", "BUTTON:← Previous page", "BUTTON:Next page →"]);
+    expect(stops).toEqual(["A:Back to the book", "BUTTON:Contents", "BUTTON:Appearance", "BUTTON:Full screen", "SELECT:Reading status", "IFRAME:", "BUTTON:Previous page", "BUTTON:Next page"]);
     const ring = await view.evaluate(() => getComputedStyle(document.activeElement as Element).outlineStyle);
     expect(ring).not.toBe("none");
     await view.keyboard.press("Enter");
@@ -205,7 +205,7 @@ describe("keyboard use", () => {
     await view.keyboard.press("Space");
     await view.locator(".epub-location").filter({ hasText: /^Page 3 of \d+ · Chapter 1$/ }).waitFor();
     await view.keyboard.press("Shift+Tab");
-    expect(await active()).toBe("BUTTON:← Previous page");
+    expect(await active()).toBe("BUTTON:Previous page");
     await view.keyboard.press("ArrowLeft");
     await view.locator(".epub-location").filter({ hasText: /^Page 2 of \d+ · Chapter 1$/ }).waitFor();
     await context.close();
@@ -236,18 +236,21 @@ describe("keyboard use", () => {
       return `${element.tagName}:${(label ?? "").replace(/\s+/g, " ").trim()}`;
     });
     const stops: string[] = [];
-    for (let step = 0; step < 8; step += 1) {
+    for (let step = 0; step < 9; step += 1) {
       await view.keyboard.press("Tab");
       stops.push(await active());
     }
-    expect(stops).toEqual(["A:←Back to the book", "INPUT:Page", "BUTTON:Go to page", "BUTTON:Zoom out", "BUTTON:Fit page", "BUTTON:Zoom in", "BUTTON:← Previous page", "BUTTON:Next page →"]);
+    expect(stops).toEqual(["A:Back to the book", "BUTTON:Zoom out", "BUTTON:Fit page", "BUTTON:Zoom in", "SELECT:Reading status", "BUTTON:Previous page", "INPUT:Page", "BUTTON:Go to page", "BUTTON:Next page"]);
     expect(await view.evaluate(() => getComputedStyle(document.activeElement as Element).outlineStyle)).not.toBe("none");
     await view.keyboard.press("Enter");
     await view.locator(".epub-location").filter({ hasText: /^Page 2 of 5$/ }).waitFor();
     await view.keyboard.press("Space");
     await view.locator(".epub-location").filter({ hasText: /^Page 3 of 5$/ }).waitFor();
     await view.keyboard.press("Shift+Tab");
-    expect(await active()).toBe("BUTTON:← Previous page");
+    expect(await active()).toBe("BUTTON:Go to page");
+    await view.keyboard.press("Shift+Tab");
+    await view.keyboard.press("Shift+Tab");
+    expect(await active()).toBe("BUTTON:Previous page");
     await view.keyboard.press("ArrowLeft");
     await view.locator(".epub-location").filter({ hasText: /^Page 2 of 5$/ }).waitFor();
     await view.getByLabel("Page", { exact: true }).focus();

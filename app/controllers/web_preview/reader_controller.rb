@@ -39,7 +39,10 @@ class WebPreview::ReaderController < WebPreview::APIController
     value = { id: book.id.to_s, title: book.title.to_s, author: book.author.presence, book_type: representation.fetch(:book_type),
       content_kind: representation.fetch(:content_kind), reading_status: representation.fetch(:reading_status),
       assets: assets.map { |asset| reader_asset(book, asset) }, other_formats: [], progress: representation[:progress],
-      classic_reader: { url: consumer_publication_path(book), read_along: assets.any? { |asset| asset.dig(:read_along, :status) == "available" } } }
+      classic_reader: { url: consumer_publication_path(book), read_along: assets.any? { |asset| asset.dig(:read_along, :status) == "available" } },
+      cover_style: helpers.consumer_cover_style(book) }
+    cover = Consumer::SafeLink.call(book.cover_url)
+    value[:cover_url] = cover if cover
     narrator = read_along_audiobook(assets)
     narrator ? value.merge(read_along_audiobook: narrator) : value
   end

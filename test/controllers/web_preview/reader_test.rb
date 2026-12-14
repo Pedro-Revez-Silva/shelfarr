@@ -241,7 +241,8 @@ class WebPreview::ReaderTest < ActionDispatch::IntegrationTest
         "url" => "/preview/api/v1/accounts/#{users(:one).id}/library/#{@audiobook.id}/assets/#{asset.id}" } ],
       "other_formats" => [],
       "progress" => JSON.parse(progress.representation.to_json),
-      "classic_reader" => { "url" => "/read/#{@audiobook.id}", "read_along" => false } } }, response.parsed_body)
+      "classic_reader" => { "url" => "/read/#{@audiobook.id}", "read_along" => false },
+      "cover_style" => ApplicationController.helpers.consumer_cover_style(@audiobook) } }, response.parsed_body)
 
     preview_get web_preview_api_reader_path(id: @comic.id)
     publication = response.parsed_body.fetch("publication")
@@ -254,6 +255,19 @@ class WebPreview::ReaderTest < ActionDispatch::IntegrationTest
     assert_nil response.parsed_body.dig("publication", "progress")
     assert_not_includes response.body, @root
     assert_equal 1, ConsumerProgress.count
+  end
+
+  test "the reader publication names a safe cover for the player and leaves out covers it cannot show" do
+    sign_in_as(users(:one))
+    @audiobook.update!(cover_url: "https://covers.example.test/listening.jpg")
+    preview_get web_preview_api_reader_path(id: @audiobook.id)
+    assert_equal "https://covers.example.test/listening.jpg", response.parsed_body.dig("publication", "cover_url")
+
+    [ "http://covers.example.test/insecure.jpg", "https://user:secret@covers.example.test/listening.jpg", "not a cover" ].each do |unsafe|
+      @audiobook.update!(cover_url: unsafe)
+      preview_get web_preview_api_reader_path(id: @audiobook.id)
+      assert_not response.parsed_body.fetch("publication").key?("cover_url"), unsafe
+    end
   end
 
   test "a read-along EPUB is flagged so the reader can offer the reader that narrates it" do

@@ -48,11 +48,90 @@ describe("/read online", () => {
     setCookie(COOKIE, "marker-1");
     await userEvent.click(within(control).getByRole("button", { name: "Download" }));
     await within(control).findByText(/Available offline · 6 bytes/, {}, { timeout: 4000 });
+    expect(within(control).queryByRole("link", { name: "Manage downloads" })).toBeNull();
+    await userEvent.click(within(control).getByRole("button", { name: "Download options" }));
+    expect(within(control).getByRole("button", { name: "Download options" }).getAttribute("aria-expanded")).toBe("true");
     expect(within(control).getByRole("link", { name: "Manage downloads" }).getAttribute("href")).toBe(`${BASE}/read/downloads`);
+    expect(within(control).getByRole("button", { name: "Remove" })).toBeTruthy();
     const record = await downloads.getRecord(KEY);
     expect(record?.publication?.assets.map((asset) => asset.id)).toEqual([TRACK]);
     expect(environment.caches.stores.get(MEDIA)?.entries.has(`http://shelf.test${BASE}/read/8/assets/${TRACK}`)).toBe(true);
     expect((await downloads.activeAccount(BASE))?.account).toBe(ACCOUNT);
+  });
+
+  test("the download pill is marked only while the kept copy matches the book; a newer edition asks for an update", async () => {
+    globalThis.fetch = routedFetch([account, publications, media]);
+    const first = open(`${BASE}/read/8`);
+    const region = () => screen.getByRole("region", { name: "Offline reading" });
+    await waitFor(() => expect(["none", "ready"]).toContain(region().getAttribute("data-offline-state") ?? ""), { timeout: 4000 });
+    if (region().getAttribute("data-offline-state") === "none") await userEvent.click(within(region()).getByRole("button", { name: "Download" }));
+    await waitFor(() => expect(region().getAttribute("data-offline-state")).toBe("ready"), { timeout: 4000 });
+    const mark = (trigger: HTMLElement) => trigger.querySelector("svg path")?.getAttribute("d");
+    expect(within(region()).getByRole("button", { name: "Download options" }).classList.contains("reader-pill--active")).toBe(true);
+    expect(mark(within(region()).getByRole("button", { name: "Download options" }))).toBe("M5 12.5l4.5 4.5L19 7.5");
+    first.unmount();
+    const NEWER = "c".repeat(64);
+    const newer = audiobook({ assets: [{ id: NEWER, filename: "Part 1.mp3", format: "mp3", media_type: "audio/mpeg", size_bytes: 7, position: 0, content_url: `${BASE}/read/8/assets/${NEWER}` }] });
+    globalThis.fetch = routedFetch([account, (request) => (new URL(request.url).pathname === readBoot.publications ? json({ account: ACCOUNT, missing: [], publications: [newer] }) : null), media]);
+    open(`${BASE}/read/8`);
+    await waitFor(() => expect(region().getAttribute("data-offline-state")).toBe("update"), { timeout: 4000 });
+    const trigger = within(region()).getByRole("button", { name: "Download options" });
+    expect(trigger.textContent).toContain("Update");
+    expect(trigger.classList.contains("reader-pill--active")).toBe(false);
+    expect(mark(trigger)).toBe("M12 4v11");
+  });
+
+  test("a download that couldn't start says why, and the note can be dismissed", async () => {
+    const saved = Object.getOwnPropertyDescriptor(navigator, "storage");
+    Object.defineProperty(navigator, "storage", { configurable: true, value: { estimate: async () => ({ quota: 10, usage: 10 }), persisted: async () => false, persist: async () => false } });
+    try {
+      const book = audiobook({ id: "11", progress_url: `${BASE}/read/11/progress`, assets: [{ id: TRACK, filename: "Part 1.mp3", format: "mp3", media_type: "audio/mpeg", size_bytes: 6, position: 0, content_url: `${BASE}/read/11/assets/${TRACK}` }] });
+      globalThis.fetch = routedFetch([account, (request) => (new URL(request.url).pathname === readBoot.publications ? json({ account: ACCOUNT, missing: [], publications: [book] }) : null)]);
+      open(`${BASE}/read/11`);
+      const region = () => screen.getByRole("region", { name: "Offline reading" });
+      await waitFor(() => expect(region().getAttribute("data-offline-state")).toBe("none"), { timeout: 4000 });
+      await userEvent.click(within(region()).getByRole("button", { name: "Download" }));
+      const note = await within(region()).findByRole("alert", {}, { timeout: 4000 });
+      expect(note.querySelector("p")?.textContent?.length ?? 0).toBeGreaterThan(0);
+      const message = note.querySelector("p")?.textContent;
+      await userEvent.click(within(note).getByRole("button", { name: "Dismiss" }));
+      expect(within(region()).queryByRole("alert")).toBeNull();
+      expect(region().getAttribute("data-offline-state")).toBe("none");
+      await userEvent.click(within(region()).getByRole("button", { name: "Download" }));
+      expect((await within(region()).findByRole("alert", {}, { timeout: 4000 })).querySelector("p")?.textContent).toBe(message);
+    } finally {
+      if (saved) Object.defineProperty(navigator, "storage", saved);
+      else Reflect.deleteProperty(navigator, "storage");
+    }
+  });
+
+  test("a book the server can't keep offline says so instead of offering a download", async () => {
+    const book = audiobook({ id: "12", offline: undefined, progress_url: `${BASE}/read/12/progress` });
+    globalThis.fetch = routedFetch([account, (request) => (new URL(request.url).pathname === readBoot.publications ? json({ account: ACCOUNT, missing: [], publications: [book] }) : null)]);
+    open(`${BASE}/read/12`);
+    const region = await screen.findByRole("region", { name: "Offline reading" }, { timeout: 4000 });
+    await waitFor(() => expect(region.getAttribute("data-offline-state")).toBe("unavailable"));
+    expect(within(region).getByText("This book can't be kept offline in the web reader.")).toBeTruthy();
+    expect(within(region).queryByRole("button", { name: "Download" })).toBeNull();
+  });
+
+  test("a book with several files offers a choice of file, but an audiobook's tracks don't", async () => {
+    const file = (id: string, filename: string, position: number) => ({ id, filename, format: "mobi", media_type: "application/x-mobipocket-ebook", size_bytes: 6, position, content_url: `${BASE}/read/13/assets/${id}` });
+    const ebook = audiobook({ id: "13", book_type: "ebook", progress_url: `${BASE}/read/13/progress`, assets: [file("d".repeat(64), "Book.mobi", 0), file("e".repeat(64), "Book (alt).mobi", 1)] });
+    const tracks = audiobook({ id: "14", progress_url: `${BASE}/read/14/progress`, assets: [0, 1].map((position) => ({ id: String(position + 5).repeat(64), filename: `Part ${position + 1}.mp3`, format: "mp3", media_type: "audio/mpeg", size_bytes: 6, position, content_url: `${BASE}/read/14/assets/${String(position + 5).repeat(64)}` })) });
+    const single = audiobook({ id: "15", book_type: "ebook", progress_url: `${BASE}/read/15/progress`, assets: [file("f".repeat(64), "Only.mobi", 0)] });
+    globalThis.fetch = routedFetch([account, (request) => (new URL(request.url).pathname === readBoot.publications ? json({ account: ACCOUNT, missing: [], publications: [ebook, tracks, single] }) : null)]);
+    const first = open(`${BASE}/read/13`);
+    expect(await screen.findByText("Choose a file", {}, { timeout: 4000 })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Book (alt).mobi" })).toBeTruthy();
+    first.unmount();
+    const second = open(`${BASE}/read/14`);
+    await screen.findByRole("region", { name: "Offline reading" }, { timeout: 4000 });
+    expect(screen.queryByText("Choose a file")).toBeNull();
+    second.unmount();
+    open(`${BASE}/read/15`);
+    await screen.findByRole("region", { name: "Offline reading" }, { timeout: 4000 });
+    expect(screen.queryByText("Choose a file")).toBeNull();
   });
 
   test("lists this browser's downloads with their storage while online", async () => {
@@ -83,7 +162,29 @@ describe("/read offline", () => {
     expect(await screen.findByRole("heading", { name: "A Listening Life" })).toBeTruthy();
     expect(screen.getByText("Opened from this device")).toBeTruthy();
     expect(screen.getByText(/You're offline\./)).toBeTruthy();
-    expect(screen.getByRole("link", { name: /Your downloads/ }).getAttribute("href")).toBe(`${BASE}/read/downloads`);
+    const back = screen.getByRole("link", { name: /Your downloads/ });
+    expect(back.getAttribute("href")).toBe(`${BASE}/read/downloads`);
+    expect(back.querySelector(".reader-back-word")?.textContent).toBe("Your downloads");
+    expect(back.querySelector(".reader-back-rest")).toBeNull();
+  });
+
+  test("the way back from a downloaded audiobook opened on this device leaves at once, with no reading status to wait for", async () => {
+    setCookie(COOKIE, "marker-1");
+    window.localStorage.setItem(`shelfarr.read.continuity|${DEPLOYMENT}`, JSON.stringify({ account: ACCOUNT, continuity: "marker-1", confirmedAt: Date.now() }));
+    globalThis.fetch = routedFetch([]);
+    open(`${BASE}/read/8`);
+    expect(await screen.findByText("Opened from this device")).toBeTruthy();
+    expect(screen.queryByRole("combobox", { name: "Reading status" })).toBeNull();
+    const left: string[] = [];
+    const assign = spyOn(window.location, "assign").mockImplementation((href: string | URL) => void left.push(String(href)));
+    const back = spyOn(window.history, "back").mockImplementation(() => void left.push("back"));
+    try {
+      await userEvent.click(screen.getByRole("link", { name: "Your downloads" }));
+      await waitFor(() => expect(left).toHaveLength(1));
+    } finally {
+      assign.mockRestore();
+      back.mockRestore();
+    }
   });
 
   test("a changed account marker keeps the downloads closed", async () => {
