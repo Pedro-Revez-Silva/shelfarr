@@ -524,7 +524,7 @@ function CreateToken({ settings }: { settings: AccountSettings }) {
   const { api, keys } = useServices();
   const client = useQueryClient();
   const [created, setCreated] = useState<CreatedToken | null>(null);
-  const [scopes, setScopes] = useState<string[]>(() => settings.token_scopes.filter((entry) => !entry.scope.endsWith(":admin") && entry.scope !== "users:write").map((entry) => entry.scope));
+  const [scopes, setScopes] = useState<string[]>(() => settings.token_scopes.filter((entry) => !entry.scope.endsWith(":admin") && entry.scope !== "users:write" && entry.scope !== "admin:configure").map((entry) => entry.scope));
   const [name, setName] = useState("");
   const ids = { name: useId(), error: useId() };
   const create = useMutation({

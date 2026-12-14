@@ -8,6 +8,10 @@
   <p class="text-sm text-gray-400 mb-2">Step <%= SetupWizard::STEPS.index(@step).to_i + 1 %> of <%= SetupWizard::STEPS.size %></p>
   <h1 class="font-bold text-4xl text-white mb-2">Set up Shelfarr</h1>
   <p class="text-gray-400 mb-8">Prowlarr, qBittorrent, and Audiobookshelf. Jackett, usenet, and other libraries stay on the settings page. Every step can be skipped.</p>
+  <p id="agent-setup-banner" class="mb-8 rounded-lg border border-blue-500/40 bg-blue-950/30 px-4 py-3 text-blue-200">
+    Using Claude Code, Codex, Cursor or another MCP agent?
+    <%= link_to "Set up with your AI agent", admin_setup_wizard_agent_path, class: "font-medium text-blue-300 hover:text-blue-200 underline" %>
+  </p>
 
   <nav aria-label="Setup steps" class="mb-8">
     <ol class="flex flex-wrap gap-x-4 gap-y-2 text-sm">

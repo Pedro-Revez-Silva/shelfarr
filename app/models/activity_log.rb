@@ -11,6 +11,7 @@ class ActivityLog < ApplicationRecord
     upload.created upload.processed upload.failed
     settings.updated
     admin.user_created admin.user_updated admin.user_deleted
+    agent.session_started agent.session_revoked agent.configured agent.secret_fulfilled
   ].freeze
   LIST_LIMIT = 100
 
