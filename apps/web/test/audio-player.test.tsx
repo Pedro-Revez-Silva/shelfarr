@@ -169,13 +169,49 @@ describe("the audiobook player controls", () => {
   test("the speed choice changes playback and shows on its button", async () => {
     renderPlayer(publication());
     await ready();
+    const play = screen.getByRole("button", { name: "Play" });
+    expect(play.getAttribute("title")).toBe("Play");
     const speed = screen.getByRole("button", { name: "Playback speed, 1.0×" });
+    expect(speed.getAttribute("title")).toBe("Speed, 1.0×");
     fireEvent.click(speed);
     const panel = screen.getByRole("dialog", { name: "Playback speed" });
     expect(within(panel).getAllByRole("button").map((choice) => choice.textContent)).toEqual(["0.75×", "1.0×", "1.25×", "1.5×", "1.75×", "2.0×", "2.5×"]);
     fireEvent.click(within(panel).getByRole("button", { name: "1.5×" }));
     expect([audio().playbackRate, panel.hidden]).toEqual([1.5, true]);
-    expect(screen.getByRole("button", { name: "Playback speed, 1.5×" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Playback speed, 1.5×" }).getAttribute("title")).toBe("Speed, 1.5×");
+    await act(async () => fireEvent.click(play));
+    expect(screen.getByRole("button", { name: "Pause" }).getAttribute("title")).toBe("Pause");
+  });
+
+  test("an open popover clamps its horizontal shift inside the viewport on open and resize", async () => {
+    renderPlayer(publication());
+    await ready();
+    const originalWidth = window.innerWidth;
+    const speed = screen.getByRole("button", { name: "Playback speed, 1.0×" });
+    const panel = document.getElementById(speed.getAttribute("aria-controls") ?? "") as HTMLElement;
+    let measured = { left: -135, width: 660 };
+    const measure = () => ({ left: measured.left, width: measured.width, right: measured.left + measured.width, top: 0, bottom: 200, height: 200, x: measured.left, y: 0, toJSON: () => ({}) });
+    const restoreRect = panel.getBoundingClientRect;
+    panel.getBoundingClientRect = measure as typeof panel.getBoundingClientRect;
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 720 });
+    try {
+      fireEvent.click(speed);
+      expect(panel.style.getPropertyValue("--popover-shift")).toBe("143px");
+      measured = { left: 400, width: 400 };
+      fireEvent(window, new Event("resize"));
+      expect(panel.style.getPropertyValue("--popover-shift")).toBe("-88px");
+      measured = { left: 100, width: 268 };
+      fireEvent(window, new Event("resize"));
+      expect(panel.style.getPropertyValue("--popover-shift")).toBe("");
+      measured = { left: 0, width: 0 };
+      fireEvent(window, new Event("resize"));
+      expect(panel.style.getPropertyValue("--popover-shift")).toBe("");
+      fireEvent.keyDown(document, { key: "Escape" });
+      expect(panel.style.getPropertyValue("--popover-shift")).toBe("");
+    } finally {
+      panel.getBoundingClientRect = restoreRect;
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: originalWidth });
+    }
   });
 
   test("the sleep timer counts down on its button and pauses playback when it ends", async () => {

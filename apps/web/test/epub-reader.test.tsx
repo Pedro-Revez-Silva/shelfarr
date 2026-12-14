@@ -42,7 +42,10 @@ describe("the EPUB reader shell", () => {
     expect(within(bar).getByRole("heading", { level: 1, name: "Saved Book" })).toBeTruthy();
     expect(within(bar).getByRole("button", { name: "Contents" })).toBeTruthy();
     expect(within(bar).getByRole("button", { name: "Appearance" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Back to the book" }).getAttribute("href")).toBe(`${boot.mount}/library/7`);
+    const back = screen.getByRole("link", { name: "Back to the book" });
+    expect(back.getAttribute("href")).toBe(`${boot.mount}/library/7`);
+    expect(back.querySelector(".reader-back-word")?.textContent).toBe("Back");
+    expect(back.querySelector(".reader-back-rest")?.textContent).toBe(" to the book");
     const controls = document.querySelector(".page-controls") as HTMLElement;
     expect(within(controls).getByText("Your place is saved to your account.")).toBeTruthy();
     expect(document.querySelector(".reader-footer")).toBeNull();

@@ -332,6 +332,7 @@ function PlayerControls({ session, publication, clock }: { session: AudioSession
             type="button"
             className="player-play"
             aria-label={state.playing ? "Pause" : "Play"}
+            title={state.playing ? "Pause" : "Play"}
             aria-busy={loading || undefined}
             disabled={!state.ready && state.problem !== "load" && state.problem !== "failed"}
             onClick={() => session.toggle()}
@@ -352,7 +353,7 @@ function PlayerControls({ session, publication, clock }: { session: AudioSession
         </div>
 
         <div className="player-secondary" role="group" aria-label="Listening options">
-          <Popover label={`Playback speed, ${rateLabel(state.rate)}`} align="center" placement="above" active={state.rate !== 1} trigger={<><GaugeIcon /><span className="reader-pill-text">{rateLabel(state.rate)}</span></>} panelLabel="Playback speed">
+          <Popover label={`Playback speed, ${rateLabel(state.rate)}`} title={`Speed, ${rateLabel(state.rate)}`} align="center" placement="above" active={state.rate !== 1} trigger={<><GaugeIcon /><span className="reader-pill-text">{rateLabel(state.rate)}</span></>} panelLabel="Playback speed">
             {(close) => (
               <div className="choice-grid">
                 {PLAYBACK_RATES.map((rate) => (

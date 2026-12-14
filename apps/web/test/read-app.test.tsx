@@ -162,7 +162,10 @@ describe("/read offline", () => {
     expect(await screen.findByRole("heading", { name: "A Listening Life" })).toBeTruthy();
     expect(screen.getByText("Opened from this device")).toBeTruthy();
     expect(screen.getByText(/You're offline\./)).toBeTruthy();
-    expect(screen.getByRole("link", { name: /Your downloads/ }).getAttribute("href")).toBe(`${BASE}/read/downloads`);
+    const back = screen.getByRole("link", { name: /Your downloads/ });
+    expect(back.getAttribute("href")).toBe(`${BASE}/read/downloads`);
+    expect(back.querySelector(".reader-back-word")?.textContent).toBe("Your downloads");
+    expect(back.querySelector(".reader-back-rest")).toBeNull();
   });
 
   test("the way back from a downloaded audiobook opened on this device leaves at once, with no reading status to wait for", async () => {

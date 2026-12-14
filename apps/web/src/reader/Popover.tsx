@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 type Props = {
   label: string;
@@ -47,6 +47,28 @@ export function Popover({ label, trigger, children, className, triggerClassName,
       document.removeEventListener("keydown", escape);
     };
   }, [open, close]);
+
+  useLayoutEffect(() => {
+    const box = panel.current;
+    if (!open || !box) return;
+    const clamp = () => {
+      box.style.removeProperty("--popover-shift");
+      const rect = box.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const margin = 8;
+      const viewport = document.documentElement.clientWidth || window.innerWidth;
+      const maxLeft = Math.max(margin, viewport - margin - rect.width);
+      const nextLeft = Math.min(Math.max(rect.left, margin), maxLeft);
+      const shift = nextLeft - rect.left;
+      if (Math.abs(shift) > 0.5) box.style.setProperty("--popover-shift", `${shift}px`);
+    };
+    clamp();
+    window.addEventListener("resize", clamp);
+    return () => {
+      window.removeEventListener("resize", clamp);
+      box.style.removeProperty("--popover-shift");
+    };
+  }, [open]);
 
   return (
     <div ref={root} className={`popover${className ? ` ${className}` : ""}`} data-open={open ? "true" : undefined}>

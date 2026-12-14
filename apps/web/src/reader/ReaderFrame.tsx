@@ -60,7 +60,9 @@ export function ReaderFrame({ id, title, author, kind, children, footer, tools, 
   const [toolsHost, setToolsHost] = useState<HTMLElement | null>(null);
   const [statusHost, setStatusHost] = useState<HTMLElement | null>(null);
   const chrome = useMemo<Chrome>(() => ({ tools: toolsHost, status: setStatusHost }), [toolsHost]);
-  const [word, ...rest] = target.label.split(" ");
+  const compactBack = target.label.startsWith("Back ");
+  const backWord = compactBack ? "Back" : target.label;
+  const backRest = compactBack ? target.label.slice(4) : "";
   const titled = layout !== "listening";
   return (
     <ReaderChrome.Provider value={chrome}>
@@ -68,8 +70,8 @@ export function ReaderFrame({ id, title, author, kind, children, footer, tools, 
         <header className="reader-bar">
           <a className="reader-back" href={target.href} onClick={(event) => void goBack(event, target, beforeLeave)}>
             <BackIcon />
-            <span className="reader-back-word">{word}</span>
-            <span className="reader-back-rest">{` ${rest.join(" ")}`}</span>
+            <span className="reader-back-word">{backWord}</span>
+            {backRest ? <span className="reader-back-rest">{backRest}</span> : null}
           </a>
           <div className="reader-bar-title">
             {titled ? (

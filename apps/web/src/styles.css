@@ -1244,7 +1244,7 @@ thead th {
   z-index: 40;
   display: grid;
   gap: 10px;
-  min-width: 14rem;
+  min-width: min(92vw, 14rem);
   max-width: min(92vw, 22rem);
   max-height: min(70dvh, 34rem);
   padding: 12px;
@@ -1256,6 +1256,7 @@ thead th {
   box-shadow: 0 18px 48px rgb(0 0 0 / 0.18), 0 2px 6px rgb(0 0 0 / 0.08);
   text-align: start;
   white-space: normal;
+  translate: var(--popover-shift, 0px) 0;
 }
 .popover-panel--below,
 .reader-menu-panel {
@@ -1301,9 +1302,12 @@ thead th {
   background: var(--accent-soft);
   font-weight: 600;
 }
+.popover-panel:has(> .choice-grid:not(.choice-grid--wide)) {
+  width: min(92vw, calc(14rem + 44px));
+}
 .choice-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(3.5rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(3.5rem, 100%), 1fr));
   gap: 6px;
 }
 .choice-grid--wide {
@@ -1324,6 +1328,10 @@ thead th {
   font-weight: 550;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
+}
+.choice-grid:not(.choice-grid--wide) > .choice {
+  padding: 0 4px;
+  white-space: nowrap;
 }
 .choice:hover:not(:disabled) {
   background: var(--sunken);
@@ -2483,6 +2491,7 @@ thead th {
 }
 @media (max-width: 719px) {
   .popover-panel,
+  .popover-panel:has(> .choice-grid:not(.choice-grid--wide)),
   .reader-menu-panel {
     position: fixed;
     inset: auto max(8px, env(safe-area-inset-right, 0px)) max(8px, env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left, 0px));
@@ -2491,6 +2500,7 @@ thead th {
     max-width: none;
     max-height: min(75dvh, 34rem);
     transform: none;
+    translate: none;
   }
   .reader-bar .reader-pill:has(.icon):not(.read-download-trigger--downloading) .reader-pill-text,
   .read-download-size {
