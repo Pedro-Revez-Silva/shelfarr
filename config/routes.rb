@@ -209,7 +209,7 @@ Rails.application.routes.draw do
   get "preview/read/:id", to: "web_preview/shell#reader", as: :web_preview_reader, constraints: { id: /[1-9]\d{0,18}/ }
   get "preview/discover", to: "web_preview/shell#show", as: :web_preview_discover
   get "preview/books/:source/:source_id", to: "web_preview/shell#show", as: :web_preview_book,
-    constraints: { source: /hardcover|google_books|openlibrary|comic_vine/, source_id: /[A-Za-z0-9_-]{1,64}/ }
+    constraints: { source: /hardcover|google_books|openlibrary|dnb|comic_vine/, source_id: /[A-Za-z0-9_-]{1,64}/ }
   get "preview/requests", to: "web_preview/shell#show", as: :web_preview_requests
   get "preview/requests/:id", to: "web_preview/shell#show", as: :web_preview_request, constraints: { id: /[1-9]\d{0,18}/ }
   get "preview/account", to: "web_preview/shell#show", as: :web_preview_account
@@ -268,7 +268,7 @@ Rails.application.routes.draw do
     get "uploads", to: "uploads#index", as: :uploads
     post "uploads", to: "uploads#create"
     get "uploads/requests/:request_id", to: "uploads#request_context", as: :upload_request_context
-    constraints source: /hardcover|google_books|openlibrary|comic_vine/, source_id: /[A-Za-z0-9_-]{1,64}/ do
+    constraints source: /hardcover|google_books|openlibrary|dnb|comic_vine/, source_id: /[A-Za-z0-9_-]{1,64}/ do
       get "books/:source/:source_id", to: "books#show", as: :book
       post "books/:source/:source_id/requests", to: "books#create_request", as: :book_requests
       get "books/:source/:source_id/collection", to: "books#collection", as: :book_collection
@@ -465,6 +465,7 @@ Rails.application.routes.draw do
         post :test_hardcover
         post :test_google_books
         post :test_open_library
+        post :test_dnb
         post :test_comic_vine
         post :test_oidc
         post :test_webhook

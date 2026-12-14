@@ -2,10 +2,12 @@
 
 require "test_helper"
 require_relative "../../../../test_helpers/consumer_test_helper"
+require_relative "../../../../test_helpers/dnb_test_helper"
 
 class API::Consumer::V1::RequestsControllerTest < ActionDispatch::IntegrationTest
   include ActiveJob::TestHelper
   include ConsumerTestHelper
+  include DnbTestHelper
 
   setup do
     prepare_consumer_library
@@ -167,6 +169,57 @@ class API::Consumer::V1::RequestsControllerTest < ActionDispatch::IntegrationTes
     end
     assert_response :service_unavailable
     assert_equal "search_unavailable", response.parsed_body.fetch("error")
+    { DnbClient::ConnectionError => [ :service_unavailable, "search_unavailable" ], DnbClient::Error => [ :bad_gateway, "search_failed" ] }.each do |error, (status, code)|
+      MetadataService.stub(:search, ->(*, **) { raise error, "down" }) do
+        get "/api/consumer/v1/discover", params: { q: "down" }, headers: @requesting
+      end
+      assert_response status
+      assert_equal code, response.parsed_body.fetch("error")
+    end
+  end
+
+  test "a Deutsche Nationalbibliothek work can be requested, and its catalogue is contacted only while it is on" do
+    VCR.turned_off do
+      lookup = stub_dnb(dnb_fixture("print_book"), query: { "query" => "idn=958577617" })
+      post "/api/consumer/v1/requests", params: request_body(work_id: "dnb:958577617", source_work_ids: [], title: "Supplied Title", author: nil), headers: @requesting, as: :json
+      assert_response :created
+      assert_not_requested lookup
+      book = Book.find_by!(dnb_id: "958577617", book_type: :ebook)
+      assert_equal [ "Supplied Title", "dnb", nil ], [ book.title, book.metadata_source, book.publisher ]
+
+      SettingsService.set(:dnb_enabled, true)
+      post "/api/consumer/v1/requests", params: request_body(work_id: "dnb:958577617", book_type: "audiobook", source_work_ids: [], author: nil), headers: @requesting, as: :json
+      assert_response :created
+      assert_requested lookup
+      assert_equal "Carlsen", Book.find_by!(dnb_id: "958577617", book_type: :audiobook).publisher
+    end
+  end
+
+  test "consumer discover honors the lower of the saved DNB limit and requested limit" do
+    SettingsService.set(:metadata_source, "dnb")
+    SettingsService.set(:dnb_enabled, true)
+    SettingsService.set(:dnb_search_limit, 1)
+    records = dnb_response(
+      dnb_book_record(idn: "958577617", title: "Harry Potter 1", isbn: "9783551551672"),
+      dnb_book_record(idn: "958577618", title: "Harry Potter 2", isbn: "9783551551689")
+    )
+
+    VCR.turned_off do
+      capped = stub_dnb(records, query: { "maximumRecords" => "1" })
+      get "/api/consumer/v1/discover", params: { q: "Harry Potter", limit: 12 }, headers: @requesting
+
+      assert_response :success
+      assert_requested capped, times: 1
+      assert_equal [ "dnb:958577617" ], response.parsed_body.fetch("items").map { |item| item.fetch("work_id") }
+
+      SettingsService.set(:dnb_search_limit, 20)
+      requested = stub_dnb(records, query: { "maximumRecords" => "2" })
+      get "/api/consumer/v1/discover", params: { q: "Harry Potter", limit: 2 }, headers: @requesting
+
+      assert_response :success
+      assert_requested requested, times: 1
+      assert_equal [ "dnb:958577617", "dnb:958577618" ], response.parsed_body.fetch("items").map { |item| item.fetch("work_id") }
+    end
   end
 
   test "cancelling works only on the account's own cancellable requests" do

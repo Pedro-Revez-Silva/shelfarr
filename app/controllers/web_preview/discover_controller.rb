@@ -4,8 +4,8 @@ class WebPreview::DiscoverController < WebPreview::APIController
   MAX_QUERY = 200
   LIMIT = 12
   KINDS = { nil => ContentKinds::BOOK, "book" => ContentKinds::BOOK, "graphic" => ContentKinds::GRAPHIC, "all" => nil }.freeze
-  CONNECTION_ERRORS = [ HardcoverClient::ConnectionError, GoogleBooksClient::ConnectionError, OpenLibraryClient::ConnectionError, ComicVineClient::ConnectionError ].freeze
-  ANSWER_ERRORS = [ HardcoverClient::Error, GoogleBooksClient::Error, OpenLibraryClient::Error, ComicVineClient::Error, MetadataService::Error ].freeze
+  CONNECTION_ERRORS = [ HardcoverClient::ConnectionError, GoogleBooksClient::ConnectionError, OpenLibraryClient::ConnectionError, DnbClient::ConnectionError, ComicVineClient::ConnectionError ].freeze
+  ANSWER_ERRORS = [ HardcoverClient::Error, GoogleBooksClient::Error, OpenLibraryClient::Error, DnbClient::Error, ComicVineClient::Error, MetadataService::Error ].freeze
 
   def index
     query = params[:q]

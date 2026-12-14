@@ -7,8 +7,12 @@ class MetadataService
 
   SearchResult = Data.define(
     :source, :source_id, :title, :author, :description, :year,
-    :cover_url, :has_audiobook, :has_ebook, :series_name, :series_position
+    :cover_url, :has_audiobook, :has_ebook, :series_name, :series_position, :publisher
   ) do
+    def initialize(publisher: nil, **attributes)
+      super
+    end
+
     def work_id
       "#{source}:#{source_id}"
     end
@@ -34,6 +38,8 @@ class MetadataService
         "https://books.google.com/books?id=#{source_id}" if source_id.present?
       when "openlibrary"
         "https://openlibrary.org/works/#{source_id}" if source_id.present?
+      when "dnb"
+        MetadataSources.dnb_book_url(source_id)
       end
     end
 
@@ -115,7 +121,7 @@ class MetadataService
       with_outcome ? outcome : outcome.results
     rescue *provider_errors(provider) => e
       # A 400/422 is a rejected query, not an outage.
-      if e.is_a?(OpenLibraryClient::QueryError)
+      if e.is_a?(OpenLibraryClient::QueryError) || e.is_a?(DnbClient::QueryError)
         Rails.logger.info "[MetadataService] #{provider} rejected the query: #{e.message}"
         outcome = ProviderSearchOutcome.new(results: [], failed: false, skipped: false)
         return with_outcome ? outcome : outcome.results
@@ -132,7 +138,8 @@ class MetadataService
       candidates = MetadataSearch::Aggregator.call(
         provider_results,
         priority: provider_priority,
-        requested_content_kind: requested_content_kind
+        requested_content_kind: requested_content_kind,
+        preferred_language: preferred_language
       )
       candidates = filter_candidates_for_content(candidates, requested_content_kind)
       sort_candidates(candidates, requested_content_kind: requested_content_kind).first(limit || default_search_limit)
@@ -154,6 +161,8 @@ class MetadataService
         fetch_google_books_details(id)
       when "openlibrary", "OL"
         fetch_openlibrary_details(id)
+      when "dnb"
+        fetch_dnb_details(id)
       when "comic_vine"
         ComicVineClient.details(id)
       else
@@ -174,6 +183,10 @@ class MetadataService
 
       if OpenLibraryClient.configured?
         results[:openlibrary] = OpenLibraryClient.test_connection rescue RemoteResult::Failed.new($!)
+      end
+
+      if DnbClient.configured?
+        results[:dnb] = DnbClient.test_connection rescue RemoteResult::Failed.new($!)
       end
 
       if ComicVineClient.configured?
@@ -213,6 +226,8 @@ class MetadataService
         [ GoogleBooksClient::Error ]
       when "openlibrary"
         [ OpenLibraryClient::Error ]
+      when "dnb"
+        [ DnbClient::Error ]
       when "comic_vine"
         [ ComicVineClient::Error ]
       else
@@ -247,6 +262,15 @@ class MetadataService
       results = GoogleBooksClient.search(query, limit: limit)
       results.map do |result|
         MetadataSearch::ResultNormalizer.call("google_books", result, requested_content_kind: content_kind)
+      end
+    end
+
+    def search_dnb(query, limit, content_kind: nil)
+      return [] unless DnbClient.configured?
+
+      results = DnbClient.search(query, limit: limit)
+      results.map do |result|
+        MetadataSearch::ResultNormalizer.call("dnb", result, requested_content_kind: content_kind)
       end
     end
 
@@ -294,11 +318,13 @@ class MetadataService
 
     def sort_candidates(candidates, requested_content_kind: nil)
       priority = provider_priority
+      language = preferred_language
       candidates.sort_by do |candidate|
         [
           candidate.content_kind == requested_content_kind ? 0 : 1,
           requested_content_kind &&
             candidate.classification_confidence < MetadataSearch::ContentClassifier::STRONG_CONFIDENCE ? 1 : 0,
+          language && candidate.language != language ? 1 : 0,
           priority.index(candidate.source.to_s) || priority.size,
           -candidate.confidence,
           candidate.title.to_s.downcase,
@@ -307,7 +333,17 @@ class MetadataService
       end
     end
 
+    def preferred_language
+      return unless SettingsService.get(:metadata_prefer_default_language)
+
+      MetadataSearch::LanguageCode.normalize(SettingsService.get(:default_language))
+    end
+
     def provider_limit(provider, requested_limit)
+      if provider.to_s == "dnb"
+        configured = SettingsService.get(:dnb_search_limit, default: 20)
+        return requested_limit.present? ? [ requested_limit.to_i, configured.to_i ].min : configured
+      end
       return requested_limit if requested_limit.present?
 
       case provider.to_s
@@ -350,6 +386,12 @@ class MetadataService
     def fetch_google_books_details(id)
       details = GoogleBooksClient.book(id)
       normalize_google_books_details(details)
+    end
+
+    def fetch_dnb_details(id)
+      return unless DnbClient.configured?
+
+      normalize_dnb_details(DnbClient.book(id))
     end
 
     def normalize_hardcover_details(details)
@@ -397,6 +439,23 @@ class MetadataService
         has_ebook: details.has_ebook,
         series_name: nil,
         series_position: nil
+      )
+    end
+
+    def normalize_dnb_details(details)
+      SearchResult.new(
+        source: "dnb",
+        source_id: details.id,
+        title: details.title,
+        author: details.author,
+        description: details.description,
+        year: details.release_year,
+        cover_url: details.cover_url,
+        has_audiobook: details.has_audiobook || nil,
+        has_ebook: details.has_ebook || nil,
+        series_name: details.series_name,
+        series_position: details.series_position,
+        publisher: details.publisher
       )
     end
 

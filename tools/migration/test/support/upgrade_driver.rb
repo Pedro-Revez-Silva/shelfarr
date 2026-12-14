@@ -41,7 +41,8 @@ def expectations_so_far(run, current)
     present = current.tables[table]&.columns.to_a.map { |column| column["name"] }
     [ table, names & present ]
   end
-  run.expectations.with(added_columns: added)
+  indexes = run.expectations.added_indexes.to_h { |table, names| [ table, names & current.tables[table]&.indexes.to_h.keys ] }
+  run.expectations.with(added_columns: added, added_indexes: indexes)
 end
 
 def finish(run, applied)

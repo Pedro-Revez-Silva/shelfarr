@@ -14,7 +14,7 @@ module WebPreview
         [ "reference", "Reference", "Puts a link to the download in the library without copying, for debrid or rclone mounts. The link breaks if the download is removed." ]
       ],
       oidc_default_role: [ [ "user", "User", nil ], [ "admin", "Admin", nil ] ],
-      metadata_source: [ [ "auto", "All enabled sources", nil ], [ "hardcover", "Hardcover only", nil ], [ "google_books", "Google Books only", nil ], [ "openlibrary", "Open Library only", nil ], [ "comic_vine", "Comic Vine only", nil ] ],
+      metadata_source: [ [ "auto", "All enabled sources", nil ], [ "hardcover", "Hardcover only", nil ], [ "google_books", "Google Books only", nil ], [ "openlibrary", "Open Library only", nil ], [ "dnb", "Deutsche Nationalbibliothek only", nil ], [ "comic_vine", "Comic Vine only", nil ] ],
       telegram_update_mode: [ [ "polling", "Polling", "Works for local installs." ], [ "webhook", "Webhook", "For public HTTPS addresses." ] ],
       default_request_format: SettingsService::DEFAULT_REQUEST_FORMAT_OPTIONS.map { |label, value| [ value, label, nil ] },
       indexer_search_scope: SettingsService::INDEXER_SEARCH_SCOPES.map { |scope| [ scope, *SettingsService::INDEXER_SEARCH_SCOPE_OPTIONS.fetch(scope).values_at(:label, :description) ] }
@@ -34,6 +34,7 @@ module WebPreview
     }.freeze
     RANGES = {
       ebooks_com_search_limit: [ 1, EbooksComClient::MAX_RESULTS ],
+      dnb_search_limit: [ 1, DnbClient::MAX_RESULTS ],
       health_check_interval: [ SettingsService::MIN_HEALTH_CHECK_INTERVAL, nil ],
       auto_select_confidence_threshold: [ 0, 100 ],
       min_match_confidence: [ 0, 100 ]

@@ -38,9 +38,9 @@ class ReleaseSourceTest < Minitest::Test
 
   def test_reports_only_the_migrations_added_since_the_release
     added = source.new_migrations(File.join(REPO, "db", "migrate"))
-    assert_equal 22, added.size
+    assert_equal 23, added.size
     assert_equal "20261107120000", added.first
-    assert_equal "20261130103000", added.last
+    assert_equal "20261210120000", added.last
     assert added.all? { |version| version > "20261102120000" }
   end
 

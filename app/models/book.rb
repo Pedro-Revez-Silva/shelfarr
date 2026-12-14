@@ -149,6 +149,8 @@ class Book < ApplicationRecord
       "https://books.google.com/books?id=#{source_id}"
     when "openlibrary"
       "https://openlibrary.org/works/#{source_id}"
+    when "dnb"
+      MetadataSources.dnb_book_url(source_id)
     when "comic_vine"
       if source_id.to_s.start_with?("4000-")
         "https://comicvine.gamespot.com/issue/#{source_id}/"
@@ -191,6 +193,8 @@ class Book < ApplicationRecord
       "comic_vine:#{comic_vine_id}"
     elsif open_library_work_id.present?
       "openlibrary:#{open_library_work_id}"
+    elsif dnb_id.present?
+      "dnb:#{dnb_id}"
     end
   end
 
@@ -214,6 +218,8 @@ class Book < ApplicationRecord
       find_by(google_books_id: source_id, book_type: book_type)
     when "comic_vine"
       find_by(comic_vine_id: source_id, book_type: book_type)
+    when "dnb"
+      find_by(dnb_id: source_id, book_type: book_type)
     else
       find_by(open_library_work_id: source_id, book_type: book_type)
     end
@@ -241,6 +247,7 @@ class Book < ApplicationRecord
     hardcover_ids = []
     google_books_ids = []
     comic_vine_ids = []
+    dnb_ids = []
     openlibrary_ids = []
 
     ids.each do |work_id|
@@ -254,6 +261,8 @@ class Book < ApplicationRecord
         google_books_ids << source_id
       when "comic_vine"
         comic_vine_ids << source_id
+      when "dnb"
+        dnb_ids << source_id
       else
         openlibrary_ids << source_id
       end
@@ -263,6 +272,7 @@ class Book < ApplicationRecord
     scope = scope.or(where(hardcover_id: hardcover_ids)) if hardcover_ids.any?
     scope = scope.or(where(google_books_id: google_books_ids)) if google_books_ids.any?
     scope = scope.or(where(comic_vine_id: comic_vine_ids)) if comic_vine_ids.any?
+    scope = scope.or(where(dnb_id: dnb_ids)) if dnb_ids.any?
     scope = scope.or(where(open_library_work_id: openlibrary_ids)) if openlibrary_ids.any?
 
     lookup = Hash.new { |hash, key| hash[key] = {} }
@@ -283,7 +293,8 @@ class Book < ApplicationRecord
       ("hardcover:#{book.hardcover_id}" if book.hardcover_id.present?),
       ("google_books:#{book.google_books_id}" if book.google_books_id.present?),
       ("comic_vine:#{book.comic_vine_id}" if book.comic_vine_id.present?),
-      ("openlibrary:#{book.open_library_work_id}" if book.open_library_work_id.present?)
+      ("openlibrary:#{book.open_library_work_id}" if book.open_library_work_id.present?),
+      ("dnb:#{book.dnb_id}" if book.dnb_id.present?)
     ].compact
   end
 
@@ -296,6 +307,8 @@ class Book < ApplicationRecord
       find_or_initialize_by(google_books_id: source_id, book_type: book_type)
     when "comic_vine"
       find_or_initialize_by(comic_vine_id: source_id, book_type: book_type)
+    when "dnb"
+      find_or_initialize_by(dnb_id: source_id, book_type: book_type)
     else
       find_or_initialize_by(open_library_work_id: source_id, book_type: book_type)
     end
@@ -312,6 +325,8 @@ class Book < ApplicationRecord
       self.google_books_id ||= source_id
     when "comic_vine"
       self.comic_vine_id ||= source_id
+    when "dnb"
+      self.dnb_id ||= source_id
     else
       self.open_library_work_id ||= source_id
     end

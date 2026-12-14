@@ -26,7 +26,7 @@ var (
 	ErrSchemaUnsupported  = errors.New("unsupported_schema")
 	ErrStoredValue        = errors.New("unsupported_stored_value")
 
-	SupportedRevisions = []string{"20261130103000"}
+	SupportedRevisions = []string{"20261210120000"}
 
 	requiredColumns = map[string][]string{
 		"users":         {"id", "deleted_at"},

@@ -14,6 +14,16 @@ module Migration
         '"updated_at" datetime(6) NOT NULL, "user_id" integer, "issued_via" varchar, "replaces_api_token_id" integer, "connection_key" varchar, ',
         "CONSTRAINT \"fk_rails_f16b5e0447\"\nFOREIGN KEY (\"user_id\")\n  REFERENCES \"users\" (\"id\")\n)"
       ].join.freeze
+      BOOKS_AFTER_UPGRADE = [
+        'CREATE TABLE "books" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "acquisition_reservation_owner_id" integer, ',
+        '"acquisition_reservation_owner_type" varchar, "acquisition_reservation_token" varchar, "author" varchar, ',
+        '"book_type" integer DEFAULT 0 NOT NULL, "comic_vine_id" varchar, "content_kind" integer DEFAULT 0 NOT NULL, "cover_url" varchar, ',
+        '"created_at" datetime(6) NOT NULL, "description" text, "file_path" varchar, "google_books_id" varchar, "hardcover_id" varchar, ',
+        '"isbn" varchar, "issue_number" varchar, "language" varchar DEFAULT \'en\', "metadata_backfill_checked_at" datetime(6), ',
+        '"metadata_source" varchar DEFAULT \'openlibrary\', "narrator" varchar, "open_library_edition_id" varchar, "open_library_work_id" varchar, ',
+        '"publisher" varchar, "reference_target_roots" text, "release_date" date, "series" varchar, "series_position" varchar, ',
+        '"series_start_year" integer, "title" varchar NOT NULL, "updated_at" datetime(6) NOT NULL, "year" integer, "dnb_id" varchar)'
+      ].join.freeze
       USERS_AFTER_UPGRADE = [
         'CREATE TABLE "users" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "backup_codes" text, "created_at" datetime(6) NOT NULL, ',
         '"deleted_at" datetime(6), "failed_login_count" integer DEFAULT 0 NOT NULL, "last_failed_login_at" datetime(6), "last_failed_login_ip" varchar, ',
@@ -52,6 +62,7 @@ module Migration
       ].join.freeze
       UPGRADE_ADDED_COLUMNS = {
         "api_tokens" => %w[issued_via replaces_api_token_id connection_key],
+        "books" => %w[dnb_id],
         "downloads" => %w[blocklisted_info_hash blocklisted_release_guid],
         "search_results" => %w[info_hash],
         "solid_queue_jobs" => %w[batch_id],
@@ -59,6 +70,7 @@ module Migration
       }.freeze
       UPGRADE_DEFINITIONS = {
         "api_tokens" => API_TOKENS_AFTER_UPGRADE,
+        "books" => BOOKS_AFTER_UPGRADE,
         "downloads" => DOWNLOADS_AFTER_UPGRADE,
         "search_results" => SEARCH_RESULTS_AFTER_UPGRADE,
         "solid_queue_jobs" => SOLID_QUEUE_JOBS_AFTER_UPGRADE,
