@@ -1562,6 +1562,16 @@ class UploadProcessingJobTest < ActiveJob::TestCase
     end
   end
 
+  test "fetch_metadata reports a dnb failure" do
+    error = DnbClient::RateLimitError.new("slow down")
+
+    MetadataService.stub(:search, ->(*, **) { raise error }) do
+      result = UploadProcessingJob.new.send(:fetch_metadata, "Title", "Author")
+      assert_instance_of RemoteResult::Failed, result
+      assert_equal error, result.error
+    end
+  end
+
   test "fetch_metadata returns best reasonable metadata match" do
     job = UploadProcessingJob.new
     weak = MetadataService::SearchResult.new(

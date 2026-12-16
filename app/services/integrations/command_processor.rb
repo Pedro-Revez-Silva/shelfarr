@@ -65,9 +65,9 @@ module Integrations
       lines << "Choose a format below."
 
       result(lines.join("\n"), search_results: results)
-    rescue HardcoverClient::ConnectionError, GoogleBooksClient::ConnectionError, OpenLibraryClient::ConnectionError
+    rescue HardcoverClient::ConnectionError, GoogleBooksClient::ConnectionError, OpenLibraryClient::ConnectionError, DnbClient::ConnectionError
       result("Shelfarr could not reach the metadata service.")
-    rescue HardcoverClient::Error, GoogleBooksClient::Error, OpenLibraryClient::Error, MetadataService::Error
+    rescue HardcoverClient::Error, GoogleBooksClient::Error, OpenLibraryClient::Error, DnbClient::Error, MetadataService::Error
       result("Search failed. Try again later.")
     end
 

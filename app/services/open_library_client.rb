@@ -5,6 +5,7 @@ class OpenLibraryClient
   COVERS_URL = "https://covers.openlibrary.org"
   # Open Library's search API returns HTTP 422 below this length.
   MIN_QUERY_LENGTH = 3
+  ISBN_PATTERN = /\A(?:97[89]\d{10}|\d{9}[\dX])\z/
 
   class Error < StandardError; end
   class ConnectionError < Error; end
@@ -12,8 +13,8 @@ class OpenLibraryClient
   class RateLimitError < Error; end
   class QueryError < Error; end
 
-  SearchResult = Data.define(:work_id, :title, :author, :first_publish_year, :cover_id, :edition_count, :subjects) do
-    def initialize(work_id:, title:, author:, first_publish_year:, cover_id:, edition_count:, subjects: [])
+  SearchResult = Data.define(:work_id, :title, :author, :first_publish_year, :cover_id, :edition_count, :subjects, :isbns) do
+    def initialize(work_id:, title:, author:, first_publish_year:, cover_id:, edition_count:, subjects: [], isbns: [])
       super
     end
 
@@ -63,7 +64,7 @@ class OpenLibraryClient
       response = connection.get("/search.json", {
         q: query,
         limit: limit,
-        fields: "key,title,author_name,first_publish_year,cover_i,edition_count,subject"
+        fields: "key,title,author_name,first_publish_year,cover_i,edition_count,subject,isbn"
       })
 
       handle_response(response) do |data|
@@ -75,7 +76,8 @@ class OpenLibraryClient
             first_publish_year: doc["first_publish_year"],
             cover_id: doc["cover_i"],
             edition_count: doc["edition_count"],
-            subjects: Array(doc["subject"])
+            subjects: Array(doc["subject"]),
+            isbns: normalize_isbns(doc["isbn"])
           )
         end
       end
@@ -190,6 +192,10 @@ class OpenLibraryClient
       end
     rescue Faraday::ConnectionFailed, Faraday::TimeoutError, Faraday::SSLError => e
       raise ConnectionError, "Failed to connect to Open Library: #{e.message}"
+    end
+
+    def normalize_isbns(values)
+      Array(values).map { |value| value.to_s.delete(" -").upcase }.grep(ISBN_PATTERN).uniq
     end
 
     def extract_work_id(key)
