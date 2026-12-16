@@ -331,6 +331,8 @@ class ReleaseScorer
     (?<names>#{NARRATOR_NAME_WORD}(?:\s+#{NARRATOR_NAME_WORD}){1,4})
     \s*\]
   /ix
+  ABRIDGED_MARKER = /\b(?:abridged|abr)\b/i
+  PUBLICATION_YEAR_TOKEN = /\A(?:1[89]\d{2}|20\d{2})\z/
   MULTI_FILE_STRUCTURE_TAG = /\bmulti[\s\-_]?file\b/i
   LEADING_SERIES_ARTICLE = /\A(?:the|a|an)\s+/i
   private_constant :RELEASE_NOISE_WORDS, :RELEASE_NOISE_WORDS_SET, :RELEASE_STOPWORDS, :TRAILING_SCENE_TRAILER,
@@ -351,6 +353,7 @@ class ReleaseScorer
     :SOURCE_SPAN_JOINERS, :SOURCE_SPAN_TOKEN,
     :SOURCE_SPAN_STRIPPED_TOKEN, :SOURCE_SPAN_SPLIT_TOKEN, :SERIES_TAG_WORD,
     :BRACKETED_SERIES_TAG, :BARE_BRACKETED_NARRATOR_TAG,
+    :ABRIDGED_MARKER, :PUBLICATION_YEAR_TOKEN,
     :MULTI_FILE_STRUCTURE_TAG, :LEADING_SERIES_ARTICLE
 
   Result = Data.define(:total, :breakdown, :detected_languages, :detected_format, :total_before_file_size) do
@@ -583,6 +586,7 @@ class ReleaseScorer
 
     phrase_forms = TitleKey.new(SequenceMarker.neutralize(cleaned_release_title_for_extra_words)).phrase_forms
     return false if phrase_forms.empty?
+    return true if any_form_has_numbered_partial_chapter?(phrase_forms)
 
     phrase_forms.all? { |form| leftover_title_tokens(form).any? }
   end
@@ -611,8 +615,10 @@ class ReleaseScorer
     cleaned = strip_bracketed_narrator_credits(cleaned)
     explicit_narrator_stripped ||= cleaned != before_narrator
     cleaned = strip_bracketed_illustrator_credits(cleaned)
+    explicitly_abridged = explicitly_abridged_release?(cleaned)
     allow_bare_narrator_trailer = (@parsed[:format] == :audiobook || @book.audiobook?) &&
       !explicit_narrator_stripped &&
+      !explicitly_abridged &&
       @book.narrator.blank?
     before_extension = cleaned
     cleaned = strip_trailing_book_extension(cleaned, allow_bare_narrator_trailer: allow_bare_narrator_trailer)
@@ -627,10 +633,31 @@ class ReleaseScorer
       allow_bare_narrator_trailer: allow_bare_narrator_trailer
     )
     cleaned = strip_shared_metadata_tags(cleaned)
-    if (@parsed[:format] == :audiobook || @book.audiobook?) && !explicit_narrator_stripped && @book.narrator.blank?
+    if (@parsed[:format] == :audiobook || @book.audiobook?) &&
+        !explicit_narrator_stripped &&
+        !explicitly_abridged &&
+        @book.narrator.blank?
       cleaned = strip_bare_audiobook_narrator_tag(cleaned)
     end
     cleaned
+  end
+
+  def explicitly_abridged_release?(source)
+    return false unless ABRIDGED_MARKER.match?(source)
+
+    sorted_spans = merge_spans(protected_title_spans(source))
+    span_index = 0
+    found = false
+    source.scan(ABRIDGED_MARKER) do
+      span_start, span_end = Regexp.last_match.byteoffset(0)
+      span = span_start...span_end
+      span_index += 1 while span_index < sorted_spans.length && sorted_spans[span_index].end <= span.begin
+      next if span_index < sorted_spans.length && spans_overlap?(span, sorted_spans[span_index])
+
+      found = true
+      break
+    end
+    found
   end
 
   def strip_pre_series_metadata_tags(source)
@@ -829,39 +856,47 @@ class ReleaseScorer
       end
     end
     sorted_metadata_phrases = trailer_metadata_phrases.sort_by { |phrase| -phrase.length }.uniq
+    return false if any_form_has_numbered_partial_chapter?(phrase_forms, metadata_phrases: sorted_metadata_phrases, trailer: true)
+
     phrase_forms.any? { |form| metadata_only_trailer_form?(form, sorted_metadata_phrases) }
+  end
+
+  def trailer_covered_positions(phrase_form, sorted_metadata_phrases)
+    trailer_tokens = phrase_form.tokens
+    boundaries = phrase_form.boundaries
+    covered = Array.new(trailer_tokens.length, false)
+    return covered unless sorted_metadata_phrases.any? && trailer_tokens.any?
+
+    sorted_metadata_phrases.each do |phrase|
+      next if phrase.empty? || phrase.length > trailer_tokens.length
+
+      prefix_covered = Array.new(trailer_tokens.length + 1, 0)
+      trailer_tokens.length.times { |i| prefix_covered[i + 1] = prefix_covered[i] + (covered[i] ? 1 : 0) }
+      lps = kmp_prefix_table(phrase)
+      matched = 0
+      last_fill_end = 0
+      trailer_tokens.each_with_index do |token, index|
+        matched = lps[matched - 1] while matched.positive? && token != phrase[matched]
+        matched += 1 if token == phrase[matched]
+        next unless matched == phrase.length
+
+        start_index = index - phrase.length + 1
+        if start_index >= last_fill_end &&
+            boundaries.include?(start_index) &&
+            boundaries.include?(index + 1) &&
+            prefix_covered[index + 1] == prefix_covered[start_index]
+          covered.fill(true, start_index, phrase.length)
+          last_fill_end = index + 1
+        end
+        matched = lps[matched - 1]
+      end
+    end
+    covered
   end
 
   def metadata_only_trailer_form?(phrase_form, sorted_metadata_phrases)
     trailer_tokens = phrase_form.tokens
-    boundaries = phrase_form.boundaries
-    covered = Array.new(trailer_tokens.length, false)
-    if sorted_metadata_phrases.any? && trailer_tokens.any?
-      sorted_metadata_phrases.each do |phrase|
-        next if phrase.empty? || phrase.length > trailer_tokens.length
-
-        prefix_covered = Array.new(trailer_tokens.length + 1, 0)
-        trailer_tokens.length.times { |i| prefix_covered[i + 1] = prefix_covered[i] + (covered[i] ? 1 : 0) }
-        lps = kmp_prefix_table(phrase)
-        matched = 0
-        last_fill_end = 0
-        trailer_tokens.each_with_index do |token, index|
-          matched = lps[matched - 1] while matched.positive? && token != phrase[matched]
-          matched += 1 if token == phrase[matched]
-          next unless matched == phrase.length
-
-          start_index = index - phrase.length + 1
-          if start_index >= last_fill_end &&
-              boundaries.include?(start_index) &&
-              boundaries.include?(index + 1) &&
-              prefix_covered[index + 1] == prefix_covered[start_index]
-            covered.fill(true, start_index, phrase.length)
-            last_fill_end = index + 1
-          end
-          matched = lps[matched - 1]
-        end
-      end
-    end
+    covered = trailer_covered_positions(phrase_form, sorted_metadata_phrases)
     0.upto(trailer_tokens.length - 2) do |index|
       next if covered[index] && covered[index + 1]
 
@@ -909,6 +944,7 @@ class ReleaseScorer
 
     gap_slice.scan(/[[:alnum:]]+/) do |token|
       downcased = token.downcase
+      return false if %w[abridged abr].include?(downcased)
       return false unless downcased.match?(/\A\d+(?:kbps)?\z/) || ignorable_release_tokens.include?(downcased)
     end
     true
@@ -1001,7 +1037,8 @@ class ReleaseScorer
           require_title_case: false,
           max_content_words: 2,
           disallowed_words: active_non_bare_narrator_words,
-          count_hyphen_parts: true
+          count_hyphen_parts: true,
+          reject_languages: false
         )
     end
   end
@@ -1507,11 +1544,26 @@ class ReleaseScorer
     end
   end
 
+  def any_form_has_numbered_partial_chapter?(phrase_forms, metadata_phrases: covered_metadata_phrases, trailer: false)
+    phrase_forms.any? do |phrase_form|
+      tokens = phrase_form.tokens
+      next false unless tokens.include?("chapters")
+
+      covered = trailer ? trailer_covered_positions(phrase_form, metadata_phrases) : covered_token_positions(phrase_form, metadata_phrases)
+      tokens.each_index.any? do |index|
+        !covered[index] && numbered_partial_chapter_token?(tokens, covered, index)
+      end
+    end
+  end
+
   def numbered_partial_chapter_token?(tokens, covered, index)
     return false unless tokens[index] == "chapters"
 
     next_token = tokens[index + 1]
-    next_token.present? && !covered[index + 1] && next_token.match?(/\A\d{1,3}\z/)
+    next_token.present? &&
+      !covered[index + 1] &&
+      next_token.match?(/\A\d+\z/) &&
+      !next_token.match?(PUBLICATION_YEAR_TOKEN)
   end
 
   def non_comic_format_token?(tokens, covered, index)
