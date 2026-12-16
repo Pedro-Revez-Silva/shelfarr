@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "strscan"
+
 class ReleaseScorer
   COMIC_ISSUE_EXACT_BONUS = 15
   COMIC_ISSUE_UNKNOWN_MAX_SCORE = 49
@@ -182,7 +184,23 @@ class ReleaseScorer
     %w[director cut],
     %w[authors cut],
     %w[author cut],
-    %w[final cut]
+    %w[final cut],
+    %w[collected novels],
+    %w[collected works],
+    %w[collected stories],
+    %w[collected tales],
+    %w[collected books],
+    %w[collected editions],
+    %w[collected volumes],
+    %w[complete novels],
+    %w[complete works],
+    %w[complete stories],
+    %w[complete tales],
+    %w[complete series],
+    %w[complete trilogy],
+    %w[complete collection],
+    %w[complete set],
+    %w[complete books]
   ].to_set.freeze
   COMPOUND_DERIVATIVE_SUFFIXES = %w[
     audiobooks audiobook collections collection productions production
@@ -397,6 +415,8 @@ class ReleaseScorer
     \s*\]
   /ix
   ABRIDGED_MARKER = /(?<![[:alnum:]])(?:abridged|abr)(?![[:alnum:]])/i
+  UNABRIDGED_SPLIT_PREFIX = /(?<![[:alnum:]])un[\-\u200D](?=a[\-\u200D]?br)/i
+  SERIES_POSITION_SEPARATOR = /[\s\-–—,:;#\(\[\)\]]*/
   BRACKETED_PUBLICATION_YEAR = /[\(\[]\s*(?:1[4-9]\d{2}|20\d{2})\s*[\)\]]/
   BRACKETED_FOUR_DIGIT_NUMBER = /(?<open>[\(\[]\s*)(?<digits>\p{Nd}{4})(?<close>\s*[\)\]])/
   BRACKETED_ISBN_CANDIDATE = /[\(\[]\s*(?<digits>\p{Nd}{13}|\p{Nd}{10})\s*[\)\]]/
@@ -448,7 +468,8 @@ class ReleaseScorer
     :SOURCE_SPAN_JOINERS, :SOURCE_SPAN_TOKEN,
     :SOURCE_SPAN_STRIPPED_TOKEN, :SOURCE_SPAN_SPLIT_TOKEN, :SERIES_TAG_WORD,
     :BRACKETED_SERIES_TAG, :BARE_BRACKETED_NARRATOR_TAG,
-    :ABRIDGED_MARKER, :BRACKETED_PUBLICATION_YEAR, :BRACKETED_FOUR_DIGIT_NUMBER, :BRACKETED_ISBN_CANDIDATE,
+    :ABRIDGED_MARKER, :UNABRIDGED_SPLIT_PREFIX, :SERIES_POSITION_SEPARATOR,
+    :BRACKETED_PUBLICATION_YEAR, :BRACKETED_FOUR_DIGIT_NUMBER, :BRACKETED_ISBN_CANDIDATE,
     :SPACED_BITRATE,
     :PUBLICATION_YEAR_TOKEN, :BARE_AUDIO_BITRATES, :BARE_AUDIO_BITRATE_SUFFIX, :AUDIO_EXTENSION_TOKEN,
     :AUDIO_FORMAT_TOKEN, :AUDIO_FORMAT_FOLLOWER, :AUDIO_FORMAT_PRECEDER, :NON_AUDIO_UNIT_FOLLOWER,
@@ -685,7 +706,8 @@ class ReleaseScorer
 
     raw_title = @search_result.title.to_s.scrub.unicode_normalize(:nfkc)
     explicitly_abridged = explicitly_abridged_release?(raw_title)
-    cleaned = cleaned_release_title_for_extra_words(raw_title, explicitly_abridged: explicitly_abridged)
+    cleaned, scene_group_vetoed = cleaned_release_title_for_extra_words(raw_title, explicitly_abridged: explicitly_abridged)
+    return true if scene_group_vetoed
     return true if exposed_sequel_conflict?(cleaned)
     return true if conflicting_recorded_series_position?(cleaned)
 
@@ -706,7 +728,7 @@ class ReleaseScorer
   end
 
   def legacy_extra_title_words?(raw_title)
-    cleaned = cleaned_release_title_for_extra_words(raw_title, explicitly_abridged: true)
+    cleaned, _vetoed = cleaned_release_title_for_extra_words(raw_title, explicitly_abridged: true, allow_legacy_narrator_words: true)
     phrase_forms = TitleKey.new(SequenceMarker.neutralize(cleaned)).phrase_forms
     return false if phrase_forms.empty?
 
@@ -749,62 +771,76 @@ class ReleaseScorer
       return false if active_series_spans.any? && recorded_series_position_tuple.present?
     end
 
+    if active_series_spans.any? && raw_title
+      raw_checked = without_audiobook_file_count(
+        SequenceMarker.without_author_credit(
+          unwrap_non_year_four_digit_brackets(raw_title),
+          author: @book.author,
+          protected_title: @book.title
+        )
+      )
+      return true if non_adjacent_series_number_conflict?(raw_checked, series_span_texts)
+    end
+
     extra_exempt_texts = [ @book.narrator, @book.author ].compact_blank
     extra_exempt_spans = extra_exempt_texts.any? ? phrase_spans_for_texts(neutralized, extra_exempt_texts) : []
     exempt_spans = merge_spans(title_spans + active_series_spans + extra_exempt_spans)
     non_exempt_numbers = filter_non_series_numbers(extract_segment_numbers(neutralized), exempt_spans)
     return false if non_exempt_numbers.empty?
 
-    raw_series_adjacent_positions = if active_series_spans.any? && raw_title
-      series_adjacent_number_tuples(raw_title, series_span_texts)
-    end
-
-    series_cursor = 0
+    adjacent_offsets = active_series_spans.any? ? adjacent_series_position_offsets(neutralized, active_series_spans) : EMPTY_SET
     non_exempt_numbers.any? do |entry|
       next false if entry[:span].begin < first_title_span.end
       next false if non_series_quantity_number?(neutralized, entry)
-
-      if active_series_spans.any?
-        series_cursor += 1 while series_cursor + 1 < active_series_spans.length && active_series_spans[series_cursor + 1].end <= entry[:match_start]
-        preceding = active_series_spans[series_cursor]
-        if preceding && preceding.end <= entry[:match_start] &&
-            neutralized.byteslice(preceding.end...entry[:match_start]).match?(/\A[\s\-–—,:;#\(\[\)\]]*\z/) &&
-            (raw_series_adjacent_positions.nil? || raw_series_adjacent_positions.include?(entry[:tuple]))
-          next false
-        end
-      end
+      next false if adjacent_offsets.include?(entry[:match_start])
 
       true
     end
   end
 
-  def series_adjacent_number_tuples(raw_title, series_span_texts)
-    neutralized = SequenceMarker.neutralize(raw_title)
+  def non_adjacent_series_number_conflict?(source, series_span_texts)
+    neutralized = SequenceMarker.neutralize(source)
     title_spans = merge_spans(protected_title_spans(neutralized))
     first_title_span = title_spans.first
-    series_spans = merge_spans(phrase_spans_for_texts(neutralized, series_span_texts))
-    active_series_spans = first_title_span ? series_spans.reject { |s| spans_overlap?(s, first_title_span) } : series_spans
-    return EMPTY_SET if active_series_spans.empty?
+    return false unless first_title_span
 
-    exempt_spans = merge_spans(title_spans + active_series_spans)
+    series_spans = merge_spans(phrase_spans_for_texts(neutralized, series_span_texts))
+    active_series_spans = series_spans.reject { |s| spans_overlap?(s, first_title_span) }
+    return false if active_series_spans.empty?
+
+    extra_exempt_texts = [ @book.narrator, @book.author ].compact_blank
+    extra_exempt_spans = extra_exempt_texts.any? ? phrase_spans_for_texts(neutralized, extra_exempt_texts) : []
+    exempt_spans = merge_spans(title_spans + active_series_spans + extra_exempt_spans)
     non_exempt_numbers = filter_non_series_numbers(extract_segment_numbers(neutralized), exempt_spans)
-    series_cursor = 0
-    tuples = Set.new
-    non_exempt_numbers.each do |entry|
-      series_cursor += 1 while series_cursor + 1 < active_series_spans.length && active_series_spans[series_cursor + 1].end <= entry[:match_start]
-      preceding = active_series_spans[series_cursor]
-      if preceding && preceding.end <= entry[:match_start] &&
-          neutralized.byteslice(preceding.end...entry[:match_start]).match?(/\A[\s\-–—,:;#\(\[\)\]]*\z/)
-        tuples << entry[:tuple]
-      end
+    return false if non_exempt_numbers.empty?
+
+    adjacent_offsets = adjacent_series_position_offsets(neutralized, active_series_spans)
+    non_exempt_numbers.any? do |entry|
+      next false if entry[:span].begin < first_title_span.end
+      next false if non_series_quantity_number?(neutralized, entry)
+      next false if adjacent_offsets.include?(entry[:match_start])
+
+      true
     end
-    tuples
   end
 
-  def cleaned_release_title_for_extra_words(raw_title = @search_result.title.to_s.scrub.unicode_normalize(:nfkc), explicitly_abridged: nil)
+  def adjacent_series_position_offsets(neutralized, active_series_spans)
+    scanner = StringScanner.new(neutralized)
+    offsets = Set.new
+    active_series_spans.each do |span|
+      next if span.end >= neutralized.bytesize
+
+      scanner.pos = span.end
+      scanner.skip(SERIES_POSITION_SEPARATOR)
+      offsets << scanner.pos
+    end
+    offsets
+  end
+
+  def cleaned_release_title_for_extra_words(raw_title = @search_result.title.to_s.scrub.unicode_normalize(:nfkc), explicitly_abridged: nil, allow_legacy_narrator_words: false)
     explicitly_abridged = explicitly_abridged_release?(raw_title) if explicitly_abridged.nil?
     before_raw_narrator = raw_title
-    raw_title = strip_bracketed_narrator_credits(raw_title, legacy: explicitly_abridged)
+    raw_title = strip_bracketed_narrator_credits(raw_title, legacy: explicitly_abridged, allow_legacy_narrator_words: allow_legacy_narrator_words)
     explicit_narrator_stripped = raw_title != before_raw_narrator
     unless explicitly_abridged
       raw_title = strip_bracketed_illustrator_credits(raw_title)
@@ -822,7 +858,7 @@ class ReleaseScorer
     cleaned = strip_matches_outside_spans(cleaned, SPACED_BITRATE)
     cleaned = strip_matches_outside_spans(cleaned, BRACKETED_ARCHIVE_TAG)
     before_narrator = cleaned
-    cleaned = strip_bracketed_narrator_credits(cleaned, legacy: explicitly_abridged)
+    cleaned = strip_bracketed_narrator_credits(cleaned, legacy: explicitly_abridged, allow_legacy_narrator_words: allow_legacy_narrator_words)
     explicit_narrator_stripped ||= cleaned != before_narrator
     cleaned = strip_bracketed_illustrator_credits(cleaned) unless explicitly_abridged
     explicitly_abridged ||= explicitly_abridged_release?(cleaned)
@@ -852,7 +888,7 @@ class ReleaseScorer
       cleaned = strip_trailing_hex_hash(cleaned, allow_bare_narrator_trailer: allow_bare_narrator_trailer)
       trailing_hex_hash_stripped = cleaned != before_hex
     end
-    cleaned = strip_trailing_scene_group(
+    cleaned, scene_group_vetoed = strip_trailing_scene_group(
       cleaned,
       allow_bracketed_trailer: !explicitly_abridged && (usenet_suffix_stripped || book_extension_stripped || trailing_hex_hash_stripped),
       allow_bare_narrator_trailer: allow_bare_narrator_trailer
@@ -869,20 +905,24 @@ class ReleaseScorer
         @book.narrator.blank?
       cleaned = strip_bare_audiobook_narrator_tag(cleaned)
     end
-    cleaned
+    [ cleaned, scene_group_vetoed ]
+  end
+
+  def normalize_split_unabridged_outside_title(source)
+    gsub_outside_spans(source, UNABRIDGED_SPLIT_PREFIX) { "un" }
   end
 
   def explicitly_abridged_release?(source)
-    if ABRIDGED_MARKER.match?(source)
-      sorted_spans = merge_spans(protected_title_spans(source))
+    normalized = normalize_split_unabridged_outside_title(source)
+    if ABRIDGED_MARKER.match?(normalized)
+      sorted_spans = merge_spans(protected_title_spans(normalized))
       span_index = 0
       found = false
-      source.scan(ABRIDGED_MARKER) do
+      normalized.scan(ABRIDGED_MARKER) do
         span_start, span_end = Regexp.last_match.byteoffset(0)
         span = span_start...span_end
         span_index += 1 while span_index < sorted_spans.length && sorted_spans[span_index].end <= span.begin
         next if span_index < sorted_spans.length && spans_overlap?(span, sorted_spans[span_index])
-        next if span_start >= 3 && source.byteslice([ span_start - 8, 0 ].max...span_start).scrub.match?(/(?<![[:alnum:]])un[\-\u200D]\z/i)
 
         found = true
         break
@@ -890,8 +930,7 @@ class ReleaseScorer
       return true if found
     end
 
-    collapsed_unabridged = gsub_outside_spans(source, /(?<![[:alnum:]])un[\-\u200D](?=a[\-\u200D]?br)/i) { "un" }
-    TitleKey.new(collapsed_unabridged).phrase_forms.any? do |form|
+    TitleKey.new(normalized).phrase_forms.any? do |form|
       tokens = form.tokens
       next false unless tokens.include?("abridged") || tokens.include?("abr")
 
@@ -1044,12 +1083,13 @@ class ReleaseScorer
   end
 
   def strip_trailing_scene_group(source, allow_bracketed_trailer:, allow_bare_narrator_trailer: false)
-    return source unless TRAILING_SCENE_GROUP.match?(source)
+    return [ source, false ] unless TRAILING_SCENE_GROUP.match?(source)
 
     sorted_spans = merge_spans(protected_title_spans(source))
     first_title_end = sorted_spans.first&.end || 0
     span_index = 0
-    source.gsub(TRAILING_SCENE_GROUP) do
+    vetoed = false
+    cleaned = source.gsub(TRAILING_SCENE_GROUP) do
       match = Regexp.last_match
       span_start, span_end = match.byteoffset(:group)
       span = span_start...span_end
@@ -1068,8 +1108,10 @@ class ReleaseScorer
       end
       if (span_index < sorted_spans.length && spans_overlap?(span, sorted_spans[span_index])) ||
           span_start < first_title_end ||
-          !trailer_ok ||
-          disqualifying_raw_token?(match[:group_name], active_scene_group_disqualifying_words)
+          !trailer_ok
+        match[0]
+      elsif disqualifying_raw_token?(match[:group_name], active_scene_group_disqualifying_words)
+        vetoed = true if allow_bracketed_trailer
         match[0]
       else
         format_prefix = match[:group].sub(SCENE_GROUP_NAME_SUFFIX, "")
@@ -1077,6 +1119,7 @@ class ReleaseScorer
         audio_fmt ? " #{audio_fmt} #{trailer}" : " #{trailer}"
       end
     end
+    [ cleaned, vetoed ]
   end
 
   def metadata_only_trailer?(trailer, prefix:, sorted_spans:, first_title_end:, allow_bare_narrator_trailer: false, allow_scene_group_prefix: false)
@@ -1471,7 +1514,8 @@ class ReleaseScorer
   def bare_narrator_gap_clean?(gap_slice)
     return false if gap_slice.match?(CONTINUATION_SYMBOLS_PATTERN)
 
-    gap_slice.scan(/[[:alnum:]]+/) do |token|
+    normalized_gap = gap_slice.gsub(UNABRIDGED_SPLIT_PREFIX, "un")
+    normalized_gap.scan(/[[:alnum:]]+/) do |token|
       downcased = token.downcase
       return false if %w[abridged abr].include?(downcased)
       return false unless downcased.match?(/\A\d+(?:kbps)?\z/) || ignorable_release_tokens.include?(downcased)
@@ -1479,14 +1523,20 @@ class ReleaseScorer
     true
   end
 
-  def strip_bracketed_narrator_credits(source, legacy: false)
+  def strip_bracketed_narrator_credits(source, legacy: false, allow_legacy_narrator_words: false)
+    normalized_for_abridgment = normalize_split_unabridged_outside_title(source)
     allow_full_cast = !legacy &&
       (@parsed[:format] == :audiobook || @book.audiobook?) &&
-      source.match?(/\b(?:unabridged|unabr)\b/i) &&
-      !source.match?(/\b(?:abridged|abr)\b/i)
+      normalized_for_abridgment.match?(/\b(?:unabridged|unabr)\b/i) &&
+      !explicitly_abridged_release?(source)
     pattern = legacy ? LEGACY_BRACKETED_NARRATOR_CREDIT : BRACKETED_NARRATOR_CREDIT
     gsub_outside_spans(source, pattern) do |match|
-      plausible_narrator_credit_names?(match[:names], allow_full_cast: allow_full_cast) ? " " : match[0]
+      if allow_legacy_narrator_words
+        words = match[:names].to_s.downcase.scan(/[[:alpha:]]+/)
+        words.any? && words.none? { |word| NON_NARRATOR_CREDIT_WORDS.include?(word) } ? " " : match[0]
+      else
+        plausible_narrator_credit_names?(match[:names], allow_full_cast: allow_full_cast) ? " " : match[0]
+      end
     end
   end
 

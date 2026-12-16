@@ -3536,6 +3536,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "Jane Author - Tous pour un [A-bridged] [Illustrated by Alan Lee] English M4B", true ],
       [ "Jane Author - Tous pour un [A\u200Dbridged] [Illustrated by Alan Lee] English M4B", true ],
       [ "Jane Author - Tous pour un [Abridged] [Illustrated by Alan Lee] English M4B", true ],
+      [ "Jane Author - Tous pour un [Narrated by Full Cast] [A-bridged] English M4B", true ],
       [ "Jane Author - Tous pour un [Un-abridged] [Illustrated by Alan Lee] English M4B", false ],
       [ "Jane Author - Tous pour un [Un\u200Dabridged] [Illustrated by Alan Lee] English M4B", false ]
     ].each do |release_title, expected_extra|
@@ -3543,6 +3544,32 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       score = ReleaseScorer.score(result, tous_request)
       assert_equal expected_extra, ReleaseScorer.extra_title_words?(result, tous_request), release_title
       assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
+    end
+
+    american_gods = Book.create!(title: "American Gods", author: "Neil Gaiman", book_type: :audiobook)
+    american_gods_request = Request.create!(book: american_gods, user: @user, status: :pending, language: "en")
+    [
+      "Neil Gaiman - American Gods [Narrated by Full Cast] Unabridged Retail 1 English M4B",
+      "Neil Gaiman - American Gods [Narrated by Full Cast] [Un-abridged] English M4B",
+      "Neil Gaiman - American Gods [Narrated by Full Cast] [Un\u200Dabridged] English M4B"
+    ].each do |release_title|
+      result = SearchResult.new(title: release_title, seeders: 25)
+      score = ReleaseScorer.score(result, american_gods_request)
+      assert_equal false, ReleaseScorer.extra_title_words?(result, american_gods_request), release_title
+      assert score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
+    end
+
+    hobbit_audio = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook)
+    hobbit_audio_request = Request.create!(book: hobbit_audio, user: @user, status: :pending, language: "en")
+    [
+      "J R R Tolkien - The Hobbit [Un-abridged] [Andy Serkis] English M4B",
+      "J R R Tolkien - The Hobbit [Un\u200Dabridged] [Andy Serkis] English M4B",
+      "J R R Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Un-abridged] [Andy Serkis]"
+    ].each do |release_title|
+      result = SearchResult.new(title: release_title, seeders: 25)
+      score = ReleaseScorer.score(result, hobbit_audio_request)
+      assert_equal false, ReleaseScorer.extra_title_words?(result, hobbit_audio_request), release_title
+      assert score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
     end
   end
 
@@ -3563,6 +3590,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "C. S. Lewis - Prince Caspian [Chronicles of Narnia] [Illustrated by Alan Lee] [retail] [Volume 8] English EPUB", true ],
       [ "C. S. Lewis - Prince Caspian [Chronicles of Narnia] [Illustrated by Alan Lee] [retail] [0002] English EPUB", true ],
       [ "C. S. Lewis - Prince Caspian [Chronicles of Narnia] [Illustrated by Alan Lee] [Volume 8] English EPUB", true ],
+      [ "C. S. Lewis - Prince Caspian [Chronicles of Narnia 8] [Chronicles of Narnia] [Illustrated by Alan Lee] [Volume 8] English EPUB", true ],
       [ "C. S. Lewis - Prince Caspian [Chronicles of Narnia] [Illustrated by Alan Lee] English EPUB", false ],
       [ "C. S. Lewis - Prince Caspian [Chronicles of Narnia 2] [Illustrated by Alan Lee] English EPUB", false ],
       [ "C. S. Lewis - Prince Caspian [Chronicles of Narnia] [Volume 2] [Illustrated by Alan Lee] English EPUB", false ]
@@ -3626,6 +3654,22 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       result = SearchResult.new(title: release_title, seeders: 25)
       score = ReleaseScorer.score(result, request)
       assert_equal expected_extra, ReleaseScorer.extra_title_words?(result, request), release_title
+      assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
+    end
+
+    hobbit = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :ebook)
+    hobbit_request = Request.create!(book: hobbit, user: @user, status: :pending, language: "en")
+    [
+      [ "J R R Tolkien - The Hobbit English EPUB-CHAPTERS-xpost.epub (retail)", true ],
+      [ "J R R Tolkien - The Hobbit English EPUB-CHAPTERS [ae4f95443] (retail)", true ],
+      [ "J R R Tolkien - The Hobbit English EPUB-CHAPTERS-xpost.epub", true ],
+      [ "J R R Tolkien - The Hobbit English EPUB-NODE-xpost.epub [Collected Novels]", true ],
+      [ "J R R Tolkien - The Hobbit English EPUB-NODE-xpost.epub [Collected Works]", true ],
+      [ "J R R Tolkien - The Hobbit English EPUB-NODE-xpost.epub (A Novel)", false ]
+    ].each do |release_title, expected_extra|
+      result = SearchResult.new(title: release_title, seeders: 25)
+      score = ReleaseScorer.score(result, hobbit_request)
+      assert_equal expected_extra, ReleaseScorer.extra_title_words?(result, hobbit_request), release_title
       assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
     end
   end
