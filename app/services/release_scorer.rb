@@ -79,11 +79,11 @@ class ReleaseScorer
     (?![[:alnum:]])
   /ix
   BRACKETED_EDITION_NOTE = /
-    [\(\[]\s*
+    [\(\[][\s,;]*
     (?:collector['’]?s?|centenary|commemorative|definitive|pocket|kindle|uk|us|revised|updated|expanded|enhanced|restored|deluxe|special|illustrated|illus\.?)
     (?:\s+(?:collector['’]?s?|centenary|commemorative|definitive|pocket|kindle|uk|us|revised|updated|expanded|enhanced|restored|deluxe|special|illustrated|illus\.?)){0,2}
     \s+(?:edition|ed\.?)
-    \s*[\)\]]
+    [\s,;]*[\)\]]
   /ix
   BRACKETED_ILLUSTRATOR_CREDIT = /
     [\(\[]\s*
@@ -99,11 +99,14 @@ class ReleaseScorer
   /ix
   UNBRACKETED_ILLUSTRATOR_CREDIT = /
     (?<![[:alnum:]])
-    (?:illustrated|illus\.?)
-    [\s._]+by[\s._]+
-    (?<names>#{ILLUSTRATOR_NAME_TOKEN}(?:[\s._]+#{ILLUSTRATOR_NAME_TOKEN}){1,4}?)
+    (?<credit>
+      (?:illustrated|illus\.?)
+      [\s._]+by[\s._]+
+      (?<names>#{ILLUSTRATOR_NAME_TOKEN}(?:[\s._]+#{ILLUSTRATOR_NAME_TOKEN}){1,4}?)
+    )
     (?<boundary>#{ILLUSTRATOR_BOUNDARY})
   /ix
+  SOURCE_SPAN_TOKEN = /[\p{L}\p{N}][\p{L}\p{N}\p{M}]*(?:['`´’‘\u201B\u2032\u02BB\u02BC\uFF07\uFF40\u1FEF]+[\p{L}\p{N}][\p{L}\p{N}\p{M}]*)*/
   SERIES_TAG_WORD = /[[:alpha:]][[:alpha:]'’‘]*(?:-[[:alpha:]'’‘]+)*/i
   BRACKETED_SERIES_TAG = /
     \[\s*
@@ -125,7 +128,7 @@ class ReleaseScorer
     :NON_BARE_NARRATOR_WORDS, :NAME_PARTICLES, :BRACKETED_HEX_HASH,
     :TRAILING_USENET_SUFFIX, :ORDINAL_EDITION_NOTE, :BRACKETED_EDITION_NOTE,
     :BRACKETED_ILLUSTRATOR_CREDIT, :ILLUSTRATOR_NAME_TOKEN, :ILLUSTRATOR_BOUNDARY_WORDS,
-    :ILLUSTRATOR_BOUNDARY, :UNBRACKETED_ILLUSTRATOR_CREDIT, :SERIES_TAG_WORD,
+    :ILLUSTRATOR_BOUNDARY, :UNBRACKETED_ILLUSTRATOR_CREDIT, :SOURCE_SPAN_TOKEN, :SERIES_TAG_WORD,
     :BRACKETED_SERIES_TAG, :BARE_BRACKETED_NARRATOR_TAG,
     :MULTI_FILE_STRUCTURE_TAG, :LEADING_SERIES_ARTICLE
 
@@ -401,7 +404,8 @@ class ReleaseScorer
     span_index = 0
     source.gsub(pattern) do
       match = Regexp.last_match
-      span = match.begin(span_capture)...match.end(span_capture)
+      span_start, span_end = match.byteoffset(span_capture)
+      span = span_start...span_end
       span_index += 1 while span_index < sorted_spans.length && sorted_spans[span_index].end <= span.begin
       if span_index < sorted_spans.length && spans_overlap?(span, sorted_spans[span_index])
         match[0]
@@ -454,7 +458,7 @@ class ReleaseScorer
         segment.split,
         require_title_case: false,
         max_content_words: 3,
-        disallowed_words: NON_NARRATOR_CREDIT_WORDS
+        disallowed_words: NON_BARE_NARRATOR_WORDS
       )
     end
   end
@@ -473,7 +477,7 @@ class ReleaseScorer
   end
 
   def strip_unbracketed_illustrator_credits(source)
-    gsub_outside_spans(source, UNBRACKETED_ILLUSTRATOR_CREDIT, span_capture: :names) do |match|
+    gsub_outside_spans(source, UNBRACKETED_ILLUSTRATOR_CREDIT, span_capture: :credit) do |match|
       plausible_unbracketed_person_name?(match[:names]) ? " #{match[:boundary]}" : match[0]
     end
   end
@@ -484,7 +488,8 @@ class ReleaseScorer
       raw_tokens,
       require_title_case: false,
       max_content_words: 2,
-      disallowed_words: NON_BARE_NARRATOR_WORDS
+      disallowed_words: NON_BARE_NARRATOR_WORDS,
+      count_hyphen_parts: true
     )
   end
 
@@ -518,7 +523,8 @@ class ReleaseScorer
       match = Regexp.last_match
       next match[0] if stripped
 
-      span = match.begin(0)...match.end(0)
+      span_start, span_end = match.byteoffset(0)
+      span = span_start...span_end
       span_index += 1 while span_index < sorted_spans.length && sorted_spans[span_index].end <= span.begin
       next match[0] if span_index < sorted_spans.length && spans_overlap?(span, sorted_spans[span_index])
       next match[0] if span_index.zero?
@@ -531,7 +537,7 @@ class ReleaseScorer
       end
 
       if gap_clean && span.begin > last_checked_pos
-        gap_clean = source[last_checked_pos...span.begin].downcase.scan(/[[:alnum:]]+/).all? do |token|
+        gap_clean = source.byteslice(last_checked_pos...span.begin).downcase.scan(/[[:alnum:]]+/).all? do |token|
           token.match?(/\A\d+(?:kbps)?\z/) || ignorable_release_tokens.include?(token)
         end
         last_checked_pos = span.begin
@@ -555,7 +561,7 @@ class ReleaseScorer
     )
   end
 
-  def plausible_person_name_tokens?(raw_tokens, require_title_case:, max_content_words:, disallowed_words:)
+  def plausible_person_name_tokens?(raw_tokens, require_title_case:, max_content_words:, disallowed_words:, count_hyphen_parts: false)
     return false unless raw_tokens.length.between?(2, 5)
 
     content_words = []
@@ -575,12 +581,12 @@ class ReleaseScorer
       end
 
       if (surname = initialed_surname_token(token, require_title_case: require_title_case))
-        content_words << surname
+        content_words.concat(count_hyphen_parts ? surname.split("-") : [ surname ])
         next
       end
 
       if regular_name_token?(token, require_title_case: require_title_case)
-        content_words << token
+        content_words.concat(count_hyphen_parts ? token.split("-") : [ token ])
         next
       end
 
@@ -648,24 +654,47 @@ class ReleaseScorer
   end
 
   def phrase_spans_for_texts(source, texts)
-    texts.flat_map do |text|
-      words = text.to_s.scan(/[[:alnum:]]+/)
-      next [] if words.empty?
+    wanted_phrases = texts.flat_map { |text| TitleKey.new(text.to_s).forms.map(&:split) }.reject(&:empty?).uniq
+    return [] if wanted_phrases.empty?
 
-      pattern = Regexp.new(
-        "(?<![[:alnum:]])#{words.map { |word| Regexp.escape(word) }.join("[^[:alnum:]]+")}(?![[:alnum:]])",
-        Regexp::IGNORECASE
-      )
-      spans = []
-      offset = 0
-      while (match = pattern.match(source, offset))
-        spans << (match.begin(0)...match.end(0))
-        break if match.end(0) <= offset
+    tokens = byte_folded_source_tokens(source)
+    return [] if tokens.empty?
 
-        offset = match.end(0)
+    positions_by_first = Hash.new { |hash, key| hash[key] = [] }
+    tokens.each_with_index { |token, index| positions_by_first[token[0]] << index }
+
+    spans = []
+    wanted_phrases.each do |wanted|
+      first_word = wanted.first
+      length = wanted.length
+      positions_by_first[first_word].each do |start_index|
+        end_index = start_index + length - 1
+        next if end_index >= tokens.length
+        next unless (1...length).all? { |offset| tokens[start_index + offset][0] == wanted[offset] }
+
+        spans << (tokens[start_index][1]...tokens[end_index][2])
       end
-      spans
     end
+    spans
+  end
+
+  def byte_folded_source_tokens(source)
+    tokens = []
+    cache = {}
+    source.scan(SOURCE_SPAN_TOKEN) do
+      match = Regexp.last_match
+      byte_start, byte_end = match.byteoffset(0)
+      raw = match[0]
+      norm = cache[raw] ||= normalized_source_span_token(raw)
+      tokens << [ norm, byte_start, byte_end ] unless norm.empty?
+    end
+    tokens
+  end
+
+  def normalized_source_span_token(raw)
+    return raw.delete("'`").downcase if raw.ascii_only?
+
+    TitleKey.new(raw).canonical.delete(" ")
   end
 
   def spans_overlap?(left, right)

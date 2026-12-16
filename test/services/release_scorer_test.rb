@@ -2594,6 +2594,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       "J R R Tolkien - The Hobbit (Illustrated by Alan Lee) (retail) (epub)",
       "J R R Tolkien - The Hobbit (1st Edition, Illustrated by Alan Lee) English EPUB",
       "J R R Tolkien - The Hobbit (Illustrated by Alan Lee, 1st Edition) English EPUB",
+      "J R R Tolkien - The Hobbit (Illustrated by Alan Lee, Collector's Edition) English EPUB",
+      "J R R Tolkien - The Hobbit (Collector's Edition, Illustrated by Alan Lee) English EPUB",
       "J R R Tolkien - The Hobbit Illustrated by Agustín de la Peña English EPUB",
       "J.R.R.Tolkien.The.Hobbit.Illustrated.by.Tove.Jansson.2026.RETAiL.EPUB.eBook-NODE",
       "J.R.R.Tolkien.The.Hobbit.75th.Anniversary.Edition.2012.RETAiL.EPUB.eBook-NODE"
@@ -2637,6 +2639,13 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       assert_equal false, ReleaseScorer.extra_title_words?(result, hobbit_request), release_title
       assert score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
     end
+
+    hugo = Book.create!(title: "Les Misérables (Collector's Edition)", author: "Victor Hugo", book_type: :ebook)
+    hugo_request = Request.create!(book: hugo, user: @user, status: :pending, language: "en")
+    hugo_result = SearchResult.new(title: "Victor Hugo - Les Miserables (Collector's Edition) English EPUB", seeders: nil, download_url: "http://example.com/book.nzb")
+    hugo_score = ReleaseScorer.score(hugo_result, hugo_request)
+    assert_equal false, ReleaseScorer.extra_title_words?(hugo_result, hugo_request)
+    assert hugo_score.breakdown[:auto_select_allowed], hugo_score.breakdown.inspect
   end
 
   test "rejects derivative editions and adversarial title extensions" do
@@ -2656,6 +2665,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     hobbit_with_narrator_request = Request.create!(book: hobbit_with_narrator, user: @user, status: :pending, language: "en")
     hobbit_with_series = Book.create!(title: "The Hobbit", author: "J R R Tolkien", series: "Middle-earth", book_type: :ebook)
     hobbit_with_series_request = Request.create!(book: hobbit_with_series, user: @user, status: :pending, language: "en")
+    illustrated_prefix_book = Book.create!(title: "Illustrated By", author: "Jane Austen", book_type: :ebook)
+    illustrated_prefix_request = Request.create!(book: illustrated_prefix_book, user: @user, status: :pending, language: "en")
 
     {
       austen_ebook_request => [
@@ -2667,10 +2678,16 @@ class ReleaseScorerTest < ActiveSupport::TestCase
         "Jane Austen - [Jane Austen Reimaginings 09] - Pride and Prejudice (epub)",
         "Jane Austen - [Pride and Prejudice and Zombies 01] - Pride and Prejudice (epub)",
         "Jane Austen - Pride and Prejudice (Illustrated by Jane Doe and Zombies) English EPUB",
+        "Jane Austen - Pride and Prejudice (Illustrated by Jane Doe and Box Set) English EPUB",
+        "Jane Austen - Pride and Prejudice (Illustrated by Jane Doe and Bonus Stories) English EPUB",
         "Jane.Austen.Pride.and.Prejudice.Illustrated.by.Jane.Doe.Zombies.English.EPUB",
+        "Jane.Austen.Pride.and.Prejudice.Illustrated.by.Jane.Doe-Zombies.English.EPUB",
         "Jane Austen - Pride and Prejudice Illustrated by Alan Lee [Collector's Edition] Zombies English EPUB",
         "Jane.Austen.Pride.and.Prejudice.and.Zombies.English.EPUB-ZOMBIES-xpost",
         "Jane Austen - Pride and Prejudice [facade] (epub)"
+      ],
+      illustrated_prefix_request => [
+        "Jane Austen - Illustrated By Jane Doe English EPUB"
       ],
       hobbit_ebook_request => [
         "J R R Tolkien - The History of The Hobbit John D Rateliff (retail) (epub)",
