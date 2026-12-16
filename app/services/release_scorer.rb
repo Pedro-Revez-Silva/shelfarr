@@ -64,12 +64,16 @@ class ReleaseScorer
     %w[movie score],
     %w[musical score],
     %w[stage play],
+    %w[stage drama],
     %w[radio play],
+    %w[audio play],
     %w[audio drama],
     %w[radio drama],
+    %w[full cast],
     %w[movie script],
     %w[box set],
     %w[study guide],
+    %w[book summary],
     %w[cliff notes],
     %w[fan fiction],
     %w[short stories],
@@ -84,6 +88,11 @@ class ReleaseScorer
     end
     [ joined, singular ].compact
   }.uniq.freeze
+  EXPLICIT_NARRATOR_DISQUALIFYING_WORDS = (
+    NON_NARRATOR_CREDIT_WORDS.to_a + COMPACT_DISQUALIFYING_PHRASES + %w[
+      dramatized dramatised dramatization dramatisation soundtrack graphicnovel
+    ]
+  ).to_set.freeze
   SERIES_DISQUALIFYING_WORDS = (
     NON_NARRATOR_CREDIT_WORDS.to_a + COMPACT_DISQUALIFYING_PHRASES + %w[
       adapted reimagined parodied summarized summarised study note history omnibus bundle boxset box set
@@ -166,7 +175,8 @@ class ReleaseScorer
     :TRAILING_SCENE_GROUP, :TRAILING_BOOK_EXTENSION,
     :BRACKETED_ARCHIVE_TAG, :TRAILING_ZIP_EXTENSION, :NARRATOR_NAME_WORD,
     :BRACKETED_NARRATOR_CREDIT, :NON_NARRATOR_CREDIT_WORDS, :SERIES_LEADING_CONTINUATION_WORDS,
-    :DISQUALIFYING_PHRASES, :COMPACT_DISQUALIFYING_PHRASES, :SERIES_DISQUALIFYING_WORDS,
+    :DISQUALIFYING_PHRASES, :COMPACT_DISQUALIFYING_PHRASES, :EXPLICIT_NARRATOR_DISQUALIFYING_WORDS,
+    :SERIES_DISQUALIFYING_WORDS,
     :NON_COMIC_DISQUALIFYING_WORDS,
     :NON_BARE_NARRATOR_WORDS, :NAME_PARTICLES, :BRACKETED_HEX_HASH,
     :TRAILING_USENET_SUFFIX, :ORDINAL_EDITION_NOTE, :BRACKETED_EDITION_NOTE,
@@ -575,7 +585,11 @@ class ReleaseScorer
 
   def plausible_narrator_credit_names?(names)
     words = names.to_s.downcase.scan(/[[:alpha:]]+/)
-    words.any? && words.none? { |word| NON_NARRATOR_CREDIT_WORDS.include?(word) }
+    joined_tokens = names.to_s.split.map { |token| token.downcase.delete("-") }
+    words.any? &&
+      !contains_disqualifying_phrase?(words, EXPLICIT_NARRATOR_DISQUALIFYING_WORDS) &&
+      joined_tokens.none? { |token| disqualifying_word?(token, EXPLICIT_NARRATOR_DISQUALIFYING_WORDS) } &&
+      words.none? { |word| disqualifying_word?(word, EXPLICIT_NARRATOR_DISQUALIFYING_WORDS) }
   end
 
   def strip_bracketed_hex_hashes(source)
@@ -662,18 +676,19 @@ class ReleaseScorer
       )
       words = match[:series].to_s.downcase.scan(/[[:alpha:]]+/)
       joined_tokens = match[:series].to_s.split.map { |token| token.downcase.delete("-") }
+      has_content_word = words.any? do |word|
+        !RELEASE_STOPWORDS.include?(word) &&
+          !ignorable_release_tokens.include?(word) &&
+          !SequenceMarker::MARKER_WORDS.include?(word)
+      end
       valid = words.any? &&
         !preceded_by_continuation &&
         !SERIES_LEADING_CONTINUATION_WORDS.include?(words.first) &&
         !contains_disqualifying_phrase?(words, disallowed) &&
         joined_tokens.none? { |token| disqualifying_word?(token, disallowed) } &&
         words.none? { |word| disqualifying_word?(word, disallowed) } &&
-        words.any? { |word|
-          !RELEASE_STOPWORDS.include?(word) &&
-            !ignorable_release_tokens.include?(word) &&
-            !SequenceMarker::MARKER_WORDS.include?(word)
-        }
-      last_token = "]" unless valid
+        has_content_word
+      last_token = "]" if !valid && has_content_word
       valid ? " " : match[0]
     end
   end
