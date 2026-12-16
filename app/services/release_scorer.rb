@@ -42,8 +42,7 @@ class ReleaseScorer
     )
     (?<trailer>#{TRAILING_SCENE_TRAILER})
   /ix
-  TRAILING_BOOK_EXTENSION_TAIL = /(?:\.(?:epub|pdf|mobi|azw3?|fb2|m4b|m4a|mp3|flac|cbr|cbz|zip))+\z/i
-  TRAILING_BOOK_EXTENSION = /(?<ext>(?:\.(?:epub|pdf|mobi|azw3?|fb2|m4b|m4a|mp3|flac|cbr|cbz|zip))+)(?<trailer>#{TRAILING_SCENE_TRAILER})/i
+  SINGLE_TRAILING_BOOK_EXTENSION = /\.(?:epub|pdf|mobi|azw3?|fb2|m4b|m4a|mp3|flac|cbr|cbz|zip)\z/i
   BRACKETED_ARCHIVE_TAG = /[\(\[]\s*(?:audiobook\s+)?zip\s*[\)\]]/i
   TRAILING_ZIP_EXTENSION = /\.zip(?![[:alnum:]])/i
   NARRATOR_NAME_WORD = /(?:[[:alpha:]]-[[:alpha:]]|[[:alpha:]][[:alpha:].'’‘]*(?:-[[:alpha:].'’‘][[:alpha:].'’‘]+)*)/i
@@ -216,6 +215,11 @@ class ReleaseScorer
     audiobooks audiobook ebook epub mobi azw3 azw flac mp3 m4b m4a pdf
     retail repack proper deluxe audio book books radio bbc
   ].freeze
+  COMPACT_TECHNICAL_SUFFIXES = %w[
+    audiobooks audiobook ebook epub mobi azw3 azw flac mp3 m4b m4a pdf
+    vbr cbr aac ogg opus wma wav kbps khz stereo mono
+    retail repack proper deluxe audio zip hq lq hd sd fix real
+  ].freeze
   COMPOUND_DERIVATIVE_SUFFIXES = %w[
     audiobooks audiobook collections collection productions production
     recordings recording unabridged editions edition versions version
@@ -355,9 +359,7 @@ class ReleaseScorer
   NAME_PARTICLES = %w[de del della da di du la le van von der den ter st st. ste ste.].to_set.freeze
   BRACKETED_HEX_HASH = /[\(\[]\s*(?<hash>[0-9a-f]{6,40})\s*[\)\]]/i
   TRAILING_HEX_HASH_TAIL = /[\(\[]\s*(?<hash>[0-9a-f]{6,40})\s*[\)\]]\z/i
-  TRAILING_HEX_HASH = /(?<hash_tag>[\(\[]\s*(?<hash>[0-9a-f]{6,40})\s*[\)\]])(?<trailer>#{TRAILING_SCENE_TRAILER})/i
-  TRAILING_USENET_SUFFIX_TAIL = /(?:-(?:xpost|postbot|obfuscated|scrambled|asrequested))+\z/i
-  TRAILING_USENET_SUFFIX = /(?<suffix>(?:-(?:xpost|postbot|obfuscated|scrambled|asrequested))+)(?<trailer>#{TRAILING_SCENE_TRAILER})/i
+  SINGLE_TRAILING_USENET_SUFFIX = /-(?:xpost|postbot|obfuscated|scrambled|asrequested)\z/i
   ORDINAL_EDITION_NOTE = /
     (?<![[:alnum:]])
     (?<number>\d{1,3})(?<suffix>st|nd|rd|th)
@@ -456,7 +458,7 @@ class ReleaseScorer
   COMPACT_REVISION_SUFFIX = /(?:ver|rev|v|r)\d+\z/
   COMPACT_BITRATE_SUFFIX = /\d{2,3}(?:kbps|k)\z/
   COMPACT_DIGITS_SUFFIX = /\d+\z/
-  COMPACT_NUMERIC_RANGE_SUFFIX = /\A\d+(?:of|to|thru|through)\d+\z/
+  COMPACT_RANGE_CONNECTORS = %w[through thru of to].freeze
   BRACKETED_PUBLICATION_YEAR = /[\(\[]\s*(?:1[4-9]\d{2}|20\d{2})\s*[\)\]]/
   BRACKETED_FOUR_DIGIT_NUMBER = /(?<open>[\(\[]\s*)(?<digits>\p{Nd}{4})(?<close>\s*[\)\]])/
   BRACKETED_ISBN_CANDIDATE = /[\(\[]\s*(?<digits>\p{Nd}{13}|\p{Nd}{10})\s*[\)\]]/
@@ -489,19 +491,19 @@ class ReleaseScorer
   MULTI_FILE_STRUCTURE_TAG = /\bmulti[\s\-_]?file\b/i
   LEADING_SERIES_ARTICLE = /\A(?:the|a|an)\s+/i
   private_constant :LEGACY_RELEASE_NOISE_WORDS, :RELEASE_NOISE_WORDS, :RELEASE_NOISE_WORDS_SET, :RELEASE_STOPWORDS,
-    :TRAILING_SCENE_TRAILER, :TRAILING_SCENE_GROUP, :TRAILING_BOOK_EXTENSION_TAIL, :TRAILING_BOOK_EXTENSION,
+    :TRAILING_SCENE_TRAILER, :TRAILING_SCENE_GROUP, :SINGLE_TRAILING_BOOK_EXTENSION,
     :BRACKETED_ARCHIVE_TAG, :TRAILING_ZIP_EXTENSION, :NARRATOR_NAME_WORD,
     :LEGACY_BRACKETED_NARRATOR_CREDIT, :BRACKETED_NARRATOR_CREDIT, :NON_NARRATOR_CREDIT_WORDS,
     :SERIES_LEADING_CONTINUATION_WORDS,
     :CONTINUATION_SYMBOLS, :CONTINUATION_SYMBOLS_PATTERN, :CONTINUATION_SYMBOL_TOKENS, :SERIES_GAP_TOKEN_PATTERN,
-    :COLLECTION_HEAD_WORDS, :COLLECTION_TAIL_WORDS, :COLLECTION_DISQUALIFYING_PHRASES, :DISQUALIFYING_PHRASES, :COMPOUND_DERIVATIVE_PREFIXES, :COMPOUND_DERIVATIVE_SUFFIXES, :UNAMBIGUOUS_COMPOUND_DERIVATIVE_SUFFIXES,
+    :COLLECTION_HEAD_WORDS, :COLLECTION_TAIL_WORDS, :COLLECTION_DISQUALIFYING_PHRASES, :DISQUALIFYING_PHRASES, :COMPOUND_DERIVATIVE_PREFIXES, :COMPACT_TECHNICAL_SUFFIXES, :COMPOUND_DERIVATIVE_SUFFIXES, :UNAMBIGUOUS_COMPOUND_DERIVATIVE_SUFFIXES,
     :FULL_CAST_PHRASES, :FULL_CAST_COMPACT_WORDS, :EMPTY_SET,
     :COMPACT_DISQUALIFYING_PHRASES, :ADAPTATION_DISQUALIFYING_WORDS, :EXPLICIT_NARRATOR_DISQUALIFYING_WORDS,
     :SERIES_DISQUALIFYING_WORDS,
     :SCENE_GROUP_DISQUALIFYING_WORDS,
     :NON_COMIC_DISQUALIFYING_WORDS,
-    :NON_BARE_NARRATOR_WORDS, :NAME_PARTICLES, :BRACKETED_HEX_HASH, :TRAILING_HEX_HASH_TAIL, :TRAILING_HEX_HASH,
-    :TRAILING_USENET_SUFFIX_TAIL, :TRAILING_USENET_SUFFIX, :ORDINAL_EDITION_NOTE, :BRACKETED_EDITION_NOTE,
+    :NON_BARE_NARRATOR_WORDS, :NAME_PARTICLES, :BRACKETED_HEX_HASH, :TRAILING_HEX_HASH_TAIL,
+    :SINGLE_TRAILING_USENET_SUFFIX, :ORDINAL_EDITION_NOTE, :BRACKETED_EDITION_NOTE,
     :BRACKETED_ILLUSTRATOR_CREDIT, :ILLUSTRATOR_NAME_TOKEN,
     :ILLUSTRATOR_BOUNDARY_CI_WORDS, :ILLUSTRATOR_BOUNDARY_CS_WORDS,
     :ILLUSTRATOR_BOUNDARY, :UNBRACKETED_ILLUSTRATOR_CREDIT, :SOURCE_SPAN_APOSTROPHES,
@@ -510,7 +512,7 @@ class ReleaseScorer
     :BRACKETED_SERIES_TAG, :BARE_BRACKETED_NARRATOR_TAG,
     :ABRIDGED_MARKER, :UNABRIDGED_SPLIT_PREFIX, :SERIES_POSITION_SEPARATOR, :INLINE_SERIES_NUMBER_SEPARATOR,
     :COMPACT_SEQUENCE_PREFIXES, :CARDINAL_ONES, :CARDINAL_TEENS, :CARDINAL_TENS, :ENGLISH_CARDINAL_WORDS,
-    :COMPACT_REVISION_SUFFIX, :COMPACT_BITRATE_SUFFIX, :COMPACT_DIGITS_SUFFIX, :COMPACT_NUMERIC_RANGE_SUFFIX,
+    :COMPACT_REVISION_SUFFIX, :COMPACT_BITRATE_SUFFIX, :COMPACT_DIGITS_SUFFIX, :COMPACT_RANGE_CONNECTORS,
     :BRACKETED_PUBLICATION_YEAR, :BRACKETED_FOUR_DIGIT_NUMBER,
     :BRACKETED_ISBN_CANDIDATE,
     :SPACED_BITRATE,
@@ -751,6 +753,7 @@ class ReleaseScorer
     explicitly_abridged = explicitly_abridged_release?(raw_title)
     cleaned, scene_group_vetoed = cleaned_release_title_for_extra_words(raw_title, explicitly_abridged: explicitly_abridged)
     return true if scene_group_vetoed
+    return true if explicitly_abridged && vetoed_trailing_scene_group?(cleaned)
     return true if !explicitly_abridged && vetoed_trailing_scene_group?(cleaned) && legacy_extra_title_words?(raw_title)
     return true if exposed_sequel_conflict?(cleaned)
     return true if conflicting_recorded_series_position?(cleaned)
@@ -907,15 +910,7 @@ class ReleaseScorer
       @book.narrator.blank?
     wrapper_stripped = false
     unless explicitly_abridged
-      4.times do
-        before_pass = cleaned
-        cleaned = strip_trailing_book_extension(cleaned, allow_bare_narrator_trailer: allow_bare_narrator_trailer)
-        cleaned = strip_trailing_usenet_suffix(cleaned, allow_bare_narrator_trailer: allow_bare_narrator_trailer)
-        cleaned = strip_trailing_hex_hash(cleaned, allow_bare_narrator_trailer: allow_bare_narrator_trailer)
-        break if cleaned == before_pass
-
-        wrapper_stripped = true
-      end
+      cleaned, wrapper_stripped = strip_trailing_wrappers(cleaned, allow_bare_narrator_trailer: allow_bare_narrator_trailer)
     end
     cleaned = strip_matches_outside_spans(cleaned, TRAILING_ZIP_EXTENSION)
     cleaned, scene_group_vetoed = strip_trailing_scene_group(
@@ -1020,96 +1015,104 @@ class ReleaseScorer
     gsub_outside_spans(source, pattern, metadata: metadata) { " " }
   end
 
-  def strip_trailing_book_extension(source, allow_bare_narrator_trailer: false)
-    return source unless TRAILING_BOOK_EXTENSION.match?(source)
+  def peel_trailing_wrappers_from_prefix(source, sorted_spans, first_title_end)
+    cursor = source.bytesize
+    span_idx = sorted_spans.length - 1
+    peeled = false
+    audio_ext = nil
 
-    sorted_spans = merge_spans(protected_title_spans(source))
-    first_title_end = sorted_spans.first&.end || 0
-    span_index = 0
-    source.gsub(TRAILING_BOOK_EXTENSION) do
-      match = Regexp.last_match
-      span_start, span_end = match.byteoffset(:ext)
-      span = span_start...span_end
-      span_index += 1 while span_index < sorted_spans.length && sorted_spans[span_index].end <= span.begin
-      if (span_index < sorted_spans.length && spans_overlap?(span, sorted_spans[span_index])) ||
-          span_start < first_title_end ||
-          !metadata_only_trailer?(
-            match[:trailer],
-            prefix: source.byteslice(0...span_start),
-            sorted_spans: sorted_spans,
-            first_title_end: first_title_end,
-            allow_bare_narrator_trailer: allow_bare_narrator_trailer,
-            allow_scene_group_prefix: true
-          )
-        match[0]
-      else
-        audio_ext = match[:ext].match(AUDIO_EXTENSION_TOKEN)&.[](:audio)&.downcase
-        if audio_ext && TitleKey.normalize_decimal_digits(source.byteslice(0...span_start)).match?(BARE_AUDIO_BITRATE_SUFFIX)
-          " #{audio_ext} #{match[:trailer]}"
-        else
-          " #{match[:trailer]}"
+    while cursor > first_title_end
+      win_start = [ cursor - 96, first_title_end ].max
+      win_start += 1 while win_start < cursor && (source.getbyte(win_start) & 0xC0) == 0x80
+      window = source.byteslice(win_start...cursor)
+      trimmed_window = window.sub(/\s+\z/, "")
+      if trimmed_window.empty?
+        break if win_start <= first_title_end
+
+        cursor = win_start
+        next
+      end
+
+      match = trimmed_window.match(SINGLE_TRAILING_BOOK_EXTENSION)
+      kind = :ext if match
+      unless match
+        match = trimmed_window.match(SINGLE_TRAILING_USENET_SUFFIX)
+        kind = :usenet if match
+      end
+      unless match
+        hash_match = trimmed_window.match(TRAILING_HEX_HASH_TAIL)
+        if hash_match && hash_match[:hash].match?(/\d/) && hash_match[:hash].match?(/[a-f]/i)
+          match = hash_match
+          kind = :hash
         end
       end
-    end
-  end
+      break unless match
 
-  def strip_trailing_usenet_suffix(source, allow_bare_narrator_trailer: false)
-    return source unless TRAILING_USENET_SUFFIX.match?(source)
+      match_start_rel, match_end_rel = match.byteoffset(0)
+      span_start = win_start + match_start_rel
+      span_end = win_start + match_end_rel
+      span_idx -= 1 while span_idx >= 0 && sorted_spans[span_idx].begin >= span_end
+      break if span_start < first_title_end || (span_idx >= 0 && spans_overlap?(span_start...span_end, sorted_spans[span_idx]))
 
-    sorted_spans = merge_spans(protected_title_spans(source))
-    first_title_end = sorted_spans.first&.end || 0
-    span_index = 0
-    source.gsub(TRAILING_USENET_SUFFIX) do
-      match = Regexp.last_match
-      span_start, span_end = match.byteoffset(:suffix)
-      span = span_start...span_end
-      span_index += 1 while span_index < sorted_spans.length && sorted_spans[span_index].end <= span.begin
-      if (span_index < sorted_spans.length && spans_overlap?(span, sorted_spans[span_index])) ||
-          span_start < first_title_end ||
-          !metadata_only_trailer?(
-            match[:trailer],
-            prefix: source.byteslice(0...span_start),
-            sorted_spans: sorted_spans,
-            first_title_end: first_title_end,
-            allow_bare_narrator_trailer: allow_bare_narrator_trailer,
-            allow_scene_group_prefix: true
-          )
-        match[0]
-      else
-        " #{match[:trailer]}"
+      if kind == :ext
+        ext_match = match[0].match(AUDIO_EXTENSION_TOKEN)
+        audio_ext = ext_match[:audio].downcase if ext_match
       end
+      cursor = span_start
+      peeled = true
     end
+
+    [ peeled ? source.byteslice(0...cursor) : source, peeled, audio_ext ]
   end
 
-  def strip_trailing_hex_hash(source, allow_bare_narrator_trailer: false)
-    return source unless TRAILING_HEX_HASH.match?(source)
-
+  def strip_trailing_wrappers(source, allow_bare_narrator_trailer: false)
     sorted_spans = merge_spans(protected_title_spans(source))
     first_title_end = sorted_spans.first&.end || 0
+    trailer_match = source.match(TRAILING_SCENE_TRAILER)
+    trailer_start = trailer_match ? trailer_match.byteoffset(0).first : source.bytesize
+    head = source.byteslice(0...trailer_start)
+    raw_trailer = trailer_match ? trailer_match[0] : ""
+
+    peeled_head, head_peeled, audio_ext = peel_trailing_wrappers_from_prefix(head, sorted_spans, first_title_end)
+
+    hash_in_trailer = false
     span_index = 0
-    source.gsub(TRAILING_HEX_HASH) do
+    trailer_without_hashes = raw_trailer.gsub(BRACKETED_HEX_HASH) do |matched|
       match = Regexp.last_match
       hash = match[:hash]
-      next match[0] unless hash.match?(/\d/) && hash.match?(/[a-f]/i)
+      next matched unless hash.match?(/\d/) && hash.match?(/[a-f]/i)
 
-      span_start, span_end = match.byteoffset(:hash_tag)
-      span = span_start...span_end
-      span_index += 1 while span_index < sorted_spans.length && sorted_spans[span_index].end <= span.begin
-      if (span_index < sorted_spans.length && spans_overlap?(span, sorted_spans[span_index])) ||
-          span_start < first_title_end ||
-          !metadata_only_trailer?(
-            match[:trailer],
-            prefix: source.byteslice(0...span_start),
-            sorted_spans: sorted_spans,
-            first_title_end: first_title_end,
-            allow_bare_narrator_trailer: allow_bare_narrator_trailer,
-            allow_scene_group_prefix: true
-          )
-        match[0]
+      rel_start, rel_end = match.byteoffset(0)
+      span_start = trailer_start + rel_start
+      span_end = trailer_start + rel_end
+      span_index += 1 while span_index < sorted_spans.length && sorted_spans[span_index].end <= span_start
+      if span_start < first_title_end ||
+          (span_index < sorted_spans.length && spans_overlap?(span_start...span_end, sorted_spans[span_index]))
+        matched
       else
-        " #{match[:trailer]}"
+        hash_in_trailer = true
+        " "
       end
     end
+
+    return [ source, false ] unless head_peeled || hash_in_trailer
+
+    trailer_ok = metadata_only_trailer?(
+      trailer_without_hashes,
+      prefix: peeled_head,
+      sorted_spans: sorted_spans,
+      first_title_end: first_title_end,
+      allow_bare_narrator_trailer: allow_bare_narrator_trailer,
+      allow_scene_group_prefix: true
+    )
+    return [ source, false ] unless trailer_ok
+
+    separator = if audio_ext && TitleKey.normalize_decimal_digits(peeled_head).match?(BARE_AUDIO_BITRATE_SUFFIX)
+      " #{audio_ext} "
+    else
+      " "
+    end
+    [ "#{peeled_head}#{separator}#{trailer_without_hashes}", true ]
   end
 
   def strip_trailing_scene_group(source, allow_bracketed_trailer:, allow_bare_narrator_trailer: false)
@@ -1153,19 +1156,27 @@ class ReleaseScorer
   end
 
   def vetoed_trailing_scene_group?(cleaned)
-    return false unless TRAILING_SCENE_GROUP.match?(cleaned)
-
     sorted_spans = merge_spans(protected_title_spans(cleaned))
     first_title_end = sorted_spans.first&.end || 0
+    trailer_match = cleaned.match(TRAILING_SCENE_TRAILER)
+    trailer_start = trailer_match ? trailer_match.byteoffset(0).first : cleaned.bytesize
+    head = cleaned.byteslice(0...trailer_start)
+    raw_trailer = trailer_match ? trailer_match[0] : ""
+    peeled_head, head_peeled, _audio_ext = peel_trailing_wrappers_from_prefix(head, sorted_spans, first_title_end)
+    candidate = head_peeled ? "#{peeled_head} #{raw_trailer}" : cleaned
+    return false unless TRAILING_SCENE_GROUP.match?(candidate)
+
+    candidate_spans = head_peeled ? merge_spans(protected_title_spans(candidate)) : sorted_spans
+    candidate_first_title_end = candidate_spans.first&.end || 0
     span_index = 0
     vetoed = false
-    cleaned.scan(TRAILING_SCENE_GROUP) do
+    candidate.scan(TRAILING_SCENE_GROUP) do
       match = Regexp.last_match
       span_start, span_end = match.byteoffset(:group)
       span = span_start...span_end
-      span_index += 1 while span_index < sorted_spans.length && sorted_spans[span_index].end <= span.begin
-      next if (span_index < sorted_spans.length && spans_overlap?(span, sorted_spans[span_index])) ||
-        span_start < first_title_end
+      span_index += 1 while span_index < candidate_spans.length && candidate_spans[span_index].end <= span.begin
+      next if (span_index < candidate_spans.length && spans_overlap?(span, candidate_spans[span_index])) ||
+        span_start < candidate_first_title_end
 
       if disqualifying_scene_group?(match[:group_name])
         vetoed = true
@@ -1576,22 +1587,7 @@ class ReleaseScorer
   end
 
   def strip_trailing_wrapper_prefix(prefix, allow_scene_group_prefix:, sorted_spans:, first_title_end:)
-    cleaned = prefix.rstrip
-    stripped_wrapper = false
-    4.times do
-      break if cleaned.bytesize <= first_title_end
-
-      before_pass = cleaned
-      cleaned = strip_tail_outside_spans(cleaned, TRAILING_USENET_SUFFIX_TAIL, sorted_spans, first_title_end).rstrip
-      cleaned = strip_tail_outside_spans(cleaned, TRAILING_BOOK_EXTENSION_TAIL, sorted_spans, first_title_end).rstrip
-      cleaned = strip_tail_outside_spans(cleaned, TRAILING_HEX_HASH_TAIL, sorted_spans, first_title_end) { |match|
-        hash = match[:hash]
-        hash.match?(/\d/) && hash.match?(/[a-f]/i)
-      }.rstrip
-      break if cleaned == before_pass
-
-      stripped_wrapper = true
-    end
+    cleaned, stripped_wrapper, _audio_ext = peel_trailing_wrappers_from_prefix(prefix, sorted_spans, first_title_end)
     return cleaned unless allow_scene_group_prefix || stripped_wrapper
 
     cleaned.sub(TRAILING_SCENE_GROUP) do
@@ -1605,21 +1601,6 @@ class ReleaseScorer
         match[0]
       else
         " "
-      end
-    end
-  end
-
-  def strip_tail_outside_spans(source, pattern, sorted_spans, first_title_end)
-    source.sub(pattern) do |matched|
-      match = Regexp.last_match
-      span_start, span_end = match.byteoffset(0)
-      span = span_start...span_end
-      if span_start < first_title_end ||
-          sorted_spans.any? { |protected_span| spans_overlap?(span, protected_span) } ||
-          (block_given? && !yield(match))
-        matched
-      else
-        ""
       end
     end
   end
@@ -1875,7 +1856,9 @@ class ReleaseScorer
 
   def contains_sequence_marker?(text, raw_tokens, words)
     return true if SequenceMarker.numbers(text).any?
-    return true if raw_tokens.any? { |token| compact_sequence_marker_token?(token) }
+    return true if raw_tokens.any? do |token|
+      compact_sequence_marker_token?(token) || compact_sequence_marker_token?(token.delete("-\u200D"))
+    end
 
     words.each_cons(2).any? do |marker, value|
       (SequenceMarker::MARKER_WORDS.include?(marker) || marker == "t") && ENGLISH_CARDINAL_WORDS.include?(value)
@@ -1897,27 +1880,46 @@ class ReleaseScorer
     downcased = token.to_s.downcase
     return false unless downcased.match?(/\A[[:alnum:]]+\z/)
 
-    candidates = [ downcased ]
-    stripped = downcased.sub(COMPACT_REVISION_SUFFIX, "")
-    candidates << stripped if stripped != downcased && stripped.bytesize >= 4
-    candidates.any? do |candidate|
-      COMPACT_SEQUENCE_PREFIXES.any? do |prefix|
-        next false unless candidate.start_with?(prefix) && candidate.bytesize > prefix.bytesize
+    stem = downcased
+    return true if matches_compact_sequence_prefix?(stem)
 
-        compact_sequence_number_suffix?(candidate.delete_prefix(prefix))
-      end
+    3.times do
+      next_stem = strip_compound_qualifier_suffix(stem)
+      break unless next_stem
+
+      stem = next_stem
+      return true if matches_compact_sequence_prefix?(stem)
+    end
+    false
+  end
+
+  def matches_compact_sequence_prefix?(candidate)
+    COMPACT_SEQUENCE_PREFIXES.any? do |prefix|
+      next false unless candidate.start_with?(prefix) && candidate.bytesize > prefix.bytesize
+
+      compact_sequence_number_suffix?(candidate.delete_prefix(prefix))
     end
   end
 
   def compact_sequence_number_suffix?(rest)
     return true if compact_single_sequence_number?(rest)
-    return true if rest.match?(COMPACT_NUMERIC_RANGE_SUFFIX)
 
-    if rest.include?("of")
-      left, right = rest.split("of", 2)
-      return true if compact_single_sequence_number?(left) && compact_single_sequence_number?(right)
+    COMPACT_RANGE_CONNECTORS.any? do |connector|
+      next false unless rest.include?(connector)
+
+      offset = 0
+      matched = false
+      while (idx = rest.index(connector, offset))
+        left = rest.byteslice(0...idx)
+        right = rest.byteslice((idx + connector.bytesize)..)
+        if compact_single_sequence_number?(left) && compact_single_sequence_number?(right)
+          matched = true
+          break
+        end
+        offset = idx + 1
+      end
+      matched
     end
-    false
   end
 
   def compact_single_sequence_number?(token)
@@ -1945,7 +1947,7 @@ class ReleaseScorer
     folded = word.ascii_only? ? word : ActiveSupport::Inflector.transliterate(word).downcase
     return true if exact_disqualifying_word?(word, disallowed_words)
     return true if folded != word && exact_disqualifying_word?(folded, disallowed_words)
-    return false if folded.length < 6
+    return false if folded.length < 5
 
     return true if matches_unambiguous_derivative_suffix?(folded, disallowed_words)
     return true if matches_prefixed_disqualifying_word?(folded, disallowed_words)
@@ -1964,15 +1966,25 @@ class ReleaseScorer
   end
 
   def strip_compound_qualifier_suffix(stem)
-    [ COMPACT_BITRATE_SUFFIX, COMPACT_REVISION_SUFFIX, COMPACT_DIGITS_SUFFIX ].each do |pattern|
+    [ COMPACT_BITRATE_SUFFIX, COMPACT_REVISION_SUFFIX ].each do |pattern|
       stripped = stem.sub(pattern, "")
-      return stripped if stripped != stem && stripped.bytesize >= 4
+      return stripped if stripped != stem && stripped.bytesize >= 3
     end
+
+    tech_suffix = COMPACT_TECHNICAL_SUFFIXES.find do |candidate|
+      stem.end_with?(candidate) && stem.bytesize >= candidate.bytesize + 3
+    end
+    return stem.delete_suffix(tech_suffix) if tech_suffix
 
     suffix = COMPOUND_DERIVATIVE_SUFFIXES.find do |candidate|
       stem.end_with?(candidate) && stem.bytesize >= candidate.bytesize + 4
     end
-    suffix ? stem.delete_suffix(suffix) : nil
+    return stem.delete_suffix(suffix) if suffix
+
+    stripped = stem.sub(COMPACT_DIGITS_SUFFIX, "")
+    return stripped if stripped != stem && stripped.bytesize >= 3
+
+    nil
   end
 
   def matches_unambiguous_derivative_suffix?(word, disallowed_words)
