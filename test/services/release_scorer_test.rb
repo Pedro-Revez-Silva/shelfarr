@@ -3591,6 +3591,12 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "C. S. Lewis - Prince Caspian [Chronicles of Narnia] [Illustrated by Alan Lee] [retail] [0002] English EPUB", true ],
       [ "C. S. Lewis - Prince Caspian [Chronicles of Narnia] [Illustrated by Alan Lee] [Volume 8] English EPUB", true ],
       [ "C. S. Lewis - Prince Caspian [Chronicles of Narnia 8] [Chronicles of Narnia] [Illustrated by Alan Lee] [Volume 8] English EPUB", true ],
+      [ "C. S. Lewis - Prince Caspian [Chronicles of Narnia] [C. S. Lewis] [Volume 8] [Illustrated by Alan Lee] English EPUB", true ],
+      [ "C. S. Lewis - Prince Caspian [Chronicles of Narnia 8] [Chronicles of Narnia] [C. S. Lewis] [Volume 8] [Illustrated by Alan Lee] English EPUB", true ],
+      [ "C. S. Lewis - Prince Caspian English EPUB-xpost.epub [Chronicles of Narnia 8] [Chronicles of Narnia 9]", true ],
+      [ "C. S. Lewis - Prince Caspian [Chronicles of Narnia] [Volume 8] [Chronicles of Narnia] [Volume 9] [Illustrated by Alan Lee] English EPUB", true ],
+      [ "C. S. Lewis - Prince Caspian English EPUB-xpost.epub [Chronicles of Narnia 8] [Chronicles of Narnia 08]", false ],
+      [ "C. S. Lewis - Prince Caspian [Chronicles of Narnia 8] [Chronicles of Narnia 08] [Illustrated by Alan Lee] English EPUB", false ],
       [ "C. S. Lewis - Prince Caspian [Chronicles of Narnia] [Illustrated by Alan Lee] English EPUB", false ],
       [ "C. S. Lewis - Prince Caspian [Chronicles of Narnia 2] [Illustrated by Alan Lee] English EPUB", false ],
       [ "C. S. Lewis - Prince Caspian [Chronicles of Narnia] [Volume 2] [Illustrated by Alan Lee] English EPUB", false ]
@@ -3663,9 +3669,18 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J R R Tolkien - The Hobbit English EPUB-CHAPTERS-xpost.epub (retail)", true ],
       [ "J R R Tolkien - The Hobbit English EPUB-CHAPTERS [ae4f95443] (retail)", true ],
       [ "J R R Tolkien - The Hobbit English EPUB-CHAPTERS-xpost.epub", true ],
+      [ "J R R Tolkien - The Hobbit English EPUB-CHAPTERS [Middle Earth 01]", true ],
+      [ "J R R Tolkien - The Hobbit English EPUB-CHAPTERS (Illustrated by Alan Lee)", true ],
+      [ "J R R Tolkien - The Hobbit English EPUB-CHAPTERSONLY-xpost.epub (retail)", true ],
+      [ "J R R Tolkien - The Hobbit English EPUB-ChaptersOnly-xpost.epub (retail)", true ],
       [ "J R R Tolkien - The Hobbit English EPUB-NODE-xpost.epub [Collected Novels]", true ],
       [ "J R R Tolkien - The Hobbit English EPUB-NODE-xpost.epub [Collected Works]", true ],
-      [ "J R R Tolkien - The Hobbit English EPUB-NODE-xpost.epub (A Novel)", false ]
+      [ "J R R Tolkien - The Hobbit English EPUB [ae4f95443] [Collected Novels]", true ],
+      [ "J R R Tolkien - The Hobbit English EPUB [ae4f95443] [Complete Novels]", true ],
+      [ "J R R Tolkien - The Hobbit [Middle Earth 01] [Collected Novels] English EPUB", true ],
+      [ "J R R Tolkien - The Hobbit English EPUB-CHAPTERS [ae4f95443] [Collected Novels]", true ],
+      [ "J R R Tolkien - The Hobbit English EPUB-NODE-xpost.epub (A Novel)", false ],
+      [ "J R R Tolkien - The Hobbit English EPUB [ae4f95443] (A Novel)", false ]
     ].each do |release_title, expected_extra|
       result = SearchResult.new(title: release_title, seeders: 25)
       score = ReleaseScorer.score(result, hobbit_request)

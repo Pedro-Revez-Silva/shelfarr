@@ -68,7 +68,25 @@ class ReleaseScorer
   CONTINUATION_SYMBOLS_PATTERN = /[#{Regexp.escape(CONTINUATION_SYMBOLS)}]/
   CONTINUATION_SYMBOL_TOKENS = CONTINUATION_SYMBOLS.chars.to_set.freeze
   SERIES_GAP_TOKEN_PATTERN = /[[:alnum:]]+|#{CONTINUATION_SYMBOLS_PATTERN}/
-  DISQUALIFYING_PHRASES = [
+  COLLECTION_DISQUALIFYING_PHRASES = [
+    %w[collected novels],
+    %w[collected works],
+    %w[collected stories],
+    %w[collected tales],
+    %w[collected books],
+    %w[collected editions],
+    %w[collected volumes],
+    %w[complete novels],
+    %w[complete works],
+    %w[complete stories],
+    %w[complete tales],
+    %w[complete series],
+    %w[complete trilogy],
+    %w[complete collection],
+    %w[complete set],
+    %w[complete books]
+  ].to_set.freeze
+  DISQUALIFYING_PHRASES = (COLLECTION_DISQUALIFYING_PHRASES.to_a + [
     %w[sound track],
     %w[sound tracks],
     %w[motion picture],
@@ -156,6 +174,12 @@ class ReleaseScorer
     %w[sample only],
     %w[preview only],
     %w[teaser only],
+    %w[chapter only],
+    %w[chapters only],
+    %w[section only],
+    %w[sections only],
+    %w[episode only],
+    %w[episodes only],
     %w[selected chapters],
     %w[selected chapter],
     %w[selected stories],
@@ -184,24 +208,8 @@ class ReleaseScorer
     %w[director cut],
     %w[authors cut],
     %w[author cut],
-    %w[final cut],
-    %w[collected novels],
-    %w[collected works],
-    %w[collected stories],
-    %w[collected tales],
-    %w[collected books],
-    %w[collected editions],
-    %w[collected volumes],
-    %w[complete novels],
-    %w[complete works],
-    %w[complete stories],
-    %w[complete tales],
-    %w[complete series],
-    %w[complete trilogy],
-    %w[complete collection],
-    %w[complete set],
-    %w[complete books]
-  ].to_set.freeze
+    %w[final cut]
+  ]).to_set.freeze
   COMPOUND_DERIVATIVE_SUFFIXES = %w[
     audiobooks audiobook collections collection productions production
     recordings recording unabridged editions edition versions version
@@ -214,7 +222,7 @@ class ReleaseScorer
     tracks track retail repack proper deluxe ebook files file discs disc
     notes note plays play music audio books book packs pack epub mobi flac
     text boxset sets set edits edit cuts cut cast show shows tape tapes
-    live clips clip scenes scene issues issue bonus extras extra
+    live clips clip scenes scene issues issue bonus extras extra only
     cds mp3 m4b m4a pdf zip box cd
   ].freeze
   UNAMBIGUOUS_COMPOUND_DERIVATIVE_SUFFIXES = %w[
@@ -454,7 +462,7 @@ class ReleaseScorer
     :LEGACY_BRACKETED_NARRATOR_CREDIT, :BRACKETED_NARRATOR_CREDIT, :NON_NARRATOR_CREDIT_WORDS,
     :SERIES_LEADING_CONTINUATION_WORDS,
     :CONTINUATION_SYMBOLS, :CONTINUATION_SYMBOLS_PATTERN, :CONTINUATION_SYMBOL_TOKENS, :SERIES_GAP_TOKEN_PATTERN,
-    :DISQUALIFYING_PHRASES, :COMPOUND_DERIVATIVE_SUFFIXES, :UNAMBIGUOUS_COMPOUND_DERIVATIVE_SUFFIXES,
+    :COLLECTION_DISQUALIFYING_PHRASES, :DISQUALIFYING_PHRASES, :COMPOUND_DERIVATIVE_SUFFIXES, :UNAMBIGUOUS_COMPOUND_DERIVATIVE_SUFFIXES,
     :FULL_CAST_PHRASES, :FULL_CAST_COMPACT_WORDS, :EMPTY_SET,
     :COMPACT_DISQUALIFYING_PHRASES, :ADAPTATION_DISQUALIFYING_WORDS, :EXPLICIT_NARRATOR_DISQUALIFYING_WORDS,
     :SERIES_DISQUALIFYING_WORDS,
@@ -708,12 +716,14 @@ class ReleaseScorer
     explicitly_abridged = explicitly_abridged_release?(raw_title)
     cleaned, scene_group_vetoed = cleaned_release_title_for_extra_words(raw_title, explicitly_abridged: explicitly_abridged)
     return true if scene_group_vetoed
+    return true if !explicitly_abridged && vetoed_trailing_scene_group?(cleaned) && legacy_extra_title_words?(raw_title)
     return true if exposed_sequel_conflict?(cleaned)
     return true if conflicting_recorded_series_position?(cleaned)
 
     phrase_forms = TitleKey.new(SequenceMarker.neutralize(cleaned)).phrase_forms
     return false if phrase_forms.empty?
     return true if any_form_has_numbered_partial_chapter?(phrase_forms)
+    return true if any_form_has_collection_phrase?(phrase_forms)
 
     noise_tokens = explicitly_abridged ? legacy_ignorable_release_tokens : ignorable_release_tokens
     return true if phrase_forms.all? { |form| leftover_title_tokens(form, noise_tokens: noise_tokens).any? }
@@ -772,13 +782,7 @@ class ReleaseScorer
     end
 
     if active_series_spans.any? && raw_title
-      raw_checked = without_audiobook_file_count(
-        SequenceMarker.without_author_credit(
-          unwrap_non_year_four_digit_brackets(raw_title),
-          author: @book.author,
-          protected_title: @book.title
-        )
-      )
+      raw_checked = without_audiobook_file_count(unwrap_non_year_four_digit_brackets(raw_title))
       return true if non_adjacent_series_number_conflict?(raw_checked, series_span_texts)
     end
 
@@ -1122,6 +1126,29 @@ class ReleaseScorer
     [ cleaned, vetoed ]
   end
 
+  def vetoed_trailing_scene_group?(cleaned)
+    return false unless TRAILING_SCENE_GROUP.match?(cleaned)
+
+    sorted_spans = merge_spans(protected_title_spans(cleaned))
+    first_title_end = sorted_spans.first&.end || 0
+    span_index = 0
+    vetoed = false
+    cleaned.scan(TRAILING_SCENE_GROUP) do
+      match = Regexp.last_match
+      span_start, span_end = match.byteoffset(:group)
+      span = span_start...span_end
+      span_index += 1 while span_index < sorted_spans.length && sorted_spans[span_index].end <= span.begin
+      next if (span_index < sorted_spans.length && spans_overlap?(span, sorted_spans[span_index])) ||
+        span_start < first_title_end
+
+      if disqualifying_raw_token?(match[:group_name], active_scene_group_disqualifying_words)
+        vetoed = true
+        break
+      end
+    end
+    vetoed
+  end
+
   def metadata_only_trailer?(trailer, prefix:, sorted_spans:, first_title_end:, allow_bare_narrator_trailer: false, allow_scene_group_prefix: false)
     cleaned_prefix = strip_trailing_wrapper_prefix(
       prefix,
@@ -1298,9 +1325,9 @@ class ReleaseScorer
   end
 
   def conflicting_recorded_series_position?(source)
-    expected = recorded_series_position_tuple
-    return false unless expected && @book.series.present?
+    return false unless @book.series.present?
 
+    expected = recorded_series_position_tuple
     series_span_texts = recorded_series_span_texts
     return false if series_span_texts.empty?
 
@@ -1315,11 +1342,16 @@ class ReleaseScorer
     extra_exempt_spans = extra_exempt_texts.any? ? phrase_spans_for_texts(neutralized, extra_exempt_texts) : []
     exempt_spans = merge_spans(title_spans + series_spans + extra_exempt_spans)
     non_exempt_numbers = filter_non_series_numbers(extract_segment_numbers(neutralized), exempt_spans)
+    observed = expected
     non_exempt_numbers.any? do |entry|
-      next false if entry[:tuple] == expected
       next false if non_series_quantity_number?(neutralized, entry)
 
-      true
+      if observed.nil?
+        observed = entry[:tuple]
+        false
+      else
+        entry[:tuple] != observed
+      end
     end
   end
 
@@ -2148,6 +2180,19 @@ class ReleaseScorer
         !numbered_partial_chapter_token?(tokens, covered, index)
 
       token
+    end
+  end
+
+  def any_form_has_collection_phrase?(phrase_forms)
+    phrase_forms.any? do |phrase_form|
+      tokens = phrase_form.tokens
+      next false if tokens.length < 2
+
+      covered = covered_token_positions(phrase_form, covered_metadata_phrases)
+      0.upto(tokens.length - 2).any? do |index|
+        !(covered[index] && covered[index + 1]) &&
+          COLLECTION_DISQUALIFYING_PHRASES.include?(tokens[index, 2])
+      end
     end
   end
 
