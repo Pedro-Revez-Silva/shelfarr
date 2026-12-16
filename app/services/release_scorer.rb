@@ -205,7 +205,7 @@ class ReleaseScorer
     synopsis synopses essay critical criticism critique overview outline
     breakdown trivia quiz quizzes retrospective encyclopedia lexicon
     glossary concordance recap digest plot themes characters lore
-    artbook cookbook coloring colouring ending
+    artbook cookbook coloring colouring ending version
     extract extracts selection selections sampler samplers teaser teasers
     sneak peek highlight highlights outtake outtakes extras
     adaptacion adaptaciones adaptacao adaptacoes radiofonica radiofonico
@@ -237,7 +237,9 @@ class ReleaseScorer
       study note history bundle boxset box set
       pack book volume collection trilogy duology tetralogy quartet
       sample complete bonus story fan fiction deleted
-      version text play cast review song track
+      text play cast review song track
+      chapter chapters section sections episode episodes issue issues
+      lesson lessons lecture lectures scene scenes act acts
       selected partial incomplete abbreviated only snippet snippets
       fragment fragments demo trial
       edition ed printing reprint revised updated expanded enhanced restored deluxe special
@@ -873,7 +875,8 @@ class ReleaseScorer
         has_substantive_metadata = true
         true
       elsif (token.match?(/\A\d+(?:kbps)?\z/) || ignorable_release_tokens.include?(token)) &&
-          !non_comic_format_token?(trailer_tokens, covered, index)
+          !non_comic_format_token?(trailer_tokens, covered, index) &&
+          !numbered_partial_chapter_token?(trailer_tokens, covered, index)
         has_substantive_metadata = true
         true
       else
@@ -953,7 +956,8 @@ class ReleaseScorer
           require_title_case: false,
           max_content_words: 3,
           disallowed_words: disallowed,
-          count_hyphen_parts: true
+          count_hyphen_parts: true,
+          reject_languages: false
         )
     else
       tokens.length <= 6
@@ -1242,7 +1246,7 @@ class ReleaseScorer
     )
   end
 
-  def plausible_person_name_tokens?(raw_tokens, require_title_case:, max_content_words:, disallowed_words:, count_hyphen_parts: false)
+  def plausible_person_name_tokens?(raw_tokens, require_title_case:, max_content_words:, disallowed_words:, count_hyphen_parts: false, reject_languages: true)
     return false unless raw_tokens.length.between?(2, 5)
 
     content_words = []
@@ -1287,7 +1291,7 @@ class ReleaseScorer
     return false if joined_words.any? { |word| disqualifying_word?(word, disallowed_words) }
     return false if content_words.any? { |word| disqualifying_raw_token?(word, disallowed_words) }
 
-    return false if ReleaseParserService.detect_languages(raw_tokens.join(" ")).any?
+    return false if reject_languages && ReleaseParserService.detect_languages(raw_tokens.join(" ")).any?
 
     all_words.none? do |part|
       disqualifying_word?(part, disallowed_words) ||
@@ -1495,10 +1499,19 @@ class ReleaseScorer
     covered = covered_token_positions(phrase_form, covered_metadata_phrases)
     tokens.each_with_index.filter_map do |token, index|
       next if covered[index]
-      next if ignorable_release_token?(token) && !non_comic_format_token?(tokens, covered, index)
+      next if ignorable_release_token?(token) &&
+        !non_comic_format_token?(tokens, covered, index) &&
+        !numbered_partial_chapter_token?(tokens, covered, index)
 
       token
     end
+  end
+
+  def numbered_partial_chapter_token?(tokens, covered, index)
+    return false unless tokens[index] == "chapters"
+
+    next_token = tokens[index + 1]
+    next_token.present? && !covered[index + 1] && next_token.match?(/\A\d{1,3}\z/)
   end
 
   def non_comic_format_token?(tokens, covered, index)

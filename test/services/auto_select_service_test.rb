@@ -1109,10 +1109,17 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
 
   test "skips higher-seeded derivative and selects legitimate edition with release metadata" do
     @book.update!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :ebook, series: nil, narrator: nil)
-    derivative = create_search_result(
+    selected_chapters = create_search_result(
       title: "J R R Tolkien - The Hobbit [Selected Chapters 01] English EPUB",
       seeders: 200,
       magnet_url: "magnet:?xt=urn:btih:hobbitderivative",
+      confidence_score: nil,
+      detected_language: nil
+    )
+    single_chapter = create_search_result(
+      title: "J R R Tolkien - The Hobbit [Chapter 01] English EPUB",
+      seeders: 250,
+      magnet_url: "magnet:?xt=urn:btih:hobbitchapter01",
       confidence_score: nil,
       detected_language: nil
     )
@@ -1123,7 +1130,8 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       confidence_score: nil,
       detected_language: nil
     )
-    derivative.calculate_score!
+    selected_chapters.calculate_score!
+    single_chapter.calculate_score!
     legitimate.calculate_score!
 
     assert_enqueued_with(job: DownloadJob) do
