@@ -75,6 +75,10 @@ class ReleaseScorer
     %w[sound tracks],
     %w[motion picture],
     %w[motion pictures],
+    %w[original score],
+    %w[film score],
+    %w[movie score],
+    %w[musical score],
     %w[stage play],
     %w[radio play],
     %w[audio drama],
@@ -88,7 +92,7 @@ class ReleaseScorer
   ].to_set.freeze
   NON_BARE_NARRATOR_WORDS = (
     SERIES_DISQUALIFYING_WORDS.to_a + %w[
-      new modern full extended tales saga
+      new modern full extended tales saga score scores
     ]
   ).to_set.freeze
   NAME_PARTICLES = %w[de del della da di du la le van von der den ter st st. ste ste.].to_set.freeze
@@ -133,6 +137,7 @@ class ReleaseScorer
   SOURCE_SPAN_APOSTROPHES = "'`´’‘\u201B\u2032\u02BB\u02BC\uFF07\uFF40\u1FEF"
   SOURCE_SPAN_JOINERS = "#{SOURCE_SPAN_APOSTROPHES}\"\uFF02\u200D"
   SOURCE_SPAN_TOKEN = /[\p{L}\p{N}][\p{L}\p{N}\p{M}]*(?:[#{SOURCE_SPAN_JOINERS}]+[\p{L}\p{N}][\p{L}\p{N}\p{M}]*)*/
+  SOURCE_SPAN_HYPHEN_TOKEN = /[\p{L}\p{N}][\p{L}\p{N}\p{M}]*(?:[#{SOURCE_SPAN_JOINERS}\-]+[\p{L}\p{N}][\p{L}\p{N}\p{M}]*)*/
   SOURCE_SPAN_SPLIT_TOKEN = /[\p{L}\p{N}&&[^#{SOURCE_SPAN_APOSTROPHES}]][\p{L}\p{N}\p{M}&&[^#{SOURCE_SPAN_APOSTROPHES}]]*(?:["\uFF02\u200D]+[\p{L}\p{N}&&[^#{SOURCE_SPAN_APOSTROPHES}]][\p{L}\p{N}\p{M}&&[^#{SOURCE_SPAN_APOSTROPHES}]]*)*/
   SERIES_TAG_WORD = /[[:alpha:]][[:alpha:]'’‘]*(?:-[[:alpha:]'’‘]+)*/i
   BRACKETED_SERIES_TAG = /
@@ -158,7 +163,7 @@ class ReleaseScorer
     :TRAILING_USENET_SUFFIX, :ORDINAL_EDITION_NOTE, :BRACKETED_EDITION_NOTE,
     :BRACKETED_ILLUSTRATOR_CREDIT, :ILLUSTRATOR_NAME_TOKEN, :ILLUSTRATOR_BOUNDARY_WORDS,
     :ILLUSTRATOR_BOUNDARY, :UNBRACKETED_ILLUSTRATOR_CREDIT, :SOURCE_SPAN_APOSTROPHES,
-    :SOURCE_SPAN_JOINERS, :SOURCE_SPAN_TOKEN, :SOURCE_SPAN_SPLIT_TOKEN, :SERIES_TAG_WORD,
+    :SOURCE_SPAN_JOINERS, :SOURCE_SPAN_TOKEN, :SOURCE_SPAN_HYPHEN_TOKEN, :SOURCE_SPAN_SPLIT_TOKEN, :SERIES_TAG_WORD,
     :BRACKETED_SERIES_TAG, :BARE_BRACKETED_NARRATOR_TAG,
     :MULTI_FILE_STRUCTURE_TAG, :LEADING_SERIES_ARTICLE
 
@@ -519,7 +524,12 @@ class ReleaseScorer
   end
 
   def metadata_only_trailer?(trailer)
-    trailer.downcase.scan(/[[:alnum:]]+/).all? do |token|
+    cleaned_trailer = trailer.gsub(BRACKETED_EDITION_NOTE, " ").gsub(ORDINAL_EDITION_NOTE) do
+      match = Regexp.last_match
+      number = match[:number].to_i
+      number.positive? && match[:suffix].downcase == ordinal_suffix(number) ? " " : match[0]
+    end
+    cleaned_trailer.downcase.scan(/[[:alnum:]]+/).all? do |token|
       token.match?(/\A\d+(?:kbps)?\z/) || ignorable_release_tokens.include?(token)
     end
   end
@@ -601,9 +611,11 @@ class ReleaseScorer
   def strip_bracketed_series_tags(source)
     gsub_outside_spans(source, BRACKETED_SERIES_TAG) do |match|
       words = match[:series].to_s.downcase.scan(/[[:alpha:]]+/)
+      joined_tokens = match[:series].to_s.split.map { |token| token.downcase.delete("-") }
       valid = words.any? &&
         !SERIES_LEADING_CONTINUATION_WORDS.include?(words.first) &&
-        !contains_disqualifying_phrase?(words) &&
+        !contains_disqualifying_phrase?(words, SERIES_DISQUALIFYING_WORDS) &&
+        joined_tokens.none? { |token| SERIES_DISQUALIFYING_WORDS.include?(token) } &&
         words.none? { |word| SERIES_DISQUALIFYING_WORDS.include?(word) } &&
         words.any? { |word|
           !RELEASE_STOPWORDS.include?(word) &&
@@ -614,8 +626,10 @@ class ReleaseScorer
     end
   end
 
-  def contains_disqualifying_phrase?(words)
-    words.each_cons(2).any? { |pair| DISQUALIFYING_PHRASES.include?(pair) }
+  def contains_disqualifying_phrase?(words, disallowed_words = SERIES_DISQUALIFYING_WORDS)
+    words.each_cons(2).any? do |pair|
+      DISQUALIFYING_PHRASES.include?(pair) || disallowed_words.include?(pair.join)
+    end
   end
 
   def strip_bare_audiobook_narrator_tag(source)
@@ -709,7 +723,9 @@ class ReleaseScorer
     return false if leading_undotted_a && content_words.length >= 2
 
     all_words = content_words.flat_map { |word| word.downcase.scan(/[[:alpha:]]+/) }
-    return false if contains_disqualifying_phrase?(all_words)
+    joined_words = content_words.map { |word| word.downcase.delete("-") }
+    return false if contains_disqualifying_phrase?(all_words, disallowed_words)
+    return false if joined_words.any? { |word| disallowed_words.include?(word) }
 
     all_words.none? do |part|
       disallowed_words.include?(part) ||
@@ -775,6 +791,14 @@ class ReleaseScorer
       neutralize_span_tokens(byte_folded_source_tokens(source, SOURCE_SPAN_TOKEN, cache), source),
       wanted_phrases
     )
+    if source.include?("-")
+      spans.concat(
+        match_phrase_byte_spans(
+          neutralize_span_tokens(byte_folded_source_tokens(source, SOURCE_SPAN_HYPHEN_TOKEN, cache), source),
+          wanted_phrases
+        )
+      )
+    end
     if source.match?(/[#{SOURCE_SPAN_APOSTROPHES}]/)
       spans.concat(
         match_phrase_byte_spans(
@@ -795,12 +819,12 @@ class ReleaseScorer
       if nxt &&
           !source.byteslice(current[2]...nxt[1]).match?(/[\(\[\)\]]/) &&
           (number = span_marker_number(current, nxt, tokens[index + 2], source))
-        result << [ SequenceMarker::NEUTRAL_MARKER, current[1], current[2] ]
-        result << [ number, nxt[1], nxt[2] ]
+        result << [ SequenceMarker::NEUTRAL_MARKER, current[1], current[2], current[3] ]
+        result << [ number, nxt[1], nxt[2], nxt[3] ]
         index += 2
       elsif (glued_number = glued_span_marker_number(current[0]))
-        result << [ SequenceMarker::NEUTRAL_MARKER, current[1], current[2] ]
-        result << [ glued_number, current[1], current[2] ]
+        result << [ SequenceMarker::NEUTRAL_MARKER, current[1], current[2], current[3] ]
+        result << [ glued_number, current[1], current[2], current[3] ]
         index += 1
       else
         result << current
@@ -814,9 +838,10 @@ class ReleaseScorer
     word = current[0]
     return nil unless word == "t" || SequenceMarker::MARKER_WORDS.include?(word)
 
+    next_raw = nxt[3]
     next_word = nxt[0]
-    if next_word.match?(/\A\d+\z/)
-      return next_word.to_i.to_s
+    if next_raw.match?(/\A\d+\z/)
+      return next_raw.to_i.to_s
     elsif word != "t" && SequenceMarker::NUMBER_WORDS.key?(next_word)
       return SequenceMarker::NUMBER_WORDS[next_word]
     end
@@ -886,7 +911,7 @@ class ReleaseScorer
       byte_start, byte_end = match.byteoffset(0)
       raw = match[0]
       norm = cache[raw] ||= TitleKey.new(raw).canonical.delete(" ")
-      tokens << [ norm, byte_start, byte_end ] unless norm.empty?
+      tokens << [ norm, byte_start, byte_end, raw ] unless norm.empty?
     end
     tokens
   end
