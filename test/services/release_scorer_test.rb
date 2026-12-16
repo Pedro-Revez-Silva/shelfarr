@@ -2607,7 +2607,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit-xpost.epub (retail)",
       "J. R. R. Tolkien - The Hobbit-xpost.epub (Collector's Edition)",
       "J. R. R. Tolkien - The Hobbit-xpost.epub (75th Anniversary Edition)",
-      "J R R Tolkien - The Hobbit English-xpost.epub (Illustrated by Alan Lee)"
+      "J R R Tolkien - The Hobbit English-xpost.epub (Illustrated by Alan Lee)",
+      "J R R Tolkien - The Hobbit English-xpost.epub (Illustrated by Alan Lee, 75th Anniversary Edition)"
     ].each do |release_title|
       result = SearchResult.new(title: release_title, seeders: nil, download_url: "http://example.com/book.nzb")
       score = ReleaseScorer.score(result, hobbit_request)
@@ -2663,6 +2664,12 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     accented_narrator_score = ReleaseScorer.score(accented_narrator_xpost, hobbit_request)
     assert_equal false, ReleaseScorer.extra_title_words?(accented_narrator_xpost, hobbit_request)
     assert accented_narrator_score.breakdown[:auto_select_allowed], accented_narrator_score.breakdown.inspect
+
+    hobbit.update!(book_type: :ebook, series: "Middle Earth", narrator: nil)
+    recorded_series_xpost = SearchResult.new(title: "J R R Tolkien - The Hobbit English-xpost.epub [Middle Earth 01]", seeders: 25)
+    recorded_series_score = ReleaseScorer.score(recorded_series_xpost, hobbit_request)
+    assert_equal false, ReleaseScorer.extra_title_words?(recorded_series_xpost, hobbit_request)
+    assert recorded_series_score.breakdown[:auto_select_allowed], recorded_series_score.breakdown.inspect
 
     hugo = Book.create!(title: "Les Misérables (Collector's Edition)", author: "Victor Hugo", book_type: :ebook)
     hugo_request = Request.create!(book: hugo, user: @user, status: :pending, language: "en")
@@ -2818,6 +2825,11 @@ class ReleaseScorerTest < ActiveSupport::TestCase
         "J R R Tolkien - The Hobbit [RadioDrama 01] English M4B",
         "J R R Tolkien - The Hobbit [AudioPlay 01] English M4B",
         "J R R Tolkien - The Hobbit [GraphicAudio 01] English M4B",
+        "J R R Tolkien - The Hobbit English M4B [Graphic Audiobooks 01]",
+        "J R R Tolkien - The Hobbit English M4B [Graphic Audiobook Productions 01]",
+        "J R R Tolkien - The Hobbit English M4B [Stage Production]",
+        "J R R Tolkien - The Hobbit English M4B [Stage Production 01]",
+        "J R R Tolkien - The Hobbit English M4B [Stage Recording 01]",
         "J R R Tolkien - The Hobbit English-xpost.m4b [Graphic Audio 01]",
         "J R R Tolkien - The Hobbit English-xpost.m4b [Graphic-Audio 01]",
         "J R R Tolkien - The Hobbit English M4B [Audio Theatre 01]",

@@ -65,6 +65,8 @@ class ReleaseScorer
     %w[musical score],
     %w[stage play],
     %w[stage drama],
+    %w[stage production],
+    %w[stage recording],
     %w[radio play],
     %w[audio play],
     %w[audio drama],
@@ -73,6 +75,8 @@ class ReleaseScorer
     %w[radio theatre],
     %w[radio theater],
     %w[graphic audio],
+    %w[graphic audiobook],
+    %w[graphic audiobooks],
     %w[radio drama],
     %w[full cast],
     %w[movie script],
@@ -108,10 +112,10 @@ class ReleaseScorer
       abridgement cliffnotes sparknotes version condensed text prequel epilogue prologue drama
       play radio cast podcast interview review movie film screenplay script stageplay teleplay
       transcript libretto musical opera documentary theatrical theatre theater cinematic
-      broadway ost album concert symphony song track
+      broadway ost album concert symphony song track production recording broadcast performance
     ]
   ).to_set.freeze
-  NON_COMIC_DISQUALIFYING_WORDS = %w[comic manga graphicnovel].to_set.freeze
+  NON_COMIC_DISQUALIFYING_WORDS = %w[comic manga graphic graphicnovel].to_set.freeze
   NON_BARE_NARRATOR_WORDS = (
     SERIES_DISQUALIFYING_WORDS.to_a + %w[
       new modern full extended tales saga score scores
@@ -560,7 +564,8 @@ class ReleaseScorer
   end
 
   def metadata_only_trailer?(trailer, allow_bare_narrator_trailer: false)
-    cleaned_trailer = trailer.gsub(BRACKETED_EDITION_NOTE, " ").gsub(ORDINAL_EDITION_NOTE) do
+    cleaned_trailer = strip_unbracketed_illustrator_credits(trailer)
+    cleaned_trailer = cleaned_trailer.gsub(BRACKETED_EDITION_NOTE, " ").gsub(ORDINAL_EDITION_NOTE) do
       match = Regexp.last_match
       number = match[:number].to_i
       number.positive? && match[:suffix].downcase == ordinal_suffix(number) ? " " : match[0]
@@ -581,9 +586,11 @@ class ReleaseScorer
     return false if contains_disqualifying_phrase?(trailer_tokens, active_non_bare_narrator_words)
 
     covered = Array.new(trailer_tokens.length, false)
-    if @book.narrator.present? && trailer_tokens.any?
-      narrator_phrases = phrase_lists_for(@book.narrator)
-      narrator_phrases.each do |phrase|
+    trailer_metadata_phrases = []
+    trailer_metadata_phrases.concat(phrase_lists_for(@book.narrator)) if @book.narrator.present?
+    trailer_metadata_phrases.concat(series_phrase_lists) if @book.series.present?
+    if trailer_metadata_phrases.any? && trailer_tokens.any?
+      trailer_metadata_phrases.sort_by { |phrase| -phrase.length }.uniq.each do |phrase|
         next if phrase.empty? || phrase.length > trailer_tokens.length
 
         0.upto(trailer_tokens.length - phrase.length) do |index|
@@ -595,7 +602,9 @@ class ReleaseScorer
       end
     end
     trailer_tokens.each_with_index.all? do |token, index|
-      covered[index] || token.match?(/\A\d+(?:kbps)?\z/) || ignorable_release_tokens.include?(token)
+      covered[index] ||
+        (token.match?(/\A\d+(?:kbps)?\z/) || ignorable_release_tokens.include?(token)) &&
+          !non_comic_format_token?(trailer_tokens, covered, index)
     end
   end
 
@@ -1052,7 +1061,7 @@ class ReleaseScorer
     return true if %w[comic comics manga].include?(tokens[index])
     return false unless tokens[index] == "graphic"
 
-    !covered[index + 1] && %w[novel novels audio audiobook].include?(tokens[index + 1])
+    !covered[index + 1] && %w[novel novels audio audiobook audiobooks].include?(tokens[index + 1])
   end
 
   def covered_token_positions(phrase_form, phrases)
