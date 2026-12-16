@@ -33,10 +33,9 @@ class ReleaseScorer
   RELEASE_STOPWORDS = %w[a an the of and or to for by with from in on at as].freeze
   TRAILING_SCENE_TRAILER = /[\s"']*(?:[\(\[][^\(\[\)\]]+[\)\]][\s"']*)*\z/
   SCENE_GROUP_PATTERN = /
-    (?<=[\.\-\s_])
+    (?<![[:alnum:]])
     (?<group>
       (?:epub|ebook|pdf|mobi|azw3|azw|fb2|m4b|m4a|mp3|flac|retail|cbr|cbz)
-      (?:[\.\-\s_]+(?:epub|ebook|pdf|mobi|azw3|azw|fb2|m4b|m4a|mp3|flac|retail|cbr|cbz))*
       -
       (?<group_name>[A-Za-z][A-Za-z0-9]{1,30})
     )
@@ -222,8 +221,9 @@ class ReleaseScorer
     %w[final cut]
   ]).to_set.freeze
   COMPACT_TECHNICAL_QUALIFIERS = %w[
-    audiobooks audiobook ebook epub mobi azw3 azw fb2 cbz cbr
-    flac alac aiff mp3 m4b m4a aac ogg opus wma wav
+    audiobooks audiobook ebooks ebook epub mobi azw3 azw fb2 cbz cbr pdf
+    flac alac aiff mp3 m4b m4a aac ogg opus wma wav aax
+    unabridged unabr lossless lossy hires audible cdrip webdl chaptered digital
     vbr kbps khz stereo mono
     discs disc disks disk cds cd
     retail repack proper deluxe audio zip hq lq hd sd fix real
@@ -461,9 +461,9 @@ class ReleaseScorer
     discs disc disks disk cds cd
   ].freeze
   LOCALIZED_SEQUENCE_PLURALS = %w[
-    bände baende bande teile teils bücher buecher buchs bucher
-    tomi parti libri volúmenes volumenes volumi
-    delen boeken
+    bände baende bänden baenden bande teile teils teilen bücher buecher büchern buechern buchs bucher
+    tomi parti libri volúmenes volumenes volumi capítulos capitulos capítulo capitulo capitoli capitolo
+    delen boeken banden stukken
     томы тома томов части частей книги книг выпуски выпусков
   ].freeze
   SEQUENCE_MARKER_WORDS_SET = (
@@ -478,8 +478,8 @@ class ReleaseScorer
   ).to_set.freeze
   COMPACT_REVISION_SUFFIX = /(?:ver|rev|v|r)\d+\z/
   COMPACT_REVISION_PREFIX = /\A(?:ver|rev|v|r)\d+/
-  COMPACT_BITRATE_UNIT = /(?:kbps|k)\z/
-  COMPACT_BITRATE_PREFIX = /\A\d{2,3}(?:kbps|k)/
+  COMPACT_BITRATE_UNIT = /(?:kbps|khz|bit|k)\z/
+  COMPACT_BITRATE_PREFIX = /\A\d{2,3}(?:kbps|khz|bit|k)/
   COMPACT_DIGITS_SUFFIX = /\d+\z/
   COMPACT_RANGE_CONNECTORS = %w[through thru of to].freeze
   COMPACT_DIGIT_RANGE = /\A\d+(?:through|thru|of|to)\d+\z/
@@ -1700,33 +1700,53 @@ class ReleaseScorer
     return true if author_matches_segment?(segment) || narrator_matches_segment?(segment)
 
     if multi_segment
-      (tokens.length == 1 && (
-        !initialed_surname_token(tokens.first, require_title_case: false).nil? ||
-          plausible_mononym_token?(tokens.first, disallowed: disallowed)
-      )) ||
-        plausible_person_name_tokens?(
-          tokens,
-          require_title_case: false,
-          max_content_words: 3,
-          disallowed_words: disallowed,
-          count_hyphen_parts: true,
-          reject_languages: false
-        )
+      valid_explicit_narrator_segment?(tokens, disallowed: disallowed)
     else
       tokens.length <= 6
     end
   end
 
-  def plausible_mononym_token?(token, disallowed:)
-    return false unless regular_name_token?(token, require_title_case: false)
+  def valid_explicit_narrator_segment?(tokens, disallowed:)
+    return false unless tokens.length.between?(1, 5)
+    return plausible_explicit_mononym_token?(tokens.first, disallowed: disallowed) if tokens.length == 1
+
+    non_initial_count = 0
+    valid = tokens.each_with_index.all? do |token, index|
+      downcased = token.downcase
+      next true if index.positive? && index < tokens.length - 1 && NAME_PARTICLES.include?(downcased)
+      next true if index.zero? && downcased == "an" && tokens.length == 2
+      next true if initial_name_token?(token, require_title_case: false)
+
+      non_initial_count += 1
+      plausible_explicit_name_part?(token, disallowed: disallowed)
+    end
+    valid && non_initial_count.between?(1, 4)
+  end
+
+  def plausible_explicit_mononym_token?(token, disallowed:)
+    joined = token.downcase.gsub(SEQUENCE_TOKEN_PUNCTUATION, "")
+    return false if joined.length < 2
+
+    plausible_explicit_name_part?(token, disallowed: disallowed)
+  end
+
+  def plausible_explicit_name_part?(token, disallowed:)
+    joined = token.downcase.gsub(SEQUENCE_TOKEN_PUNCTUATION, "")
+    return false if joined.empty?
+    return false if disqualifying_word?(joined, disallowed) ||
+      compact_sequence_marker_token?(joined) ||
+      RELEASE_STOPWORDS.include?(joined) ||
+      RELEASE_NOISE_WORDS_SET.include?(joined) ||
+      SEQUENCE_MARKER_WORDS_SET.include?(joined)
 
     words = token.downcase.scan(/[[:alpha:]]+/)
     words.any? && words.none? do |part|
-      disqualifying_word?(part, disallowed) ||
-        compact_sequence_marker_token?(part) ||
-        RELEASE_STOPWORDS.include?(part) ||
-        RELEASE_NOISE_WORDS_SET.include?(part) ||
-        SEQUENCE_MARKER_WORDS_SET.include?(part)
+      part.length >= 2 && (
+        disqualifying_word?(part, disallowed) ||
+          compact_sequence_marker_token?(part) ||
+          RELEASE_NOISE_WORDS_SET.include?(part) ||
+          SEQUENCE_MARKER_WORDS_SET.include?(part)
+      )
     end
   end
 
