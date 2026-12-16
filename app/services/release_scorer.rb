@@ -426,18 +426,10 @@ class ReleaseScorer
   /ix
   ABRIDGED_MARKER = /(?<![[:alnum:]])(?:abridged|abr)(?![[:alnum:]])/i
   UNABRIDGED_SPLIT_PREFIX = /(?<![[:alnum:]])un[\-\u200D](?=a[\-\u200D]?br)/i
-  SERIES_POSITION_SEPARATOR = /[\s\-–—,:;#\(\[\)\]]*/
-  INLINE_SERIES_NUMBER_SEPARATOR = /[\s\-–—,:;#]*/
-  COMPACT_SEQUENCE_MARKER_TOKEN = /
-    \A
-    (?:
-      (?:volume|volumen|vol|book|part|parte|partie|tome|tomo|band|teil|buch|livre|libro|livro|deel|boek|chapter|chapters)
-      (?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|xv|xiv|xiii|xii|xi|ix|viii|vii|vi|iv|iii|ii)
-      |
-      (?:volume|book|part|tome|chapter)[vx]
-    )
-    \z
-  /ix
+  SERIES_POSITION_SEPARATOR = /[\s._\-–—,:;#\(\[\)\]]*/
+  INLINE_SERIES_NUMBER_SEPARATOR = /[\s._\-–—,:;#]*/
+  COMPACT_SEQUENCE_PREFIX = /\A(?<prefix>volume|volumen|vol|book|part|parte|partie|tome|tomo|band|teil|buch|livre|libro|livro|deel|boek|chapter|chapters)(?<rest>[[:alnum:]]+)\z/i
+  EXTENDED_NUMBER_WORDS = %w[eleven twelve].to_set.freeze
   BRACKETED_PUBLICATION_YEAR = /[\(\[]\s*(?:1[4-9]\d{2}|20\d{2})\s*[\)\]]/
   BRACKETED_FOUR_DIGIT_NUMBER = /(?<open>[\(\[]\s*)(?<digits>\p{Nd}{4})(?<close>\s*[\)\]])/
   BRACKETED_ISBN_CANDIDATE = /[\(\[]\s*(?<digits>\p{Nd}{13}|\p{Nd}{10})\s*[\)\]]/
@@ -490,7 +482,8 @@ class ReleaseScorer
     :SOURCE_SPAN_STRIPPED_TOKEN, :SOURCE_SPAN_SPLIT_TOKEN, :SERIES_TAG_WORD,
     :BRACKETED_SERIES_TAG, :BARE_BRACKETED_NARRATOR_TAG,
     :ABRIDGED_MARKER, :UNABRIDGED_SPLIT_PREFIX, :SERIES_POSITION_SEPARATOR, :INLINE_SERIES_NUMBER_SEPARATOR,
-    :COMPACT_SEQUENCE_MARKER_TOKEN, :BRACKETED_PUBLICATION_YEAR, :BRACKETED_FOUR_DIGIT_NUMBER, :BRACKETED_ISBN_CANDIDATE,
+    :COMPACT_SEQUENCE_PREFIX, :EXTENDED_NUMBER_WORDS, :BRACKETED_PUBLICATION_YEAR, :BRACKETED_FOUR_DIGIT_NUMBER,
+    :BRACKETED_ISBN_CANDIDATE,
     :SPACED_BITRATE,
     :PUBLICATION_YEAR_TOKEN, :BARE_AUDIO_BITRATES, :BARE_AUDIO_BITRATE_SUFFIX, :AUDIO_EXTENSION_TOKEN,
     :AUDIO_FORMAT_TOKEN, :AUDIO_FORMAT_FOLLOWER, :AUDIO_FORMAT_PRECEDER, :NON_AUDIO_UNIT_FOLLOWER,
@@ -1831,8 +1824,22 @@ class ReleaseScorer
   end
 
   def disqualifying_scene_group?(group_name)
-    group_name.match?(COMPACT_SEQUENCE_MARKER_TOKEN) ||
+    compact_sequence_marker_token?(group_name) ||
       disqualifying_raw_token?(group_name, active_scene_group_disqualifying_words)
+  end
+
+  def compact_sequence_marker_token?(token)
+    match = token.to_s.match(COMPACT_SEQUENCE_PREFIX)
+    return false unless match
+
+    rest = match[:rest]
+    return true if rest.match?(/\A\d+\z/)
+
+    downcased_rest = rest.downcase
+    return true if SequenceMarker::NUMBER_WORDS.key?(downcased_rest) || EXTENDED_NUMBER_WORDS.include?(downcased_rest)
+    return false unless downcased_rest.match?(/\A[ivxlcdm]+\z/)
+
+    SequenceMarker.neutralize("volume #{downcased_rest}") != "volume #{downcased_rest}"
   end
 
   def active_scene_group_disqualifying_words
@@ -2251,7 +2258,7 @@ class ReleaseScorer
         return true
       elsif COLLECTION_HEAD_WORDS.include?(token)
         seen_head = true
-      elsif !ignorable_release_tokens.include?(token) && !RELEASE_STOPWORDS.include?(token)
+      elsif !ignorable_release_token?(token)
         seen_head = false
       end
     end

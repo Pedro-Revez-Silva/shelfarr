@@ -3659,6 +3659,10 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ caspian_ebook_request, "C. S. Lewis - Prince Caspian English EPUB-NODE-xpost.epub [0000000008]", true ],
       [ caspian_ebook_request, "C. S. Lewis - Prince Caspian English EPUB-xpost.epub [Chronicles of Narnia 2024]", true ],
       [ caspian_ebook_request, "C. S. Lewis - Prince Caspian [Chronicles of Narnia 2024] English EPUB", true ],
+      [ caspian_ebook_request, "C. S. Lewis - Prince Caspian English EPUB-xpost.epub [Chronicles.of.Narnia.2024]", true ],
+      [ caspian_ebook_request, "C. S. Lewis - Prince Caspian [Chronicles.of.Narnia.2024] English EPUB", true ],
+      [ caspian_ebook_request, "C. S. Lewis - Prince Caspian [Chronicles.of.Narnia.2] [Chronicles.of.Narnia.2024] English EPUB", true ],
+      [ caspian_ebook_request, "C. S. Lewis - Prince Caspian English EPUB-xpost.epub [Chronicles.of.Narnia.2.5]", true ],
       [ caspian_ebook_request, "C. S. Lewis - Prince Caspian English EPUB-xpost.epub [Chronicles of Narnia 2] [2021]", false ],
       [ caspian_ebook_request, "C. S. Lewis - Prince Caspian [Chronicles of Narnia 2] [2021] English EPUB", false ]
     ].each do |request, release_title, expected_extra|
@@ -3667,6 +3671,22 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       assert_equal expected_extra, ReleaseScorer.extra_title_words?(result, request), release_title
       assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
     end
+
+    caspian_decimal = Book.create!(
+      title: "Prince Caspian",
+      author: "C. S. Lewis",
+      book_type: :ebook,
+      series: "Chronicles of Narnia",
+      series_position: "2.5"
+    )
+    caspian_decimal_request = Request.create!(book: caspian_decimal, user: @user, status: :pending, language: "en")
+    decimal_dotted = SearchResult.new(
+      title: "C. S. Lewis - Prince Caspian English EPUB-xpost.epub [Chronicles.of.Narnia.2.5]",
+      seeders: 25
+    )
+    decimal_dotted_score = ReleaseScorer.score(decimal_dotted, caspian_decimal_request)
+    assert_equal false, ReleaseScorer.extra_title_words?(decimal_dotted, caspian_decimal_request)
+    assert decimal_dotted_score.breakdown[:auto_select_allowed]
 
     hobbit = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :ebook)
     hobbit_request = Request.create!(book: hobbit, user: @user, status: :pending, language: "en")
@@ -3682,8 +3702,16 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit English EPUB-PARTTWO-xpost.epub (retail)", true ],
       [ "J. R. R. Tolkien - The Hobbit English EPUB-BOOKII-xpost.epub (retail)", true ],
       [ "J. R. R. Tolkien - The Hobbit English EPUB-VOLUMEII-xpost.epub (retail)", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-BookI-xpost.epub (retail)", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-BookI.epub (retail)", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-PartXVI-xpost.epub (retail)", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-PartXVI [ae4f95443] (retail)", true ],
       [ "J R R Tolkien - The Hobbit English EPUB-NODE-xpost.epub [Collected Novels]", true ],
       [ "J R R Tolkien - The Hobbit English EPUB-NODE-xpost.epub [Collected Works]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-NODE-xpost.epub [Collected 2021 Novels]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-NODE-xpost.epub [Complete 2021 Novels]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB [Collected 2021 Novels]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB [Complete 2021 Novels]", true ],
       [ "J. R. R. Tolkien - The Hobbit English EPUB-xpost.epub [Complete Illustrated Novels]", true ],
       [ "J. R. R. Tolkien - The Hobbit English EPUB [Complete Illustrated Novels]", true ],
       [ "J. R. R. Tolkien - The Hobbit English EPUB-xpost.epub [Collected English Novels]", true ],
@@ -3692,6 +3720,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J R R Tolkien - The Hobbit [Middle Earth 01] [Collected Novels] English EPUB", true ],
       [ "J R R Tolkien - The Hobbit English EPUB-CHAPTERS [ae4f95443] [Collected Novels]", true ],
       [ "J R R Tolkien - The Hobbit English EPUB-NODE-xpost.epub (A Novel)", false ],
+      [ "J R R Tolkien - The Hobbit English EPUB-NODE-xpost.epub (A Novel) [2021]", false ],
       [ "J R R Tolkien - The Hobbit English EPUB [ae4f95443] (A Novel)", false ]
     ].each do |release_title, expected_extra|
       result = SearchResult.new(title: release_title, seeders: 25)
