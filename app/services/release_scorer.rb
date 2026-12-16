@@ -29,7 +29,6 @@ class ReleaseScorer
   ].freeze
   RELEASE_STOPWORDS = %w[a an the of and or to for by with from in on at as].freeze
   TRAILING_SCENE_TRAILER = /[\s"']*(?:[\(\[][^\(\[\)\]]+[\)\]][\s"']*)*\z/
-  TRAILING_QUOTE_TRAILER = /[\s"']*\z/
   TRAILING_SCENE_GROUP = /
     (?<=[\.\-\s_])
     (?<group>
@@ -65,7 +64,7 @@ class ReleaseScorer
       abridgement cliffnotes sparknotes version condensed text prequel epilogue prologue drama
       play radio cast podcast interview review movie film screenplay script stageplay teleplay
       transcript libretto musical opera documentary theatrical cinematic broadway ost album
-      concert symphony song track
+      concert symphony song track graphicnovel
     ]
   ).to_set.freeze
   DISQUALIFYING_PHRASES = [
@@ -134,9 +133,8 @@ class ReleaseScorer
   /ix
   SOURCE_SPAN_APOSTROPHES = "'`´’‘\u201B\u2032\u02BB\u02BC\uFF07\uFF40\u1FEF"
   SOURCE_SPAN_JOINERS = "#{SOURCE_SPAN_APOSTROPHES}\"\uFF02\u200D"
-  SOURCE_SPAN_COLLAPSED_SEPARATORS = '\.\-\u2010-\u2015\u2212'
   SOURCE_SPAN_TOKEN = /[\p{L}\p{N}][\p{L}\p{N}\p{M}]*(?:[#{SOURCE_SPAN_JOINERS}]+[\p{L}\p{N}][\p{L}\p{N}\p{M}]*)*/
-  SOURCE_SPAN_COLLAPSED_TOKEN = /[\p{L}\p{N}][\p{L}\p{N}\p{M}]*(?:[#{SOURCE_SPAN_JOINERS}#{SOURCE_SPAN_COLLAPSED_SEPARATORS}]+[\p{L}\p{N}][\p{L}\p{N}\p{M}]*)*/
+  SOURCE_SPAN_STRIPPED_TOKEN = /\S+/
   SOURCE_SPAN_SPLIT_TOKEN = /[\p{L}\p{N}&&[^#{SOURCE_SPAN_APOSTROPHES}]][\p{L}\p{N}\p{M}&&[^#{SOURCE_SPAN_APOSTROPHES}]]*(?:["\uFF02\u200D]+[\p{L}\p{N}&&[^#{SOURCE_SPAN_APOSTROPHES}]][\p{L}\p{N}\p{M}&&[^#{SOURCE_SPAN_APOSTROPHES}]]*)*/
   SERIES_TAG_WORD = /[[:alpha:]][[:alpha:]'’‘]*(?:-[[:alpha:]'’‘]+)*/i
   BRACKETED_SERIES_TAG = /
@@ -154,7 +152,7 @@ class ReleaseScorer
   MULTI_FILE_STRUCTURE_TAG = /\bmulti[\s\-_]?file\b/i
   LEADING_SERIES_ARTICLE = /\A(?:the|a|an)\s+/i
   private_constant :RELEASE_NOISE_WORDS, :RELEASE_STOPWORDS, :TRAILING_SCENE_TRAILER,
-    :TRAILING_QUOTE_TRAILER, :TRAILING_SCENE_GROUP, :TRAILING_BOOK_EXTENSION,
+    :TRAILING_SCENE_GROUP, :TRAILING_BOOK_EXTENSION,
     :BRACKETED_ARCHIVE_TAG, :TRAILING_ZIP_EXTENSION, :NARRATOR_NAME_WORD,
     :BRACKETED_NARRATOR_CREDIT, :NON_NARRATOR_CREDIT_WORDS, :SERIES_LEADING_CONTINUATION_WORDS,
     :SERIES_DISQUALIFYING_WORDS, :DISQUALIFYING_PHRASES,
@@ -162,8 +160,8 @@ class ReleaseScorer
     :TRAILING_USENET_SUFFIX, :ORDINAL_EDITION_NOTE, :BRACKETED_EDITION_NOTE,
     :BRACKETED_ILLUSTRATOR_CREDIT, :ILLUSTRATOR_NAME_TOKEN, :ILLUSTRATOR_BOUNDARY_WORDS,
     :ILLUSTRATOR_BOUNDARY, :UNBRACKETED_ILLUSTRATOR_CREDIT, :SOURCE_SPAN_APOSTROPHES,
-    :SOURCE_SPAN_JOINERS, :SOURCE_SPAN_COLLAPSED_SEPARATORS, :SOURCE_SPAN_TOKEN,
-    :SOURCE_SPAN_COLLAPSED_TOKEN, :SOURCE_SPAN_SPLIT_TOKEN, :SERIES_TAG_WORD,
+    :SOURCE_SPAN_JOINERS, :SOURCE_SPAN_TOKEN, :SOURCE_SPAN_STRIPPED_TOKEN,
+    :SOURCE_SPAN_SPLIT_TOKEN, :SERIES_TAG_WORD,
     :BRACKETED_SERIES_TAG, :BARE_BRACKETED_NARRATOR_TAG,
     :MULTI_FILE_STRUCTURE_TAG, :LEADING_SERIES_ARTICLE
 
@@ -670,7 +668,8 @@ class ReleaseScorer
       end
 
       if gap_clean && span.begin > last_checked_pos
-        gap_clean = source.byteslice(last_checked_pos...span.begin).downcase.scan(/[[:alnum:]]+/).all? do |token|
+        gap_slice = source.byteslice(last_checked_pos...span.begin)
+        gap_clean = !gap_slice.match?(/[&+\/]/) && gap_slice.downcase.scan(/[[:alnum:]]+/).all? do |token|
           token.match?(/\A\d+(?:kbps)?\z/) || ignorable_release_tokens.include?(token)
         end
         last_checked_pos = span.begin
@@ -795,18 +794,17 @@ class ReleaseScorer
     return [] if wanted_phrases.empty?
 
     cache = {}
+    stripped_cache = {}
     spans = match_phrase_byte_spans(
       neutralize_span_tokens(byte_folded_source_tokens(source, SOURCE_SPAN_TOKEN, cache), source),
       wanted_phrases
     )
-    if source.match?(/[#{SOURCE_SPAN_COLLAPSED_SEPARATORS}]/)
-      spans.concat(
-        match_phrase_byte_spans(
-          neutralize_span_tokens(byte_folded_source_tokens(source, SOURCE_SPAN_COLLAPSED_TOKEN, cache), source),
-          wanted_phrases
-        )
+    spans.concat(
+      match_phrase_byte_spans(
+        neutralize_span_tokens(byte_folded_source_tokens(source, SOURCE_SPAN_STRIPPED_TOKEN, stripped_cache, stripped: true), source),
+        wanted_phrases
       )
-    end
+    )
     if source.match?(/[#{SOURCE_SPAN_APOSTROPHES}]/)
       spans.concat(
         match_phrase_byte_spans(
@@ -912,13 +910,13 @@ class ReleaseScorer
     lps
   end
 
-  def byte_folded_source_tokens(source, pattern, cache)
+  def byte_folded_source_tokens(source, pattern, cache, stripped: false)
     tokens = []
     source.scan(pattern) do
       match = Regexp.last_match
       byte_start, byte_end = match.byteoffset(0)
       raw = match[0]
-      norm = cache[raw] ||= TitleKey.new(raw).canonical.delete(" ")
+      norm = cache[raw] ||= stripped ? TitleKey.new(raw).stripped : TitleKey.new(raw).canonical.delete(" ")
       tokens << [ norm, byte_start, byte_end, raw ] unless norm.empty?
     end
     tokens

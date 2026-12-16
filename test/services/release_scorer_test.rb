@@ -2670,7 +2670,10 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "A Tale of [Zip] T. V. Boyle", "J. R. R. Tolkien", "J. R. R. Tolkien - A Tale of [Zip] T. V. Boyle English EPUB" ],
       [ "SpiderMan (Collectors Edition)", "Jane Austen", "Jane Austen - Spider-Man (Collectors Edition) English EPUB" ],
       [ "SpiderMan (Collectors Edition)", "Jane Austen", "Jane Austen - Spider.Man (Collectors Edition) English EPUB" ],
+      [ "SpiderMan (Collectors Edition)", "Jane Austen", "Jane Austen - Spider:Man (Collectors Edition) English EPUB" ],
       [ "SpiderMan (Collectors Edition)", "Jane Austen", "Jane Austen - Spider\u2011Man (Collectors Edition) English EPUB" ],
+      [ "XMen (Collectors Edition)", "Jane Austen", "Jane Austen - X-Men (Collectors Edition) English EPUB" ],
+      [ "XMen (Collectors Edition)", "Jane Austen", "Jane Austen - X.Men (Collectors Edition) English EPUB" ],
       [ "The Handbook Vol. 2 (Collector's Edition)", "Jane Austen", "Jane Austen - The Handbook Volume 2 (Collector's Edition) English EPUB" ]
     ].each do |book_title, author, release_title|
       titled_book = Book.create!(title: book_title, author: author, book_type: :ebook)
@@ -2745,11 +2748,13 @@ class ReleaseScorerTest < ActiveSupport::TestCase
         "J R R Tolkien - The Hobbit [Sound Track 01] English EPUB",
         "J R R Tolkien - The Hobbit [The Musical 01] English EPUB",
         "J R R Tolkien - The Hobbit [Illustrated Screenplays 01] English EPUB",
+        "J R R Tolkien - The Hobbit [Middle Earth Graphic Novels 01] English EPUB",
         "J R R Tolkien - The Hobbit [Audio Plays 01] English EPUB",
         "J R R Tolkien - The Hobbit [Re-Telling 01] English EPUB",
         "J R R Tolkien - The Hobbit [Re-Told Edition 01] English EPUB",
         "J R R Tolkien - The Hobbit [Spin-Off 01] English EPUB",
         "J.R.R.Tolkien.The.Hobbit.Illustrated.Graphic.Novel.English.EPUB",
+        "J R R Tolkien - The Hobbit English EPUB-GraphicNovel-xpost (retail)",
         "J R R Tolkien - The Hobbit (Illustrated by Motion Picture) English EPUB",
         "J R R Tolkien - The Hobbit (Illustrated by Movie Script) English EPUB",
         "J R R Tolkien - The Hobbit Illustrated by Movie Script English EPUB",
@@ -2770,6 +2775,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
         "J R R Tolkien - The Hobbit [Original Score] English M4B",
         "J R R Tolkien - The Hobbit [Original Songs] English M4B",
         "J R R Tolkien - The Hobbit [Hobbit Re-Telling] English M4B",
+        "J R R Tolkien - The Hobbit & [Zombie Apocalypse] English M4B",
         "J R R Tolkien - The Hobbit [Modern Retelling] M4B",
         "J R R Tolkien - The Hobbit [Study Guide] M4B",
         "J R R Tolkien - The Hobbit [A New Ending] M4B",
