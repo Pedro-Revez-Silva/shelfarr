@@ -2602,13 +2602,19 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       "J R R Tolkien - The Hobbit (Illustrated by John St. Clair; Collector's Edition) English EPUB",
       "J R R Tolkien - The Hobbit Illustrated by Alan Lee and Tove Jansson English EPUB",
       "J R R Tolkien - The Hobbit Illustrated by Agustín de la Peña English EPUB",
+      "J R R Tolkien - The Hobbit (Illustrated by Alan Lee and J R R Tolkien) English EPUB",
+      "J R R Tolkien - The Hobbit (Illustrated by J. R. R. Tolkien and Alan Lee) English EPUB",
+      "J.R.R.Tolkien.The.Hobbit.Illustrated.by.Alan.Lee.and.J.R.R.Tolkien-xpost.epub",
       "J.R.R.Tolkien.The.Hobbit.Illustrated.by.Tove.Jansson.2026.RETAiL.EPUB.eBook-NODE",
+      "J.R.R.Tolkien.The.Hobbit.Illustrated.by.Dan.Stevens.2026.RETAiL.EPUB.eBook-NODE",
       "J.R.R.Tolkien.The.Hobbit.75th.Anniversary.Edition.2012.RETAiL.EPUB.eBook-NODE",
       "J. R. R. Tolkien - The Hobbit-xpost.epub (retail)",
       "J. R. R. Tolkien - The Hobbit-xpost.epub (Collector's Edition)",
       "J. R. R. Tolkien - The Hobbit-xpost.epub (75th Anniversary Edition)",
       "J R R Tolkien - The Hobbit English-xpost.epub (Illustrated by Alan Lee)",
-      "J R R Tolkien - The Hobbit English-xpost.epub (Illustrated by Alan Lee, 75th Anniversary Edition)"
+      "J R R Tolkien - The Hobbit English-xpost.epub (Illustrated by Alan Lee, 75th Anniversary Edition)",
+      "J R R Tolkien - The Hobbit English-xpost.epub [Middle Earth 01]",
+      "J R R Tolkien - The Hobbit English-xpost.epub [Multi]"
     ].each do |release_title|
       result = SearchResult.new(title: release_title, seeders: nil, download_url: "http://example.com/book.nzb")
       score = ReleaseScorer.score(result, hobbit_request)
@@ -2677,6 +2683,39 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     hugo_score = ReleaseScorer.score(hugo_result, hugo_request)
     assert_equal false, ReleaseScorer.extra_title_words?(hugo_result, hugo_request)
     assert hugo_score.breakdown[:auto_select_allowed], hugo_score.breakdown.inspect
+
+    [
+      "A Tale of [Zip] Vol\"2",
+      "A Tale of [MULTI] Vol\"2"
+    ].each do |literal_title|
+      book = Book.create!(title: literal_title, author: "Jane Austen", book_type: :ebook)
+      request = Request.create!(book: book, user: @user, status: :pending, language: "en")
+      result = SearchResult.new(title: "Jane Austen - #{literal_title} English EPUB", seeders: 25)
+      score = ReleaseScorer.score(result, request)
+      assert_equal false, ReleaseScorer.extra_title_words?(result, request), literal_title
+      assert score.breakdown[:auto_select_allowed], "#{literal_title} #{score.breakdown.inspect}"
+    end
+
+    candide = Book.create!(title: "Candide", author: "Voltaire", book_type: :ebook)
+    candide_request = Request.create!(book: candide, user: @user, status: :pending, language: "en")
+    candide_result = SearchResult.new(title: "Voltaire - Candide (Illustrated by Alan Lee and Voltaire) English EPUB", seeders: 25)
+    candide_score = ReleaseScorer.score(candide_result, candide_request)
+    assert_equal false, ReleaseScorer.extra_title_words?(candide_result, candide_request)
+    assert candide_score.breakdown[:auto_select_allowed], candide_score.breakdown.inspect
+
+    american_gods = Book.create!(title: "American Gods", author: "Neil Gaiman", book_type: :audiobook)
+    american_gods_request = Request.create!(book: american_gods, user: @user, status: :pending, language: "en")
+    full_cast_unabridged = SearchResult.new(title: "Neil Gaiman - American Gods (Narrated by Full Cast) Unabridged English M4B", seeders: 25)
+    full_cast_score = ReleaseScorer.score(full_cast_unabridged, american_gods_request)
+    assert_equal false, ReleaseScorer.extra_title_words?(full_cast_unabridged, american_gods_request)
+    assert full_cast_score.breakdown[:auto_select_allowed], full_cast_score.breakdown.inspect
+
+    christie = Book.create!(title: "And Then There Were None", author: "Agatha Christie", book_type: :audiobook)
+    christie_request = Request.create!(book: christie, user: @user, status: :pending, language: "en")
+    dan_stevens = SearchResult.new(title: "Agatha Christie - And Then There Were None [Dan Stevens] English M4B", seeders: 25)
+    dan_stevens_score = ReleaseScorer.score(dan_stevens, christie_request)
+    assert_equal false, ReleaseScorer.extra_title_words?(dan_stevens, christie_request)
+    assert dan_stevens_score.breakdown[:auto_select_allowed], dan_stevens_score.breakdown.inspect
 
     [
       [ "A Tale of [Zip] IV", "Jane Austen", "Jane Austen - A Tale of [Zip] IV English EPUB" ],
@@ -2757,6 +2796,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
         "Jane Austen - Pride and Prejudice and #{" " * 40}[Zombies 01] English EPUB",
         "Jane Austen - Pride and Prejudice & [Zombies 01] English EPUB",
         "Jane Austen - Pride and Prejudice [Zombies Comics 01] English EPUB",
+        "Jane Austen - Pride and Prejudice [Zombies Edition 01] English EPUB",
+        "Jane Austen - Pride and Prejudice English-xpost.epub [Zombies Edition 01]",
         "Jane Austen - Pride and Prejudice English EPUB-Comics-xpost (retail)",
         "Jane Austen - Pride and Prejudice [Illustrated Comics] English EPUB",
         "Jane Austen - Pride and Prejudice [Dramatised Edition 01] English EPUB",
@@ -2805,6 +2846,9 @@ class ReleaseScorerTest < ActiveSupport::TestCase
         "J R R Tolkien - The Hobbit Illustrated by Movie Script English EPUB",
         "J R R Tolkien - The Hobbit - Illustrated by Tove Jansson - A Modern Retelling (epub)",
         "J R R Tolkien - The Hobbit - Illustrated by Tove Jansson Modern Retelling (epub)",
+        "J R R Tolkien - The Hobbit [Piano Sheet Music 01] English EPUB",
+        "J R R Tolkien - The Hobbit English-xpost.epub [Piano Sheet Music 01]",
+        "J R R Tolkien - The Hobbit and-xpost.epub [Middle Earth 01]",
         "J R R Tolkien - The Hobbit (Illustrated by Alan Lee, Zombies) English EPUB"
       ],
       hobbit_with_series_request => [
@@ -2838,6 +2882,12 @@ class ReleaseScorerTest < ActiveSupport::TestCase
         "J R R Tolkien - The Hobbit [AudioPlay John] English M4B",
         "J R R Tolkien - The Hobbit English M4B-AudioPlay-xpost (retail)",
         "J R R Tolkien - The Hobbit English-xpost.m4b [Narrated by RadioDrama]",
+        "J R R Tolkien - The Hobbit English M4B-xpost [Narrated by Stage Performance]",
+        "J R R Tolkien - The Hobbit English M4B-xpost [Narrated by Original Screenplay]",
+        "J R R Tolkien - The Hobbit (Narrated by Full Cast) English M4B",
+        "J R R Tolkien - The Hobbit (Narrated by Full Cast Drama) Unabridged English M4B",
+        "J R R Tolkien - The Hobbit [Full Cast] Unabridged English M4B",
+        "J R R Tolkien - The Hobbit [DAN Stevens] English M4B",
         "J R R Tolkien - The Hobbit [StudyGuide John] English M4B",
         "J R R Tolkien - The Hobbit [Modern Retelling] M4B",
         "J R R Tolkien - The Hobbit [Study Guide] M4B",
@@ -2857,6 +2907,53 @@ class ReleaseScorerTest < ActiveSupport::TestCase
 
         assert_equal true, ReleaseScorer.extra_title_words?(result, request), release_title
         refute score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
+      end
+    end
+  end
+
+  test "metadata acceptance and rejection stays consistent across wrapper boundaries" do
+    SettingsService.set(:ebook_approved_formats, [])
+    SettingsService.set(:ebook_rejected_formats, [])
+    SettingsService.set(:ebook_preferred_formats, [])
+    SettingsService.set(:audiobook_approved_formats, [])
+    SettingsService.set(:audiobook_rejected_formats, [])
+    SettingsService.set(:audiobook_preferred_formats, [])
+    ebook = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :ebook)
+    ebook_request = Request.create!(book: ebook, user: @user, status: :pending, language: "en")
+    audiobook = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook)
+    audiobook_request = Request.create!(book: audiobook, user: @user, status: :pending, language: "en")
+
+    [
+      [ ebook_request, "epub", "[Middle Earth 01]", false ],
+      [ ebook_request, "epub", "[Multi]", false ],
+      [ ebook_request, "epub", "(75th Anniversary Edition)", false ],
+      [ ebook_request, "epub", "(Collector's Edition)", false ],
+      [ ebook_request, "epub", "(Illustrated by Alan Lee)", false ],
+      [ ebook_request, "epub", "(Illustrated by Alan Lee and J R R Tolkien)", false ],
+      [ ebook_request, "epub", "(Illustrated by Alan Lee, 75th Anniversary Edition)", false ],
+      [ ebook_request, "epub", "[Piano Sheet Music 01]", true ],
+      [ ebook_request, "epub", "[Zombies Edition 01]", true ],
+      [ ebook_request, "epub", "(Stormlight Archive Book 1)", true ],
+      [ ebook_request, "epub", "[Andy Serkis]", true ],
+      [ audiobook_request, "m4b", "[Andy Serkis]", false ],
+      [ audiobook_request, "m4b", "[Dan Stevens]", false ],
+      [ audiobook_request, "m4b", "[Multi-File]", false ],
+      [ audiobook_request, "m4b", "[Single File]", false ],
+      [ audiobook_request, "m4b", "[Narrated by Stage Performance]", true ],
+      [ audiobook_request, "m4b", "[Narrated by Original Screenplay]", true ],
+      [ audiobook_request, "m4b", "[Graphic Audio 01]", true ],
+      [ audiobook_request, "m4b", "[Graphic Audiobooks 01]", true ],
+      [ audiobook_request, "m4b", "[Stage Production 01]", true ],
+      [ audiobook_request, "m4b", "[DAN Stevens]", true ]
+    ].each do |request, ext, tag, expected_extra|
+      before_wrapper = "J R R Tolkien - The Hobbit #{tag} English-xpost.#{ext}"
+      after_wrapper = "J R R Tolkien - The Hobbit English-xpost.#{ext} #{tag}"
+
+      [ before_wrapper, after_wrapper ].each do |release_title|
+        result = SearchResult.new(title: release_title, seeders: 25)
+        score = ReleaseScorer.score(result, request)
+        assert_equal expected_extra, ReleaseScorer.extra_title_words?(result, request), release_title
+        assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
       end
     end
   end
