@@ -33,15 +33,9 @@ class ReleaseScorer
   EXPLICIT_NARRATOR_NOISE_WORDS = (RELEASE_NOISE_WORDS_SET - %w[read]).freeze
   RELEASE_STOPWORDS = %w[a an the of and or to for by with from in on at as].freeze
   TRAILING_SCENE_TRAILER = /[\s"']*(?:[\(\[][^\(\[\)\]]+[\)\]][\s"']*)*\z/
-  SCENE_GROUP_PATTERN = /
-    (?<![[:alnum:]])
-    (?<group>
-      (?:epub|ebook|pdf|mobi|azw3|azw|fb2|m4b|m4a|mp3|flac|retail|cbr|cbz)
-      -
-      (?<group_name>[A-Za-z][A-Za-z0-9]{1,30})
-    )
-    (?![A-Za-z0-9])
-  /ix
+  SCENE_GROUP_RUN_PATTERN = /(?<![[:alnum:]])(?<run>[A-Za-z0-9]+(?:-[A-Za-z0-9]+)+)(?![[:alnum:]])/
+  SCENE_GROUP_FORMAT_TOKENS = %w[epub ebook pdf mobi azw3 azw fb2 m4b m4a mp3 flac retail cbr cbz].to_set.freeze
+  SCENE_GROUP_NAME_PATTERN = /\A[A-Za-z][A-Za-z0-9]{1,30}\z/
   TRAILING_SCENE_GROUP = /
     (?<=[\.\-\s_])
     (?<group>
@@ -371,8 +365,11 @@ class ReleaseScorer
   BRACKETED_HEX_HASH = /[\(\[]\s*(?<hash>[0-9a-f]{6,40})\s*[\)\]]/i
   EXACT_BRACKETED_HEX_HASH = /\A[\(\[]\s*(?<hash>[0-9a-f]{6,40})\s*[\)\]]\z/i
   WRAPPER_BOUNDARY_SEPARATORS = /[\s"'“”‘’._\-–—]+\z/
-  UNBRACKETED_TRAILER_WORD_TAIL = /(?<=\s)(?<word>[[:alpha:]]+)\z/
-  UNBRACKETED_TRAILER_WORDS = (ReleaseParserService.language_tokens + %w[retail proper repack unabridged unabr]).to_set.freeze
+  UNBRACKETED_TRAILER_WORD_TAIL = /(?<=[\s._])(?<word>[[:alpha:]]+)\z/
+  UNBRACKETED_TRAILER_WORDS = (
+    ReleaseParserService.language_tokens + %w[multi dual retail proper repack unabridged unabr]
+  ).to_set.freeze
+  UNBRACKETED_CASE_SENSITIVE_TRAILER_WORDS = %w[DL ML].to_set.freeze
   SINGLE_TRAILING_USENET_SUFFIX = /-(?:xpost|postbot|obfuscated|scrambled|asrequested)\z/i
   ORDINAL_EDITION_NOTE = /
     (?<![[:alnum:]])
@@ -485,12 +482,14 @@ class ReleaseScorer
   COMPACT_REVISION_PREFIX = /\A(?:ver|rev|v|r)\d+/
   COMPACT_BITRATE_UNIT = /(?:kbps|khz|bit|k)\z/
   COMPACT_HZ_UNIT = /(?<!k)hz\z/
-  COMPACT_BITRATE_PREFIX = /\A(?:\d{4,6}hz|\d{2,3}(?:kbps|khz|bit|k))/
+  COMPACT_DECIMAL_KHZ_3 = /\d{3}k\d{1,2}(?:hz)?\z/
+  COMPACT_DECIMAL_KHZ_2 = /\d{2}k\d{1,2}(?:hz)?\z/
+  COMPACT_BITRATE_PREFIX = /\A(?:\d{4,6}hz|\d{2,3}k\d{1,2}(?:hz)?|\d{2,3}(?:kbps|khz|bit|k))/
   COMPACT_DIGITS_SUFFIX = /\d+\z/
-  COMPACT_RANGE_CONNECTORS = %w[through thru of to].freeze
-  COMPACT_DIGIT_RANGE = /\A\d+(?:through|thru|of|to)\d+\z/
-  COMPACT_DIGIT_LEFT_RANGE = /\A\d+(?:through|thru|of|to)(?<right>[[:alpha:]]{1,15})\z/
-  COMPACT_DIGIT_RIGHT_RANGE = /\A(?<left>[[:alpha:]]{1,15})(?:through|thru|of|to)\d+\z/
+  COMPACT_RANGE_CONNECTORS = %w[through thru and von van bis und sur tot of to de].freeze
+  COMPACT_DIGIT_RANGE = /\A\d+(?:through|hasta|thru|and|von|bis|und|sur|van|tot|del|of|to|de|di|do|et|en)\d+\z/
+  COMPACT_DIGIT_LEFT_RANGE = /\A\d+(?:through|thru|and|von|van|bis|und|sur|tot|of|to|de)(?<right>[[:alpha:]]{1,15})\z/
+  COMPACT_DIGIT_RIGHT_RANGE = /\A(?<left>[[:alpha:]]{1,15})(?:through|thru|and|von|van|bis|und|sur|tot|of|to|de)\d+\z/
   SEQUENCE_TOKEN_PUNCTUATION = /[-.'’‘\u200D]+/
   BRACKETED_PUBLICATION_YEAR = /[\(\[]\s*(?:1[4-9]\d{2}|20\d{2})\s*[\)\]]/
   BRACKETED_FOUR_DIGIT_NUMBER = /(?<open>[\(\[]\s*)(?<digits>\p{Nd}{4})(?<close>\s*[\)\]])/
@@ -524,7 +523,8 @@ class ReleaseScorer
   MULTI_FILE_STRUCTURE_TAG = /\bmulti[\s\-_]?file\b/i
   LEADING_SERIES_ARTICLE = /\A(?:the|a|an)\s+/i
   private_constant :LEGACY_RELEASE_NOISE_WORDS, :RELEASE_NOISE_WORDS, :RELEASE_NOISE_WORDS_SET, :EXPLICIT_NARRATOR_NOISE_WORDS, :RELEASE_STOPWORDS,
-    :TRAILING_SCENE_TRAILER, :SCENE_GROUP_PATTERN, :TRAILING_SCENE_GROUP, :SINGLE_TRAILING_BOOK_EXTENSION,
+    :TRAILING_SCENE_TRAILER, :SCENE_GROUP_RUN_PATTERN, :SCENE_GROUP_FORMAT_TOKENS, :SCENE_GROUP_NAME_PATTERN,
+    :TRAILING_SCENE_GROUP, :SINGLE_TRAILING_BOOK_EXTENSION,
     :BRACKETED_ARCHIVE_TAG, :TRAILING_ZIP_EXTENSION, :NARRATOR_NAME_WORD,
     :LEGACY_BRACKETED_NARRATOR_CREDIT, :BRACKETED_NARRATOR_CREDIT, :NON_NARRATOR_CREDIT_WORDS,
     :SERIES_LEADING_CONTINUATION_WORDS,
@@ -537,6 +537,7 @@ class ReleaseScorer
     :NON_COMIC_DISQUALIFYING_WORDS,
     :NON_BARE_NARRATOR_WORDS, :NAME_PARTICLES, :BRACKETED_HEX_HASH, :EXACT_BRACKETED_HEX_HASH,
     :WRAPPER_BOUNDARY_SEPARATORS, :UNBRACKETED_TRAILER_WORD_TAIL, :UNBRACKETED_TRAILER_WORDS,
+    :UNBRACKETED_CASE_SENSITIVE_TRAILER_WORDS,
     :SINGLE_TRAILING_USENET_SUFFIX, :ORDINAL_EDITION_NOTE, :BRACKETED_EDITION_NOTE,
     :BRACKETED_ILLUSTRATOR_CREDIT, :ILLUSTRATOR_NAME_TOKEN,
     :ILLUSTRATOR_BOUNDARY_CI_WORDS, :ILLUSTRATOR_BOUNDARY_CS_WORDS,
@@ -546,7 +547,8 @@ class ReleaseScorer
     :BRACKETED_SERIES_TAG, :BARE_BRACKETED_NARRATOR_TAG,
     :ABRIDGED_MARKER, :UNABRIDGED_SPLIT_PREFIX, :SERIES_POSITION_SEPARATOR, :INLINE_SERIES_NUMBER_SEPARATOR,
     :COMPACT_SEQUENCE_PREFIXES, :LOCALIZED_SEQUENCE_PLURALS, :SEQUENCE_MARKER_WORDS_SET, :CARDINAL_ONES, :CARDINAL_TEENS, :CARDINAL_TENS, :ENGLISH_CARDINAL_WORDS,
-    :COMPACT_REVISION_SUFFIX, :COMPACT_REVISION_PREFIX, :COMPACT_BITRATE_UNIT, :COMPACT_HZ_UNIT, :COMPACT_BITRATE_PREFIX, :COMPACT_DIGITS_SUFFIX, :COMPACT_RANGE_CONNECTORS,
+    :COMPACT_REVISION_SUFFIX, :COMPACT_REVISION_PREFIX, :COMPACT_BITRATE_UNIT, :COMPACT_HZ_UNIT,
+    :COMPACT_DECIMAL_KHZ_3, :COMPACT_DECIMAL_KHZ_2, :COMPACT_BITRATE_PREFIX, :COMPACT_DIGITS_SUFFIX, :COMPACT_RANGE_CONNECTORS,
     :COMPACT_DIGIT_RANGE, :COMPACT_DIGIT_LEFT_RANGE, :COMPACT_DIGIT_RIGHT_RANGE, :SEQUENCE_TOKEN_PUNCTUATION,
     :BRACKETED_PUBLICATION_YEAR, :BRACKETED_FOUR_DIGIT_NUMBER,
     :BRACKETED_ISBN_CANDIDATE,
@@ -1054,6 +1056,7 @@ class ReleaseScorer
     peeled_wrapper = false
     audio_ext = nil
     metadata_tags = []
+    unconfirmed_word_checkpoint = nil
 
     while cursor > first_title_end
       win_start = [ cursor - 96, first_title_end ].max
@@ -1088,6 +1091,7 @@ class ReleaseScorer
         hash_match = tag.match(EXACT_BRACKETED_HEX_HASH)
         if hash_match && hash_match[:hash].match?(/\d/) && hash_match[:hash].match?(/[a-f]/i)
           peeled_wrapper = true
+          unconfirmed_word_checkpoint = nil
         else
           metadata_tags << tag
           audio_ext = nil
@@ -1102,8 +1106,10 @@ class ReleaseScorer
         match = trimmed_window.match(SINGLE_TRAILING_USENET_SUFFIX)
         kind = :usenet if match
       end
-      if !match && !peeled_wrapper && (word_match = trimmed_window.match(UNBRACKETED_TRAILER_WORD_TAIL))
-        if UNBRACKETED_TRAILER_WORDS.include?(word_match[:word].downcase)
+      if !match && (word_match = trimmed_window.match(UNBRACKETED_TRAILER_WORD_TAIL))
+        word = word_match[:word]
+        if UNBRACKETED_TRAILER_WORDS.include?(word.downcase) ||
+            UNBRACKETED_CASE_SENSITIVE_TRAILER_WORDS.include?(word)
           match = word_match
           kind = :word
         end
@@ -1117,6 +1123,7 @@ class ReleaseScorer
       break if span_start < first_title_end || (span_idx >= 0 && spans_overlap?(span_start...span_end, sorted_spans[span_idx]))
 
       if kind == :word
+        unconfirmed_word_checkpoint ||= [ cursor, metadata_tags.length, peeled_wrapper, audio_ext ]
         metadata_tags << "[#{match[:word]}]"
         audio_ext = nil
         cursor = span_start
@@ -1128,6 +1135,13 @@ class ReleaseScorer
       end
       cursor = span_start
       peeled_wrapper = true
+      unconfirmed_word_checkpoint = nil
+    end
+
+    if unconfirmed_word_checkpoint
+      cursor, saved_tags_length, peeled_wrapper, audio_ext = unconfirmed_word_checkpoint
+      metadata_tags.slice!(saved_tags_length..)
+      span_idx = sorted_spans.length - 1
     end
 
     if peeled_wrapper || metadata_tags.any?
@@ -1219,21 +1233,37 @@ class ReleaseScorer
   end
 
   def vetoed_trailing_scene_group?(cleaned)
-    return false unless SCENE_GROUP_PATTERN.match?(cleaned)
+    return false unless SCENE_GROUP_RUN_PATTERN.match?(cleaned)
 
     sorted_spans = merge_spans(protected_metadata_spans(cleaned))
     span_index = 0
-    char_pos = 0
-    while (match = SCENE_GROUP_PATTERN.match(cleaned, char_pos))
-      span_start, span_end = match.byteoffset(:group)
-      span = span_start...span_end
-      span_index += 1 while span_index < sorted_spans.length && sorted_spans[span_index].end <= span.begin
-      unless span_index < sorted_spans.length && spans_overlap?(span, sorted_spans[span_index])
-        return true if disqualifying_scene_group?(match[:group_name])
+    vetoed = false
+    cleaned.scan(SCENE_GROUP_RUN_PATTERN) do
+      match = Regexp.last_match
+      run = match[:run]
+      seg_offset = match.byteoffset(:run).first
+      prev_seg = nil
+      run.split("-").each do |seg|
+        seg_start = seg_offset
+        seg_end = seg_start + seg.bytesize
+        seg_offset = seg_end + 1
+        if prev_seg &&
+            SCENE_GROUP_FORMAT_TOKENS.include?(prev_seg.downcase) &&
+            seg.match?(SCENE_GROUP_NAME_PATTERN)
+          seg_span = seg_start...seg_end
+          span_index += 1 while span_index < sorted_spans.length && sorted_spans[span_index].end <= seg_span.begin
+          unless span_index < sorted_spans.length && spans_overlap?(seg_span, sorted_spans[span_index])
+            if disqualifying_scene_group?(seg)
+              vetoed = true
+              break
+            end
+          end
+        end
+        prev_seg = seg
       end
-      char_pos = match.begin(:group_name)
+      break if vetoed
     end
-    false
+    vetoed
   end
 
   def metadata_only_trailer?(trailer, prefix:, sorted_spans:, first_title_end:, allow_bare_narrator_trailer: false, allow_scene_group_prefix: false)
@@ -1726,6 +1756,7 @@ class ReleaseScorer
     return plausible_explicit_mononym_token?(tokens.first, disallowed: disallowed) if tokens.length == 1
 
     non_initial_count = 0
+    non_initial_parts = 0
     leading_undotted_a = false
     valid = tokens.each_with_index.all? do |token, index|
       downcased = token.downcase
@@ -1737,9 +1768,10 @@ class ReleaseScorer
       end
 
       non_initial_count += 1
+      non_initial_parts += token.split(/[-.]+/).reject(&:empty?).length
       plausible_explicit_name_part?(token, disallowed: disallowed)
     end
-    valid && non_initial_count.between?(1, 4) && !(leading_undotted_a && non_initial_count >= 2)
+    valid && non_initial_count.between?(1, 4) && !(leading_undotted_a && non_initial_parts >= 2)
   end
 
   def plausible_explicit_mononym_token?(token, disallowed:)
@@ -2125,6 +2157,13 @@ class ReleaseScorer
   end
 
   def strip_compound_qualifier_candidates(stem)
+    decimal_khz = []
+    [ COMPACT_DECIMAL_KHZ_3, COMPACT_DECIMAL_KHZ_2 ].each do |pattern|
+      stripped = stem.sub(pattern, "")
+      decimal_khz << stripped if stripped != stem && stripped.bytesize >= 3
+    end
+    return decimal_khz.uniq if decimal_khz.any?
+
     if stem.match?(COMPACT_HZ_UNIT)
       unit_stripped = stem.sub(COMPACT_HZ_UNIT, "")
       candidates = []

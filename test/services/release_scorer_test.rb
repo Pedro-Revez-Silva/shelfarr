@@ -3758,8 +3758,17 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit English EPUB-BANDEN1OF2-xpost.epub", true ],
       [ "J. R. R. Tolkien - The Hobbit English EPUB-CAPITULOS1OF2-xpost.epub", true ],
       [ "J. R. R. Tolkien - The Hobbit English EPUB-STUKKEN1OF2-xpost.epub", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-CAPITULOS1DE2-xpost.epub", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-BANDEN1VAN2-xpost.epub", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-STUKKEN1VAN2-xpost.epub", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-TEILE1VON2-xpost.epub", true ],
       [ "J. R. R. Tolkien - The Hobbit English EPUB-BANDERSNATCH-xpost.epub", false ],
       [ "J. R. R. Tolkien - The Hobbit English EPUB-NODE [ae4f95443] EN", false ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-NODE [ae4f95443] EN.zip", false ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-NODE-xpost.epub EN.zip", false ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-NODE-xpost.epub DL", false ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-NODE-xpost.epub MULTI", false ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-NODE-xpost.epub.EN.", false ],
       [ "J. R. R. Tolkien - The Hobbit English EPUB-NODE-xpost.epub English", false ],
       [ "J. R. R. Tolkien - The Hobbit English EPUB-ZOMBIES-xpost.epub English", false ],
       [ "J. R. R. Tolkien - The Hobbit English EPUB-DELUXE [ae4f95443] EN", false ],
@@ -3904,6 +3913,11 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit English M4B-FLAC44100HZDISC1OF2.m4b", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-FLAC44100HZDISC1OF2 [ae4f95443].zip", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-FLAC44100HZ-xpost.m4b", false ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-FLAC44K1DISC1OF2-xpost.m4b", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-FLAC44K1HZDISC1OF2-xpost.m4b", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-FLAC44K1-xpost.m4b", false ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-DISC1AND2-xpost.m4b", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-CD1AND2-xpost.m4b", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-MP3UNABR-xpost.m4b", false ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-FLACLOSSLESS-xpost.m4b", false ],
       [ "J. R. R. Tolkien - The Hobbit English M4B [Narrated by Cher and Jim Dale]", false ],
@@ -3917,7 +3931,11 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit English M4B [Narrated by Cher and Jim Dale and Björk]", false ],
       [ "J. R. R. Tolkien - The Hobbit English M4B (Read by Cher and Jim Dale and Björk)", false ],
       [ "J. R. R. Tolkien - The Hobbit English M4B [Narrated by A. A. Milne and Jim Dale]", false ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [Narrated by A. Smith-Jones and Jim Dale]", false ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Narrated by Jim Dale and A New Adventure]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Narrated by Jim Dale and A New-Adventure]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Narrated by Jim Dale and A New.Adventure]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b (Read by Jim Dale and A New-Adventure)", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B [Narrated by Jim Dale and A New Adventure]", true ],
       [ "J. R. R. Tolkien - The Hobbit [Narrated by Antonín Dvořák] English M4B", false ],
       [ "J. R. R. Tolkien - The Hobbit [Antonín Dvořák] English M4B", false ],
@@ -4054,6 +4072,26 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     retail_hyphen_chapters_score = ReleaseScorer.score(retail_hyphen_chapters, retail_request)
     assert_equal true, ReleaseScorer.extra_title_words?(retail_hyphen_chapters, retail_request)
     assert_equal false, retail_hyphen_chapters_score.breakdown[:auto_select_allowed]
+
+    [
+      "Alex Smith - The Future of Retail-CHAPTERS English M4B [ae4f95443].zip",
+      "Alex Smith - The Future of Retail-CHAPTERS English M4B-xpost.m4b"
+    ].each do |release_title|
+      result = SearchResult.new(title: release_title, seeders: 25)
+      score = ReleaseScorer.score(result, retail_request)
+      assert_equal true, ReleaseScorer.extra_title_words?(result, retail_request), release_title
+      assert_equal false, score.breakdown[:auto_select_allowed], release_title
+    end
+
+    retail_chapters_book = Book.create!(title: "The Future of Retail-Chapters", author: "Alex Smith", book_type: :audiobook)
+    retail_chapters_request = Request.create!(book: retail_chapters_book, user: @user, status: :pending, language: "en")
+    protected_retail_chapters = SearchResult.new(
+      title: "Alex Smith - The Future of Retail-Chapters English M4B",
+      seeders: 25
+    )
+    protected_retail_chapters_score = ReleaseScorer.score(protected_retail_chapters, retail_chapters_request)
+    assert_equal false, ReleaseScorer.extra_title_words?(protected_retail_chapters, retail_chapters_request)
+    assert_equal true, protected_retail_chapters_score.breakdown[:auto_select_allowed]
   end
 
   def wind_score(size_bytes:)
