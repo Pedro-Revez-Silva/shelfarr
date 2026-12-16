@@ -68,6 +68,10 @@ class ReleaseScorer
     %w[radio play],
     %w[audio play],
     %w[audio drama],
+    %w[audio theatre],
+    %w[audio theater],
+    %w[radio theatre],
+    %w[radio theater],
     %w[graphic audio],
     %w[radio drama],
     %w[full cast],
@@ -103,8 +107,8 @@ class ReleaseScorer
       dramatization dramatisation novelization novelisation novelized novelised retold abridgment
       abridgement cliffnotes sparknotes version condensed text prequel epilogue prologue drama
       play radio cast podcast interview review movie film screenplay script stageplay teleplay
-      transcript libretto musical opera documentary theatrical cinematic broadway ost album
-      concert symphony song track
+      transcript libretto musical opera documentary theatrical theatre theater cinematic
+      broadway ost album concert symphony song track
     ]
   ).to_set.freeze
   NON_COMIC_DISQUALIFYING_WORDS = %w[comic manga graphicnovel].to_set.freeze
@@ -573,7 +577,9 @@ class ReleaseScorer
         end
       end
     end
-    trailer_tokens = cleaned_trailer.downcase.scan(/[[:alnum:]]+/)
+    trailer_tokens = TitleKey.new(cleaned_trailer).canonical.split
+    return false if contains_disqualifying_phrase?(trailer_tokens, active_non_bare_narrator_words)
+
     covered = Array.new(trailer_tokens.length, false)
     if @book.narrator.present? && trailer_tokens.any?
       narrator_phrases = phrase_lists_for(@book.narrator)
@@ -1046,7 +1052,7 @@ class ReleaseScorer
     return true if %w[comic comics manga].include?(tokens[index])
     return false unless tokens[index] == "graphic"
 
-    !covered[index + 1] && %w[novel novels].include?(tokens[index + 1])
+    !covered[index + 1] && %w[novel novels audio audiobook].include?(tokens[index + 1])
   end
 
   def covered_token_positions(phrase_form, phrases)

@@ -2658,6 +2658,12 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     assert_equal false, ReleaseScorer.extra_title_words?(recorded_narrator_xpost, hobbit_request)
     assert recorded_narrator_score.breakdown[:auto_select_allowed], recorded_narrator_score.breakdown.inspect
 
+    hobbit.update!(narrator: "Óscar de la Fuente")
+    accented_narrator_xpost = SearchResult.new(title: "J R R Tolkien - The Hobbit English-xpost.m4b [Óscar de la Fuente]", seeders: 25)
+    accented_narrator_score = ReleaseScorer.score(accented_narrator_xpost, hobbit_request)
+    assert_equal false, ReleaseScorer.extra_title_words?(accented_narrator_xpost, hobbit_request)
+    assert accented_narrator_score.breakdown[:auto_select_allowed], accented_narrator_score.breakdown.inspect
+
     hugo = Book.create!(title: "Les Misérables (Collector's Edition)", author: "Victor Hugo", book_type: :ebook)
     hugo_request = Request.create!(book: hugo, user: @user, status: :pending, language: "en")
     hugo_result = SearchResult.new(title: "Victor Hugo - Les Miserables (Collector's Edition) English EPUB", seeders: nil, download_url: "http://example.com/book.nzb")
@@ -2812,6 +2818,10 @@ class ReleaseScorerTest < ActiveSupport::TestCase
         "J R R Tolkien - The Hobbit [RadioDrama 01] English M4B",
         "J R R Tolkien - The Hobbit [AudioPlay 01] English M4B",
         "J R R Tolkien - The Hobbit [GraphicAudio 01] English M4B",
+        "J R R Tolkien - The Hobbit English-xpost.m4b [Graphic Audio 01]",
+        "J R R Tolkien - The Hobbit English-xpost.m4b [Graphic-Audio 01]",
+        "J R R Tolkien - The Hobbit English M4B [Audio Theatre 01]",
+        "J R R Tolkien - The Hobbit English M4B [Audio Theater 01]",
         "J R R Tolkien - The Hobbit English M4B-GraphicAudio-xpost (retail)",
         "J R R Tolkien - The Hobbit [AudioPlay John] English M4B",
         "J R R Tolkien - The Hobbit English M4B-AudioPlay-xpost (retail)",
