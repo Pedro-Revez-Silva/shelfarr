@@ -68,6 +68,8 @@ class ReleaseScorer
   CONTINUATION_SYMBOLS_PATTERN = /[#{Regexp.escape(CONTINUATION_SYMBOLS)}]/
   CONTINUATION_SYMBOL_TOKENS = CONTINUATION_SYMBOLS.chars.to_set.freeze
   SERIES_GAP_TOKEN_PATTERN = /[[:alnum:]]+|#{CONTINUATION_SYMBOLS_PATTERN}/
+  COLLECTION_HEAD_WORDS = %w[collected complete].to_set.freeze
+  COLLECTION_TAIL_WORDS = %w[novels works stories tales books editions volumes series trilogy collection set].to_set.freeze
   COLLECTION_DISQUALIFYING_PHRASES = [
     %w[collected novels],
     %w[collected works],
@@ -425,6 +427,17 @@ class ReleaseScorer
   ABRIDGED_MARKER = /(?<![[:alnum:]])(?:abridged|abr)(?![[:alnum:]])/i
   UNABRIDGED_SPLIT_PREFIX = /(?<![[:alnum:]])un[\-\u200D](?=a[\-\u200D]?br)/i
   SERIES_POSITION_SEPARATOR = /[\s\-–—,:;#\(\[\)\]]*/
+  INLINE_SERIES_NUMBER_SEPARATOR = /[\s\-–—,:;#]*/
+  COMPACT_SEQUENCE_MARKER_TOKEN = /
+    \A
+    (?:
+      (?:volume|volumen|vol|book|part|parte|partie|tome|tomo|band|teil|buch|livre|libro|livro|deel|boek|chapter|chapters)
+      (?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|xv|xiv|xiii|xii|xi|ix|viii|vii|vi|iv|iii|ii)
+      |
+      (?:volume|book|part|tome|chapter)[vx]
+    )
+    \z
+  /ix
   BRACKETED_PUBLICATION_YEAR = /[\(\[]\s*(?:1[4-9]\d{2}|20\d{2})\s*[\)\]]/
   BRACKETED_FOUR_DIGIT_NUMBER = /(?<open>[\(\[]\s*)(?<digits>\p{Nd}{4})(?<close>\s*[\)\]])/
   BRACKETED_ISBN_CANDIDATE = /[\(\[]\s*(?<digits>\p{Nd}{13}|\p{Nd}{10})\s*[\)\]]/
@@ -462,7 +475,7 @@ class ReleaseScorer
     :LEGACY_BRACKETED_NARRATOR_CREDIT, :BRACKETED_NARRATOR_CREDIT, :NON_NARRATOR_CREDIT_WORDS,
     :SERIES_LEADING_CONTINUATION_WORDS,
     :CONTINUATION_SYMBOLS, :CONTINUATION_SYMBOLS_PATTERN, :CONTINUATION_SYMBOL_TOKENS, :SERIES_GAP_TOKEN_PATTERN,
-    :COLLECTION_DISQUALIFYING_PHRASES, :DISQUALIFYING_PHRASES, :COMPOUND_DERIVATIVE_SUFFIXES, :UNAMBIGUOUS_COMPOUND_DERIVATIVE_SUFFIXES,
+    :COLLECTION_HEAD_WORDS, :COLLECTION_TAIL_WORDS, :COLLECTION_DISQUALIFYING_PHRASES, :DISQUALIFYING_PHRASES, :COMPOUND_DERIVATIVE_SUFFIXES, :UNAMBIGUOUS_COMPOUND_DERIVATIVE_SUFFIXES,
     :FULL_CAST_PHRASES, :FULL_CAST_COMPACT_WORDS, :EMPTY_SET,
     :COMPACT_DISQUALIFYING_PHRASES, :ADAPTATION_DISQUALIFYING_WORDS, :EXPLICIT_NARRATOR_DISQUALIFYING_WORDS,
     :SERIES_DISQUALIFYING_WORDS,
@@ -476,8 +489,8 @@ class ReleaseScorer
     :SOURCE_SPAN_JOINERS, :SOURCE_SPAN_TOKEN,
     :SOURCE_SPAN_STRIPPED_TOKEN, :SOURCE_SPAN_SPLIT_TOKEN, :SERIES_TAG_WORD,
     :BRACKETED_SERIES_TAG, :BARE_BRACKETED_NARRATOR_TAG,
-    :ABRIDGED_MARKER, :UNABRIDGED_SPLIT_PREFIX, :SERIES_POSITION_SEPARATOR,
-    :BRACKETED_PUBLICATION_YEAR, :BRACKETED_FOUR_DIGIT_NUMBER, :BRACKETED_ISBN_CANDIDATE,
+    :ABRIDGED_MARKER, :UNABRIDGED_SPLIT_PREFIX, :SERIES_POSITION_SEPARATOR, :INLINE_SERIES_NUMBER_SEPARATOR,
+    :COMPACT_SEQUENCE_MARKER_TOKEN, :BRACKETED_PUBLICATION_YEAR, :BRACKETED_FOUR_DIGIT_NUMBER, :BRACKETED_ISBN_CANDIDATE,
     :SPACED_BITRATE,
     :PUBLICATION_YEAR_TOKEN, :BARE_AUDIO_BITRATES, :BARE_AUDIO_BITRATE_SUFFIX, :AUDIO_EXTENSION_TOKEN,
     :AUDIO_FORMAT_TOKEN, :AUDIO_FORMAT_FOLLOWER, :AUDIO_FORMAT_PRECEDER, :NON_AUDIO_UNIT_FOLLOWER,
@@ -1114,7 +1127,7 @@ class ReleaseScorer
           span_start < first_title_end ||
           !trailer_ok
         match[0]
-      elsif disqualifying_raw_token?(match[:group_name], active_scene_group_disqualifying_words)
+      elsif disqualifying_scene_group?(match[:group_name])
         vetoed = true if allow_bracketed_trailer
         match[0]
       else
@@ -1141,7 +1154,7 @@ class ReleaseScorer
       next if (span_index < sorted_spans.length && spans_overlap?(span, sorted_spans[span_index])) ||
         span_start < first_title_end
 
-      if disqualifying_raw_token?(match[:group_name], active_scene_group_disqualifying_words)
+      if disqualifying_scene_group?(match[:group_name])
         vetoed = true
         break
       end
@@ -1198,7 +1211,8 @@ class ReleaseScorer
     sorted_series_phrases = expanded_recorded_series_phrases
     sorted_metadata_phrases = (narrator_phrases + sorted_series_phrases).sort_by { |phrase| -phrase.length }.uniq
     expected_series_position = recorded_series_position_tuple
-    metadata_span_texts = recorded_series_span_texts + [ @book.narrator, @book.author ].compact_blank
+    series_span_texts = recorded_series_span_texts
+    metadata_span_texts = series_span_texts + [ @book.narrator, @book.author ].compact_blank
     segments = cleaned_trailer.scan(/[\(\[][^\(\[\)\]]+[\)\]]/)
     remainder = cleaned_trailer.gsub(/[\(\[][^\(\[\)\]]+[\)\]]/, "")
     segments << remainder unless remainder.match?(/\A[\s"']*\z/)
@@ -1213,8 +1227,10 @@ class ReleaseScorer
       next false if any_form_has_numbered_partial_chapter?(segment_forms, metadata_phrases: sorted_metadata_phrases, trailer: true)
 
       segment_numbers = extract_segment_numbers(neutralized)
+      series_spans = series_span_texts.any? ? merge_spans(phrase_spans_for_texts(neutralized, series_span_texts)) : []
       metadata_spans = metadata_span_texts.any? ? merge_spans(phrase_spans_for_texts(neutralized, metadata_span_texts)) : []
-      non_series_numbers = filter_non_series_numbers(segment_numbers, metadata_spans)
+      inline_offsets = inline_series_number_offsets(neutralized, series_spans)
+      non_series_numbers = filter_non_series_numbers(segment_numbers, metadata_spans, inline_series_offsets: inline_offsets)
       quantity_numbers, position_numbers = non_series_numbers.partition do |entry|
         non_series_quantity_number?(neutralized, entry)
       end
@@ -1301,7 +1317,22 @@ class ReleaseScorer
     numbers
   end
 
-  def filter_non_series_numbers(segment_numbers, series_spans)
+  def inline_series_number_offsets(neutralized, series_spans)
+    return EMPTY_SET if series_spans.empty?
+
+    scanner = StringScanner.new(neutralized)
+    offsets = Set.new
+    series_spans.each do |span|
+      next if span.end >= neutralized.bytesize
+
+      scanner.pos = span.end
+      scanner.skip(INLINE_SERIES_NUMBER_SEPARATOR)
+      offsets << scanner.pos
+    end
+    offsets
+  end
+
+  def filter_non_series_numbers(segment_numbers, series_spans, inline_series_offsets: EMPTY_SET)
     return [] if segment_numbers.empty?
 
     span_index = 0
@@ -1309,7 +1340,11 @@ class ReleaseScorer
       span = entry[:span]
       span_index += 1 while span_index < series_spans.length && series_spans[span_index].end <= span.begin
       overlaps_series = span_index < series_spans.length && spans_overlap?(span, series_spans[span_index])
-      overlaps_series || (!entry[:explicit_sequence] && entry[:frac].nil? && entry[:whole].match?(PUBLICATION_YEAR_TOKEN))
+      publication_year = !entry[:explicit_sequence] &&
+        entry[:frac].nil? &&
+        entry[:whole].match?(PUBLICATION_YEAR_TOKEN) &&
+        !inline_series_offsets.include?(entry[:match_start])
+      overlaps_series || publication_year
     end
   end
 
@@ -1341,7 +1376,12 @@ class ReleaseScorer
     extra_exempt_texts = [ @book.narrator, @book.author ].compact_blank
     extra_exempt_spans = extra_exempt_texts.any? ? phrase_spans_for_texts(neutralized, extra_exempt_texts) : []
     exempt_spans = merge_spans(title_spans + series_spans + extra_exempt_spans)
-    non_exempt_numbers = filter_non_series_numbers(extract_segment_numbers(neutralized), exempt_spans)
+    inline_offsets = inline_series_number_offsets(neutralized, active_series_spans)
+    non_exempt_numbers = filter_non_series_numbers(
+      extract_segment_numbers(neutralized),
+      exempt_spans,
+      inline_series_offsets: inline_offsets
+    )
     observed = expected
     non_exempt_numbers.any? do |entry|
       next false if non_series_quantity_number?(neutralized, entry)
@@ -1483,6 +1523,7 @@ class ReleaseScorer
       return false if DISQUALIFYING_PHRASES.include?(pair) ||
         disqualifying_word?(pair.join, active_explicit_narrator_disqualifying_words)
     end
+    return false if has_uncovered_collection_phrase?(trailer_tokens, covered)
     unless non_series_numbers.empty?
       valid_numbers = non_series_numbers.all? do |entry|
         series_covered && (expected_series_position.nil? || entry[:tuple] == expected_series_position)
@@ -1535,7 +1576,7 @@ class ReleaseScorer
       if span_start < first_title_end ||
           sorted_spans.any? { |protected_span| spans_overlap?(span, protected_span) } ||
           !match[:trailer].match?(/\A[\s"']*\z/) ||
-          disqualifying_raw_token?(match[:group_name], active_scene_group_disqualifying_words)
+          disqualifying_scene_group?(match[:group_name])
         match[0]
       else
         " "
@@ -1787,6 +1828,11 @@ class ReleaseScorer
     return SERIES_DISQUALIFYING_WORDS if @book.comicbook?
 
     @active_series_disqualifying_words ||= SERIES_DISQUALIFYING_WORDS | NON_COMIC_DISQUALIFYING_WORDS
+  end
+
+  def disqualifying_scene_group?(group_name)
+    group_name.match?(COMPACT_SEQUENCE_MARKER_TOKEN) ||
+      disqualifying_raw_token?(group_name, active_scene_group_disqualifying_words)
   end
 
   def active_scene_group_disqualifying_words
@@ -2189,11 +2235,27 @@ class ReleaseScorer
       next false if tokens.length < 2
 
       covered = covered_token_positions(phrase_form, covered_metadata_phrases)
-      0.upto(tokens.length - 2).any? do |index|
-        !(covered[index] && covered[index + 1]) &&
-          COLLECTION_DISQUALIFYING_PHRASES.include?(tokens[index, 2])
+      has_uncovered_collection_phrase?(tokens, covered)
+    end
+  end
+
+  def has_uncovered_collection_phrase?(tokens, covered)
+    seen_head = false
+    tokens.each_with_index do |token, index|
+      if covered[index]
+        seen_head = false
+        next
+      end
+
+      if seen_head && COLLECTION_TAIL_WORDS.include?(token)
+        return true
+      elsif COLLECTION_HEAD_WORDS.include?(token)
+        seen_head = true
+      elsif !ignorable_release_tokens.include?(token) && !RELEASE_STOPWORDS.include?(token)
+        seen_head = false
       end
     end
+    false
   end
 
   def any_form_has_numbered_partial_chapter?(phrase_forms, metadata_phrases: covered_metadata_phrases, trailer: false)

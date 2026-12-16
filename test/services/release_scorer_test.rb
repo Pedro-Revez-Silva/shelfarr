@@ -3594,6 +3594,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "C. S. Lewis - Prince Caspian [Chronicles of Narnia] [C. S. Lewis] [Volume 8] [Illustrated by Alan Lee] English EPUB", true ],
       [ "C. S. Lewis - Prince Caspian [Chronicles of Narnia 8] [Chronicles of Narnia] [C. S. Lewis] [Volume 8] [Illustrated by Alan Lee] English EPUB", true ],
       [ "C. S. Lewis - Prince Caspian English EPUB-xpost.epub [Chronicles of Narnia 8] [Chronicles of Narnia 9]", true ],
+      [ "C. S. Lewis - Prince Caspian English EPUB-xpost.epub [Chronicles of Narnia 2003] [Chronicles of Narnia 2024]", true ],
       [ "C. S. Lewis - Prince Caspian [Chronicles of Narnia] [Volume 8] [Chronicles of Narnia] [Volume 9] [Illustrated by Alan Lee] English EPUB", true ],
       [ "C. S. Lewis - Prince Caspian English EPUB-xpost.epub [Chronicles of Narnia 8] [Chronicles of Narnia 08]", false ],
       [ "C. S. Lewis - Prince Caspian [Chronicles of Narnia 8] [Chronicles of Narnia 08] [Illustrated by Alan Lee] English EPUB", false ],
@@ -3655,7 +3656,11 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ caspian_audio_request, "C. S. Lewis - Prince Caspian English MP3-NODE-xpost.mp3 [MP3 320]", false ],
       [ caspian_audio_request, "C. S. Lewis - Prince Caspian English MP3-NODE-xpost.mp3 [Chronicles of Narnia 2] [Volume 8]", true ],
       [ caspian_ebook_request, "C. S. Lewis - Prince Caspian English EPUB-NODE-xpost.epub [Chronicles of Narnia 2] [0000000008]", true ],
-      [ caspian_ebook_request, "C. S. Lewis - Prince Caspian English EPUB-NODE-xpost.epub [0000000008]", true ]
+      [ caspian_ebook_request, "C. S. Lewis - Prince Caspian English EPUB-NODE-xpost.epub [0000000008]", true ],
+      [ caspian_ebook_request, "C. S. Lewis - Prince Caspian English EPUB-xpost.epub [Chronicles of Narnia 2024]", true ],
+      [ caspian_ebook_request, "C. S. Lewis - Prince Caspian [Chronicles of Narnia 2024] English EPUB", true ],
+      [ caspian_ebook_request, "C. S. Lewis - Prince Caspian English EPUB-xpost.epub [Chronicles of Narnia 2] [2021]", false ],
+      [ caspian_ebook_request, "C. S. Lewis - Prince Caspian [Chronicles of Narnia 2] [2021] English EPUB", false ]
     ].each do |request, release_title, expected_extra|
       result = SearchResult.new(title: release_title, seeders: 25)
       score = ReleaseScorer.score(result, request)
@@ -3673,8 +3678,15 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J R R Tolkien - The Hobbit English EPUB-CHAPTERS (Illustrated by Alan Lee)", true ],
       [ "J R R Tolkien - The Hobbit English EPUB-CHAPTERSONLY-xpost.epub (retail)", true ],
       [ "J R R Tolkien - The Hobbit English EPUB-ChaptersOnly-xpost.epub (retail)", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-PartTwo-xpost.epub (retail)", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-PARTTWO-xpost.epub (retail)", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-BOOKII-xpost.epub (retail)", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-VOLUMEII-xpost.epub (retail)", true ],
       [ "J R R Tolkien - The Hobbit English EPUB-NODE-xpost.epub [Collected Novels]", true ],
       [ "J R R Tolkien - The Hobbit English EPUB-NODE-xpost.epub [Collected Works]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-xpost.epub [Complete Illustrated Novels]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB [Complete Illustrated Novels]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-xpost.epub [Collected English Novels]", true ],
       [ "J R R Tolkien - The Hobbit English EPUB [ae4f95443] [Collected Novels]", true ],
       [ "J R R Tolkien - The Hobbit English EPUB [ae4f95443] [Complete Novels]", true ],
       [ "J R R Tolkien - The Hobbit [Middle Earth 01] [Collected Novels] English EPUB", true ],
@@ -3687,6 +3699,13 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       assert_equal expected_extra, ReleaseScorer.extra_title_words?(result, hobbit_request), release_title
       assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
     end
+
+    complete_novels = Book.create!(title: "The Complete Novels", author: "Jane Austen", book_type: :ebook)
+    complete_novels_request = Request.create!(book: complete_novels, user: @user, status: :pending, language: "en")
+    complete_novels_result = SearchResult.new(title: "Jane Austen - The Complete Novels English EPUB-xpost.epub", seeders: 25)
+    complete_novels_score = ReleaseScorer.score(complete_novels_result, complete_novels_request)
+    assert_equal false, ReleaseScorer.extra_title_words?(complete_novels_result, complete_novels_request)
+    assert complete_novels_score.breakdown[:auto_select_allowed]
   end
 
   def wind_score(size_bytes:)
