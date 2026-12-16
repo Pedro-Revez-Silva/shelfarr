@@ -16,7 +16,7 @@ class ReleaseScorer
 
   RELEASE_NOISE_WORDS = %w[
     epub pdf mobi azw azw3 fb2 ebook audiobook audio cbr cbz m4a m4b mp3 flac
-    retail proper repack vbr unabridged abridged unabr abr illus illustrated
+    retail proper repack vbr unabridged abridged unabr illus illustrated
     novel novels graphic comic comics manga
     file files cd cds disc discs
     hour hours hr hrs min mins minute minutes kbps
@@ -154,7 +154,12 @@ class ReleaseScorer
     %w[preview chapters],
     %w[excerpt chapter],
     %w[audio clip],
-    %w[audio clips]
+    %w[audio clips],
+    %w[directors cut],
+    %w[director cut],
+    %w[authors cut],
+    %w[author cut],
+    %w[final cut]
   ].to_set.freeze
   COMPOUND_DERIVATIVE_SUFFIXES = %w[
     audiobooks audiobook collections collection productions production
@@ -256,10 +261,20 @@ class ReleaseScorer
       chapter chapters section sections episode episodes issue issues
       lesson lessons lecture lectures scene scenes act acts
       selected partial incomplete abbreviated only snippet snippets
-      fragment fragments demo trial
+      fragment fragments demo trial cut cuts director directors
+      uncut unrated remastered
       edition ed printing reprint revised updated expanded enhanced restored deluxe special
       collector anniversary centenary commemorative definitive pocket kindle retail proper
       repack unabridged abridged unabr abr illustrated illus dub
+    ]
+  ).to_set.freeze
+  SCENE_GROUP_DISQUALIFYING_WORDS = (
+    NON_NARRATOR_CREDIT_WORDS.to_a + COMPACT_DISQUALIFYING_PHRASES + ADAPTATION_DISQUALIFYING_WORDS + %w[
+      study bundle boxset sample bonus fan fiction deleted
+      play cast song track cut cuts director directors
+      chapter chapters section sections episode episodes issue issues
+      selected partial incomplete abbreviated snippet snippets
+      fragment fragments demo trial abridged abr dub
     ]
   ).to_set.freeze
   NON_COMIC_DISQUALIFYING_WORDS = %w[comic manga graphic graphicnovel].to_set.freeze
@@ -348,6 +363,8 @@ class ReleaseScorer
     \s*\]
   /ix
   ABRIDGED_MARKER = /\b(?:abridged|abr)\b/i
+  BRACKETED_PUBLICATION_YEAR = /[\(\[]\s*(?:1[89]\d{2}|20\d{2})\s*[\)\]]/
+  SPACED_BITRATE = /(?<![\p{L}\p{N}])\d{2,3}\s+kbps\b/i
   PUBLICATION_YEAR_TOKEN = /\A(?:1[89]\d{2}|20\d{2})\z/
   MULTI_FILE_STRUCTURE_TAG = /\bmulti[\s\-_]?file\b/i
   LEADING_SERIES_ARTICLE = /\A(?:the|a|an)\s+/i
@@ -360,6 +377,7 @@ class ReleaseScorer
     :FULL_CAST_PHRASES, :FULL_CAST_COMPACT_WORDS, :EMPTY_SET,
     :COMPACT_DISQUALIFYING_PHRASES, :ADAPTATION_DISQUALIFYING_WORDS, :EXPLICIT_NARRATOR_DISQUALIFYING_WORDS,
     :SERIES_DISQUALIFYING_WORDS,
+    :SCENE_GROUP_DISQUALIFYING_WORDS,
     :NON_COMIC_DISQUALIFYING_WORDS,
     :NON_BARE_NARRATOR_WORDS, :NAME_PARTICLES, :BRACKETED_HEX_HASH, :TRAILING_HEX_HASH,
     :TRAILING_USENET_SUFFIX_TAIL, :TRAILING_USENET_SUFFIX, :ORDINAL_EDITION_NOTE, :BRACKETED_EDITION_NOTE,
@@ -369,7 +387,7 @@ class ReleaseScorer
     :SOURCE_SPAN_JOINERS, :SOURCE_SPAN_TOKEN,
     :SOURCE_SPAN_STRIPPED_TOKEN, :SOURCE_SPAN_SPLIT_TOKEN, :SERIES_TAG_WORD,
     :BRACKETED_SERIES_TAG, :BARE_BRACKETED_NARRATOR_TAG,
-    :ABRIDGED_MARKER, :PUBLICATION_YEAR_TOKEN,
+    :ABRIDGED_MARKER, :BRACKETED_PUBLICATION_YEAR, :SPACED_BITRATE, :PUBLICATION_YEAR_TOKEN,
     :MULTI_FILE_STRUCTURE_TAG, :LEADING_SERIES_ARTICLE
 
   Result = Data.define(:total, :breakdown, :detected_languages, :detected_format, :total_before_file_size) do
@@ -600,9 +618,6 @@ class ReleaseScorer
     return false if @comic_issue_match
     return false unless comparable_titles.any? { |title| exact_normalized_title_match?(title, respect_apostrophe_boundaries: false) }
 
-    raw_phrase_forms = TitleKey.new(SequenceMarker.neutralize(@search_result.title.to_s)).phrase_forms
-    return true if any_form_has_numbered_partial_chapter?(raw_phrase_forms)
-
     phrase_forms = TitleKey.new(SequenceMarker.neutralize(cleaned_release_title_for_extra_words)).phrase_forms
     return false if phrase_forms.empty?
     return true if any_form_has_numbered_partial_chapter?(phrase_forms)
@@ -619,15 +634,14 @@ class ReleaseScorer
     raw_title = strip_unbracketed_illustrator_credits(raw_title)
 
     cleaned = without_audiobook_file_count(
-      SequenceMarker.without_recognised_metadata(
-        SequenceMarker.without_author_credit(
-          raw_title,
-          author: @book.author,
-          protected_title: @book.title
-        ),
-        preserve_title: @book.title
+      SequenceMarker.without_author_credit(
+        raw_title,
+        author: @book.author,
+        protected_title: @book.title
       )
     )
+    cleaned = strip_matches_outside_spans(cleaned, BRACKETED_PUBLICATION_YEAR)
+    cleaned = strip_matches_outside_spans(cleaned, SPACED_BITRATE)
     cleaned = strip_matches_outside_spans(cleaned, BRACKETED_ARCHIVE_TAG)
     before_narrator = cleaned
     cleaned = strip_bracketed_narrator_credits(cleaned)
@@ -841,7 +855,7 @@ class ReleaseScorer
       if (span_index < sorted_spans.length && spans_overlap?(span, sorted_spans[span_index])) ||
           span_start < first_title_end ||
           !trailer_ok ||
-          disqualifying_raw_token?(match[:group_name], active_series_disqualifying_words)
+          disqualifying_raw_token?(match[:group_name], active_scene_group_disqualifying_words)
         match[0]
       else
         " #{trailer}"
@@ -894,9 +908,6 @@ class ReleaseScorer
         end
       end
     end
-    phrase_forms = TitleKey.new(SequenceMarker.neutralize(cleaned_trailer)).phrase_forms
-    return true if phrase_forms.empty?
-
     narrator_phrases = @book.narrator.present? ? phrase_lists_for(@book.narrator) : []
     series_phrases = []
     if @book.series.present?
@@ -910,9 +921,31 @@ class ReleaseScorer
     end
     sorted_series_phrases = series_phrases.sort_by { |phrase| -phrase.length }.uniq
     sorted_metadata_phrases = (narrator_phrases + sorted_series_phrases).sort_by { |phrase| -phrase.length }.uniq
-    return false if any_form_has_numbered_partial_chapter?(phrase_forms, metadata_phrases: sorted_metadata_phrases, trailer: true)
+    expected_series_position = recorded_series_position_number
+    segments = cleaned_trailer.scan(/[\(\[][^\(\[\)\]]+[\)\]]/)
+    remainder = cleaned_trailer.gsub(/[\(\[][^\(\[\)\]]+[\)\]]/, "")
+    segments << remainder unless remainder.match?(/\A[\s"']*\z/)
+    segments.all? do |segment|
+      segment_forms = TitleKey.new(SequenceMarker.neutralize(segment)).phrase_forms
+      next true if segment_forms.empty?
+      next false if any_form_has_numbered_partial_chapter?(segment_forms, metadata_phrases: sorted_metadata_phrases, trailer: true)
 
-    phrase_forms.any? { |form| metadata_only_trailer_form?(form, sorted_metadata_phrases, sorted_series_phrases) }
+      segment_forms.any? do |form|
+        metadata_only_trailer_form?(
+          form,
+          sorted_metadata_phrases,
+          sorted_series_phrases,
+          expected_series_position: expected_series_position
+        )
+      end
+    end
+  end
+
+  def recorded_series_position_number
+    return nil if @book.series_position.blank?
+
+    number = TitleKey.new(SequenceMarker.neutralize(@book.series_position.to_s)).canonical.scan(/\d+/).first
+    number&.to_i
   end
 
   def mask_spans_in_slice(slice, sorted_spans, offset:)
@@ -975,7 +1008,7 @@ class ReleaseScorer
     covered
   end
 
-  def metadata_only_trailer_form?(phrase_form, sorted_metadata_phrases, sorted_series_phrases)
+  def metadata_only_trailer_form?(phrase_form, sorted_metadata_phrases, sorted_series_phrases, expected_series_position: nil)
     trailer_tokens = phrase_form.tokens
     covered = trailer_covered_positions(phrase_form, sorted_metadata_phrases)
     series_covered = sorted_series_phrases.any? && trailer_covered_positions(phrase_form, sorted_series_phrases).any?
@@ -991,6 +1024,8 @@ class ReleaseScorer
       if covered[index]
         has_substantive_metadata = true
         true
+      elsif %w[abridged abr].include?(token)
+        false
       elsif token == "volume"
         if series_covered
           has_substantive_metadata = true
@@ -999,7 +1034,8 @@ class ReleaseScorer
           false
         end
       elsif token.match?(/\A\d+\z/)
-        if series_covered || token.match?(PUBLICATION_YEAR_TOKEN)
+        if token.match?(PUBLICATION_YEAR_TOKEN) ||
+            (series_covered && (expected_series_position.nil? || token.to_i == expected_series_position))
           has_substantive_metadata = true
           true
         else
@@ -1027,7 +1063,7 @@ class ReleaseScorer
       if span_start < first_title_end ||
           sorted_spans.any? { |protected_span| spans_overlap?(span, protected_span) } ||
           !match[:trailer].match?(/\A[\s"']*\z/) ||
-          disqualifying_raw_token?(match[:group_name], active_series_disqualifying_words)
+          disqualifying_raw_token?(match[:group_name], active_scene_group_disqualifying_words)
         match[0]
       else
         " "
@@ -1272,6 +1308,12 @@ class ReleaseScorer
     @active_series_disqualifying_words ||= SERIES_DISQUALIFYING_WORDS | NON_COMIC_DISQUALIFYING_WORDS
   end
 
+  def active_scene_group_disqualifying_words
+    return SCENE_GROUP_DISQUALIFYING_WORDS if @book.comicbook?
+
+    @active_scene_group_disqualifying_words ||= SCENE_GROUP_DISQUALIFYING_WORDS | NON_COMIC_DISQUALIFYING_WORDS
+  end
+
   def active_non_bare_narrator_words
     return NON_BARE_NARRATOR_WORDS if @book.comicbook?
 
@@ -1463,7 +1505,7 @@ class ReleaseScorer
   end
 
   def regular_name_token?(token, require_title_case:)
-    return false if token.include?(".")
+    return false if token.include?(".") || token.match?(/['’‘]s\z/i)
 
     if require_title_case
       token.match?(/\A[[:upper:]][[:alpha:]'’‘-]*\z/) && token.match?(/[[:lower:]]/)

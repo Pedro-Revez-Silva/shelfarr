@@ -2671,6 +2671,9 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       "J R R Tolkien - The Hobbit [A. R. Serkis] English M4B",
       "J R R Tolkien - The Hobbit [Óscar de la Fuente] English M4B",
       "J R R Tolkien - The Hobbit [Unabridged] [Andy Serkis] English M4B",
+      "J R R Tolkien - The Hobbit [UNABR] English M4B",
+      "J R R Tolkien - The Hobbit [Chapters] [128 kbps] English M4B",
+      "J R R Tolkien - The Hobbit [Chapters] (1 File) English M4B",
       "J R R Tolkien - The Hobbit English-xpost.m4b [Andy Serkis]",
       "J R R Tolkien - The Hobbit English M4B-NODE-xpost.m4b (Unabridged Audiobook)"
     ].each do |release_title|
@@ -2711,7 +2714,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     assert_equal false, ReleaseScorer.extra_title_words?(hyphen_series_xpost, hobbit_request)
     assert hyphen_series_score.breakdown[:auto_select_allowed], hyphen_series_score.breakdown.inspect
 
-    caspian = Book.create!(title: "Prince Caspian", author: "C. S. Lewis", book_type: :ebook, series: "Chronicles of Narnia")
+    caspian = Book.create!(title: "Prince Caspian", author: "C. S. Lewis", book_type: :ebook, series: "Chronicles of Narnia", series_position: "2")
     caspian_request = Request.create!(book: caspian, user: @user, status: :pending, language: "en")
     [
       "C. S. Lewis - Prince Caspian [The Chronicles of Narnia 02] English EPUB-xpost.epub",
@@ -2723,6 +2726,16 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       score = ReleaseScorer.score(result, caspian_request)
       assert_equal false, ReleaseScorer.extra_title_words?(result, caspian_request), release_title
       assert score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
+    end
+
+    [
+      "C. S. Lewis - Prince Caspian English EPUB-NODE-xpost.epub [Chronicles of Narnia] [Volume 8]",
+      "C. S. Lewis - Prince Caspian English EPUB-NODE-xpost.epub [Chronicles of Narnia Volume 8]"
+    ].each do |release_title|
+      result = SearchResult.new(title: release_title, seeders: 25)
+      score = ReleaseScorer.score(result, caspian_request)
+      assert_equal true, ReleaseScorer.extra_title_words?(result, caspian_request), release_title
+      refute score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
     end
 
     hugo = Book.create!(title: "Les Misérables (Collector's Edition)", author: "Victor Hugo", book_type: :ebook)
@@ -2926,6 +2939,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
         "J R R Tolkien - The Hobbit English EPUB-xpost.epub [Book 2]",
         "J R R Tolkien - The Hobbit English EPUB-xpost.epub [Part 2]",
         "J R R Tolkien - The Hobbit English EPUB-xpost.epub [#2]",
+        "J R R Tolkien - The Hobbit English EPUB-xpost.epub [0002]",
         "J R R Tolkien - The Hobbit English EPUB-NODE.zip [Volume 2]",
         "J R R Tolkien - The Hobbit English EPUB-SAMPLECHAPTER-xpost.epub (retail)",
         "J R R Tolkien - The Hobbit English EPUB-SampleChapter-xpost.epub (retail)",
@@ -2981,6 +2995,12 @@ class ReleaseScorerTest < ActiveSupport::TestCase
         "J R R Tolkien - The Hobbit and [The Hobbit] [Zombie Apocalypse] English M4B",
         "J R R Tolkien - The Hobbit [Abridged] [Andy Serkis] English M4B",
         "J R R Tolkien - The Hobbit [Abridged Edition] [Andy Serkis] English M4B",
+        "J R R Tolkien - The Hobbit [ABR] English M4B",
+        "J R R Tolkien - The Hobbit English M4B-NODE-xpost.m4b [ABR]",
+        "J R R Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Abridged]",
+        "J R R Tolkien - The Hobbit [Director's Cut] English M4B",
+        "J R R Tolkien - The Hobbit [Director’s Cut] English M4B",
+        "J R R Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Director's Cut]",
         "J R R Tolkien - The Hobbit [John French] English M4B",
         "J R R Tolkien - The Hobbit and [Book II] [Zombies 01] English M4B",
         "J R R Tolkien - The Hobbit and [IV] [Zombies 01] English M4B",
@@ -3109,6 +3129,29 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       score = ReleaseScorer.score(result, audiobook_request)
       assert_equal false, ReleaseScorer.extra_title_words?(result, audiobook_request), release_title
       assert score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
+    end
+
+    [
+      [ "NODE", false ],
+      [ "DELUXE", false ],
+      [ "ANNIVERSARY", false ],
+      [ "COLLECTOR", false ],
+      [ "KINDLE", false ],
+      [ "StudyGuide", true ],
+      [ "SAMPLECHAPTER", true ],
+      [ "ADAPTED2024", true ]
+    ].each do |group_name, expected_extra|
+      [
+        "J R R Tolkien - The Hobbit English EPUB-#{group_name}",
+        "J R R Tolkien - The Hobbit English EPUB-#{group_name}.zip",
+        "J R R Tolkien - The Hobbit English EPUB-#{group_name}-xpost.epub (retail)",
+        "J R R Tolkien - The Hobbit English EPUB-#{group_name} [ae4f95443] (retail)"
+      ].each do |release_title|
+        result = SearchResult.new(title: release_title, seeders: 25)
+        score = ReleaseScorer.score(result, ebook_request)
+        assert_equal expected_extra, ReleaseScorer.extra_title_words?(result, ebook_request), release_title
+        assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
+      end
     end
   end
 
