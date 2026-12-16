@@ -39,7 +39,7 @@ class ReleaseScorer
     )
     (?<trailer>#{TRAILING_SCENE_TRAILER})
   /ix
-  TRAILING_BOOK_EXTENSION = /(?<ext>\.(?:epub|pdf|mobi|azw3?|fb2|m4b|m4a|mp3|flac|cbr|cbz))(?<trailer>#{TRAILING_SCENE_TRAILER})/i
+  TRAILING_BOOK_EXTENSION = /(?<ext>\.(?:epub|pdf|mobi|azw3?|fb2|m4b|m4a|mp3|flac|cbr|cbz|zip))(?<trailer>#{TRAILING_SCENE_TRAILER})/i
   BRACKETED_ARCHIVE_TAG = /[\(\[]\s*(?:audiobook\s+)?zip\s*[\)\]]/i
   TRAILING_ZIP_EXTENSION = /\.zip(?![[:alnum:]])/i
   NARRATOR_NAME_WORD = /(?:[[:alpha:]]-[[:alpha:]]|[[:alpha:]][[:alpha:].'’‘]*(?:-[[:alpha:].'’‘][[:alpha:].'’‘]+)*)/i
@@ -92,7 +92,23 @@ class ReleaseScorer
     %w[vocal score],
     %w[choral score],
     %w[guitar tab],
-    %w[guitar tabs]
+    %w[guitar tabs],
+    %w[plot synopsis],
+    %w[plot synopses],
+    %w[critical essay],
+    %w[critical essays],
+    %w[new ending],
+    %w[alternate ending],
+    %w[alternative ending],
+    %w[deleted scene],
+    %w[deleted scenes],
+    %w[character guide],
+    %w[reading guide],
+    %w[chapter summary],
+    %w[chapter summaries],
+    %w[book review],
+    %w[book reviews],
+    %w[study notes]
   ].to_set.freeze
   FULL_CAST_PHRASES = [ %w[full cast] ].to_set.freeze
   FULL_CAST_COMPACT_WORDS = %w[fullcast].to_set.freeze
@@ -123,7 +139,7 @@ class ReleaseScorer
     synopsis synopses essay critical criticism critique overview outline
     breakdown trivia quiz quizzes retrospective encyclopedia lexicon
     glossary concordance recap digest plot themes characters lore
-    artbook cookbook coloring colouring
+    artbook cookbook coloring colouring ending
   ].freeze
   EXPLICIT_NARRATOR_DISQUALIFYING_WORDS = (
     NON_NARRATOR_CREDIT_WORDS.to_a + COMPACT_DISQUALIFYING_PHRASES + ADAPTATION_DISQUALIFYING_WORDS + %w[
@@ -134,7 +150,7 @@ class ReleaseScorer
     NON_NARRATOR_CREDIT_WORDS.to_a + COMPACT_DISQUALIFYING_PHRASES + ADAPTATION_DISQUALIFYING_WORDS + %w[
       study note history bundle boxset box set
       pack book volume collection trilogy duology tetralogy quartet
-      sample complete bonus story fan fiction deleted ending
+      sample complete bonus story fan fiction deleted
       version text play cast review song track
       edition ed printing reprint revised updated expanded enhanced restored deluxe special
       collector anniversary centenary commemorative definitive pocket kindle retail proper
@@ -498,7 +514,6 @@ class ReleaseScorer
       )
     )
     cleaned = strip_matches_outside_spans(cleaned, BRACKETED_ARCHIVE_TAG)
-    cleaned = strip_matches_outside_spans(cleaned, TRAILING_ZIP_EXTENSION)
     cleaned = strip_bracketed_hex_hashes(cleaned)
     before_narrator = cleaned
     cleaned = strip_bracketed_narrator_credits(cleaned)
@@ -510,6 +525,7 @@ class ReleaseScorer
     before_extension = cleaned
     cleaned = strip_trailing_book_extension(cleaned, allow_bare_narrator_trailer: allow_bare_narrator_trailer)
     book_extension_stripped = cleaned != before_extension
+    cleaned = strip_matches_outside_spans(cleaned, TRAILING_ZIP_EXTENSION)
     before_usenet = cleaned
     cleaned = strip_trailing_usenet_suffix(cleaned, allow_bare_narrator_trailer: allow_bare_narrator_trailer)
     usenet_suffix_stripped = cleaned != before_usenet
@@ -655,7 +671,7 @@ class ReleaseScorer
       if (span_index < sorted_spans.length && spans_overlap?(span, sorted_spans[span_index])) ||
           span_start < first_title_end ||
           !trailer_ok ||
-          disqualifying_word?(match[:group_name].downcase, active_non_bare_narrator_words)
+          disqualifying_raw_token?(match[:group_name], active_non_bare_narrator_words)
         match[0]
       else
         " #{trailer}"
@@ -712,11 +728,22 @@ class ReleaseScorer
       trailer_metadata_phrases.sort_by { |phrase| -phrase.length }.uniq.each do |phrase|
         next if phrase.empty? || phrase.length > trailer_tokens.length
 
-        0.upto(trailer_tokens.length - phrase.length) do |index|
-          next unless trailer_tokens[index, phrase.length] == phrase
-          next if covered[index, phrase.length].any?
+        prefix_covered = Array.new(trailer_tokens.length + 1, 0)
+        trailer_tokens.length.times { |i| prefix_covered[i + 1] = prefix_covered[i] + (covered[i] ? 1 : 0) }
+        lps = kmp_prefix_table(phrase)
+        matched = 0
+        last_fill_end = 0
+        trailer_tokens.each_with_index do |token, index|
+          matched = lps[matched - 1] while matched.positive? && token != phrase[matched]
+          matched += 1 if token == phrase[matched]
+          next unless matched == phrase.length
 
-          covered.fill(true, index, phrase.length)
+          start_index = index - phrase.length + 1
+          if start_index >= last_fill_end && prefix_covered[index + 1] == prefix_covered[start_index]
+            covered.fill(true, start_index, phrase.length)
+            last_fill_end = index + 1
+          end
+          matched = lps[matched - 1]
         end
       end
     end
@@ -745,7 +772,7 @@ class ReleaseScorer
       if span_start < first_title_end ||
           sorted_spans.any? { |protected_span| spans_overlap?(span, protected_span) } ||
           !match[:trailer].match?(/\A[\s"']*\z/) ||
-          disqualifying_word?(match[:group_name].downcase, active_non_bare_narrator_words)
+          disqualifying_raw_token?(match[:group_name], active_non_bare_narrator_words)
         match[0]
       else
         " "
@@ -773,14 +800,16 @@ class ReleaseScorer
   end
 
   def plausible_narrator_credit_names?(names, allow_full_cast: false)
+    raw_tokens = names.to_s.split
     words = names.to_s.downcase.scan(/[[:alpha:]]+/)
-    joined_tokens = names.to_s.split.map { |token| token.downcase.delete("-") }
+    joined_tokens = raw_tokens.map { |token| token.downcase.delete("-") }
     disallowed = active_explicit_narrator_disqualifying_words
     allowed_phrases = allow_full_cast ? FULL_CAST_PHRASES : EMPTY_SET
     disallowed = disallowed - FULL_CAST_COMPACT_WORDS if allow_full_cast
     words.any? &&
       !contains_disqualifying_phrase?(words, disallowed, allowed_phrases: allowed_phrases) &&
       joined_tokens.none? { |token| disqualifying_word?(token, disallowed) } &&
+      raw_tokens.none? { |token| disqualifying_raw_token?(token, disallowed, allowed_phrases: allowed_phrases) } &&
       words.none? { |word| disqualifying_word?(word, disallowed) }
   end
 
@@ -889,8 +918,9 @@ class ReleaseScorer
         SERIES_LEADING_CONTINUATION_WORDS.include?(last_token.downcase) ||
         %w[& + /].include?(last_token)
       )
+      raw_tokens = match[:series].to_s.split
       words = match[:series].to_s.downcase.scan(/[[:alpha:]]+/)
-      joined_tokens = match[:series].to_s.split.map { |token| token.downcase.delete("-") }
+      joined_tokens = raw_tokens.map { |token| token.downcase.delete("-") }
       has_content_word = words.any? do |word|
         !RELEASE_STOPWORDS.include?(word) &&
           !ignorable_release_tokens.include?(word) &&
@@ -901,6 +931,7 @@ class ReleaseScorer
         !SERIES_LEADING_CONTINUATION_WORDS.include?(words.first) &&
         !contains_disqualifying_phrase?(words, disallowed) &&
         joined_tokens.none? { |token| disqualifying_word?(token, disallowed) } &&
+        raw_tokens.none? { |token| disqualifying_raw_token?(token, disallowed) } &&
         words.none? { |word| disqualifying_word?(word, disallowed) } &&
         has_content_word
       last_token = "]" if !valid && has_content_word
@@ -926,6 +957,17 @@ class ReleaseScorer
     return true if word.length > 3 && word.end_with?("es") && disallowed_words.include?(word.delete_suffix("es"))
 
     word.length > 3 && word.end_with?("s") && disallowed_words.include?(word.delete_suffix("s"))
+  end
+
+  def disqualifying_raw_token?(raw_token, disallowed_words, allowed_phrases: EMPTY_SET)
+    downcased = raw_token.downcase
+    return true if disqualifying_word?(downcased, disallowed_words)
+
+    parts = raw_token.gsub(/([[:lower:]])([[:upper:]])/, '\1 \2').downcase.scan(/[[:alpha:]]+/)
+    return false unless parts.length >= 2
+
+    contains_disqualifying_phrase?(parts, disallowed_words, allowed_phrases: allowed_phrases) ||
+      parts.any? { |part| disqualifying_word?(part, disallowed_words) }
   end
 
   def contains_disqualifying_phrase?(words, disallowed_words = SERIES_DISQUALIFYING_WORDS, allowed_phrases: EMPTY_SET)
@@ -1028,6 +1070,7 @@ class ReleaseScorer
     joined_words = content_words.map { |word| word.downcase.delete("-") }
     return false if contains_disqualifying_phrase?(all_words, disallowed_words)
     return false if joined_words.any? { |word| disqualifying_word?(word, disallowed_words) }
+    return false if content_words.any? { |word| disqualifying_raw_token?(word, disallowed_words) }
 
     return false if ReleaseParserService.detect_languages(raw_tokens.join(" ")).any?
 
