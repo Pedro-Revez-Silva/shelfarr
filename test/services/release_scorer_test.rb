@@ -2603,7 +2603,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       "J R R Tolkien - The Hobbit Illustrated by Alan Lee and Tove Jansson English EPUB",
       "J R R Tolkien - The Hobbit Illustrated by Agustín de la Peña English EPUB",
       "J.R.R.Tolkien.The.Hobbit.Illustrated.by.Tove.Jansson.2026.RETAiL.EPUB.eBook-NODE",
-      "J.R.R.Tolkien.The.Hobbit.75th.Anniversary.Edition.2012.RETAiL.EPUB.eBook-NODE"
+      "J.R.R.Tolkien.The.Hobbit.75th.Anniversary.Edition.2012.RETAiL.EPUB.eBook-NODE",
+      "J. R. R. Tolkien - The Hobbit-xpost.epub (retail)"
     ].each do |release_title|
       result = SearchResult.new(title: release_title, seeders: nil, download_url: "http://example.com/book.nzb")
       score = ReleaseScorer.score(result, hobbit_request)
@@ -2663,6 +2664,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "The Handbook (21st Edition) Band 2", "Jane Austen", "Jane Austen - The Handbook (21st Edition) Volume 2 English EPUB" ],
       [ "The Handbook (21st Edition) Volume XXI", "Jane Austen", "Jane Austen - The Handbook (21st Edition) Volume XXI English EPUB" ],
       [ "A Tale of [Zip] Band [2]", "Jane Austen", "Jane Austen - A Tale of [Zip] Band [2] English EPUB" ],
+      [ "A Tale of [Zip] T. C. Boyle", "J. R. R. Tolkien", "J. R. R. Tolkien - A Tale of [Zip] T. C. Boyle English EPUB" ],
       [ "The Handbook Vol. 2 (Collector's Edition)", "Jane Austen", "Jane Austen - The Handbook Volume 2 (Collector's Edition) English EPUB" ]
     ].each do |book_title, author, release_title|
       titled_book = Book.create!(title: book_title, author: author, book_type: :ebook)
@@ -2734,6 +2736,9 @@ class ReleaseScorerTest < ActiveSupport::TestCase
         "J R R Tolkien - The Hobbit [Andy Serkis] (retail) (epub)",
         "J R R Tolkien - The Hobbit [Adapted Edition 01] English EPUB",
         "J R R Tolkien - The Hobbit [Reimagined Edition 01] English EPUB",
+        "J R R Tolkien - The Hobbit [Sound Track 01] English EPUB",
+        "J R R Tolkien - The Hobbit [The Musical 01] English EPUB",
+        "J R R Tolkien - The Hobbit (Illustrated by Motion Picture) English EPUB",
         "J R R Tolkien - The Hobbit (Illustrated by Movie Script) English EPUB",
         "J R R Tolkien - The Hobbit Illustrated by Movie Script English EPUB",
         "J R R Tolkien - The Hobbit - Illustrated by Tove Jansson - A Modern Retelling (epub)",
@@ -2748,6 +2753,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
         "J R R Tolkien - The Hobbit [Dramatized Version 01] English M4B",
         "J R R Tolkien - The Hobbit [Dramatization 01] English M4B",
         "J R R Tolkien - The Hobbit [Movie Script] English M4B",
+        "J R R Tolkien - The Hobbit [Sound Track] English M4B",
+        "J R R Tolkien - The Hobbit [Original Musical] English M4B",
         "J R R Tolkien - The Hobbit [Modern Retelling] M4B",
         "J R R Tolkien - The Hobbit [Study Guide] M4B",
         "J R R Tolkien - The Hobbit [A New Ending] M4B",

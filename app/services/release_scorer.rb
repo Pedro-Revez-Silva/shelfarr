@@ -40,7 +40,7 @@ class ReleaseScorer
     )
     (?<trailer>#{TRAILING_SCENE_TRAILER})
   /ix
-  TRAILING_BOOK_EXTENSION = /(?<ext>\.(?:epub|pdf|mobi|azw3?|fb2|m4b|m4a|mp3|flac|cbr|cbz))(?<trailer>#{TRAILING_QUOTE_TRAILER})/i
+  TRAILING_BOOK_EXTENSION = /(?<ext>\.(?:epub|pdf|mobi|azw3?|fb2|m4b|m4a|mp3|flac|cbr|cbz))(?<trailer>#{TRAILING_SCENE_TRAILER})/i
   BRACKETED_ARCHIVE_TAG = /[\(\[]\s*(?:audiobook\s+)?zip\s*[\)\]]/i
   TRAILING_ZIP_EXTENSION = /\.zip(?![[:alnum:]])/i
   NARRATOR_NAME_WORD = /(?:[[:alpha:]]-[[:alpha:]]|[[:alpha:]][[:alpha:].'’‘]*(?:-[[:alpha:].'’‘][[:alpha:].'’‘]+)*)/i
@@ -66,9 +66,26 @@ class ReleaseScorer
       dramatization dramatisation novelization novelisation novelized novelised retold abridgment
       abridgement cliffnotes sparknotes version condensed text prequel epilogue prologue drama
       play radio cast podcast interview review movie film screenplay script scripts stageplay
-      teleplay transcript transcripts libretto
+      teleplay transcript transcripts libretto musical musicals opera documentary theatrical
+      cinematic broadway ost album concert symphony
     ]
   ).to_set.freeze
+  DISQUALIFYING_PHRASES = [
+    %w[sound track],
+    %w[sound tracks],
+    %w[motion picture],
+    %w[motion pictures],
+    %w[stage play],
+    %w[radio play],
+    %w[audio drama],
+    %w[movie script],
+    %w[box set],
+    %w[study guide],
+    %w[cliff notes],
+    %w[fan fiction],
+    %w[short stories],
+    %w[bonus stories]
+  ].to_set.freeze
   NON_BARE_NARRATOR_WORDS = (
     SERIES_DISQUALIFYING_WORDS.to_a + %w[
       new modern full extended tales saga
@@ -136,7 +153,7 @@ class ReleaseScorer
     :TRAILING_QUOTE_TRAILER, :TRAILING_SCENE_GROUP, :TRAILING_BOOK_EXTENSION,
     :BRACKETED_ARCHIVE_TAG, :TRAILING_ZIP_EXTENSION, :NARRATOR_NAME_WORD,
     :BRACKETED_NARRATOR_CREDIT, :NON_NARRATOR_CREDIT_WORDS, :SERIES_LEADING_CONTINUATION_WORDS,
-    :SERIES_DISQUALIFYING_WORDS,
+    :SERIES_DISQUALIFYING_WORDS, :DISQUALIFYING_PHRASES,
     :NON_BARE_NARRATOR_WORDS, :NAME_PARTICLES, :BRACKETED_HEX_HASH,
     :TRAILING_USENET_SUFFIX, :ORDINAL_EDITION_NOTE, :BRACKETED_EDITION_NOTE,
     :BRACKETED_ILLUSTRATOR_CREDIT, :ILLUSTRATOR_NAME_TOKEN, :ILLUSTRATOR_BOUNDARY_WORDS,
@@ -436,8 +453,23 @@ class ReleaseScorer
   end
 
   def strip_trailing_book_extension(source)
-    gsub_outside_spans(source, TRAILING_BOOK_EXTENSION, span_capture: :ext) do |match|
-      " #{match[:trailer]}"
+    return source unless TRAILING_BOOK_EXTENSION.match?(source)
+
+    sorted_spans = merge_spans(protected_title_spans(source))
+    first_title_end = sorted_spans.first&.end || 0
+    span_index = 0
+    source.gsub(TRAILING_BOOK_EXTENSION) do
+      match = Regexp.last_match
+      span_start, span_end = match.byteoffset(:ext)
+      span = span_start...span_end
+      span_index += 1 while span_index < sorted_spans.length && sorted_spans[span_index].end <= span.begin
+      if (span_index < sorted_spans.length && spans_overlap?(span, sorted_spans[span_index])) ||
+          span_start < first_title_end ||
+          !metadata_only_trailer?(match[:trailer])
+        match[0]
+      else
+        " #{match[:trailer]}"
+      end
     end
   end
 
@@ -571,6 +603,7 @@ class ReleaseScorer
       words = match[:series].to_s.downcase.scan(/[[:alpha:]]+/)
       valid = words.any? &&
         !SERIES_LEADING_CONTINUATION_WORDS.include?(words.first) &&
+        !contains_disqualifying_phrase?(words) &&
         words.none? { |word| SERIES_DISQUALIFYING_WORDS.include?(word) } &&
         words.any? { |word|
           !RELEASE_STOPWORDS.include?(word) &&
@@ -579,6 +612,10 @@ class ReleaseScorer
         }
       valid ? " " : match[0]
     end
+  end
+
+  def contains_disqualifying_phrase?(words)
+    words.each_cons(2).any? { |pair| DISQUALIFYING_PHRASES.include?(pair) }
   end
 
   def strip_bare_audiobook_narrator_tag(source)
@@ -671,13 +708,14 @@ class ReleaseScorer
     return false unless content_words.length.between?(1, max_content_words)
     return false if leading_undotted_a && content_words.length >= 2
 
-    content_words.all? do |word|
-      word.downcase.scan(/[[:alpha:]]+/).none? do |part|
-        disallowed_words.include?(part) ||
-          RELEASE_STOPWORDS.include?(part) ||
-          ignorable_release_tokens.include?(part) ||
-          SequenceMarker::MARKER_WORDS.include?(part)
-      end
+    all_words = content_words.flat_map { |word| word.downcase.scan(/[[:alpha:]]+/) }
+    return false if contains_disqualifying_phrase?(all_words)
+
+    all_words.none? do |part|
+      disallowed_words.include?(part) ||
+        RELEASE_STOPWORDS.include?(part) ||
+        ignorable_release_tokens.include?(part) ||
+        SequenceMarker::MARKER_WORDS.include?(part)
     end
   end
 
@@ -756,7 +794,7 @@ class ReleaseScorer
       nxt = tokens[index + 1]
       if nxt &&
           !source.byteslice(current[2]...nxt[1]).match?(/[\(\[\)\]]/) &&
-          (number = span_marker_number(current[0], nxt[0]))
+          (number = span_marker_number(current, nxt, tokens[index + 2], source))
         result << [ SequenceMarker::NEUTRAL_MARKER, current[1], current[2] ]
         result << [ number, nxt[1], nxt[2] ]
         index += 2
@@ -772,21 +810,22 @@ class ReleaseScorer
     result
   end
 
-  def span_marker_number(word, next_word)
+  def span_marker_number(current, nxt, following, source)
+    word = current[0]
     return nil unless word == "t" || SequenceMarker::MARKER_WORDS.include?(word)
 
+    next_word = nxt[0]
     if next_word.match?(/\A\d+\z/)
-      next_word.to_i.to_s
+      return next_word.to_i.to_s
     elsif word != "t" && SequenceMarker::NUMBER_WORDS.key?(next_word)
-      SequenceMarker::NUMBER_WORDS[next_word]
-    else
-      neutralized = SequenceMarker.neutralize("#{word} #{next_word}")
-      prefix = "#{SequenceMarker::NEUTRAL_MARKER} "
-      return nil unless neutralized.start_with?(prefix)
-
-      number = neutralized.delete_prefix(prefix)
-      number if number.match?(/\A\d+\z/)
+      return SequenceMarker::NUMBER_WORDS[next_word]
     end
+
+    lookahead_end = following ? following[2] : nxt[2]
+    slice = source.byteslice(current[1]...lookahead_end)
+    neutralized = SequenceMarker.neutralize(slice)
+    match = neutralized.match(/\A#{SequenceMarker::NEUTRAL_MARKER} (\d+)(?:\z|\s)/)
+    match && match[1]
   end
 
   def glued_span_marker_number(word)
