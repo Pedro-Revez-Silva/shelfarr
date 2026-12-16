@@ -513,12 +513,14 @@ class ReleaseScorer
   COMPACT_SINGLE_LARGE_ROMAN = %w[l c d m].to_set.freeze
   USENET_SUBJECT_FILE_INDEX = /\A\s*\[\s*\p{Nd}{1,3}\s*\/\s*\p{Nd}{1,3}\s*\]\s*[-\u2010-\u2015\u2212]\s*(?<quote>["“'‘])/
   USENET_CLOSING_QUOTES = { '"' => '"', "“" => "”", "'" => "'", "‘" => "’" }.freeze
-  USENET_POSSESSIVE_FOLLOWER = /\A\s*(?:[\(\[\.]|yenc(?:\s|\z)|\z)/i
+  USENET_YENC_SUFFIX = /\Ayenc(?:\s|\z)/i
   SPLIT_POSITION_RATIO = /
     (?<![[:alnum:]\/\u2215\u2044\u2571\u29F8])
-    (?<part>\p{Nd}{1,3})
-    (?:[\s._\-\u2010-\u2015\u2212]+(?:of|de|van|von|sur|di)[\s._\-\u2010-\u2015\u2212]+|\s*[\/\u2215\u2044\u2571\u29F8]\s*)
-    (?<total>\p{Nd}{1,3})
+    (?:
+      (?<part>\p{Nd}{1,6})[\s._\-\u2010-\u2015\u2212]+(?:of|de|van|von|sur|di)[\s._\-\u2010-\u2015\u2212]+(?<total>\p{Nd}{1,6})
+      |
+      (?<slash_part>\p{Nd}{1,3})\s*[\/\u2215\u2044\u2571\u29F8]\s*(?<slash_total>\p{Nd}{1,3})
+    )
     (?![[:alnum:]\/\u2215\u2044\u2571\u29F8])
   /ix
   SPLIT_MEDIA_UNIT_LABEL = /
@@ -592,7 +594,7 @@ class ReleaseScorer
     :COMPACT_SEQUENCE_PREFIXES, :LOCALIZED_SEQUENCE_PLURALS, :SEQUENCE_MARKER_WORDS_SET, :CARDINAL_ONES, :CARDINAL_TEENS, :CARDINAL_TENS, :ENGLISH_CARDINAL_WORDS,
     :COMPACT_REVISION_SUFFIX, :COMPACT_REVISION_PREFIX, :COMPACT_BITRATE_UNIT, :COMPACT_HZ_UNIT,
     :COMPACT_DECIMAL_KHZ_3, :COMPACT_DECIMAL_KHZ_2, :COMPACT_BITRATE_PREFIX, :COMPACT_DIGITS_SUFFIX, :COMPACT_LIST_CONNECTORS,
-    :COMPACT_SINGLE_LARGE_ROMAN, :USENET_SUBJECT_FILE_INDEX, :USENET_CLOSING_QUOTES, :USENET_POSSESSIVE_FOLLOWER,
+    :COMPACT_SINGLE_LARGE_ROMAN, :USENET_SUBJECT_FILE_INDEX, :USENET_CLOSING_QUOTES, :USENET_YENC_SUFFIX,
     :SPLIT_POSITION_RATIO, :SPLIT_MEDIA_UNIT_LABEL, :SPLIT_MEDIUM_UNIT_WORDS, :AUDIO_BITRATE_DURATION_FOLLOWER,
     :SERIES_SEQUENCE_UNIT_WORDS, :SEQUENCE_TOKEN_PUNCTUATION,
     :BRACKETED_PUBLICATION_YEAR, :BRACKETED_FOUR_DIGIT_NUMBER,
@@ -908,8 +910,8 @@ class ReleaseScorer
         span_index += 1 while span_index < ratio_exempt.length && ratio_exempt[span_index].end <= span.begin
         next if span_index < ratio_exempt.length && spans_overlap?(span, ratio_exempt[span_index])
 
-        part = TitleKey.normalize_decimal_digits(match[:part]).to_i
-        total = TitleKey.normalize_decimal_digits(match[:total]).to_i
+        part = TitleKey.normalize_decimal_digits(match[:part] || match[:slash_part]).to_i
+        total = TitleKey.normalize_decimal_digits(match[:total] || match[:slash_total]).to_i
         next if part == 1 && total == 1
 
         matched_ratio = true
@@ -934,13 +936,9 @@ class ReleaseScorer
 
         raw_value = match[:value]
         if raw_value.match?(/\A\p{Nd}+\z/)
-          value = TitleKey.normalize_decimal_digits(raw_value)
           if SPLIT_MEDIUM_UNIT_WORDS.include?(unit_down)
-            next if value.match?(PUBLICATION_YEAR_TOKEN)
-
             tail = source.byteslice(span_end, 32).to_s.scrub
             next if tail.match?(AUDIO_BITRATE_DURATION_FOLLOWER)
-            next if BARE_AUDIO_BITRATES.include?(value) && tail.match?(AUDIO_FORMAT_FOLLOWER)
           end
         else
           next unless compact_single_alpha_sequence_number?(raw_value.downcase.delete("-"))
@@ -994,31 +992,52 @@ class ReleaseScorer
     return nil unless raw_match && closing_quote
 
     is_single_quote = open_quote == "'" || open_quote == "‘"
+    after_open = raw_title.byteslice(raw_match.byteoffset(0).last..)
+    return nil if after_open.nil? || after_open.empty?
+
+    chars = after_open.chars
     depth = 0
-    pos = raw_match.end(0)
-    found_closing = false
-    while pos < raw_title.length
-      ch = raw_title[pos]
+    byte_pos = 0
+    candidate_byte_end = nil
+    candidate_needs_suffix_check = false
+    chars.each_with_index do |ch, index|
+      byte_pos += ch.bytesize
       if ch == "(" || ch == "["
         depth += 1
       elsif (ch == ")" || ch == "]") && depth.positive?
         depth -= 1
       elsif ch == closing_quote && depth.zero?
-        next_ch = raw_title[pos + 1]
+        next_ch = chars[index + 1]
         if next_ch.nil? || !next_ch.match?(/[[:alnum:]]/)
-          prev_ch = pos > raw_match.end(0) ? raw_title[pos - 1] : nil
-          if !is_single_quote || prev_ch.nil? || !prev_ch.match?(/[sS]/) ||
-              next_ch.nil? || raw_title[pos + 1, 16].match?(USENET_POSSESSIVE_FOLLOWER)
-            found_closing = true
-            break
-          end
+          prev_ch = index.positive? ? chars[index - 1] : nil
+          candidate_byte_end = byte_pos
+          candidate_needs_suffix_check = is_single_quote && !prev_ch.nil? && prev_ch.match?(/[sS]/) && !next_ch.nil?
         end
       end
-      pos += 1
     end
-    return nil unless found_closing
+    return nil unless candidate_byte_end
+
+    if candidate_needs_suffix_check
+      after_close = after_open.byteslice(candidate_byte_end..)
+      return nil unless usenet_closing_quote_metadata_suffix?(after_close)
+    end
 
     0...usenet_match.byteoffset(0).last
+  end
+
+  def usenet_closing_quote_metadata_suffix?(suffix)
+    stripped = suffix.to_s.strip
+    return true if stripped.empty? || stripped.match?(USENET_YENC_SUFFIX)
+
+    cleaned = strip_matches_outside_spans(stripped, BRACKETED_PUBLICATION_YEAR)
+    cleaned = strip_matches_outside_spans(cleaned, SPACED_BITRATE)
+    cleaned = strip_matches_outside_spans(cleaned, BRACKETED_ARCHIVE_TAG)
+    cleaned = strip_matches_outside_spans(cleaned, TRAILING_ZIP_EXTENSION)
+    cleaned = strip_bracketed_hex_hashes(cleaned)
+    cleaned = strip_shared_metadata_tags(cleaned, strip_hashes: true)
+    cleaned = cleaned.sub(SINGLE_TRAILING_BOOK_EXTENSION, "").sub(SINGLE_TRAILING_USENET_SUFFIX, "")
+    tokens = TitleKey.new(cleaned).canonical.split
+    tokens.all? { |token| ignorable_release_token?(token) }
   end
 
   def exposed_post_title_number_conflict?(source, raw_title: nil)

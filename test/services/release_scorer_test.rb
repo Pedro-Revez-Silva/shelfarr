@@ -4092,6 +4092,9 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - [Part XVI] The Hobbit English M4B-NODE-xpost.m4b", true ],
       [ "J. R. R. Tolkien - [Part 0001] The Hobbit English M4B-NODE-xpost.m4b", true ],
       [ "J. R. R. Tolkien - [Part 1 CD] The Hobbit English M4B-NODE-xpost.m4b", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Disc 2024 of 2025]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-NODE [ae4f95443].zip [Disc 2024 of 2025]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Disc 64 M4B]", true ],
       [ "J. R. R. Tolkien - The Hobbit [Unexpected Journey] English M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit [Unexpected Journey] English M4B-NODE-xpost.m4b", true ],
       [ "J. R. R. Tolkien - [File 1 of 2] The Hobbit English M4B-NODE-xpost.m4b", true ],
@@ -4239,6 +4242,19 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     curly_score = ReleaseScorer.score(curly_result, curly_request)
     assert_equal false, ReleaseScorer.extra_title_words?(curly_result, curly_request)
     assert_equal true, curly_score.breakdown[:auto_select_allowed]
+
+    worlds_book = Book.create!(title: "The War of the Worlds", author: "H. G. Wells", book_type: :audiobook)
+    worlds_request = Request.create!(book: worlds_book, user: @user, status: :pending, language: "en")
+    [
+      [ "[1/3] - ‘H. G. Wells - The War of the Worlds’ English M4B", false ],
+      [ "[1/3] - 'H. G. Wells - The War of the Worlds' English M4B", false ],
+      [ "[1/3] - ‘H. G. Wells - Smiths’ Choir The War of the Worlds English M4B", true ]
+    ].each do |release_title, expected_extra|
+      result = SearchResult.new(title: release_title, seeders: 25)
+      score = ReleaseScorer.score(result, worlds_request)
+      assert_equal expected_extra, ReleaseScorer.extra_title_words?(result, worlds_request), release_title
+      assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
+    end
   end
 
   def wind_score(size_bytes:)
