@@ -2784,6 +2784,10 @@ class ReleaseScorerTest < ActiveSupport::TestCase
         "Jane Austen - Pride and Prejudice [A New Ending 01] English EPUB",
         "Jane Austen - Pride and Prejudice [and Zombies 01] English EPUB",
         "Jane Austen - Pride and Prejudice and [Zombies 01] English EPUB",
+        "Jane Austen - Pride and Prejudice and [MULTI] [Zombies 01] English EPUB",
+        "Jane Austen - Pride and Prejudice and-xpost.epub [MULTI] [Zombies 01]",
+        "Jane Austen - Pride and Prejudice and [MULTI]-xpost.epub [Zombies 01]",
+        "Jane Austen - Pride and Prejudice and EPUB-NODE-xpost.epub [Zombies 01]",
         "Jane Austen - Pride and Prejudice and ([Zombies 01]) English EPUB",
         "Jane Austen - Pride and Prejudice and (retail) [Zombies 01] English EPUB",
         "Jane Austen - Pride and Prejudice and [Retail 01] [Zombies 01] English EPUB",
@@ -2884,6 +2888,10 @@ class ReleaseScorerTest < ActiveSupport::TestCase
         "J R R Tolkien - The Hobbit English-xpost.m4b [Narrated by RadioDrama]",
         "J R R Tolkien - The Hobbit English M4B-xpost [Narrated by Stage Performance]",
         "J R R Tolkien - The Hobbit English M4B-xpost [Narrated by Original Screenplay]",
+        "J R R Tolkien - The Hobbit [Narrated by Andy Serkis and Sir Ian McKellen Reimagined] English M4B",
+        "J R R Tolkien - The Hobbit [Narrated by Andy Serkis and Sir Ian McKellen Adapted] English M4B",
+        "J R R Tolkien - The Hobbit [Narrated by Full Cast Reimagined] Unabridged English M4B",
+        "J R R Tolkien - The Hobbit English M4B-GraphicAudio-xpost.m4b [Andy Serkis]",
         "J R R Tolkien - The Hobbit (Narrated by Full Cast) English M4B",
         "J R R Tolkien - The Hobbit (Narrated by Full Cast Drama) Unabridged English M4B",
         "J R R Tolkien - The Hobbit [Full Cast] Unabridged English M4B",
@@ -2955,6 +2963,17 @@ class ReleaseScorerTest < ActiveSupport::TestCase
         assert_equal expected_extra, ReleaseScorer.extra_title_words?(result, request), release_title
         assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
       end
+    end
+
+    [
+      "J R R Tolkien - The Hobbit [Andy Serkis] English M4B-NODE-xpost.m4b",
+      "J R R Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Andy Serkis]",
+      "J R R Tolkien - The Hobbit English M4B-NODE-xpost [Andy Serkis]"
+    ].each do |release_title|
+      result = SearchResult.new(title: release_title, seeders: 25)
+      score = ReleaseScorer.score(result, audiobook_request)
+      assert_equal false, ReleaseScorer.extra_title_words?(result, audiobook_request), release_title
+      assert score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
     end
   end
 

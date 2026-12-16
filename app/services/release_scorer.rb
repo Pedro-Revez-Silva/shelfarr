@@ -107,35 +107,35 @@ class ReleaseScorer
     end
     [ joined, singular ].compact
   }.uniq.freeze
+  ADAPTATION_DISQUALIFYING_WORDS = %w[
+    adapted reimagined parodied summarized summarised
+    unofficial unauthorized unauthorised prequel epilogue prologue
+    dramatized dramatised dramatization dramatisation
+    novelization novelisation novelized novelised retold
+    abridgment abridgement condensed commentary analysis
+    cliffnotes sparknotes fanfiction soundtrack
+    screenplay script stageplay teleplay transcript libretto
+    musical opera documentary theatrical theatre theater cinematic broadway
+    production recording broadcast performance drama radio podcast interview
+    movie film album concert symphony ost
+    omnibus compendium anthology excerpt preview
+    sheet music piano guitar violin cello orchestra orchestral
+    instrumental choral vocal arrangement tablature karaoke
+  ].freeze
   EXPLICIT_NARRATOR_DISQUALIFYING_WORDS = (
-    NON_NARRATOR_CREDIT_WORDS.to_a + COMPACT_DISQUALIFYING_PHRASES + %w[
-      dramatized dramatised dramatization dramatisation soundtrack graphicnovel
-      screenplay script stageplay teleplay transcript libretto musical opera
-      documentary theatrical theatre theater cinematic broadway production
-      recording broadcast performance drama radio podcast interview movie film
-      album concert symphony ost novelization novelisation novelized novelised
-      retold abridgment abridgement condensed commentary analysis cliffnotes
-      sparknotes fanfiction omnibus compendium anthology excerpt preview
-      sheet music piano guitar orchestra orchestral instrumental choral vocal
-      arrangement tablature karaoke
+    NON_NARRATOR_CREDIT_WORDS.to_a + COMPACT_DISQUALIFYING_PHRASES + ADAPTATION_DISQUALIFYING_WORDS + %w[
+      graphicnovel
     ]
   ).to_set.freeze
   SERIES_DISQUALIFYING_WORDS = (
-    NON_NARRATOR_CREDIT_WORDS.to_a + COMPACT_DISQUALIFYING_PHRASES + %w[
-      adapted reimagined parodied summarized summarised study note history omnibus bundle boxset box set
-      pack book volume compendium collection trilogy duology tetralogy quartet anthology
-      excerpt sample preview unofficial unauthorized unauthorised complete bonus story fan
-      fiction fanfiction deleted soundtrack commentary analysis ending dramatized dramatised
-      dramatization dramatisation novelization novelisation novelized novelised retold abridgment
-      abridgement cliffnotes sparknotes version condensed text prequel epilogue prologue drama
-      play radio cast podcast interview review movie film screenplay script stageplay teleplay
-      transcript libretto musical opera documentary theatrical theatre theater cinematic
-      broadway ost album concert symphony song track production recording broadcast performance
+    NON_NARRATOR_CREDIT_WORDS.to_a + COMPACT_DISQUALIFYING_PHRASES + ADAPTATION_DISQUALIFYING_WORDS + %w[
+      study note history bundle boxset box set
+      pack book volume collection trilogy duology tetralogy quartet
+      sample complete bonus story fan fiction deleted ending
+      version text play cast review song track
       edition ed printing reprint revised updated expanded enhanced restored deluxe special
       collector anniversary centenary commemorative definitive pocket kindle retail proper
-      repack unabridged abridged unabr abr illustrated illus
-      sheet music piano guitar violin cello choral orchestra orchestral instrumental
-      arrangement tablature karaoke vocal dub
+      repack unabridged abridged unabr abr illustrated illus dub
     ]
   ).to_set.freeze
   NON_COMIC_DISQUALIFYING_WORDS = %w[comic manga graphic graphicnovel].to_set.freeze
@@ -229,7 +229,7 @@ class ReleaseScorer
     :BRACKETED_ARCHIVE_TAG, :TRAILING_ZIP_EXTENSION, :NARRATOR_NAME_WORD,
     :BRACKETED_NARRATOR_CREDIT, :NON_NARRATOR_CREDIT_WORDS, :SERIES_LEADING_CONTINUATION_WORDS,
     :DISQUALIFYING_PHRASES, :FULL_CAST_PHRASES, :FULL_CAST_COMPACT_WORDS, :EMPTY_SET,
-    :COMPACT_DISQUALIFYING_PHRASES, :EXPLICIT_NARRATOR_DISQUALIFYING_WORDS,
+    :COMPACT_DISQUALIFYING_PHRASES, :ADAPTATION_DISQUALIFYING_WORDS, :EXPLICIT_NARRATOR_DISQUALIFYING_WORDS,
     :SERIES_DISQUALIFYING_WORDS,
     :NON_COMIC_DISQUALIFYING_WORDS,
     :NON_BARE_NARRATOR_WORDS, :NAME_PARTICLES, :BRACKETED_HEX_HASH,
@@ -520,11 +520,10 @@ class ReleaseScorer
     cleaned
   end
 
-  def strip_shared_metadata_tags(source, initial_last_token: nil)
+  def strip_pre_series_metadata_tags(source)
     cleaned = strip_unbracketed_illustrator_credits(source)
     cleaned = strip_ordinal_edition_notes(cleaned)
     cleaned = strip_matches_outside_spans(cleaned, BRACKETED_EDITION_NOTE)
-    cleaned = strip_bracketed_series_tags(cleaned, initial_last_token: initial_last_token) if @book.series.blank?
     ReleaseParserService::MULTI_LANGUAGE_PATTERNS.each do |pattern|
       cleaned = strip_matches_outside_spans(cleaned, pattern, metadata: true)
     end
@@ -534,6 +533,12 @@ class ReleaseScorer
       end
       cleaned = strip_matches_outside_spans(cleaned, MULTI_FILE_STRUCTURE_TAG)
     end
+    cleaned
+  end
+
+  def strip_shared_metadata_tags(source, initial_last_token: nil)
+    cleaned = strip_pre_series_metadata_tags(source)
+    cleaned = strip_bracketed_series_tags(cleaned, initial_last_token: initial_last_token) if @book.series.blank?
     cleaned
   end
 
@@ -576,6 +581,8 @@ class ReleaseScorer
           !metadata_only_trailer?(
             match[:trailer],
             prefix: source.byteslice(0...span_start),
+            sorted_spans: sorted_spans,
+            first_title_end: first_title_end,
             prev_title_end: span_index.positive? ? sorted_spans[span_index - 1].end : nil,
             allow_bare_narrator_trailer: allow_bare_narrator_trailer
           )
@@ -602,8 +609,11 @@ class ReleaseScorer
           !metadata_only_trailer?(
             match[:trailer],
             prefix: source.byteslice(0...span_start),
+            sorted_spans: sorted_spans,
+            first_title_end: first_title_end,
             prev_title_end: span_index.positive? ? sorted_spans[span_index - 1].end : nil,
-            allow_bare_narrator_trailer: allow_bare_narrator_trailer
+            allow_bare_narrator_trailer: allow_bare_narrator_trailer,
+            in_usenet_wrapper: true
           )
         match[0]
       else
@@ -628,6 +638,8 @@ class ReleaseScorer
         metadata_only_trailer?(
           trailer,
           prefix: source.byteslice(0...span_start),
+          sorted_spans: sorted_spans,
+          first_title_end: first_title_end,
           prev_title_end: span_index.positive? ? sorted_spans[span_index - 1].end : nil,
           allow_bare_narrator_trailer: allow_bare_narrator_trailer
         )
@@ -645,26 +657,38 @@ class ReleaseScorer
     end
   end
 
-  def metadata_only_trailer?(trailer, prefix:, prev_title_end:, allow_bare_narrator_trailer: false)
-    cleaned_prefix = prefix.sub(TRAILING_USENET_SUFFIX_TAIL, "")
+  def metadata_only_trailer?(trailer, prefix:, sorted_spans:, first_title_end:, prev_title_end:, allow_bare_narrator_trailer: false, in_usenet_wrapper: false)
+    cleaned_prefix = strip_trailing_wrapper_prefix(
+      prefix,
+      in_usenet_wrapper: in_usenet_wrapper,
+      sorted_spans: sorted_spans,
+      first_title_end: first_title_end
+    )
+    series_prefix = strip_pre_series_metadata_tags(cleaned_prefix)
     cleaned_trailer = strip_shared_metadata_tags(
       trailer,
-      initial_last_token: scan_last_series_token(cleaned_prefix)
+      initial_last_token: scan_last_series_token(series_prefix)
     )
     if (@parsed[:format] == :audiobook || @book.audiobook?) &&
         allow_bare_narrator_trailer && prev_title_end && prev_title_end <= cleaned_prefix.bytesize
       gap_prefix = strip_shared_metadata_tags(
         cleaned_prefix.byteslice(prev_title_end..),
-        initial_last_token: scan_last_series_token(cleaned_prefix.byteslice(0...prev_title_end))
+        initial_last_token: scan_last_series_token(strip_pre_series_metadata_tags(cleaned_prefix.byteslice(0...prev_title_end)))
       )
       if bare_narrator_gap_clean?(gap_prefix)
         stripped_narrator = false
+        last_checked_pos = 0
+        gap_clean = true
         cleaned_trailer = cleaned_trailer.gsub(BARE_BRACKETED_NARRATOR_TAG) do
           match = Regexp.last_match
+          next match[0] if stripped_narrator || !gap_clean
+
           tag_start = match.byteoffset(0).first
-          if !stripped_narrator &&
-              bare_narrator_gap_clean?(cleaned_trailer.byteslice(0...tag_start)) &&
-              plausible_bare_narrator_name?(match[:names])
+          if tag_start > last_checked_pos
+            gap_clean = bare_narrator_gap_clean?(cleaned_trailer.byteslice(last_checked_pos...tag_start))
+            last_checked_pos = tag_start
+          end
+          if gap_clean && plausible_bare_narrator_name?(match[:names])
             stripped_narrator = true
             " "
           else
@@ -704,10 +728,33 @@ class ReleaseScorer
     end
   end
 
-  def bare_narrator_gap_clean?(gap_slice)
-    !gap_slice.match?(/[&+\/]/) && gap_slice.downcase.scan(/[[:alnum:]]+/).all? do |token|
-      token.match?(/\A\d+(?:kbps)?\z/) || ignorable_release_tokens.include?(token)
+  def strip_trailing_wrapper_prefix(prefix, in_usenet_wrapper:, sorted_spans:, first_title_end:)
+    cleaned = prefix.sub(TRAILING_USENET_SUFFIX_TAIL, "")
+    return cleaned unless in_usenet_wrapper || cleaned != prefix
+
+    cleaned.sub(TRAILING_SCENE_GROUP) do
+      match = Regexp.last_match
+      span_start, span_end = match.byteoffset(:group)
+      span = span_start...span_end
+      if span_start < first_title_end ||
+          sorted_spans.any? { |protected_span| spans_overlap?(span, protected_span) } ||
+          !match[:trailer].match?(/\A[\s"']*\z/) ||
+          disqualifying_word?(match[:group_name].downcase, active_non_bare_narrator_words)
+        match[0]
+      else
+        " "
+      end
     end
+  end
+
+  def bare_narrator_gap_clean?(gap_slice)
+    return false if gap_slice.match?(/[&+\/]/)
+
+    gap_slice.scan(/[[:alnum:]]+/) do |token|
+      downcased = token.downcase
+      return false unless downcased.match?(/\A\d+(?:kbps)?\z/) || ignorable_release_tokens.include?(downcased)
+    end
+    true
   end
 
   def strip_bracketed_narrator_credits(source)
