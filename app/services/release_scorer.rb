@@ -143,18 +143,33 @@ class ReleaseScorer
     %w[opening chapters],
     %w[sneak peek],
     %w[free sample],
-    %w[free preview]
+    %w[free preview],
+    %w[sample chapter],
+    %w[sample chapters],
+    %w[radio edit],
+    %w[radio edits],
+    %w[bonus chapter],
+    %w[bonus chapters],
+    %w[preview chapter],
+    %w[preview chapters],
+    %w[excerpt chapter],
+    %w[audio clip],
+    %w[audio clips]
   ].to_set.freeze
   COMPOUND_DERIVATIVE_SUFFIXES = %w[
     audiobooks audiobook collections collection productions production
     recordings recording unabridged editions edition versions version
     summaries summary synopses synopsis highlights highlight excerpts excerpt
-    samples sample specials special abridged theatre theater stories story
-    scripts script bundles bundle guides guide dramas drama scores score
-    essays essay novels novel comics comic endings ending tracks track
-    retail repack proper deluxe ebook files file discs disc notes note
-    plays play music audio books book packs pack epub mobi flac text
-    boxset sets set cds mp3 m4b m4a pdf zip box cd
+    samples sample specials special abridged theatre theater chapters chapter
+    episodes episode sections section lectures lecture previews preview
+    teasers teaser samplers sampler extracts extract lessons lesson
+    stories story scripts script bundles bundle guides guide dramas drama
+    scores score essays essay novels novel comics comic endings ending
+    tracks track retail repack proper deluxe ebook files file discs disc
+    notes note plays play music audio books book packs pack epub mobi flac
+    text boxset sets set edits edit cuts cut cast show shows tape tapes
+    live clips clip scenes scene issues issue bonus extras extra
+    cds mp3 m4b m4a pdf zip box cd
   ].freeze
   UNAMBIGUOUS_COMPOUND_DERIVATIVE_SUFFIXES = %w[
     adaptation adaptations dramatization dramatizations dramatisation dramatisations
@@ -255,6 +270,7 @@ class ReleaseScorer
   ).to_set.freeze
   NAME_PARTICLES = %w[de del della da di du la le van von der den ter st st. ste ste.].to_set.freeze
   BRACKETED_HEX_HASH = /[\(\[]\s*(?<hash>[0-9a-f]{6,40})\s*[\)\]]/i
+  TRAILING_HEX_HASH = /(?<hash_tag>[\(\[]\s*(?<hash>[0-9a-f]{6,40})\s*[\)\]])(?<trailer>#{TRAILING_SCENE_TRAILER})/i
   TRAILING_USENET_SUFFIX_TAIL = /(?:-(?:xpost|postbot|obfuscated|scrambled|asrequested))+\z/i
   TRAILING_USENET_SUFFIX = /(?<suffix>(?:-(?:xpost|postbot|obfuscated|scrambled|asrequested))+)(?<trailer>#{TRAILING_SCENE_TRAILER})/i
   ORDINAL_EDITION_NOTE = /
@@ -345,7 +361,7 @@ class ReleaseScorer
     :COMPACT_DISQUALIFYING_PHRASES, :ADAPTATION_DISQUALIFYING_WORDS, :EXPLICIT_NARRATOR_DISQUALIFYING_WORDS,
     :SERIES_DISQUALIFYING_WORDS,
     :NON_COMIC_DISQUALIFYING_WORDS,
-    :NON_BARE_NARRATOR_WORDS, :NAME_PARTICLES, :BRACKETED_HEX_HASH,
+    :NON_BARE_NARRATOR_WORDS, :NAME_PARTICLES, :BRACKETED_HEX_HASH, :TRAILING_HEX_HASH,
     :TRAILING_USENET_SUFFIX_TAIL, :TRAILING_USENET_SUFFIX, :ORDINAL_EDITION_NOTE, :BRACKETED_EDITION_NOTE,
     :BRACKETED_ILLUSTRATOR_CREDIT, :ILLUSTRATOR_NAME_TOKEN,
     :ILLUSTRATOR_BOUNDARY_CI_WORDS, :ILLUSTRATOR_BOUNDARY_CS_WORDS,
@@ -584,6 +600,9 @@ class ReleaseScorer
     return false if @comic_issue_match
     return false unless comparable_titles.any? { |title| exact_normalized_title_match?(title, respect_apostrophe_boundaries: false) }
 
+    raw_phrase_forms = TitleKey.new(SequenceMarker.neutralize(@search_result.title.to_s)).phrase_forms
+    return true if any_form_has_numbered_partial_chapter?(raw_phrase_forms)
+
     phrase_forms = TitleKey.new(SequenceMarker.neutralize(cleaned_release_title_for_extra_words)).phrase_forms
     return false if phrase_forms.empty?
     return true if any_form_has_numbered_partial_chapter?(phrase_forms)
@@ -610,7 +629,6 @@ class ReleaseScorer
       )
     )
     cleaned = strip_matches_outside_spans(cleaned, BRACKETED_ARCHIVE_TAG)
-    cleaned = strip_bracketed_hex_hashes(cleaned)
     before_narrator = cleaned
     cleaned = strip_bracketed_narrator_credits(cleaned)
     explicit_narrator_stripped ||= cleaned != before_narrator
@@ -627,11 +645,15 @@ class ReleaseScorer
     before_usenet = cleaned
     cleaned = strip_trailing_usenet_suffix(cleaned, allow_bare_narrator_trailer: allow_bare_narrator_trailer)
     usenet_suffix_stripped = cleaned != before_usenet
+    before_hex = cleaned
+    cleaned = strip_trailing_hex_hash(cleaned, allow_bare_narrator_trailer: allow_bare_narrator_trailer)
+    trailing_hex_hash_stripped = cleaned != before_hex
     cleaned = strip_trailing_scene_group(
       cleaned,
-      allow_bracketed_trailer: usenet_suffix_stripped || book_extension_stripped,
+      allow_bracketed_trailer: usenet_suffix_stripped || book_extension_stripped || trailing_hex_hash_stripped,
       allow_bare_narrator_trailer: allow_bare_narrator_trailer
     )
+    cleaned = strip_bracketed_hex_hashes(cleaned)
     cleaned = strip_shared_metadata_tags(cleaned)
     if (@parsed[:format] == :audiobook || @book.audiobook?) &&
         !explicit_narrator_stripped &&
@@ -661,7 +683,8 @@ class ReleaseScorer
   end
 
   def strip_pre_series_metadata_tags(source)
-    cleaned = strip_unbracketed_illustrator_credits(source)
+    cleaned = strip_bracketed_hex_hashes(source)
+    cleaned = strip_unbracketed_illustrator_credits(cleaned)
     cleaned = strip_ordinal_edition_notes(cleaned)
     cleaned = strip_matches_outside_spans(cleaned, BRACKETED_EDITION_NOTE)
     ReleaseParserService::MULTI_LANGUAGE_PATTERNS.each do |pattern|
@@ -723,7 +746,6 @@ class ReleaseScorer
             prefix: source.byteslice(0...span_start),
             sorted_spans: sorted_spans,
             first_title_end: first_title_end,
-            prev_title_end: span_index.positive? ? sorted_spans[span_index - 1].end : nil,
             allow_bare_narrator_trailer: allow_bare_narrator_trailer,
             allow_scene_group_prefix: true
           )
@@ -752,7 +774,37 @@ class ReleaseScorer
             prefix: source.byteslice(0...span_start),
             sorted_spans: sorted_spans,
             first_title_end: first_title_end,
-            prev_title_end: span_index.positive? ? sorted_spans[span_index - 1].end : nil,
+            allow_bare_narrator_trailer: allow_bare_narrator_trailer,
+            allow_scene_group_prefix: true
+          )
+        match[0]
+      else
+        " #{match[:trailer]}"
+      end
+    end
+  end
+
+  def strip_trailing_hex_hash(source, allow_bare_narrator_trailer: false)
+    return source unless TRAILING_HEX_HASH.match?(source)
+
+    sorted_spans = merge_spans(protected_title_spans(source))
+    first_title_end = sorted_spans.first&.end || 0
+    span_index = 0
+    source.gsub(TRAILING_HEX_HASH) do
+      match = Regexp.last_match
+      hash = match[:hash]
+      next match[0] unless hash.match?(/\d/) && hash.match?(/[a-f]/i)
+
+      span_start, span_end = match.byteoffset(:hash_tag)
+      span = span_start...span_end
+      span_index += 1 while span_index < sorted_spans.length && sorted_spans[span_index].end <= span.begin
+      if (span_index < sorted_spans.length && spans_overlap?(span, sorted_spans[span_index])) ||
+          span_start < first_title_end ||
+          !metadata_only_trailer?(
+            match[:trailer],
+            prefix: source.byteslice(0...span_start),
+            sorted_spans: sorted_spans,
+            first_title_end: first_title_end,
             allow_bare_narrator_trailer: allow_bare_narrator_trailer,
             allow_scene_group_prefix: true
           )
@@ -781,7 +833,6 @@ class ReleaseScorer
           prefix: source.byteslice(0...span_start),
           sorted_spans: sorted_spans,
           first_title_end: first_title_end,
-          prev_title_end: span_index.positive? ? sorted_spans[span_index - 1].end : nil,
           allow_bare_narrator_trailer: allow_bare_narrator_trailer
         )
       else
@@ -790,7 +841,7 @@ class ReleaseScorer
       if (span_index < sorted_spans.length && spans_overlap?(span, sorted_spans[span_index])) ||
           span_start < first_title_end ||
           !trailer_ok ||
-          disqualifying_raw_token?(match[:group_name], active_non_bare_narrator_words)
+          disqualifying_raw_token?(match[:group_name], active_series_disqualifying_words)
         match[0]
       else
         " #{trailer}"
@@ -798,27 +849,29 @@ class ReleaseScorer
     end
   end
 
-  def metadata_only_trailer?(trailer, prefix:, sorted_spans:, first_title_end:, prev_title_end:, allow_bare_narrator_trailer: false, allow_scene_group_prefix: false)
+  def metadata_only_trailer?(trailer, prefix:, sorted_spans:, first_title_end:, allow_bare_narrator_trailer: false, allow_scene_group_prefix: false)
     cleaned_prefix = strip_trailing_wrapper_prefix(
       prefix,
       allow_scene_group_prefix: allow_scene_group_prefix,
       sorted_spans: sorted_spans,
       first_title_end: first_title_end
     )
-    series_prefix = mask_recorded_narrator_for_series_scan(strip_pre_series_metadata_tags(cleaned_prefix))
+    series_prefix = mask_non_content_spans_for_series_scan(strip_pre_series_metadata_tags(cleaned_prefix))
     cleaned_trailer = strip_shared_metadata_tags(
       trailer,
       initial_last_token: scan_last_series_token(series_prefix)
     )
     if (@parsed[:format] == :audiobook || @book.audiobook?) &&
-        allow_bare_narrator_trailer && prev_title_end && prev_title_end <= cleaned_prefix.bytesize
+        allow_bare_narrator_trailer && first_title_end.positive? && first_title_end <= cleaned_prefix.bytesize
       gap_initial = scan_last_series_token(
-        mask_recorded_narrator_for_series_scan(strip_pre_series_metadata_tags(cleaned_prefix.byteslice(0...prev_title_end)))
+        mask_non_content_spans_for_series_scan(strip_pre_series_metadata_tags(cleaned_prefix.byteslice(0...first_title_end)))
       )
-      gap_prefix = strip_shared_metadata_tags(
-        cleaned_prefix.byteslice(prev_title_end..),
-        initial_last_token: gap_initial
+      raw_gap = mask_spans_in_slice(
+        cleaned_prefix.byteslice(first_title_end..),
+        sorted_spans,
+        offset: first_title_end
       )
+      gap_prefix = strip_shared_metadata_tags(raw_gap, initial_last_token: gap_initial)
       if bare_narrator_gap_clean?(gap_prefix)
         stripped_narrator = false
         last_checked_pos = 0
@@ -844,21 +897,49 @@ class ReleaseScorer
     phrase_forms = TitleKey.new(SequenceMarker.neutralize(cleaned_trailer)).phrase_forms
     return true if phrase_forms.empty?
 
-    trailer_metadata_phrases = []
-    trailer_metadata_phrases.concat(phrase_lists_for(@book.narrator)) if @book.narrator.present?
+    narrator_phrases = @book.narrator.present? ? phrase_lists_for(@book.narrator) : []
+    series_phrases = []
     if @book.series.present?
-      series_phrases = series_phrase_lists
-      trailer_metadata_phrases.concat(series_phrases)
-      series_phrases.each do |phrase|
+      base_series_phrases = series_phrase_lists
+      series_phrases.concat(base_series_phrases)
+      base_series_phrases.each do |phrase|
         next if phrase.empty? || %w[a an the].include?(phrase.first)
 
-        %w[the a an].each { |article| trailer_metadata_phrases << [ article, *phrase ] }
+        %w[the a an].each { |article| series_phrases << [ article, *phrase ] }
       end
     end
-    sorted_metadata_phrases = trailer_metadata_phrases.sort_by { |phrase| -phrase.length }.uniq
+    sorted_series_phrases = series_phrases.sort_by { |phrase| -phrase.length }.uniq
+    sorted_metadata_phrases = (narrator_phrases + sorted_series_phrases).sort_by { |phrase| -phrase.length }.uniq
     return false if any_form_has_numbered_partial_chapter?(phrase_forms, metadata_phrases: sorted_metadata_phrases, trailer: true)
 
-    phrase_forms.any? { |form| metadata_only_trailer_form?(form, sorted_metadata_phrases) }
+    phrase_forms.any? { |form| metadata_only_trailer_form?(form, sorted_metadata_phrases, sorted_series_phrases) }
+  end
+
+  def mask_spans_in_slice(slice, sorted_spans, offset:)
+    return slice if slice.empty? || sorted_spans.empty?
+
+    start_index = sorted_spans.bsearch_index { |span| span.end > offset }
+    return slice unless start_index
+
+    masked = +""
+    cursor = 0
+    index = start_index
+    while index < sorted_spans.length
+      span = sorted_spans[index]
+      index += 1
+      rel_start = [ span.begin - offset, 0 ].max
+      rel_end = [ span.end - offset, slice.bytesize ].min
+      break if rel_start >= slice.bytesize
+      next if rel_end <= cursor
+
+      masked << slice.byteslice(cursor...rel_start) if rel_start > cursor
+      masked << " "
+      cursor = rel_end
+    end
+    return slice if cursor.zero?
+
+    masked << slice.byteslice(cursor..) if cursor < slice.bytesize
+    masked
   end
 
   def trailer_covered_positions(phrase_form, sorted_metadata_phrases)
@@ -894,9 +975,10 @@ class ReleaseScorer
     covered
   end
 
-  def metadata_only_trailer_form?(phrase_form, sorted_metadata_phrases)
+  def metadata_only_trailer_form?(phrase_form, sorted_metadata_phrases, sorted_series_phrases)
     trailer_tokens = phrase_form.tokens
     covered = trailer_covered_positions(phrase_form, sorted_metadata_phrases)
+    series_covered = sorted_series_phrases.any? && trailer_covered_positions(phrase_form, sorted_series_phrases).any?
     0.upto(trailer_tokens.length - 2) do |index|
       next if covered[index] && covered[index + 1]
 
@@ -909,7 +991,21 @@ class ReleaseScorer
       if covered[index]
         has_substantive_metadata = true
         true
-      elsif (token.match?(/\A\d+(?:kbps)?\z/) || ignorable_release_tokens.include?(token)) &&
+      elsif token == "volume"
+        if series_covered
+          has_substantive_metadata = true
+          true
+        else
+          false
+        end
+      elsif token.match?(/\A\d+\z/)
+        if series_covered || token.match?(PUBLICATION_YEAR_TOKEN)
+          has_substantive_metadata = true
+          true
+        else
+          false
+        end
+      elsif (token.match?(/\A\d+kbps\z/) || ignorable_release_tokens.include?(token)) &&
           !non_comic_format_token?(trailer_tokens, covered, index) &&
           !numbered_partial_chapter_token?(trailer_tokens, covered, index)
         has_substantive_metadata = true
@@ -931,7 +1027,7 @@ class ReleaseScorer
       if span_start < first_title_end ||
           sorted_spans.any? { |protected_span| spans_overlap?(span, protected_span) } ||
           !match[:trailer].match?(/\A[\s"']*\z/) ||
-          disqualifying_raw_token?(match[:group_name], active_non_bare_narrator_words)
+          disqualifying_raw_token?(match[:group_name], active_series_disqualifying_words)
         match[0]
       else
         " "
@@ -1086,26 +1182,23 @@ class ReleaseScorer
     tokens.any? && author_phrase_lists.include?(tokens)
   end
 
-  def mask_recorded_narrator_for_series_scan(source)
-    return source if @book.narrator.blank? || source.empty?
-
-    narrator_spans = merge_spans(phrase_spans_for_texts(source, [ @book.narrator ]))
-    return source if narrator_spans.empty?
+  def mask_non_content_spans_for_series_scan(source, keep_first_title: true)
+    return source if source.empty?
 
     title_spans = merge_spans(protected_title_spans(source))
-    masked = +""
-    cursor = 0
-    title_index = 0
-    narrator_spans.each do |span|
-      title_index += 1 while title_index < title_spans.length && title_spans[title_index].end <= span.begin
-      next if title_index < title_spans.length && spans_overlap?(span, title_spans[title_index])
+    spans_to_mask = keep_first_title ? title_spans.drop(1) : title_spans.dup
+    if @book.narrator.present?
+      narrator_spans = merge_spans(phrase_spans_for_texts(source, [ @book.narrator ]))
+      first_title = keep_first_title ? title_spans.first : nil
+      narrator_spans.each do |span|
+        next if first_title && spans_overlap?(span, first_title)
 
-      masked << source.byteslice(cursor...span.begin) if span.begin > cursor
-      masked << " "
-      cursor = span.end
+        spans_to_mask << span
+      end
     end
-    masked << source.byteslice(cursor..) if cursor < source.bytesize
-    masked
+    return source if spans_to_mask.empty?
+
+    mask_spans_in_slice(source, merge_spans(spans_to_mask), offset: 0)
   end
 
   def scan_last_series_token(slice, current_last_token = nil)
@@ -1123,13 +1216,28 @@ class ReleaseScorer
   end
 
   def strip_bracketed_series_tags(source, initial_last_token: nil)
+    return source unless BRACKETED_SERIES_TAG.match?(source)
+
+    title_spans = merge_spans(protected_title_spans(source))
+    repeated_title_spans = initial_last_token ? title_spans : title_spans.drop(1)
+    narrator_spans = @book.narrator.present? ? merge_spans(phrase_spans_for_texts(source, [ @book.narrator ])) : []
+    first_title = initial_last_token ? nil : title_spans.first
+    masked_spans = merge_spans(
+      repeated_title_spans + narrator_spans.reject { |span| first_title && spans_overlap?(span, first_title) }
+    )
     scan_pos = 0
     last_token = initial_last_token
     disallowed = active_series_disqualifying_words
-    gsub_outside_spans(source, BRACKETED_SERIES_TAG) do |match|
+    span_index = 0
+    source.gsub(BRACKETED_SERIES_TAG) do
+      match = Regexp.last_match
       span_start, span_end = match.byteoffset(0)
+      span = span_start...span_end
+      span_index += 1 while span_index < title_spans.length && title_spans[span_index].end <= span.begin
+      next match[0] if span_index < title_spans.length && spans_overlap?(span, title_spans[span_index])
+
       if span_start > scan_pos
-        gap = mask_recorded_narrator_for_series_scan(source.byteslice(scan_pos...span_start))
+        gap = mask_spans_in_slice(source.byteslice(scan_pos...span_start), masked_spans, offset: scan_pos)
         last_token = scan_last_series_token(gap, last_token)
       end
       scan_pos = span_end
@@ -1238,9 +1346,8 @@ class ReleaseScorer
 
     stripped = false
     span_index = 0
-    tracked_prev_end = nil
-    last_checked_pos = 0
-    gap_clean = false
+    last_checked_pos = sorted_spans.first.end
+    gap_clean = true
 
     source.gsub(BARE_BRACKETED_NARRATOR_TAG) do
       match = Regexp.last_match
@@ -1252,15 +1359,13 @@ class ReleaseScorer
       next match[0] if span_index < sorted_spans.length && spans_overlap?(span, sorted_spans[span_index])
       next match[0] if span_index.zero?
 
-      prev_end = sorted_spans[span_index - 1].end
-      if tracked_prev_end != prev_end
-        tracked_prev_end = prev_end
-        last_checked_pos = prev_end
-        gap_clean = true
-      end
-
       if gap_clean && span.begin > last_checked_pos
-        gap_clean = bare_narrator_gap_clean?(source.byteslice(last_checked_pos...span.begin))
+        gap_slice = mask_spans_in_slice(
+          source.byteslice(last_checked_pos...span.begin),
+          sorted_spans,
+          offset: last_checked_pos
+        )
+        gap_clean = bare_narrator_gap_clean?(gap_slice)
         last_checked_pos = span.begin
       end
 

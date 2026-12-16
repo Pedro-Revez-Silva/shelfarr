@@ -1123,6 +1123,13 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       confidence_score: nil,
       detected_language: nil
     )
+    second_volume = create_search_result(
+      title: "J R R Tolkien - The Hobbit English EPUB-xpost.epub [Volume 2]",
+      seeders: 300,
+      magnet_url: "magnet:?xt=urn:btih:hobbitvol2",
+      confidence_score: nil,
+      detected_language: nil
+    )
     legitimate = create_search_result(
       title: "J R R Tolkien - [Lord of the Rings 00] - The Hobbit (75th Anniversary Edition) English EPUB",
       seeders: 20,
@@ -1132,6 +1139,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     )
     selected_chapters.calculate_score!
     single_chapter.calculate_score!
+    second_volume.calculate_score!
     legitimate.calculate_score!
 
     assert_enqueued_with(job: DownloadJob) do
