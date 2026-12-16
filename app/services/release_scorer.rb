@@ -38,8 +38,9 @@ class ReleaseScorer
   SCENE_GROUP_FORMAT_TOKENS = %w[epub ebook pdf mobi azw3 azw fb2 m4b m4a mp3 flac retail cbr cbz].to_set.freeze
   SCENE_GROUP_CHAIN_QUALIFIERS = (
     SCENE_GROUP_FORMAT_TOKENS.to_a + ReleaseParserService.language_tokens + %w[
-      audio audiobook audiobooks unabridged unabr lossless vbr mono stereo aax audible
+      audio audiobook audiobooks unabridged unabr lossless vbr cbr mono stereo aax audible
       proper repack multi dual chaptered cd cds disc discs disk disks web rip hq hd digital
+      kbps khz hz bit bits k ogg opus aac wav wma alac ac3 dts ch
     ]
   ).to_set.freeze
   SCENE_GROUP_TECH_TOKEN = /\A(?:\d{2,6}(?:kbps|khz|hz|bit|k)?|\d{2,3}k\d{1,2}(?:hz)?|(?:ver|rev|v|r)\d+)\z/
@@ -373,7 +374,7 @@ class ReleaseScorer
   BRACKETED_HEX_HASH = /[\(\[]\s*(?<hash>[0-9a-f]{6,40})\s*[\)\]]/i
   EXACT_BRACKETED_HEX_HASH = /\A[\(\[]\s*(?<hash>[0-9a-f]{6,40})\s*[\)\]]\z/i
   WRAPPER_BOUNDARY_SEPARATORS = /[\s"'“”‘’._\-–—]+\z/
-  UNBRACKETED_TRAILER_WORD_TAIL = /(?<=[\s._])(?<word>[[:alpha:]]+)\z/
+  UNBRACKETED_TRAILER_WORD_TAIL = /(?<=[\s._])(?<word>[[:alpha:]][[:alnum:]]*)\z/
   UNBRACKETED_TRAILER_META_TAIL = /(?<=[\s._])(?<meta>\d{2,3}kbps|tri-audio|quad[\s.]audio|\d{1,3}[\s._\-]+(?:cds?|discs?|hours?|hrs?|mins?|minutes?|files?)|1[4-9]\d{2}|20\d{2})\z/i
   UNBRACKETED_AUDIO_STRUCTURE_TAIL = /(?<=[\s._])(?<meta>(?:single|one|multi)[\s\-_]?file)\z/i
   UNBRACKETED_TRAILER_WORDS = (
@@ -503,6 +504,7 @@ class ReleaseScorer
   COMPACT_SINGLE_LARGE_ROMAN = %w[l c d m].to_set.freeze
   USENET_SUBJECT_FILE_INDEX = /\A\s*\[\s*\p{Nd}{1,3}\s*\/\s*\p{Nd}{1,3}\s*\]\s*[-\u2010-\u2015\u2212]\s*(?<quote>["“'‘])/
   USENET_CLOSING_QUOTES = { '"' => '"', "“" => "”", "'" => "'", "‘" => "’" }.freeze
+  USENET_AFTER_CLOSING_QUOTE = /\A(?:|yenc(?:\s[^\r\n]*)?|\.[a-z0-9]{2,4})\z/i
   SPLIT_POSITION_RATIO = /
     (?<![[:alnum:]\/\u2215\u2044\u2571\u29F8])
     (?<part>\p{Nd}{1,3})
@@ -512,11 +514,12 @@ class ReleaseScorer
   /ix
   SPLIT_MEDIA_UNIT_LABEL = /
     (?<![[:alnum:]])
-    (?:disc|disk|cd|file|track|disque|disco|fichier|archivo)
-    [\s._\-\u2010-\u2015\u2212:#]+
+    (?<unit>(?:disc|disk|cd|file|track|part|chapter|section|episode|disque|disco|fichier|archivo|parte|teil|deel|capitulo|capítulo|partie)s?)
+    [\s._\-\u2010-\u2015\u2212:#\/\u2215\u2044\u2571\u29F8]+
     (?<value>\p{Nd}{1,3}|xv|xiv|xiii|xii|xi|x|ix|viii|vii|vi|iv|v|iii|ii|i)
     (?![[:alnum:]])
   /ix
+  SERIES_SEQUENCE_UNIT_WORDS = %w[part parts parte partes partie parties teil teile deel delen].to_set.freeze
   SEQUENCE_TOKEN_PUNCTUATION = /[-.'’‘\u200D]+/
   BRACKETED_PUBLICATION_YEAR = /[\(\[]\s*(?:1[4-9]\d{2}|20\d{2})\s*[\)\]]/
   BRACKETED_FOUR_DIGIT_NUMBER = /(?<open>[\(\[]\s*)(?<digits>\p{Nd}{4})(?<close>\s*[\)\]])/
@@ -578,8 +581,8 @@ class ReleaseScorer
     :COMPACT_SEQUENCE_PREFIXES, :LOCALIZED_SEQUENCE_PLURALS, :SEQUENCE_MARKER_WORDS_SET, :CARDINAL_ONES, :CARDINAL_TEENS, :CARDINAL_TENS, :ENGLISH_CARDINAL_WORDS,
     :COMPACT_REVISION_SUFFIX, :COMPACT_REVISION_PREFIX, :COMPACT_BITRATE_UNIT, :COMPACT_HZ_UNIT,
     :COMPACT_DECIMAL_KHZ_3, :COMPACT_DECIMAL_KHZ_2, :COMPACT_BITRATE_PREFIX, :COMPACT_DIGITS_SUFFIX, :COMPACT_LIST_CONNECTORS,
-    :COMPACT_SINGLE_LARGE_ROMAN, :USENET_SUBJECT_FILE_INDEX, :USENET_CLOSING_QUOTES,
-    :SPLIT_POSITION_RATIO, :SPLIT_MEDIA_UNIT_LABEL, :SEQUENCE_TOKEN_PUNCTUATION,
+    :COMPACT_SINGLE_LARGE_ROMAN, :USENET_SUBJECT_FILE_INDEX, :USENET_CLOSING_QUOTES, :USENET_AFTER_CLOSING_QUOTE,
+    :SPLIT_POSITION_RATIO, :SPLIT_MEDIA_UNIT_LABEL, :SERIES_SEQUENCE_UNIT_WORDS, :SEQUENCE_TOKEN_PUNCTUATION,
     :BRACKETED_PUBLICATION_YEAR, :BRACKETED_FOUR_DIGIT_NUMBER,
     :BRACKETED_ISBN_CANDIDATE,
     :SPACED_BITRATE,
@@ -900,6 +903,20 @@ class ReleaseScorer
     end
 
     if has_unit
+      series_offsets = if @book.series.present?
+        series_span_texts = recorded_series_span_texts
+        if series_span_texts.any?
+          title_spans = merge_spans(protected_title_spans(source))
+          first_title_span = title_spans.first
+          series_spans = merge_spans(phrase_spans_for_texts(source, series_span_texts))
+          active_series_spans = first_title_span ? series_spans.reject { |s| spans_overlap?(s, first_title_span) } : series_spans
+          active_series_spans.any? ? adjacent_series_position_offsets(source, active_series_spans) : EMPTY_SET
+        else
+          EMPTY_SET
+        end
+      else
+        EMPTY_SET
+      end
       span_index = 0
       matched_unit = false
       source.scan(SPLIT_MEDIA_UNIT_LABEL) do
@@ -908,6 +925,7 @@ class ReleaseScorer
         span = span_start...span_end
         span_index += 1 while span_index < protected_spans.length && protected_spans[span_index].end <= span.begin
         next if span_index < protected_spans.length && spans_overlap?(span, protected_spans[span_index])
+        next if SERIES_SEQUENCE_UNIT_WORDS.include?(match[:unit].downcase) && series_offsets.include?(span_start)
 
         tail = source.byteslice(span_end, 32).to_s.scrub
         next if tail.match?(NON_AUDIO_UNIT_FOLLOWER)
@@ -930,7 +948,13 @@ class ReleaseScorer
 
     closing_quote = USENET_CLOSING_QUOTES[usenet_match[:quote]]
     raw_match = raw_title.match(USENET_SUBJECT_FILE_INDEX)
-    return nil unless raw_match && closing_quote && raw_title.index(closing_quote, raw_match.end(0))
+    return nil unless raw_match && closing_quote
+
+    close_pos = raw_title.rindex(closing_quote)
+    return nil unless close_pos && close_pos >= raw_match.end(0)
+
+    after_quote = raw_title[(close_pos + closing_quote.length)..].to_s.strip
+    return nil unless after_quote.match?(USENET_AFTER_CLOSING_QUOTE)
 
     0...usenet_match.byteoffset(0).last
   end
@@ -1864,22 +1888,46 @@ class ReleaseScorer
 
   def valid_explicit_narrator_segment?(tokens, disallowed:, max_tokens: 5)
     return false unless tokens.length.between?(1, max_tokens)
-    return plausible_explicit_mononym_token?(tokens.first, disallowed: disallowed) if tokens.length == 1
+
+    effective_tokens = if tokens.length >= 2 && %w[unabridged unabr].include?(tokens.last.downcase)
+      tokens[0...-1]
+    else
+      tokens
+    end
+    return plausible_explicit_mononym_token?(effective_tokens.first, disallowed: disallowed) if effective_tokens.length == 1
 
     non_initial_count = 0
     non_initial_parts = 0
     leading_article = false
-    valid = tokens.each_with_index.all? do |token, index|
+    valid = effective_tokens.each_with_index.all? do |token, index|
       downcased = token.downcase
-      next true if index.positive? && index == tokens.length - 1 && %w[unabridged unabr].include?(downcased)
-      next true if index.positive? && index < tokens.length - 1 && NAME_PARTICLES.include?(downcased)
-      if index.zero? && downcased == "an" && tokens.length == 2
+      next true if index.positive? && index < effective_tokens.length - 1 && NAME_PARTICLES.include?(downcased)
+      if index.zero? && downcased == "an" && effective_tokens.length == 2
         leading_article = true
         next true
       end
       if initial_name_token?(token, require_title_case: false)
         leading_article = true if index.zero? && downcased == "a"
         next true
+      end
+      if index.zero?
+        first_parts = token.split(/[-.]+/).reject(&:empty?)
+        if first_parts.length >= 2
+          head = first_parts.first.downcase
+          next false if %w[the of for with from to by in on at as or].include?(head)
+
+          if %w[a an].include?(head)
+            tail_parts = first_parts.drop(1).sum do |segment|
+              segment.length == 1 ? 0 : explicit_name_part_count(segment)
+            end
+            if tail_parts.positive?
+              leading_article = true
+              non_initial_count += 1
+              non_initial_parts += tail_parts
+              next plausible_explicit_name_part?(token, disallowed: disallowed)
+            end
+          end
+        end
       end
 
       non_initial_count += 1
