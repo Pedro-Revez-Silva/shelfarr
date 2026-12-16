@@ -212,6 +212,10 @@ class ReleaseScorer
     %w[author cut],
     %w[final cut]
   ]).to_set.freeze
+  COMPOUND_DERIVATIVE_PREFIXES = %w[
+    audiobooks audiobook ebook epub mobi azw3 azw flac mp3 m4b m4a pdf
+    retail repack proper deluxe audio book books radio bbc
+  ].freeze
   COMPOUND_DERIVATIVE_SUFFIXES = %w[
     audiobooks audiobook collections collection productions production
     recordings recording unabridged editions edition versions version
@@ -428,8 +432,19 @@ class ReleaseScorer
   UNABRIDGED_SPLIT_PREFIX = /(?<![[:alnum:]])un[\-\u200D](?=a[\-\u200D]?br)/i
   SERIES_POSITION_SEPARATOR = /[\s._\-–—,:;#\(\[\)\]]*/
   INLINE_SERIES_NUMBER_SEPARATOR = /[\s._\-–—,:;#]*/
-  COMPACT_SEQUENCE_PREFIX = /\A(?<prefix>volume|volumen|vol|book|part|parte|partie|tome|tomo|band|teil|buch|livre|libro|livro|deel|boek|chapter|chapters)(?<rest>[[:alnum:]]+)\z/i
-  EXTENDED_NUMBER_WORDS = %w[eleven twelve].to_set.freeze
+  COMPACT_SEQUENCE_PREFIXES = %w[
+    volumen volumes volume vol
+    parties partie partes parte parts part
+    chapters chapter
+    books book
+    tomes tome tomos tomo
+    band teil buch
+    livres livre libros libro livros livro
+    deel boek
+  ].freeze
+  EXTENDED_NUMBER_WORDS = %w[
+    eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty
+  ].to_set.freeze
   BRACKETED_PUBLICATION_YEAR = /[\(\[]\s*(?:1[4-9]\d{2}|20\d{2})\s*[\)\]]/
   BRACKETED_FOUR_DIGIT_NUMBER = /(?<open>[\(\[]\s*)(?<digits>\p{Nd}{4})(?<close>\s*[\)\]])/
   BRACKETED_ISBN_CANDIDATE = /[\(\[]\s*(?<digits>\p{Nd}{13}|\p{Nd}{10})\s*[\)\]]/
@@ -467,7 +482,7 @@ class ReleaseScorer
     :LEGACY_BRACKETED_NARRATOR_CREDIT, :BRACKETED_NARRATOR_CREDIT, :NON_NARRATOR_CREDIT_WORDS,
     :SERIES_LEADING_CONTINUATION_WORDS,
     :CONTINUATION_SYMBOLS, :CONTINUATION_SYMBOLS_PATTERN, :CONTINUATION_SYMBOL_TOKENS, :SERIES_GAP_TOKEN_PATTERN,
-    :COLLECTION_HEAD_WORDS, :COLLECTION_TAIL_WORDS, :COLLECTION_DISQUALIFYING_PHRASES, :DISQUALIFYING_PHRASES, :COMPOUND_DERIVATIVE_SUFFIXES, :UNAMBIGUOUS_COMPOUND_DERIVATIVE_SUFFIXES,
+    :COLLECTION_HEAD_WORDS, :COLLECTION_TAIL_WORDS, :COLLECTION_DISQUALIFYING_PHRASES, :DISQUALIFYING_PHRASES, :COMPOUND_DERIVATIVE_PREFIXES, :COMPOUND_DERIVATIVE_SUFFIXES, :UNAMBIGUOUS_COMPOUND_DERIVATIVE_SUFFIXES,
     :FULL_CAST_PHRASES, :FULL_CAST_COMPACT_WORDS, :EMPTY_SET,
     :COMPACT_DISQUALIFYING_PHRASES, :ADAPTATION_DISQUALIFYING_WORDS, :EXPLICIT_NARRATOR_DISQUALIFYING_WORDS,
     :SERIES_DISQUALIFYING_WORDS,
@@ -482,7 +497,7 @@ class ReleaseScorer
     :SOURCE_SPAN_STRIPPED_TOKEN, :SOURCE_SPAN_SPLIT_TOKEN, :SERIES_TAG_WORD,
     :BRACKETED_SERIES_TAG, :BARE_BRACKETED_NARRATOR_TAG,
     :ABRIDGED_MARKER, :UNABRIDGED_SPLIT_PREFIX, :SERIES_POSITION_SEPARATOR, :INLINE_SERIES_NUMBER_SEPARATOR,
-    :COMPACT_SEQUENCE_PREFIX, :EXTENDED_NUMBER_WORDS, :BRACKETED_PUBLICATION_YEAR, :BRACKETED_FOUR_DIGIT_NUMBER,
+    :COMPACT_SEQUENCE_PREFIXES, :EXTENDED_NUMBER_WORDS, :BRACKETED_PUBLICATION_YEAR, :BRACKETED_FOUR_DIGIT_NUMBER,
     :BRACKETED_ISBN_CANDIDATE,
     :SPACED_BITRATE,
     :PUBLICATION_YEAR_TOKEN, :BARE_AUDIO_BITRATES, :BARE_AUDIO_BITRATE_SUFFIX, :AUDIO_EXTENSION_TOKEN,
@@ -1796,17 +1811,21 @@ class ReleaseScorer
         SERIES_LEADING_CONTINUATION_WORDS.include?(last_token.downcase) ||
         CONTINUATION_SYMBOL_TOKENS.include?(last_token)
       )
-      raw_tokens = match[:series].to_s.split
-      words = match[:series].to_s.downcase.scan(/[[:alpha:]]+/)
+      series_text = match[:series].to_s
+      raw_tokens = series_text.split
+      words = series_text.downcase.scan(/[[:alpha:]]+/)
       joined_tokens = raw_tokens.map { |token| token.downcase.delete("-") }
       has_content_word = words.any? do |word|
         !RELEASE_STOPWORDS.include?(word) &&
           !ignorable_release_tokens.include?(word) &&
-          !SequenceMarker::MARKER_WORDS.include?(word)
+          !SequenceMarker::MARKER_WORDS.include?(word) &&
+          !compact_sequence_number_suffix?(word) &&
+          !compact_sequence_marker_token?(word)
       end
       valid = words.any? &&
         !preceded_by_continuation &&
         !SERIES_LEADING_CONTINUATION_WORDS.include?(words.first) &&
+        !series_tag_has_sequence_marker?(series_text, raw_tokens, words) &&
         !contains_disqualifying_phrase?(words, disallowed) &&
         joined_tokens.none? { |token| disqualifying_word?(token, disallowed) } &&
         raw_tokens.none? { |token| disqualifying_raw_token?(token, disallowed) } &&
@@ -1814,6 +1833,15 @@ class ReleaseScorer
         has_content_word
       last_token = "]" if !valid && has_content_word
       valid ? " " : match[0]
+    end
+  end
+
+  def series_tag_has_sequence_marker?(series_text, raw_tokens, words)
+    return true if SequenceMarker.numbers(series_text).any?
+    return true if raw_tokens.any? { |token| compact_sequence_marker_token?(token) }
+
+    words.each_cons(2).any? do |marker, value|
+      (SequenceMarker::MARKER_WORDS.include?(marker) || marker == "t") && EXTENDED_NUMBER_WORDS.include?(value)
     end
   end
 
@@ -1829,17 +1857,22 @@ class ReleaseScorer
   end
 
   def compact_sequence_marker_token?(token)
-    match = token.to_s.match(COMPACT_SEQUENCE_PREFIX)
-    return false unless match
+    downcased = token.to_s.downcase
+    return false unless downcased.match?(/\A[[:alnum:]]+\z/)
 
-    rest = match[:rest]
+    COMPACT_SEQUENCE_PREFIXES.any? do |prefix|
+      next false unless downcased.start_with?(prefix) && downcased.bytesize > prefix.bytesize
+
+      compact_sequence_number_suffix?(downcased.delete_prefix(prefix))
+    end
+  end
+
+  def compact_sequence_number_suffix?(rest)
     return true if rest.match?(/\A\d+\z/)
+    return true if SequenceMarker::NUMBER_WORDS.key?(rest) || EXTENDED_NUMBER_WORDS.include?(rest)
+    return false unless rest.match?(/\A[ivxlcdm]+\z/)
 
-    downcased_rest = rest.downcase
-    return true if SequenceMarker::NUMBER_WORDS.key?(downcased_rest) || EXTENDED_NUMBER_WORDS.include?(downcased_rest)
-    return false unless downcased_rest.match?(/\A[ivxlcdm]+\z/)
-
-    SequenceMarker.neutralize("volume #{downcased_rest}") != "volume #{downcased_rest}"
+    SequenceMarker.neutralize("volume #{rest}") != "volume #{rest}"
   end
 
   def active_scene_group_disqualifying_words
@@ -1858,9 +1891,10 @@ class ReleaseScorer
     folded = word.ascii_only? ? word : ActiveSupport::Inflector.transliterate(word).downcase
     return true if exact_disqualifying_word?(word, disallowed_words)
     return true if folded != word && exact_disqualifying_word?(folded, disallowed_words)
-    return false if folded.length < 7
+    return false if folded.length < 6
 
     return true if matches_unambiguous_derivative_suffix?(folded, disallowed_words)
+    return true if matches_prefixed_disqualifying_word?(folded, disallowed_words)
 
     stem = folded
     2.times do
@@ -1872,17 +1906,38 @@ class ReleaseScorer
       stem = stem.delete_suffix(suffix)
       return true if exact_disqualifying_word?(stem, disallowed_words)
       return true if matches_unambiguous_derivative_suffix?(stem, disallowed_words)
+      return true if matches_prefixed_disqualifying_word?(stem, disallowed_words)
     end
     false
   end
 
   def matches_unambiguous_derivative_suffix?(word, disallowed_words)
+    return true if word.end_with?("abridged") &&
+      word.bytesize >= 9 &&
+      !word.end_with?("unabridged", "nonabridged") &&
+      exact_disqualifying_word?("abridged", disallowed_words)
+    return true if word.end_with?("abbreviated") &&
+      word.bytesize >= 12 &&
+      !word.end_with?("unabbreviated", "nonabbreviated") &&
+      exact_disqualifying_word?("abbreviated", disallowed_words)
     return false if word.length < 8
 
     UNAMBIGUOUS_COMPOUND_DERIVATIVE_SUFFIXES.any? do |suffix|
       word.end_with?(suffix) &&
         word.bytesize >= suffix.bytesize + 3 &&
         exact_disqualifying_word?(suffix, disallowed_words)
+    end
+  end
+
+  def matches_prefixed_disqualifying_word?(word, disallowed_words)
+    return false if word == "audiobook" || word == "audiobooks"
+
+    COMPOUND_DERIVATIVE_PREFIXES.any? do |prefix|
+      next false unless word.start_with?(prefix) && word.bytesize >= prefix.bytesize + 3
+
+      rest = word.delete_prefix(prefix)
+      exact_disqualifying_word?(rest, disallowed_words) ||
+        matches_unambiguous_derivative_suffix?(rest, disallowed_words)
     end
   end
 

@@ -3706,6 +3706,34 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit English EPUB-BookI.epub (retail)", true ],
       [ "J. R. R. Tolkien - The Hobbit English EPUB-PartXVI-xpost.epub (retail)", true ],
       [ "J. R. R. Tolkien - The Hobbit English EPUB-PartXVI [ae4f95443] (retail)", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-VolumenIV-xpost (retail)", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-VolumenIV.epub (retail)", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-VolumenIV [ae4f95443] (retail)", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-VolumeNine-xpost.epub (retail)", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-CHAPTERSXVI.epub (retail)", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-CHAPTERSXVI-xpost (retail)", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-CHAPTERSXVI [ae4f95443] (retail)", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-ChapterSeven-xpost.epub (retail)", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-PartieXVI [ae4f95443] (retail)", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-PartieXVI-xpost.epub (retail)", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-PARTEXVI-xpost.epub (retail)", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-PARTEXVI [ae4f95443] (retail)", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-PartEight-xpost.epub (retail)", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-PartEleven-xpost.epub (retail)", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-xpost.epub [Part XVI 01]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-xpost.epub [Vol II 01]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB [ae4f95443] [Part Two 01]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-xpost.epub [Part Eleven 01]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-xpost.epub [T II 01]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-xpost.epub [PartXVI 01]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-xpost.epub [XVI 01]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-xpost.epub [Middle Earth Part XVI 01]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-xpost.epub [Middle Earth 01]", false ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB [ae4f95443] [Middle Earth 01]", false ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-xpost.epub [Band of Brothers 01]", false ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-xpost.epub [World War II 01]", false ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-NODE-xpost.epub (retail)", false ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-BookMix-xpost.epub (retail)", false ],
       [ "J R R Tolkien - The Hobbit English EPUB-NODE-xpost.epub [Collected Novels]", true ],
       [ "J R R Tolkien - The Hobbit English EPUB-NODE-xpost.epub [Collected Works]", true ],
       [ "J. R. R. Tolkien - The Hobbit English EPUB-NODE-xpost.epub [Collected 2021 Novels]", true ],
@@ -3735,6 +3763,30 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     complete_novels_score = ReleaseScorer.score(complete_novels_result, complete_novels_request)
     assert_equal false, ReleaseScorer.extra_title_words?(complete_novels_result, complete_novels_request)
     assert complete_novels_score.breakdown[:auto_select_allowed]
+
+    hobbit_audio = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook)
+    hobbit_audio_request = Request.create!(book: hobbit_audio, user: @user, status: :pending, language: "en")
+    [
+      [ "J. R. R. Tolkien - The Hobbit English M4B-AUDIOABRIDGED-xpost.m4b (retail)", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-AUDIOABRIDGED.m4b (retail)", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-AUDIOABRIDGED-xpost (retail)", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-AUDIOABRIDGED [ae4f95443] (retail)", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-AUDIOABRIDGED2024-xpost.m4b (retail)", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-M4BABRIDGED-xpost.m4b (retail)", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-M4BABRIDGED2024-xpost.m4b (retail)", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-AUDIOCHAPTERS-xpost.m4b (retail)", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-AUDIOSAMPLE-xpost.m4b (retail)", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-AUDIOUNABRIDGED-xpost.m4b (retail)", false ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-AUDIOUNABRIDGED.m4b (retail)", false ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-AUDIOUNABRIDGED-xpost (retail)", false ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-AUDIOUNABRIDGED [ae4f95443] (retail)", false ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-UNABRIDGEDAUDIO-xpost.m4b (retail)", false ]
+    ].each do |release_title, expected_extra|
+      result = SearchResult.new(title: release_title, seeders: 25)
+      score = ReleaseScorer.score(result, hobbit_audio_request)
+      assert_equal expected_extra, ReleaseScorer.extra_title_words?(result, hobbit_audio_request), release_title
+      assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
+    end
   end
 
   def wind_score(size_bytes:)
