@@ -212,13 +212,15 @@ class ReleaseScorer
     %w[final cut]
   ]).to_set.freeze
   COMPOUND_DERIVATIVE_PREFIXES = %w[
-    audiobooks audiobook ebook epub mobi azw3 azw fb2 cbz flac mp3 m4b m4a pdf
+    audiobooks audiobook ebook epub mobi azw3 azw fb2 cbz cbr flac mp3 m4b m4a pdf
+    vbr aac ogg opus wma wav discs disc disks disk cds cd
     retail repack proper deluxe audio book books radio bbc
   ].freeze
   COMPACT_TECHNICAL_SUFFIXES = %w[
     audiobooks audiobook ebook epub mobi azw3 azw fb2 cbz flac mp3 m4b m4a pdf
     vbr cbr aac ogg opus wma wav kbps khz stereo mono
-    retail repack proper deluxe audio zip cds cd hq lq hd sd fix real
+    discs disc disks disk cds cd
+    retail repack proper deluxe audio zip hq lq hd sd fix real
   ].freeze
   COMPOUND_DERIVATIVE_SUFFIXES = %w[
     audiobooks audiobook collections collection productions production
@@ -359,6 +361,7 @@ class ReleaseScorer
   NAME_PARTICLES = %w[de del della da di du la le van von der den ter st st. ste ste.].to_set.freeze
   BRACKETED_HEX_HASH = /[\(\[]\s*(?<hash>[0-9a-f]{6,40})\s*[\)\]]/i
   EXACT_BRACKETED_HEX_HASH = /\A[\(\[]\s*(?<hash>[0-9a-f]{6,40})\s*[\)\]]\z/i
+  WRAPPER_BOUNDARY_SEPARATORS = /[\s"'“”‘’._]+\z/
   SINGLE_TRAILING_USENET_SUFFIX = /-(?:xpost|postbot|obfuscated|scrambled|asrequested)\z/i
   ORDINAL_EDITION_NOTE = /
     (?<![[:alnum:]])
@@ -447,7 +450,9 @@ class ReleaseScorer
     band teil buch
     livres livre libros libro livros livro
     deel boek
+    discs disc disks disk cds cd
   ].freeze
+  DISC_SEQUENCE_WORDS = %w[discs disc disks disk cds cd].to_set.freeze
   CARDINAL_ONES = %w[one two three four five six seven eight nine].freeze
   CARDINAL_TEENS = %w[ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen].freeze
   CARDINAL_TENS = %w[twenty thirty forty fifty sixty seventy eighty ninety].freeze
@@ -469,7 +474,6 @@ class ReleaseScorer
   SPACED_BITRATE = /(?<![\p{L}\p{N}])\d{2,3}\s+kbps\b/i
   PUBLICATION_YEAR_TOKEN = /\A(?:1[4-9]\d{2}|20\d{2})\z/
   BARE_AUDIO_BITRATES = %w[32 48 56 64 80 96 112 128 160 192 224 256 320].to_set.freeze
-  STANDARD_BITRATE_LIST = BARE_AUDIO_BITRATES.to_a.sort_by { |rate| -rate.bytesize }.freeze
   BARE_AUDIO_BITRATE_SUFFIX = /(?<![\p{L}\p{N}])(?:32|48|56|64|80|96|112|128|160|192|224|256|320)\s*\z/
   AUDIO_EXTENSION_TOKEN = /\.(?<audio>m4b|m4a|mp3|flac)(?![[:alnum:]])/i
   AUDIO_FORMAT_TOKEN = /(?<![[:alnum:]])(?<audio>m4b|m4a|mp3|flac)(?![[:alnum:]])/i
@@ -508,7 +512,7 @@ class ReleaseScorer
     :SCENE_GROUP_DISQUALIFYING_WORDS,
     :NON_COMIC_DISQUALIFYING_WORDS,
     :NON_BARE_NARRATOR_WORDS, :NAME_PARTICLES, :BRACKETED_HEX_HASH, :EXACT_BRACKETED_HEX_HASH,
-    :SINGLE_TRAILING_USENET_SUFFIX, :ORDINAL_EDITION_NOTE, :BRACKETED_EDITION_NOTE,
+    :WRAPPER_BOUNDARY_SEPARATORS, :SINGLE_TRAILING_USENET_SUFFIX, :ORDINAL_EDITION_NOTE, :BRACKETED_EDITION_NOTE,
     :BRACKETED_ILLUSTRATOR_CREDIT, :ILLUSTRATOR_NAME_TOKEN,
     :ILLUSTRATOR_BOUNDARY_CI_WORDS, :ILLUSTRATOR_BOUNDARY_CS_WORDS,
     :ILLUSTRATOR_BOUNDARY, :UNBRACKETED_ILLUSTRATOR_CREDIT, :SOURCE_SPAN_APOSTROPHES,
@@ -516,13 +520,13 @@ class ReleaseScorer
     :SOURCE_SPAN_STRIPPED_TOKEN, :SOURCE_SPAN_SPLIT_TOKEN, :SERIES_TAG_WORD,
     :BRACKETED_SERIES_TAG, :BARE_BRACKETED_NARRATOR_TAG,
     :ABRIDGED_MARKER, :UNABRIDGED_SPLIT_PREFIX, :SERIES_POSITION_SEPARATOR, :INLINE_SERIES_NUMBER_SEPARATOR,
-    :COMPACT_SEQUENCE_PREFIXES, :CARDINAL_ONES, :CARDINAL_TEENS, :CARDINAL_TENS, :ENGLISH_CARDINAL_WORDS,
+    :COMPACT_SEQUENCE_PREFIXES, :DISC_SEQUENCE_WORDS, :CARDINAL_ONES, :CARDINAL_TEENS, :CARDINAL_TENS, :ENGLISH_CARDINAL_WORDS,
     :COMPACT_REVISION_SUFFIX, :COMPACT_BITRATE_UNIT, :COMPACT_DIGITS_SUFFIX, :COMPACT_RANGE_CONNECTORS,
     :COMPACT_DIGIT_RANGE, :COMPACT_DIGIT_LEFT_RANGE, :COMPACT_DIGIT_RIGHT_RANGE, :SEQUENCE_TOKEN_PUNCTUATION,
     :BRACKETED_PUBLICATION_YEAR, :BRACKETED_FOUR_DIGIT_NUMBER,
     :BRACKETED_ISBN_CANDIDATE,
     :SPACED_BITRATE,
-    :PUBLICATION_YEAR_TOKEN, :BARE_AUDIO_BITRATES, :STANDARD_BITRATE_LIST, :BARE_AUDIO_BITRATE_SUFFIX, :AUDIO_EXTENSION_TOKEN,
+    :PUBLICATION_YEAR_TOKEN, :BARE_AUDIO_BITRATES, :BARE_AUDIO_BITRATE_SUFFIX, :AUDIO_EXTENSION_TOKEN,
     :AUDIO_FORMAT_TOKEN, :AUDIO_FORMAT_FOLLOWER, :AUDIO_FORMAT_PRECEDER, :NON_AUDIO_UNIT_FOLLOWER,
     :SCENE_GROUP_NAME_SUFFIX, :ROMAN_SEGMENT_VALUES, :SEGMENT_NUMBER_PATTERN,
     :SINGLE_FILE_STRUCTURE_TAG, :MULTI_FILE_STRUCTURE_TAG, :LEADING_SERIES_ARTICLE
@@ -1030,7 +1034,7 @@ class ReleaseScorer
       win_start = [ cursor - 96, first_title_end ].max
       win_start += 1 while win_start < cursor && (source.getbyte(win_start) & 0xC0) == 0x80
       window = source.byteslice(win_start...cursor)
-      trimmed_window = window.sub(/[\s"']+\z/, "")
+      trimmed_window = window.sub(WRAPPER_BOUNDARY_SEPARATORS, "")
       if trimmed_window.empty?
         break if win_start <= first_title_end
 
@@ -1087,6 +1091,25 @@ class ReleaseScorer
       end
       cursor = span_start
       peeled_wrapper = true
+    end
+
+    if peeled_wrapper || metadata_tags.any?
+      while cursor > first_title_end
+        win_start = [ cursor - 96, first_title_end ].max
+        win_start += 1 while win_start < cursor && (source.getbyte(win_start) & 0xC0) == 0x80
+        window = source.byteslice(win_start...cursor)
+        trimmed_window = window.sub(WRAPPER_BOUNDARY_SEPARATORS, "")
+        new_cursor = win_start + trimmed_window.bytesize
+        break if new_cursor == cursor
+
+        span_idx -= 1 while span_idx >= 0 && sorted_spans[span_idx].begin >= cursor
+        if span_idx >= 0 && sorted_spans[span_idx].end > new_cursor
+          new_cursor = sorted_spans[span_idx].end
+          break if new_cursor >= cursor
+        end
+        cursor = new_cursor
+        break unless trimmed_window.empty?
+      end
     end
 
     peeled_head = (peeled_wrapper || metadata_tags.any?) ? source.byteslice(0...cursor) : source
@@ -1162,10 +1185,11 @@ class ReleaseScorer
     sorted_spans = merge_spans(protected_title_spans(cleaned))
     first_title_end = sorted_spans.first&.end || 0
     peeled_head, peeled_wrapper, _audio_ext, collected_trailer = peel_trailing_suffix(cleaned, sorted_spans, first_title_end)
-    candidate = peeled_wrapper ? "#{peeled_head} #{collected_trailer}" : cleaned
+    rebuilt = peeled_wrapper || !collected_trailer.empty?
+    candidate = rebuilt ? "#{peeled_head} #{collected_trailer}" : cleaned
     return false unless TRAILING_SCENE_GROUP.match?(candidate)
 
-    candidate_spans = peeled_wrapper ? merge_spans(protected_title_spans(candidate)) : sorted_spans
+    candidate_spans = rebuilt ? merge_spans(protected_title_spans(candidate)) : sorted_spans
     candidate_first_title_end = candidate_spans.first&.end || 0
     span_index = 0
     vetoed = false
@@ -1863,7 +1887,8 @@ class ReleaseScorer
     end
 
     words.each_cons(2).any? do |marker, value|
-      (SequenceMarker::MARKER_WORDS.include?(marker) || marker == "t") && ENGLISH_CARDINAL_WORDS.include?(value)
+      ((SequenceMarker::MARKER_WORDS.include?(marker) || marker == "t") && ENGLISH_CARDINAL_WORDS.include?(value)) ||
+        (DISC_SEQUENCE_WORDS.include?(marker) && compact_single_alpha_sequence_number?(value))
     end
   end
 
@@ -2003,16 +2028,9 @@ class ReleaseScorer
     if stem.match?(COMPACT_BITRATE_UNIT)
       unit_stripped = stem.sub(COMPACT_BITRATE_UNIT, "")
       candidates = []
-      STANDARD_BITRATE_LIST.each do |rate|
-        if unit_stripped.end_with?(rate) && unit_stripped.bytesize >= rate.bytesize + 3
-          candidates << unit_stripped.delete_suffix(rate)
-        end
-      end
-      if candidates.empty?
-        [ 3, 2 ].each do |digit_len|
-          if unit_stripped.bytesize >= digit_len + 3 && unit_stripped.byteslice(-digit_len, digit_len).match?(/\A\d+\z/)
-            candidates << unit_stripped.byteslice(0...(unit_stripped.bytesize - digit_len))
-          end
+      [ 3, 2 ].each do |digit_len|
+        if unit_stripped.bytesize >= digit_len + 3 && unit_stripped.byteslice(-digit_len, digit_len).match?(/\A\d+\z/)
+          candidates << unit_stripped.byteslice(0...(unit_stripped.bytesize - digit_len))
         end
       end
       return candidates.uniq if candidates.any?
