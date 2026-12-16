@@ -3525,6 +3525,111 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     end
   end
 
+  test "keeps abridgment check isolated from titles ending in un" do
+    SettingsService.set(:audiobook_approved_formats, [])
+    SettingsService.set(:audiobook_rejected_formats, [])
+    SettingsService.set(:audiobook_preferred_formats, [])
+    tous = Book.create!(title: "Tous pour un", author: "Jane Author", book_type: :audiobook)
+    tous_request = Request.create!(book: tous, user: @user, status: :pending, language: "en")
+
+    [
+      [ "Jane Author - Tous pour un [A-bridged] [Illustrated by Alan Lee] English M4B", true ],
+      [ "Jane Author - Tous pour un [A\u200Dbridged] [Illustrated by Alan Lee] English M4B", true ],
+      [ "Jane Author - Tous pour un [Abridged] [Illustrated by Alan Lee] English M4B", true ],
+      [ "Jane Author - Tous pour un [Un-abridged] [Illustrated by Alan Lee] English M4B", false ],
+      [ "Jane Author - Tous pour un [Un\u200Dabridged] [Illustrated by Alan Lee] English M4B", false ]
+    ].each do |release_title, expected_extra|
+      result = SearchResult.new(title: release_title, seeders: 25)
+      score = ReleaseScorer.score(result, tous_request)
+      assert_equal expected_extra, ReleaseScorer.extra_title_words?(result, tous_request), release_title
+      assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
+    end
+  end
+
+  test "enforces exposed number checks when recorded series has no position while preserving legacy retail releases" do
+    SettingsService.set(:ebook_approved_formats, [])
+    SettingsService.set(:ebook_rejected_formats, [])
+    SettingsService.set(:ebook_preferred_formats, [])
+    caspian = Book.create!(
+      title: "Prince Caspian",
+      author: "C. S. Lewis",
+      book_type: :ebook,
+      series: "Chronicles of Narnia",
+      series_position: nil
+    )
+    caspian_request = Request.create!(book: caspian, user: @user, status: :pending, language: "en")
+
+    [
+      [ "C. S. Lewis - Prince Caspian [Chronicles of Narnia] [Illustrated by Alan Lee] [retail] [Volume 8] English EPUB", true ],
+      [ "C. S. Lewis - Prince Caspian [Chronicles of Narnia] [Illustrated by Alan Lee] [retail] [0002] English EPUB", true ],
+      [ "C. S. Lewis - Prince Caspian [Chronicles of Narnia] [Illustrated by Alan Lee] [Volume 8] English EPUB", true ],
+      [ "C. S. Lewis - Prince Caspian [Chronicles of Narnia] [Illustrated by Alan Lee] English EPUB", false ],
+      [ "C. S. Lewis - Prince Caspian [Chronicles of Narnia 2] [Illustrated by Alan Lee] English EPUB", false ],
+      [ "C. S. Lewis - Prince Caspian [Chronicles of Narnia] [Volume 2] [Illustrated by Alan Lee] English EPUB", false ]
+    ].each do |release_title, expected_extra|
+      result = SearchResult.new(title: release_title, seeders: 25)
+      score = ReleaseScorer.score(result, caspian_request)
+      assert_equal expected_extra, ReleaseScorer.extra_title_words?(result, caspian_request), release_title
+      assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
+    end
+
+    dune = Book.create!(title: "Dune", author: "Frank Herbert", book_type: :ebook)
+    dune_request = Request.create!(book: dune, user: @user, status: :pending, language: "en")
+    [
+      "Frank Herbert - Dune Retail 1 English EPUB",
+      "Frank Herbert - Dune Retail 1 English EPUB-NODE",
+      "Frank Herbert - Dune Retail 1 English EPUB-NODE.zip",
+      "Frank Herbert - Dune Retail 1 English EPUB.epub"
+    ].each do |release_title|
+      result = SearchResult.new(title: release_title, seeders: 25)
+      score = ReleaseScorer.score(result, dune_request)
+      assert_equal false, ReleaseScorer.extra_title_words?(result, dune_request), release_title
+      assert score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
+    end
+  end
+
+  test "accepts valid isbns and bare audio bitrates in wrapper trailers while rejecting conflicts" do
+    SettingsService.set(:ebook_approved_formats, [])
+    SettingsService.set(:ebook_rejected_formats, [])
+    SettingsService.set(:ebook_preferred_formats, [])
+    SettingsService.set(:audiobook_approved_formats, [])
+    SettingsService.set(:audiobook_rejected_formats, [])
+    SettingsService.set(:audiobook_preferred_formats, [])
+    caspian_ebook = Book.create!(
+      title: "Prince Caspian",
+      author: "C. S. Lewis",
+      book_type: :ebook,
+      series: "Chronicles of Narnia",
+      series_position: "2"
+    )
+    caspian_ebook_request = Request.create!(book: caspian_ebook, user: @user, status: :pending, language: "en")
+    caspian_audio = Book.create!(
+      title: "Prince Caspian",
+      author: "C. S. Lewis",
+      book_type: :audiobook,
+      series: "Chronicles of Narnia",
+      series_position: "2"
+    )
+    caspian_audio_request = Request.create!(book: caspian_audio, user: @user, status: :pending, language: "en")
+
+    [
+      [ caspian_ebook_request, "C. S. Lewis - Prince Caspian English EPUB-NODE-xpost.epub [Chronicles of Narnia 2] [9780141182803]", false ],
+      [ caspian_ebook_request, "C. S. Lewis - Prince Caspian English EPUB-NODE-xpost.epub [Chronicles of Narnia 2] [0064471055]", false ],
+      [ caspian_ebook_request, "C. S. Lewis - Prince Caspian English EPUB-NODE-xpost.epub [9780141182803]", false ],
+      [ caspian_audio_request, "C. S. Lewis - Prince Caspian English MP3-NODE-xpost.mp3 [Chronicles of Narnia 2] [MP3 320]", false ],
+      [ caspian_audio_request, "C. S. Lewis - Prince Caspian English MP3-NODE-xpost.mp3 [Chronicles of Narnia 2] [320 MP3]", false ],
+      [ caspian_audio_request, "C. S. Lewis - Prince Caspian English MP3-NODE-xpost.mp3 [MP3 320]", false ],
+      [ caspian_audio_request, "C. S. Lewis - Prince Caspian English MP3-NODE-xpost.mp3 [Chronicles of Narnia 2] [Volume 8]", true ],
+      [ caspian_ebook_request, "C. S. Lewis - Prince Caspian English EPUB-NODE-xpost.epub [Chronicles of Narnia 2] [0000000008]", true ],
+      [ caspian_ebook_request, "C. S. Lewis - Prince Caspian English EPUB-NODE-xpost.epub [0000000008]", true ]
+    ].each do |request, release_title, expected_extra|
+      result = SearchResult.new(title: release_title, seeders: 25)
+      score = ReleaseScorer.score(result, request)
+      assert_equal expected_extra, ReleaseScorer.extra_title_words?(result, request), release_title
+      assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
+    end
+  end
+
   def wind_score(size_bytes:)
     ReleaseScorer.score(
       SearchResult.new(
