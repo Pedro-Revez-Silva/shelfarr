@@ -2592,6 +2592,9 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       "J R R Tolkien - The Hobbit (75th Anniversary Edition) (retail) (epub)",
       "J R R Tolkien - The Hobbit (illus) (retail) (epub)",
       "J R R Tolkien - The Hobbit (Illustrated by Alan Lee) (retail) (epub)",
+      "J R R Tolkien - The Hobbit (1st Edition, Illustrated by Alan Lee) English EPUB",
+      "J R R Tolkien - The Hobbit (Illustrated by Alan Lee, 1st Edition) English EPUB",
+      "J R R Tolkien - The Hobbit Illustrated by Agustín de la Peña English EPUB",
       "J.R.R.Tolkien.The.Hobbit.Illustrated.by.Tove.Jansson.2026.RETAiL.EPUB.eBook-NODE",
       "J.R.R.Tolkien.The.Hobbit.75th.Anniversary.Edition.2012.RETAiL.EPUB.eBook-NODE"
     ].each do |release_title|
@@ -2608,6 +2611,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     [
       "Jane.Austen.Pride.and.Prejudice.2000.RETAiL.EPUB.eBook-NODE-xpost",
       "Jane.Austen.Pride.and.Prejudice.2000.RETAiL.EPUB.eBook-NODE-xpost.zip",
+      "Jane.Austen.Pride.and.Prejudice.English.EPUB-NODE-xpost (retail)",
+      "\"Jane.Austen.Pride.and.Prejudice.2000.RETAiL.EPUB.eBook-NODE-xpost\"",
       "Jane.Austen.Pride.and.Prejudice.2000.RETAiL.EPUB.eBook-NODE [ae4f95443]"
     ].each do |release_title|
       result = SearchResult.new(title: release_title, seeders: nil, download_url: "http://example.com/book.nzb")
@@ -2621,7 +2626,10 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     [
       "[1/3] - \"J. R. R. Tolkien - The Hobbit (1937) [Andy Serkis] [Chaptered].mp3\"",
       "J.R.R.Tolkien-The.Hobbit.Unabr-FLAC.[2020]",
-      "J R R Tolkien - The Hobbit (Read by Cliff Robertson) M4B"
+      "J R R Tolkien - The Hobbit (Read by Cliff Robertson) M4B",
+      "J R R Tolkien - The Hobbit (Narrated by John Sample) English M4B",
+      "J R R Tolkien - The Hobbit [A. R. Serkis] English M4B",
+      "J R R Tolkien - The Hobbit [Óscar de la Fuente] English M4B"
     ].each do |release_title|
       result = SearchResult.new(title: release_title, seeders: 25)
       score = ReleaseScorer.score(result, hobbit_request)
@@ -2644,6 +2652,10 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     hobbit_ebook_request = Request.create!(book: hobbit_ebook, user: @user, status: :pending, language: "en")
     hobbit_audiobook = Book.create!(title: "The Hobbit", author: "J R R Tolkien", book_type: :audiobook)
     hobbit_audiobook_request = Request.create!(book: hobbit_audiobook, user: @user, status: :pending, language: "en")
+    hobbit_with_narrator = Book.create!(title: "The Hobbit", author: "J R R Tolkien", narrator: "Andy Serkis", book_type: :audiobook)
+    hobbit_with_narrator_request = Request.create!(book: hobbit_with_narrator, user: @user, status: :pending, language: "en")
+    hobbit_with_series = Book.create!(title: "The Hobbit", author: "J R R Tolkien", series: "Middle-earth", book_type: :ebook)
+    hobbit_with_series_request = Request.create!(book: hobbit_with_series, user: @user, status: :pending, language: "en")
 
     {
       austen_ebook_request => [
@@ -2651,8 +2663,12 @@ class ReleaseScorerTest < ActiveSupport::TestCase
         "Jane.Austen.-.The.Annotated.Pride.and.Prejudice.-.David.M.Shapard.(epub)",
         "Pride and Prejudice (Annotated Edition) - Jane Austen (epub)",
         "Pride and Prejudice (2nd Zombies Edition) - Jane Austen (epub)",
+        "Jane Austen - [Box Set 01] - Pride and Prejudice English EPUB",
         "Jane Austen - [Jane Austen Reimaginings 09] - Pride and Prejudice (epub)",
         "Jane Austen - [Pride and Prejudice and Zombies 01] - Pride and Prejudice (epub)",
+        "Jane Austen - Pride and Prejudice (Illustrated by Jane Doe and Zombies) English EPUB",
+        "Jane.Austen.Pride.and.Prejudice.Illustrated.by.Jane.Doe.Zombies.English.EPUB",
+        "Jane Austen - Pride and Prejudice Illustrated by Alan Lee [Collector's Edition] Zombies English EPUB",
         "Jane.Austen.Pride.and.Prejudice.and.Zombies.English.EPUB-ZOMBIES-xpost",
         "Jane Austen - Pride and Prejudice [facade] (epub)"
       ],
@@ -2662,9 +2678,14 @@ class ReleaseScorerTest < ActiveSupport::TestCase
         "The Hobbit (75th Anniversary Annotated Edition) - J R R Tolkien (epub)",
         "J R R Tolkien - The Hobbit [Andy Serkis] (retail) (epub)",
         "J R R Tolkien - The Hobbit - Illustrated by Tove Jansson - A Modern Retelling (epub)",
-        "J R R Tolkien - The Hobbit - Illustrated by Tove Jansson Modern Retelling (epub)"
+        "J R R Tolkien - The Hobbit - Illustrated by Tove Jansson Modern Retelling (epub)",
+        "J R R Tolkien - The Hobbit (Illustrated by Alan Lee, Zombies) English EPUB"
+      ],
+      hobbit_with_series_request => [
+        "J R R Tolkien - [Other Series 01] - The Hobbit (retail) (epub)"
       ],
       hobbit_audiobook_request => [
+        "J R R Tolkien - The Hobbit [Box Set] English M4B",
         "J R R Tolkien - The Hobbit [Modern Retelling] M4B",
         "J R R Tolkien - The Hobbit [Study Guide] M4B",
         "J R R Tolkien - The Hobbit [A New Ending] M4B",
@@ -2672,6 +2693,9 @@ class ReleaseScorerTest < ActiveSupport::TestCase
         "J R R Tolkien - The Hobbit [Elizabeth Klett.Zombies] M4B",
         "J R R Tolkien - The Hobbit (Read by Rob Inglis) [Evil Twin] M4B",
         "J R R Tolkien - The Hobbit and [Evil Twin] M4B"
+      ],
+      hobbit_with_narrator_request => [
+        "J R R Tolkien - The Hobbit [Evil Twin] English M4B"
       ]
     }.each do |request, release_titles|
       release_titles.each do |release_title|
