@@ -2723,6 +2723,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       "C. S. Lewis - Prince Caspian [The Chronicles of Narnia 02] English EPUB-xpost.epub",
       "C. S. Lewis - Prince Caspian English EPUB-xpost.epub [The Chronicles of Narnia 02]",
       "C. S. Lewis - Prince Caspian English EPUB-xpost.epub [Chronicles of Narnia Book 02]",
+      "C. S. Lewis - Prince Caspian English EPUB-NODE-xpost.epub [Chronicles of Narnia Book 2.0]",
       "C. S. Lewis - Prince Caspian English EPUB-NODE.zip [The Chronicles of Narnia 02]"
     ].each do |release_title|
       result = SearchResult.new(title: release_title, seeders: 25)
@@ -2733,6 +2734,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
 
     [
       "C. S. Lewis - Prince Caspian English EPUB-NODE-xpost.epub [Chronicles of Narnia] [Volume 8]",
+      "C. S. Lewis - Prince Caspian [Chronicles of Narnia] [Volume 8] English EPUB-NODE-xpost.epub",
       "C. S. Lewis - Prince Caspian English EPUB-NODE-xpost.epub [Chronicles of Narnia Volume 8]",
       "C. S. Lewis - Prince Caspian [Chronicles of Narnia Book 8] English EPUB-NODE-xpost.epub",
       "C. S. Lewis - Prince Caspian English EPUB-NODE-xpost.epub [Chronicles of Narnia Book 2024]"
@@ -2742,6 +2744,18 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       assert_equal true, ReleaseScorer.extra_title_words?(result, caspian_request), release_title
       refute score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
     end
+
+    area51 = Book.create!(title: "Final Report", author: "Anonymous", book_type: :ebook, series: "Area 51", series_position: "2")
+    area51_request = Request.create!(book: area51, user: @user, status: :pending, language: "en")
+    area51_mismatch = SearchResult.new(title: "Anonymous - Final Report [Area 51 Book 51] English EPUB-xpost.epub", seeders: 25)
+    area51_mismatch_score = ReleaseScorer.score(area51_mismatch, area51_request)
+    assert_equal true, ReleaseScorer.extra_title_words?(area51_mismatch, area51_request)
+    refute area51_mismatch_score.breakdown[:auto_select_allowed], area51_mismatch_score.breakdown.inspect
+
+    area51_match = SearchResult.new(title: "Anonymous - Final Report [Area 51 Book 2] English EPUB-xpost.epub", seeders: 25)
+    area51_match_score = ReleaseScorer.score(area51_match, area51_request)
+    assert_equal false, ReleaseScorer.extra_title_words?(area51_match, area51_request)
+    assert area51_match_score.breakdown[:auto_select_allowed], area51_match_score.breakdown.inspect
 
     caspian.update!(series_position: "2.5")
     fractional_match = SearchResult.new(title: "C. S. Lewis - Prince Caspian English EPUB-NODE-xpost.epub [Chronicles of Narnia Book 2.5]", seeders: 25)
@@ -2959,6 +2973,12 @@ class ReleaseScorerTest < ActiveSupport::TestCase
         "J R R Tolkien - The Hobbit English EPUB-NODE.zip [Volume 2]",
         "J R R Tolkien - The Hobbit English EPUB-SAMPLECHAPTER-xpost.epub (retail)",
         "J R R Tolkien - The Hobbit English EPUB-SampleChapter-xpost.epub (retail)",
+        "J R R Tolkien - The Hobbit English EPUB-RADIOBROADCAST-xpost.epub",
+        "J R R Tolkien - The Hobbit [RADIOBROADCAST 01] English EPUB",
+        "J R R Tolkien - The Hobbit English EPUB-STAGEPERFORMANCE-xpost.epub",
+        "J R R Tolkien - The Hobbit [Illustrated by Alan Lee] [Volume 2] English EPUB",
+        "J R R Tolkien - The Hobbit [Illustrated by Alan Lee] [#2] English EPUB",
+        "J R R Tolkien - The Hobbit [Middle Earth 01] [Volume 2] English EPUB-xpost.epub",
         "J R R Tolkien - The Hobbit (Anniversary Special) English EPUB",
         "J R R Tolkien - The Hobbit (75th Anniversary Special) English EPUB",
         "J R R Tolkien - The Hobbit English EPUB-StudyGuide.epub (retail)",
@@ -3014,6 +3034,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
         "J R R Tolkien - The Hobbit [Abridged Edition] [Andy Serkis] English M4B",
         "J R R Tolkien - The Hobbit [Abridged] English M4B-NODE-xpost.m4b",
         "J R R Tolkien - The Hobbit English M4B-Abridged-xpost.m4b",
+        "J R R Tolkien - The Hobbit_Abridged_English_M4B-NODE-xpost.m4b",
+        "J R R Tolkien - The Hobbit [Abridged] English M4B [ae4f95443]",
         "J R R Tolkien - The Hobbit ＆ [Andy Serkis] English M4B",
         "J R R Tolkien - The Hobbit [ABR] English M4B",
         "J R R Tolkien - The Hobbit English M4B-NODE-xpost.m4b [ABR]",
