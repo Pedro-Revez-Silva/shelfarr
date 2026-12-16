@@ -361,7 +361,8 @@ class ReleaseScorer
   NAME_PARTICLES = %w[de del della da di du la le van von der den ter st st. ste ste.].to_set.freeze
   BRACKETED_HEX_HASH = /[\(\[]\s*(?<hash>[0-9a-f]{6,40})\s*[\)\]]/i
   EXACT_BRACKETED_HEX_HASH = /\A[\(\[]\s*(?<hash>[0-9a-f]{6,40})\s*[\)\]]\z/i
-  WRAPPER_BOUNDARY_SEPARATORS = /[\s"'“”‘’._]+\z/
+  WRAPPER_BOUNDARY_SEPARATORS = /[\s"'“”‘’._\-–—]+\z/
+  VETO_TRAILING_SEPARATORS = /[\s"'“”‘’._\-–—#{Regexp.escape(CONTINUATION_SYMBOLS)}]+\z/
   SINGLE_TRAILING_USENET_SUFFIX = /-(?:xpost|postbot|obfuscated|scrambled|asrequested)\z/i
   ORDINAL_EDITION_NOTE = /
     (?<![[:alnum:]])
@@ -512,7 +513,7 @@ class ReleaseScorer
     :SCENE_GROUP_DISQUALIFYING_WORDS,
     :NON_COMIC_DISQUALIFYING_WORDS,
     :NON_BARE_NARRATOR_WORDS, :NAME_PARTICLES, :BRACKETED_HEX_HASH, :EXACT_BRACKETED_HEX_HASH,
-    :WRAPPER_BOUNDARY_SEPARATORS, :SINGLE_TRAILING_USENET_SUFFIX, :ORDINAL_EDITION_NOTE, :BRACKETED_EDITION_NOTE,
+    :WRAPPER_BOUNDARY_SEPARATORS, :VETO_TRAILING_SEPARATORS, :SINGLE_TRAILING_USENET_SUFFIX, :ORDINAL_EDITION_NOTE, :BRACKETED_EDITION_NOTE,
     :BRACKETED_ILLUSTRATOR_CREDIT, :ILLUSTRATOR_NAME_TOKEN,
     :ILLUSTRATOR_BOUNDARY_CI_WORDS, :ILLUSTRATOR_BOUNDARY_CS_WORDS,
     :ILLUSTRATOR_BOUNDARY, :UNBRACKETED_ILLUSTRATOR_CREDIT, :SOURCE_SPAN_APOSTROPHES,
@@ -1185,8 +1186,9 @@ class ReleaseScorer
     sorted_spans = merge_spans(protected_title_spans(cleaned))
     first_title_end = sorted_spans.first&.end || 0
     peeled_head, peeled_wrapper, _audio_ext, collected_trailer = peel_trailing_suffix(cleaned, sorted_spans, first_title_end)
-    rebuilt = peeled_wrapper || !collected_trailer.empty?
-    candidate = rebuilt ? "#{peeled_head} #{collected_trailer}" : cleaned
+    trimmed_head = trim_trailing_veto_separators(peeled_head, sorted_spans, first_title_end)
+    rebuilt = peeled_wrapper || !collected_trailer.empty? || trimmed_head != peeled_head
+    candidate = rebuilt ? "#{trimmed_head} #{collected_trailer}" : cleaned
     return false unless TRAILING_SCENE_GROUP.match?(candidate)
 
     candidate_spans = rebuilt ? merge_spans(protected_title_spans(candidate)) : sorted_spans
@@ -1207,6 +1209,28 @@ class ReleaseScorer
       end
     end
     vetoed
+  end
+
+  def trim_trailing_veto_separators(source, sorted_spans, first_title_end)
+    cursor = source.bytesize
+    span_idx = sorted_spans.length - 1
+    while cursor > first_title_end
+      win_start = [ cursor - 96, first_title_end ].max
+      win_start += 1 while win_start < cursor && (source.getbyte(win_start) & 0xC0) == 0x80
+      window = source.byteslice(win_start...cursor)
+      trimmed_window = window.sub(VETO_TRAILING_SEPARATORS, "")
+      new_cursor = win_start + trimmed_window.bytesize
+      break if new_cursor == cursor
+
+      span_idx -= 1 while span_idx >= 0 && sorted_spans[span_idx].begin >= cursor
+      if span_idx >= 0 && sorted_spans[span_idx].end > new_cursor
+        new_cursor = sorted_spans[span_idx].end
+        break if new_cursor >= cursor
+      end
+      cursor = new_cursor
+      break unless trimmed_window.empty?
+    end
+    cursor == source.bytesize ? source : source.byteslice(0...cursor)
   end
 
   def metadata_only_trailer?(trailer, prefix:, sorted_spans:, first_title_end:, allow_bare_narrator_trailer: false, allow_scene_group_prefix: false)
@@ -1861,9 +1885,15 @@ class ReleaseScorer
           !compact_sequence_number_suffix?(word) &&
           !compact_sequence_marker_token?(word)
       end
+      trailing_sequence_marker = words.last && (
+        DISC_SEQUENCE_WORDS.include?(words.last) ||
+          SequenceMarker::MARKER_WORDS.include?(words.last) ||
+          words.last == "t"
+      )
       valid = words.any? &&
         !preceded_by_continuation &&
         !SERIES_LEADING_CONTINUATION_WORDS.include?(words.first) &&
+        !trailing_sequence_marker &&
         !series_tag_has_sequence_marker?(series_text, raw_tokens, words) &&
         !contains_disqualifying_phrase?(words, disallowed) &&
         joined_tokens.none? { |token| disqualifying_word?(token, disallowed) } &&
@@ -1910,17 +1940,19 @@ class ReleaseScorer
 
     frontier = [ downcased ]
     seen = Set[downcased]
-    3.times do
+    4.times do
       next_frontier = []
       frontier.each do |stem|
-        strip_compound_qualifier_candidates(stem).each do |candidate|
+        compound_qualifier_step_candidates(stem).each do |candidate|
+          break if seen.size >= 32
           next unless seen.add?(candidate)
           return true if matches_compact_sequence_prefix?(candidate)
 
           next_frontier << candidate
         end
+        break if seen.size >= 32
       end
-      break if next_frontier.empty?
+      break if next_frontier.empty? || seen.size >= 32
 
       frontier = next_frontier
     end
@@ -2005,10 +2037,11 @@ class ReleaseScorer
 
     frontier = [ folded ]
     seen = Set[folded]
-    3.times do
+    4.times do
       next_frontier = []
       frontier.each do |stem|
-        strip_compound_qualifier_candidates(stem).each do |candidate|
+        compound_qualifier_step_candidates(stem).each do |candidate|
+          break if seen.size >= 32
           next unless seen.add?(candidate)
           return true if exact_disqualifying_word?(candidate, disallowed_words)
           return true if matches_unambiguous_derivative_suffix?(candidate, disallowed_words)
@@ -2016,12 +2049,29 @@ class ReleaseScorer
 
           next_frontier << candidate
         end
+        break if seen.size >= 32
       end
-      break if next_frontier.empty?
+      break if next_frontier.empty? || seen.size >= 32
 
       frontier = next_frontier
     end
     false
+  end
+
+  def compound_qualifier_step_candidates(stem)
+    strip_compound_qualifier_candidates(stem) + strip_compound_prefix_candidates(stem)
+  end
+
+  def strip_compound_prefix_candidates(stem)
+    return [] if stem == "audiobook" || stem == "audiobooks"
+
+    candidates = []
+    COMPOUND_DERIVATIVE_PREFIXES.each do |prefix|
+      next unless stem.start_with?(prefix) && stem.bytesize >= prefix.bytesize + 3
+
+      candidates << stem.delete_prefix(prefix)
+    end
+    candidates
   end
 
   def strip_compound_qualifier_candidates(stem)
