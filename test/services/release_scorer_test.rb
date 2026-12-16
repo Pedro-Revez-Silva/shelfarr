@@ -2604,6 +2604,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       "J R R Tolkien - The Hobbit (Illustrated by Alan Lee & John Howe) English EPUB",
       "J R R Tolkien - The Hobbit (Illustrated by Alan Lee, John Howe) English EPUB",
       "J R R Tolkien - The Hobbit (Illustrated by Alan Lee,John Howe) English EPUB",
+      "J R R Tolkien - The Hobbit English EPUB-NODE-xpost.epub (A Novel)",
       "J R R Tolkien - The Hobbit Illustrated by Alan Lee & John Howe 2026 English EPUB",
       "J R R Tolkien - The Hobbit (Anniversary Edition) English EPUB",
       "J R R Tolkien - The Hobbit (Deluxe Edition) English EPUB",
@@ -2661,7 +2662,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       "J R R Tolkien - The Hobbit [Narrated by Elizabeth Klett and Rob Inglis] English M4B",
       "J R R Tolkien - The Hobbit [A. R. Serkis] English M4B",
       "J R R Tolkien - The Hobbit [Óscar de la Fuente] English M4B",
-      "J R R Tolkien - The Hobbit English-xpost.m4b [Andy Serkis]"
+      "J R R Tolkien - The Hobbit English-xpost.m4b [Andy Serkis]",
+      "J R R Tolkien - The Hobbit English M4B-NODE-xpost.m4b (Unabridged Audiobook)"
     ].each do |release_title|
       result = SearchResult.new(title: release_title, seeders: 25)
       score = ReleaseScorer.score(result, hobbit_request)
@@ -2900,6 +2902,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
         "J R R Tolkien - The Hobbit English EPUB-PlotSynopsis.epub (retail)",
         "J R R Tolkien - The Hobbit English EPUB-ADAPTED2024-xpost.epub (retail)",
         "J R R Tolkien - The Hobbit [FANFICTIONADAPTATION 01] English EPUB",
+        "J R R Tolkien - The Hobbit [RADIORETOLD 01] English EPUB",
         "J R R Tolkien - The Hobbit (Anniversary Special) English EPUB",
         "J R R Tolkien - The Hobbit (75th Anniversary Special) English EPUB",
         "J R R Tolkien - The Hobbit English EPUB-StudyGuide.epub (retail)",
@@ -2937,6 +2940,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
         "J R R Tolkien - The Hobbit English M4B [Audio Theater 01]",
         "J R R Tolkien - The Hobbit English M4B-GraphicAudio-xpost (retail)",
         "J R R Tolkien - The Hobbit English M4B-GRAPHICAUDIO2024-xpost.m4b (retail)",
+        "J R R Tolkien - The Hobbit English M4B-AUDIOADAPTED2024-xpost.m4b (retail)",
         "J R R Tolkien - The Hobbit [AUDIOADAPTATION 01] English M4B",
         "J R R Tolkien - The Hobbit [Audio Adaptation 01] English M4B",
         "J R R Tolkien - The Hobbit [AudioPlay John] English M4B",
@@ -2957,6 +2961,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
         "J R R Tolkien - The Hobbit [Narrated by Elizabeth Klett and Rob Inglis and Zombies] English M4B",
         "J R R Tolkien - The Hobbit English M4B-xpost.m4b [Narrated by Elizabeth Klett and Rob Inglis and Zombies]",
         "J R R Tolkien - The Hobbit [Narrated by Elizabeth Klett and Zombies] English M4B",
+        "J R R Tolkien - The Hobbit [Narrated by Elizabeth Klett and The Curse of Smaug] English M4B",
+        "J R R Tolkien - The Hobbit [Narrated by Elizabeth Klett and Zombies Attack at Night] English M4B",
         "J R R Tolkien - The Hobbit English M4B-xpost.m4b [Narrated by Elizabeth Klett and Rob Inglis A New Ending]",
         "J R R Tolkien - The Hobbit (unabridged) × [Zombie Apocalypse] English M4B",
         "J R R Tolkien - The Hobbit (unabridged) ×-xpost.m4b [Zombie Apocalypse]",
@@ -2976,7 +2982,10 @@ class ReleaseScorerTest < ActiveSupport::TestCase
         "J R R Tolkien - The Hobbit and [Evil Twin] M4B"
       ],
       hobbit_with_narrator_request => [
-        "J R R Tolkien - The Hobbit [Evil Twin] English M4B"
+        "J R R Tolkien - The Hobbit [Evil Twin] English M4B",
+        "J R R Tolkien - The Hobbit and [Andy Serkis] [Zombies 01] English M4B",
+        "J R R Tolkien - The Hobbit & [Andy Serkis] [Zombies 01] English M4B",
+        "J R R Tolkien - The Hobbit and [Andy Serkis]-xpost.m4b [Zombies 01]"
       ]
     }.each do |request, release_titles|
       release_titles.each do |release_title|
@@ -2986,6 +2995,18 @@ class ReleaseScorerTest < ActiveSupport::TestCase
         assert_equal true, ReleaseScorer.extra_title_words?(result, request), release_title
         refute score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
       end
+    end
+
+    hobbit_es = Book.create!(title: "El hobbit", author: "J R R Tolkien", book_type: :audiobook)
+    hobbit_es_request = Request.create!(book: hobbit_es, user: @user, status: :pending, language: "es")
+    [
+      "J R R Tolkien - El hobbit [Adaptación Radiofónica] Español M4B",
+      "J R R Tolkien - El hobbit [Adaptación Radiofónica 01] Español M4B"
+    ].each do |release_title|
+      result = SearchResult.new(title: release_title, seeders: 25)
+      score = ReleaseScorer.score(result, hobbit_es_request)
+      assert_equal true, ReleaseScorer.extra_title_words?(result, hobbit_es_request), release_title
+      refute score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
     end
   end
 

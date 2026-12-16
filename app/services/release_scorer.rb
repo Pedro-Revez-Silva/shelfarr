@@ -143,8 +143,15 @@ class ReleaseScorer
     synopsis synopses criticism critique critiques
     studyguide studyguides cliffnotes sparknotes fanfiction fanfic
     spinoff spinoffs workbook workbooks sheetmusic karaoke tablature
-    artbook artbooks cookbook cookbooks radiodrama audiodrama
+    artbook artbooks cookbook cookbooks radiodrama audiodrama audioplay
     graphicaudio graphicnovel graphicnovels
+    adapted reimagined parodied summarized summarised dramatized dramatised
+    novelized novelised retold annotated condensed unofficial unauthorized
+    unauthorised remixed prequel prequels sequel sequels epilogue epilogues
+    prologue prologues companion companions summary summaries
+    adaptacion adaptacao radiofonica radiofonico radionovela radioteatro
+    dramatizacion dramatizacao horspiel hoerspiel radiodramma hoorspel
+    radiophonique
   ].freeze
   FULL_CAST_PHRASES = [ %w[full cast] ].to_set.freeze
   FULL_CAST_COMPACT_WORDS = %w[fullcast].to_set.freeze
@@ -176,6 +183,24 @@ class ReleaseScorer
     breakdown trivia quiz quizzes retrospective encyclopedia lexicon
     glossary concordance recap digest plot themes characters lore
     artbook cookbook coloring colouring ending
+    adaptacion adaptaciones adaptacao adaptacoes radiofonica radiofonico
+    radiofonicas radiofonicos radionovela radionovelas radioteatro
+    dramatizacion dramatizaciones dramatizacao dramatizada dramatizado
+    resumen resumenes resumo sinopsis sinopse guion guiones roteiro parodia
+    parodias novelagrafica bandasonora trilhasonora teatral antologia
+    compendio historieta historietas quadrinhos partitura partituras
+    radiophonique radiophoniques feuilleton bande dessinee bandedessinee
+    parodie synthese commentaire anthologie livret
+    horspiel horspiele hoerspiel hoerspiele bearbeitung adaption
+    dramatisierung zusammenfassung inhaltsangabe lekturehilfe drehbuch
+    theaterstuck buhnenfassung filmmusik notenbuch klaviernoten kommentar
+    sammelband adattamento adattamenti radiodramma sceneggiatura
+    sceneggiato drammatizzazione riassunto sinossi fumetto fumetti
+    colonnasonora spartito spartiti commento
+    hoorspel hoorspelen bewerking samenvatting toneelstuk toneelbewerking
+    bladmuziek stripverhaal stripboek bloemlezing
+    horespill radioteater sammendrag sammanfattning bearbetning
+    sluchowisko streszczenie adaptacja scenariusz
   ].freeze
   EXPLICIT_NARRATOR_DISQUALIFYING_WORDS = (
     NON_NARRATOR_CREDIT_WORDS.to_a + COMPACT_DISQUALIFYING_PHRASES + ADAPTATION_DISQUALIFYING_WORDS + %w[
@@ -724,16 +749,19 @@ class ReleaseScorer
       sorted_spans: sorted_spans,
       first_title_end: first_title_end
     )
-    series_prefix = strip_pre_series_metadata_tags(cleaned_prefix)
+    series_prefix = mask_recorded_narrator_for_series_scan(strip_pre_series_metadata_tags(cleaned_prefix))
     cleaned_trailer = strip_shared_metadata_tags(
       trailer,
       initial_last_token: scan_last_series_token(series_prefix)
     )
     if (@parsed[:format] == :audiobook || @book.audiobook?) &&
         allow_bare_narrator_trailer && prev_title_end && prev_title_end <= cleaned_prefix.bytesize
+      gap_initial = scan_last_series_token(
+        mask_recorded_narrator_for_series_scan(strip_pre_series_metadata_tags(cleaned_prefix.byteslice(0...prev_title_end)))
+      )
       gap_prefix = strip_shared_metadata_tags(
         cleaned_prefix.byteslice(prev_title_end..),
-        initial_last_token: scan_last_series_token(strip_pre_series_metadata_tags(cleaned_prefix.byteslice(0...prev_title_end)))
+        initial_last_token: gap_initial
       )
       if bare_narrator_gap_clean?(gap_prefix)
         stripped_narrator = false
@@ -810,13 +838,21 @@ class ReleaseScorer
 
       pair = trailer_tokens[index, 2]
       return false if DISQUALIFYING_PHRASES.include?(pair) ||
-        disqualifying_word?(pair.join, active_non_bare_narrator_words)
+        disqualifying_word?(pair.join, active_explicit_narrator_disqualifying_words)
     end
+    has_substantive_metadata = trailer_tokens.empty?
     trailer_tokens.each_with_index.all? do |token, index|
-      covered[index] ||
-        (token.match?(/\A\d+(?:kbps)?\z/) || ignorable_release_tokens.include?(token)) &&
+      if covered[index]
+        has_substantive_metadata = true
+        true
+      elsif (token.match?(/\A\d+(?:kbps)?\z/) || ignorable_release_tokens.include?(token)) &&
           !non_comic_format_token?(trailer_tokens, covered, index)
-    end
+        has_substantive_metadata = true
+        true
+      else
+        RELEASE_STOPWORDS.include?(token)
+      end
+    end && has_substantive_metadata
   end
 
   def strip_trailing_wrapper_prefix(prefix, allow_scene_group_prefix:, sorted_spans:, first_title_end:)
@@ -860,14 +896,17 @@ class ReleaseScorer
   def plausible_narrator_credit_names?(names, allow_full_cast: false)
     segments = names.to_s.split(/\s+and\s+/i).map(&:strip)
     return false unless segments.length.between?(1, 2)
-    return false unless segments.all? { |segment| valid_narrator_credit_segment?(segment, multi_segment: segments.length > 1) }
+
+    disallowed = active_explicit_narrator_disqualifying_words
+    allowed_phrases = allow_full_cast ? FULL_CAST_PHRASES : EMPTY_SET
+    disallowed = disallowed - FULL_CAST_COMPACT_WORDS if allow_full_cast
+    return false unless segments.all? do |segment|
+      valid_narrator_credit_segment?(segment, multi_segment: segments.length > 1, disallowed: disallowed)
+    end
 
     raw_tokens = names.to_s.split
     words = names.to_s.downcase.scan(/[[:alpha:]]+/)
     joined_tokens = raw_tokens.map { |token| token.downcase.delete("-") }
-    disallowed = active_explicit_narrator_disqualifying_words
-    allowed_phrases = allow_full_cast ? FULL_CAST_PHRASES : EMPTY_SET
-    disallowed = disallowed - FULL_CAST_COMPACT_WORDS if allow_full_cast
     words.any? &&
       !contains_disqualifying_phrase?(words, disallowed, allowed_phrases: allowed_phrases) &&
       joined_tokens.none? { |token| disqualifying_word?(token, disallowed) } &&
@@ -875,14 +914,20 @@ class ReleaseScorer
       words.none? { |word| disqualifying_word?(word, disallowed) }
   end
 
-  def valid_narrator_credit_segment?(segment, multi_segment:)
+  def valid_narrator_credit_segment?(segment, multi_segment:, disallowed:)
     tokens = segment.split
     return false if tokens.empty?
     return true if author_matches_segment?(segment) || narrator_matches_segment?(segment)
 
     if multi_segment
-      tokens.length.between?(2, 4) ||
-        (tokens.length == 1 && !initialed_surname_token(tokens.first, require_title_case: false).nil?)
+      (tokens.length == 1 && !initialed_surname_token(tokens.first, require_title_case: false).nil?) ||
+        plausible_person_name_tokens?(
+          tokens,
+          require_title_case: false,
+          max_content_words: 3,
+          disallowed_words: disallowed,
+          count_hyphen_parts: true
+        )
     else
       tokens.length <= 6
     end
@@ -973,6 +1018,28 @@ class ReleaseScorer
     tokens.any? && author_phrase_lists.include?(tokens)
   end
 
+  def mask_recorded_narrator_for_series_scan(source)
+    return source if @book.narrator.blank? || source.empty?
+
+    narrator_spans = merge_spans(phrase_spans_for_texts(source, [ @book.narrator ]))
+    return source if narrator_spans.empty?
+
+    title_spans = merge_spans(protected_title_spans(source))
+    masked = +""
+    cursor = 0
+    title_index = 0
+    narrator_spans.each do |span|
+      title_index += 1 while title_index < title_spans.length && title_spans[title_index].end <= span.begin
+      next if title_index < title_spans.length && spans_overlap?(span, title_spans[title_index])
+
+      masked << source.byteslice(cursor...span.begin) if span.begin > cursor
+      masked << " "
+      cursor = span.end
+    end
+    masked << source.byteslice(cursor..) if cursor < source.bytesize
+    masked
+  end
+
   def scan_last_series_token(slice, current_last_token = nil)
     last_token = current_last_token
     slice.scan(/[[:alnum:]]+|[&+\/×]/) do |token|
@@ -993,7 +1060,8 @@ class ReleaseScorer
     gsub_outside_spans(source, BRACKETED_SERIES_TAG) do |match|
       span_start, span_end = match.byteoffset(0)
       if span_start > scan_pos
-        last_token = scan_last_series_token(source.byteslice(scan_pos...span_start), last_token)
+        gap = mask_recorded_narrator_for_series_scan(source.byteslice(scan_pos...span_start))
+        last_token = scan_last_series_token(gap, last_token)
       end
       scan_pos = span_end
       preceded_by_continuation = last_token && (
@@ -1034,19 +1102,21 @@ class ReleaseScorer
   end
 
   def disqualifying_word?(word, disallowed_words)
+    folded = word.ascii_only? ? word : ActiveSupport::Inflector.transliterate(word).downcase
     return true if exact_disqualifying_word?(word, disallowed_words)
-    return false if word.length < 9
+    return true if folded != word && exact_disqualifying_word?(folded, disallowed_words)
+    return false if folded.length < 9
 
     return true if COMPOUND_DERIVATIVE_SUFFIXES.any? do |suffix|
-      next false unless word.end_with?(suffix)
+      next false unless folded.end_with?(suffix)
 
-      prefix = word.delete_suffix(suffix)
+      prefix = folded.delete_suffix(suffix)
       prefix.length >= 4 && exact_disqualifying_word?(prefix, disallowed_words)
     end
 
     UNAMBIGUOUS_COMPOUND_DERIVATIVE_SUFFIXES.any? do |suffix|
-      word.end_with?(suffix) &&
-        word.bytesize >= suffix.bytesize + 3 &&
+      folded.end_with?(suffix) &&
+        folded.bytesize >= suffix.bytesize + 3 &&
         exact_disqualifying_word?(suffix, disallowed_words)
     end
   end
