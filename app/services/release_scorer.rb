@@ -68,6 +68,7 @@ class ReleaseScorer
     %w[radio play],
     %w[audio play],
     %w[audio drama],
+    %w[graphic audio],
     %w[radio drama],
     %w[full cast],
     %w[movie script],
@@ -572,8 +573,23 @@ class ReleaseScorer
         end
       end
     end
-    cleaned_trailer.downcase.scan(/[[:alnum:]]+/).all? do |token|
-      token.match?(/\A\d+(?:kbps)?\z/) || ignorable_release_tokens.include?(token)
+    trailer_tokens = cleaned_trailer.downcase.scan(/[[:alnum:]]+/)
+    covered = Array.new(trailer_tokens.length, false)
+    if @book.narrator.present? && trailer_tokens.any?
+      narrator_phrases = phrase_lists_for(@book.narrator)
+      narrator_phrases.each do |phrase|
+        next if phrase.empty? || phrase.length > trailer_tokens.length
+
+        0.upto(trailer_tokens.length - phrase.length) do |index|
+          next unless trailer_tokens[index, phrase.length] == phrase
+          next if covered[index, phrase.length].any?
+
+          covered.fill(true, index, phrase.length)
+        end
+      end
+    end
+    trailer_tokens.each_with_index.all? do |token, index|
+      covered[index] || token.match?(/\A\d+(?:kbps)?\z/) || ignorable_release_tokens.include?(token)
     end
   end
 
@@ -664,7 +680,9 @@ class ReleaseScorer
       if span_start > scan_pos
         source.byteslice(scan_pos...span_start).scan(/[[:alnum:]]+|[&+\/]/) do |token|
           downcased = token.downcase
-          next if downcased.match?(/\A\d+(?:kbps)?\z/) || ignorable_release_tokens.include?(downcased)
+          next if %w[a an the].include?(downcased) ||
+            downcased.match?(/\A\d+(?:kbps)?\z/) ||
+            ignorable_release_tokens.include?(downcased)
 
           last_token = token
         end
