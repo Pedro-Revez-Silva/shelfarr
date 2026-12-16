@@ -61,8 +61,9 @@ class ReleaseScorer
       pack books volumes compendium collection collections trilogy duology tetralogy quartet
       anthology anthologies excerpt excerpts sample preview unofficial complete
       bonus stories story fan fiction fanfiction deleted soundtrack commentary analysis
-      ending dramatized version condensed text prequel epilogue prologue drama play radio
-      cast podcast interview review
+      ending dramatized dramatised dramatization dramatisation novelization novelisation
+      retold abridgment abridgement cliffnotes sparknotes version condensed text
+      prequel epilogue prologue drama play radio cast podcast interview review
     ]
   ).to_set.freeze
   NON_BARE_NARRATOR_WORDS = (
@@ -105,14 +106,14 @@ class ReleaseScorer
     (?<credit>
       (?:illustrated|illus\.?)
       [\s._]+by[\s._]+
-      (?<names>#{ILLUSTRATOR_NAME_TOKEN}(?:[\s._]+#{ILLUSTRATOR_NAME_TOKEN}){1,4}?)
+      (?<names>#{ILLUSTRATOR_NAME_TOKEN}(?:[\s._]+#{ILLUSTRATOR_NAME_TOKEN}){1,6}?)
     )
     (?<boundary>#{ILLUSTRATOR_BOUNDARY})
   /ix
   SOURCE_SPAN_APOSTROPHES = "'`´’‘\u201B\u2032\u02BB\u02BC\uFF07\uFF40\u1FEF"
   SOURCE_SPAN_JOINERS = "#{SOURCE_SPAN_APOSTROPHES}\"\uFF02\u200D"
   SOURCE_SPAN_TOKEN = /[\p{L}\p{N}][\p{L}\p{N}\p{M}]*(?:[#{SOURCE_SPAN_JOINERS}]+[\p{L}\p{N}][\p{L}\p{N}\p{M}]*)*/
-  SOURCE_SPAN_SPLIT_TOKEN = /[\p{L}\p{N}][\p{L}\p{N}\p{M}]*(?:["\uFF02\u200D]+[\p{L}\p{N}][\p{L}\p{N}\p{M}]*)*/
+  SOURCE_SPAN_SPLIT_TOKEN = /[\p{L}\p{N}&&[^#{SOURCE_SPAN_APOSTROPHES}]][\p{L}\p{N}\p{M}&&[^#{SOURCE_SPAN_APOSTROPHES}]]*(?:["\uFF02\u200D]+[\p{L}\p{N}&&[^#{SOURCE_SPAN_APOSTROPHES}]][\p{L}\p{N}\p{M}&&[^#{SOURCE_SPAN_APOSTROPHES}]]*)*/
   SERIES_TAG_WORD = /[[:alpha:]][[:alpha:]'’‘]*(?:-[[:alpha:]'’‘]+)*/i
   BRACKETED_SERIES_TAG = /
     \[\s*
@@ -546,14 +547,19 @@ class ReleaseScorer
   end
 
   def plausible_unbracketed_person_name?(names)
-    raw_tokens = names.to_s.split(/[\s._]+/).reject(&:empty?)
-    plausible_person_name_tokens?(
-      raw_tokens,
-      require_title_case: false,
-      max_content_words: 2,
-      disallowed_words: NON_BARE_NARRATOR_WORDS,
-      count_hyphen_parts: true
-    )
+    segments = names.to_s.split(/[\s._]+and[\s._]+/i)
+    return false unless segments.length.between?(1, 2)
+
+    segments.all? do |segment|
+      raw_tokens = segment.split(/[\s._]+/).reject(&:empty?)
+      plausible_person_name_tokens?(
+        raw_tokens,
+        require_title_case: false,
+        max_content_words: 2,
+        disallowed_words: NON_BARE_NARRATOR_WORDS,
+        count_hyphen_parts: true
+      )
+    end
   end
 
   def strip_bracketed_series_tags(source)
@@ -718,15 +724,65 @@ class ReleaseScorer
   end
 
   def phrase_spans_for_texts(source, texts)
-    wanted_phrases = texts.flat_map { |text| TitleKey.new(text.to_s).forms.map(&:split) }.reject(&:empty?).uniq
+    wanted_phrases = texts.flat_map { |text| TitleKey.new(SequenceMarker.neutralize(text.to_s)).forms.map(&:split) }.reject(&:empty?).uniq
     return [] if wanted_phrases.empty?
 
     cache = {}
-    spans = match_phrase_byte_spans(byte_folded_source_tokens(source, SOURCE_SPAN_TOKEN, cache), wanted_phrases)
+    spans = match_phrase_byte_spans(
+      neutralize_span_tokens(byte_folded_source_tokens(source, SOURCE_SPAN_TOKEN, cache)),
+      wanted_phrases
+    )
     if source.match?(/[#{SOURCE_SPAN_APOSTROPHES}]/)
-      spans.concat(match_phrase_byte_spans(byte_folded_source_tokens(source, SOURCE_SPAN_SPLIT_TOKEN, cache), wanted_phrases))
+      spans.concat(
+        match_phrase_byte_spans(
+          neutralize_span_tokens(byte_folded_source_tokens(source, SOURCE_SPAN_SPLIT_TOKEN, cache)),
+          wanted_phrases
+        )
+      )
     end
     spans
+  end
+
+  def neutralize_span_tokens(tokens)
+    result = []
+    index = 0
+    while index < tokens.length
+      current = tokens[index]
+      nxt = tokens[index + 1]
+      if nxt && (number = span_marker_number(current[0], nxt[0]))
+        result << [ SequenceMarker::NEUTRAL_MARKER, current[1], current[2] ]
+        result << [ number, nxt[1], nxt[2] ]
+        index += 2
+      elsif (glued_number = glued_span_marker_number(current[0]))
+        result << [ SequenceMarker::NEUTRAL_MARKER, current[1], current[2] ]
+        result << [ glued_number, current[1], current[2] ]
+        index += 1
+      else
+        result << current
+        index += 1
+      end
+    end
+    result
+  end
+
+  def span_marker_number(word, next_word)
+    return nil unless word == "t" || SequenceMarker::MARKER_WORDS.include?(word)
+
+    if next_word.match?(/\A\d+\z/)
+      next_word.to_i.to_s
+    elsif word != "t" && SequenceMarker::NUMBER_WORDS.key?(next_word)
+      SequenceMarker::NUMBER_WORDS[next_word]
+    end
+  end
+
+  def glued_span_marker_number(word)
+    return nil unless word.match?(/\d\z/)
+
+    neutralized = SequenceMarker.neutralize(word)
+    return nil unless neutralized.start_with?("#{SequenceMarker::NEUTRAL_MARKER} ")
+
+    number = neutralized.delete_prefix("#{SequenceMarker::NEUTRAL_MARKER} ")
+    number if number.match?(/\A\d+\z/)
   end
 
   def match_phrase_byte_spans(tokens, wanted_phrases)

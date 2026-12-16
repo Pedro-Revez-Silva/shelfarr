@@ -2600,6 +2600,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       "J R R Tolkien - The Hobbit (Illustrated by Alan Lee; 1st Edition) English EPUB",
       "J R R Tolkien - The Hobbit (Illustrated by John St. Clair) English EPUB",
       "J R R Tolkien - The Hobbit (Illustrated by John St. Clair; Collector's Edition) English EPUB",
+      "J R R Tolkien - The Hobbit Illustrated by Alan Lee and Tove Jansson English EPUB",
       "J R R Tolkien - The Hobbit Illustrated by Agustín de la Peña English EPUB",
       "J.R.R.Tolkien.The.Hobbit.Illustrated.by.Tove.Jansson.2026.RETAiL.EPUB.eBook-NODE",
       "J.R.R.Tolkien.The.Hobbit.75th.Anniversary.Edition.2012.RETAiL.EPUB.eBook-NODE"
@@ -2655,9 +2656,12 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     [
       [ "A Tale of [Zip] IV", "Jane Austen", "Jane Austen - A Tale of [Zip] IV English EPUB" ],
       [ "A Tale of [Zip] O Reilly", "Jane Austen", "Jane Austen - A Tale of [Zip] O'Reilly English EPUB" ],
+      [ "A Tale of [Zip] O Reilly", "Jane Austen", "Jane Austen - A Tale of [Zip] O\u02BCReilly English EPUB" ],
       [ "A Tale of [Zip] צה\"ל", "Jane Austen", "Jane Austen - A Tale of [Zip] צה\"ל English EPUB" ],
       [ "A Tale of [Zip] Light\u200Dhouse", "Jane Austen", "Jane Austen - A Tale of [Zip] Light\u200Dhouse English EPUB" ],
-      [ "The Hobbit (Collector's Edition) IV", "J R R Tolkien", "J R R Tolkien - The Hobbit (Collector's Edition) IV English EPUB" ]
+      [ "The Hobbit (Collector's Edition) IV", "J R R Tolkien", "J R R Tolkien - The Hobbit (Collector's Edition) IV English EPUB" ],
+      [ "The Handbook (21st Edition) Band 2", "Jane Austen", "Jane Austen - The Handbook (21st Edition) Volume 2 English EPUB" ],
+      [ "The Handbook Vol. 2 (Collector's Edition)", "Jane Austen", "Jane Austen - The Handbook Volume 2 (Collector's Edition) English EPUB" ]
     ].each do |book_title, author, release_title|
       titled_book = Book.create!(title: book_title, author: author, book_type: :ebook)
       titled_request = Request.create!(book: titled_book, user: @user, status: :pending, language: "en")
@@ -2698,6 +2702,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
         "Jane Austen - [Box Set 01] - Pride and Prejudice English EPUB",
         "Jane Austen - Pride and Prejudice [Bonus Stories 01] English EPUB",
         "Jane Austen - Pride and Prejudice [A New Ending 01] English EPUB",
+        "Jane Austen - Pride and Prejudice [Dramatised Edition 01] English EPUB",
         "Jane Austen - [Jane Austen Reimaginings 09] - Pride and Prejudice (epub)",
         "Jane Austen - [Pride and Prejudice and Zombies 01] - Pride and Prejudice (epub)",
         "Jane Austen - Pride and Prejudice (Illustrated by Jane Doe and Zombies) English EPUB",
@@ -2734,6 +2739,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       hobbit_audiobook_request => [
         "J R R Tolkien - The Hobbit [Box Set] English M4B",
         "J R R Tolkien - The Hobbit [Dramatized Version 01] English M4B",
+        "J R R Tolkien - The Hobbit [Dramatization 01] English M4B",
         "J R R Tolkien - The Hobbit [Modern Retelling] M4B",
         "J R R Tolkien - The Hobbit [Study Guide] M4B",
         "J R R Tolkien - The Hobbit [A New Ending] M4B",
