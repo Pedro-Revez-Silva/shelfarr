@@ -29,6 +29,7 @@ class ReleaseScorer
   ].freeze
   RELEASE_STOPWORDS = %w[a an the of and or to for by with from in on at as].freeze
   TRAILING_SCENE_TRAILER = /[\s"']*(?:[\(\[][^\(\[\)\]]+[\)\]][\s"']*)*\z/
+  TRAILING_QUOTE_TRAILER = /[\s"']*\z/
   TRAILING_SCENE_GROUP = /
     (?<=[\.\-\s_])
     (?<group>
@@ -39,6 +40,7 @@ class ReleaseScorer
     )
     (?<trailer>#{TRAILING_SCENE_TRAILER})
   /ix
+  TRAILING_BOOK_EXTENSION = /(?<ext>\.(?:epub|pdf|mobi|azw3?|fb2|m4b|m4a|mp3|flac|cbr|cbz))(?<trailer>#{TRAILING_QUOTE_TRAILER})/i
   BRACKETED_ARCHIVE_TAG = /[\(\[]\s*(?:audiobook\s+)?zip\s*[\)\]]/i
   TRAILING_ZIP_EXTENSION = /\.zip(?![[:alnum:]])/i
   NARRATOR_NAME_WORD = /(?:[[:alpha:]]-[[:alpha:]]|[[:alpha:]][[:alpha:].'’‘]*(?:-[[:alpha:].'’‘][[:alpha:].'’‘]+)*)/i
@@ -59,16 +61,16 @@ class ReleaseScorer
       pack books volumes compendium collection collections trilogy duology tetralogy quartet
       anthology anthologies excerpt excerpts sample preview unofficial complete
       bonus stories story fan fiction fanfiction deleted soundtrack commentary analysis
+      ending dramatized version condensed text prequel epilogue prologue drama play radio
+      cast podcast interview review
     ]
   ).to_set.freeze
   NON_BARE_NARRATOR_WORDS = (
     SERIES_DISQUALIFYING_WORDS.to_a + %w[
-      new modern ending drama play radio full cast
-      dramatized version extended tales saga prequel epilogue prologue
-      review podcast interview
+      new modern full extended tales saga
     ]
   ).to_set.freeze
-  NAME_PARTICLES = %w[de del della da di du la le van von der den ter st. ste.].to_set.freeze
+  NAME_PARTICLES = %w[de del della da di du la le van von der den ter st st. ste ste.].to_set.freeze
   BRACKETED_HEX_HASH = /[\(\[]\s*(?<hash>[0-9a-f]{6,40})\s*[\)\]]/i
   TRAILING_USENET_SUFFIX = /(?<suffix>(?:-(?:xpost|postbot|obfuscated|scrambled|asrequested))+)(?<trailer>#{TRAILING_SCENE_TRAILER})/i
   ORDINAL_EDITION_NOTE = /
@@ -107,7 +109,10 @@ class ReleaseScorer
     )
     (?<boundary>#{ILLUSTRATOR_BOUNDARY})
   /ix
-  SOURCE_SPAN_TOKEN = /[\p{L}\p{N}][\p{L}\p{N}\p{M}]*(?:['`´’‘\u201B\u2032\u02BB\u02BC\uFF07\uFF40\u1FEF]+[\p{L}\p{N}][\p{L}\p{N}\p{M}]*)*/
+  SOURCE_SPAN_APOSTROPHES = "'`´’‘\u201B\u2032\u02BB\u02BC\uFF07\uFF40\u1FEF"
+  SOURCE_SPAN_JOINERS = "#{SOURCE_SPAN_APOSTROPHES}\"\uFF02\u200D"
+  SOURCE_SPAN_TOKEN = /[\p{L}\p{N}][\p{L}\p{N}\p{M}]*(?:[#{SOURCE_SPAN_JOINERS}]+[\p{L}\p{N}][\p{L}\p{N}\p{M}]*)*/
+  SOURCE_SPAN_SPLIT_TOKEN = /[\p{L}\p{N}][\p{L}\p{N}\p{M}]*(?:["\uFF02\u200D]+[\p{L}\p{N}][\p{L}\p{N}\p{M}]*)*/
   SERIES_TAG_WORD = /[[:alpha:]][[:alpha:]'’‘]*(?:-[[:alpha:]'’‘]+)*/i
   BRACKETED_SERIES_TAG = /
     \[\s*
@@ -124,12 +129,14 @@ class ReleaseScorer
   MULTI_FILE_STRUCTURE_TAG = /\bmulti[\s\-_]?file\b/i
   LEADING_SERIES_ARTICLE = /\A(?:the|a|an)\s+/i
   private_constant :RELEASE_NOISE_WORDS, :RELEASE_STOPWORDS, :TRAILING_SCENE_TRAILER,
-    :TRAILING_SCENE_GROUP, :BRACKETED_ARCHIVE_TAG, :TRAILING_ZIP_EXTENSION, :NARRATOR_NAME_WORD,
+    :TRAILING_QUOTE_TRAILER, :TRAILING_SCENE_GROUP, :TRAILING_BOOK_EXTENSION,
+    :BRACKETED_ARCHIVE_TAG, :TRAILING_ZIP_EXTENSION, :NARRATOR_NAME_WORD,
     :BRACKETED_NARRATOR_CREDIT, :NON_NARRATOR_CREDIT_WORDS, :SERIES_DISQUALIFYING_WORDS,
     :NON_BARE_NARRATOR_WORDS, :NAME_PARTICLES, :BRACKETED_HEX_HASH,
     :TRAILING_USENET_SUFFIX, :ORDINAL_EDITION_NOTE, :BRACKETED_EDITION_NOTE,
     :BRACKETED_ILLUSTRATOR_CREDIT, :ILLUSTRATOR_NAME_TOKEN, :ILLUSTRATOR_BOUNDARY_WORDS,
-    :ILLUSTRATOR_BOUNDARY, :UNBRACKETED_ILLUSTRATOR_CREDIT, :SOURCE_SPAN_TOKEN, :SERIES_TAG_WORD,
+    :ILLUSTRATOR_BOUNDARY, :UNBRACKETED_ILLUSTRATOR_CREDIT, :SOURCE_SPAN_APOSTROPHES,
+    :SOURCE_SPAN_JOINERS, :SOURCE_SPAN_TOKEN, :SOURCE_SPAN_SPLIT_TOKEN, :SERIES_TAG_WORD,
     :BRACKETED_SERIES_TAG, :BARE_BRACKETED_NARRATOR_TAG,
     :MULTI_FILE_STRUCTURE_TAG, :LEADING_SERIES_ARTICLE
 
@@ -371,9 +378,12 @@ class ReleaseScorer
     cleaned = prepared_release_title
     cleaned = strip_matches_outside_spans(cleaned, BRACKETED_ARCHIVE_TAG)
     cleaned = strip_matches_outside_spans(cleaned, TRAILING_ZIP_EXTENSION)
+    cleaned = strip_trailing_book_extension(cleaned)
     cleaned = strip_bracketed_hex_hashes(cleaned)
-    cleaned = strip_trailing_with_trailer(cleaned, TRAILING_USENET_SUFFIX, :suffix)
-    cleaned = strip_trailing_scene_group(cleaned)
+    before_usenet = cleaned
+    cleaned = strip_trailing_usenet_suffix(cleaned)
+    usenet_suffix_stripped = cleaned != before_usenet
+    cleaned = strip_trailing_scene_group(cleaned, allow_bracketed_trailer: usenet_suffix_stripped)
     before_narrator = cleaned
     cleaned = strip_bracketed_narrator_credits(cleaned)
     explicit_narrator_stripped = cleaned != before_narrator
@@ -420,15 +430,60 @@ class ReleaseScorer
     gsub_outside_spans(source, pattern, metadata: metadata) { " " }
   end
 
-  def strip_trailing_with_trailer(source, pattern, capture_name)
-    gsub_outside_spans(source, pattern, span_capture: capture_name) do |match|
+  def strip_trailing_book_extension(source)
+    gsub_outside_spans(source, TRAILING_BOOK_EXTENSION, span_capture: :ext) do |match|
       " #{match[:trailer]}"
     end
   end
 
-  def strip_trailing_scene_group(source)
-    gsub_outside_spans(source, TRAILING_SCENE_GROUP, span_capture: :group) do |match|
-      NON_BARE_NARRATOR_WORDS.include?(match[:group_name].downcase) ? match[0] : " #{match[:trailer]}"
+  def strip_trailing_usenet_suffix(source)
+    return source unless TRAILING_USENET_SUFFIX.match?(source)
+
+    sorted_spans = merge_spans(protected_title_spans(source))
+    first_title_end = sorted_spans.first&.end || 0
+    span_index = 0
+    source.gsub(TRAILING_USENET_SUFFIX) do
+      match = Regexp.last_match
+      span_start, span_end = match.byteoffset(:suffix)
+      span = span_start...span_end
+      span_index += 1 while span_index < sorted_spans.length && sorted_spans[span_index].end <= span.begin
+      if (span_index < sorted_spans.length && spans_overlap?(span, sorted_spans[span_index])) ||
+          span_start < first_title_end ||
+          !metadata_only_trailer?(match[:trailer])
+        match[0]
+      else
+        " #{match[:trailer]}"
+      end
+    end
+  end
+
+  def strip_trailing_scene_group(source, allow_bracketed_trailer:)
+    return source unless TRAILING_SCENE_GROUP.match?(source)
+
+    sorted_spans = merge_spans(protected_title_spans(source))
+    first_title_end = sorted_spans.first&.end || 0
+    span_index = 0
+    source.gsub(TRAILING_SCENE_GROUP) do
+      match = Regexp.last_match
+      span_start, span_end = match.byteoffset(:group)
+      span = span_start...span_end
+      span_index += 1 while span_index < sorted_spans.length && sorted_spans[span_index].end <= span.begin
+      trailer = match[:trailer]
+      trailer_ok = allow_bracketed_trailer ? metadata_only_trailer?(trailer) : trailer.match?(/\A[\s"']*\z/)
+      if (span_index < sorted_spans.length && spans_overlap?(span, sorted_spans[span_index])) ||
+          span_start < first_title_end ||
+          !trailer_ok ||
+          NON_BARE_NARRATOR_WORDS.include?(match[:group_name].downcase)
+        match[0]
+      else
+        " #{trailer}"
+      end
+    end
+  end
+
+  def metadata_only_trailer?(trailer)
+    trailer.downcase.scan(/[[:alnum:]]+/).all? do |token|
+      token.match?(/\A\d+(?:kbps)?\z/) || ignorable_release_tokens.include?(token)
     end
   end
 
@@ -668,8 +723,8 @@ class ReleaseScorer
 
     cache = {}
     spans = match_phrase_byte_spans(byte_folded_source_tokens(source, SOURCE_SPAN_TOKEN, cache), wanted_phrases)
-    if source.match?(/['`´’‘\u201B\u2032\u02BB\u02BC\uFF07\uFF40\u1FEF]/)
-      spans.concat(match_phrase_byte_spans(byte_folded_source_tokens(source, TitleKey::WORD_PATTERN, cache), wanted_phrases))
+    if source.match?(/[#{SOURCE_SPAN_APOSTROPHES}]/)
+      spans.concat(match_phrase_byte_spans(byte_folded_source_tokens(source, SOURCE_SPAN_SPLIT_TOKEN, cache), wanted_phrases))
     end
     spans
   end
@@ -677,22 +732,42 @@ class ReleaseScorer
   def match_phrase_byte_spans(tokens, wanted_phrases)
     return [] if tokens.empty?
 
-    positions_by_first = Hash.new { |hash, key| hash[key] = [] }
-    tokens.each_with_index { |token, index| positions_by_first[token[0]] << index }
-
     spans = []
     wanted_phrases.each do |wanted|
-      first_word = wanted.first
-      length = wanted.length
-      positions_by_first[first_word].each do |start_index|
-        end_index = start_index + length - 1
-        next if end_index >= tokens.length
-        next unless (1...length).all? { |offset| tokens[start_index + offset][0] == wanted[offset] }
+      next if wanted.length > tokens.length
 
-        spans << (tokens[start_index][1]...tokens[end_index][2])
+      lps = kmp_prefix_table(wanted)
+      matched = 0
+      tokens.each_with_index do |token, index|
+        word = token[0]
+        matched = lps[matched - 1] while matched.positive? && word != wanted[matched]
+        matched += 1 if word == wanted[matched]
+        next unless matched == wanted.length
+
+        start_index = index - wanted.length + 1
+        spans << (tokens[start_index][1]...tokens[index][2])
+        matched = lps[matched - 1]
       end
     end
     spans
+  end
+
+  def kmp_prefix_table(pattern)
+    lps = Array.new(pattern.length, 0)
+    length = 0
+    index = 1
+    while index < pattern.length
+      if pattern[index] == pattern[length]
+        length += 1
+        lps[index] = length
+        index += 1
+      elsif length.positive?
+        length = lps[length - 1]
+      else
+        index += 1
+      end
+    end
+    lps
   end
 
   def byte_folded_source_tokens(source, pattern, cache)

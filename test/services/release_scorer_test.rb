@@ -2599,6 +2599,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       "J R R Tolkien - The Hobbit (Illustrated by Alan Lee; Collector's Edition) English EPUB",
       "J R R Tolkien - The Hobbit (Illustrated by Alan Lee; 1st Edition) English EPUB",
       "J R R Tolkien - The Hobbit (Illustrated by John St. Clair) English EPUB",
+      "J R R Tolkien - The Hobbit (Illustrated by John St. Clair; Collector's Edition) English EPUB",
       "J R R Tolkien - The Hobbit Illustrated by Agustín de la Peña English EPUB",
       "J.R.R.Tolkien.The.Hobbit.Illustrated.by.Tove.Jansson.2026.RETAiL.EPUB.eBook-NODE",
       "J.R.R.Tolkien.The.Hobbit.75th.Anniversary.Edition.2012.RETAiL.EPUB.eBook-NODE"
@@ -2616,6 +2617,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     [
       "Jane.Austen.Pride.and.Prejudice.2000.RETAiL.EPUB.eBook-NODE-xpost",
       "Jane.Austen.Pride.and.Prejudice.2000.RETAiL.EPUB.eBook-NODE-xpost.zip",
+      "Jane.Austen.Pride.and.Prejudice.2000.RETAiL.EPUB.eBook-NODE-xpost.epub",
       "Jane.Austen.Pride.and.Prejudice.English.EPUB-NODE-xpost (retail)",
       "\"Jane.Austen.Pride.and.Prejudice.2000.RETAiL.EPUB.eBook-NODE-xpost\"",
       "Jane.Austen.Pride.and.Prejudice.2000.RETAiL.EPUB.eBook-NODE [ae4f95443]"
@@ -2653,6 +2655,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     [
       [ "A Tale of [Zip] IV", "Jane Austen", "Jane Austen - A Tale of [Zip] IV English EPUB" ],
       [ "A Tale of [Zip] O Reilly", "Jane Austen", "Jane Austen - A Tale of [Zip] O'Reilly English EPUB" ],
+      [ "A Tale of [Zip] צה\"ל", "Jane Austen", "Jane Austen - A Tale of [Zip] צה\"ל English EPUB" ],
+      [ "A Tale of [Zip] Light\u200Dhouse", "Jane Austen", "Jane Austen - A Tale of [Zip] Light\u200Dhouse English EPUB" ],
       [ "The Hobbit (Collector's Edition) IV", "J R R Tolkien", "J R R Tolkien - The Hobbit (Collector's Edition) IV English EPUB" ]
     ].each do |book_title, author, release_title|
       titled_book = Book.create!(title: book_title, author: author, book_type: :ebook)
@@ -2693,18 +2697,22 @@ class ReleaseScorerTest < ActiveSupport::TestCase
         "Pride and Prejudice (2nd Zombies Edition) - Jane Austen (epub)",
         "Jane Austen - [Box Set 01] - Pride and Prejudice English EPUB",
         "Jane Austen - Pride and Prejudice [Bonus Stories 01] English EPUB",
+        "Jane Austen - Pride and Prejudice [A New Ending 01] English EPUB",
         "Jane Austen - [Jane Austen Reimaginings 09] - Pride and Prejudice (epub)",
         "Jane Austen - [Pride and Prejudice and Zombies 01] - Pride and Prejudice (epub)",
         "Jane Austen - Pride and Prejudice (Illustrated by Jane Doe and Zombies) English EPUB",
         "Jane Austen - Pride and Prejudice (Illustrated by Jane Doe and Box Set) English EPUB",
         "Jane Austen - Pride and Prejudice (Illustrated by Jane Doe and Bonus Stories) English EPUB",
         "Jane Austen - Pride and Prejudice (Illustrated by Jane Doe and Fan Fiction) English EPUB",
+        "Jane Austen - Pride and Prejudice (Illustrated by Jane Doe and Condensed Text) English EPUB",
         "Jane Austen - Pride and Prejudice (Illustrated by Jane Doe-Zombies) English EPUB",
         "Jane.Austen.Pride.and.Prejudice.Illustrated.by.Jane.Doe.Zombies.English.EPUB",
         "Jane.Austen.Pride.and.Prejudice.Illustrated.by.Jane.Doe-Zombies.English.EPUB",
         "Jane Austen - Pride and Prejudice Illustrated by Alan Lee [Collector's Edition] Zombies English EPUB",
         "Jane Austen - Pride and Prejudice English EPUB-Retelling (retail)",
         "Jane Austen - Pride and Prejudice English EPUB-Companion (retail)",
+        "Jane Austen - Pride and Prejudice English EPUB-ZOMBIES (retail)",
+        "Jane Austen - EPUB-ZOMBIES [Pride and Prejudice] (English) (retail)",
         "Jane.Austen.Pride.and.Prejudice.and.Zombies.English.EPUB-ZOMBIES-xpost",
         "Jane Austen - Pride and Prejudice [facade] (epub)"
       ],
@@ -2725,6 +2733,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       ],
       hobbit_audiobook_request => [
         "J R R Tolkien - The Hobbit [Box Set] English M4B",
+        "J R R Tolkien - The Hobbit [Dramatized Version 01] English M4B",
         "J R R Tolkien - The Hobbit [Modern Retelling] M4B",
         "J R R Tolkien - The Hobbit [Study Guide] M4B",
         "J R R Tolkien - The Hobbit [A New Ending] M4B",
