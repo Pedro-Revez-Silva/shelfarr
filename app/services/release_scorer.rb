@@ -35,7 +35,7 @@ class ReleaseScorer
       (?:epub|ebook|pdf|mobi|azw3|azw|fb2|m4b|m4a|mp3|flac|retail|cbr|cbz)
       (?:[\.\-\s_]+(?:epub|ebook|pdf|mobi|azw3|azw|fb2|m4b|m4a|mp3|flac|retail|cbr|cbz))*
       -
-      [A-Za-z][A-Za-z0-9]{1,30}
+      (?<group_name>[A-Za-z][A-Za-z0-9]{1,30})
     )
     (?<trailer>#{TRAILING_SCENE_TRAILER})
   /ix
@@ -58,16 +58,17 @@ class ReleaseScorer
       reimaginings spinoffs remixes study notes history omnibus bundle bundles boxset box set
       pack books volumes compendium collection collections trilogy duology tetralogy quartet
       anthology anthologies excerpt excerpts sample preview unofficial complete
+      bonus stories story fan fiction fanfiction deleted soundtrack commentary analysis
     ]
   ).to_set.freeze
   NON_BARE_NARRATOR_WORDS = (
     SERIES_DISQUALIFYING_WORDS.to_a + %w[
-      new modern ending stories story bonus deleted soundtrack drama play radio full cast
-      dramatized version extended tales saga prequel epilogue prologue commentary analysis
+      new modern ending drama play radio full cast
+      dramatized version extended tales saga prequel epilogue prologue
       review podcast interview
     ]
   ).to_set.freeze
-  NAME_PARTICLES = %w[de del della da di du la le van von der den ter].to_set.freeze
+  NAME_PARTICLES = %w[de del della da di du la le van von der den ter st. ste.].to_set.freeze
   BRACKETED_HEX_HASH = /[\(\[]\s*(?<hash>[0-9a-f]{6,40})\s*[\)\]]/i
   TRAILING_USENET_SUFFIX = /(?<suffix>(?:-(?:xpost|postbot|obfuscated|scrambled|asrequested))+)(?<trailer>#{TRAILING_SCENE_TRAILER})/i
   ORDINAL_EDITION_NOTE = /
@@ -95,7 +96,7 @@ class ReleaseScorer
   ILLUSTRATOR_BOUNDARY_WORDS = (RELEASE_NOISE_WORDS + ReleaseParserService.language_tokens)
     .uniq.sort_by { |word| -word.length }.map { |word| Regexp.escape(word) }.join("|")
   ILLUSTRATOR_BOUNDARY = /
-    (?:\s*\z|\s*[\(\[\)\],]|\s+[-–—]\s+|[\s._-]+(?:1[89]\d{2}|20\d{2})(?![[:alnum:]])|[\s._-]+\d{1,3}(?:st|nd|rd|th)(?![[:alnum:]])|[\s._-]+(?:#{ILLUSTRATOR_BOUNDARY_WORDS})(?![[:alnum:]]))
+    (?:\s*\z|\s*[\(\[\)\],;]|\s+[-–—]\s+|[\s._-]+(?:1[89]\d{2}|20\d{2})(?![[:alnum:]])|[\s._-]+\d{1,3}(?:st|nd|rd|th)(?![[:alnum:]])|[\s._-]+(?:#{ILLUSTRATOR_BOUNDARY_WORDS})(?![[:alnum:]]))
   /ix
   UNBRACKETED_ILLUSTRATOR_CREDIT = /
     (?<![[:alnum:]])
@@ -372,7 +373,7 @@ class ReleaseScorer
     cleaned = strip_matches_outside_spans(cleaned, TRAILING_ZIP_EXTENSION)
     cleaned = strip_bracketed_hex_hashes(cleaned)
     cleaned = strip_trailing_with_trailer(cleaned, TRAILING_USENET_SUFFIX, :suffix)
-    cleaned = strip_trailing_with_trailer(cleaned, TRAILING_SCENE_GROUP, :group)
+    cleaned = strip_trailing_scene_group(cleaned)
     before_narrator = cleaned
     cleaned = strip_bracketed_narrator_credits(cleaned)
     explicit_narrator_stripped = cleaned != before_narrator
@@ -425,6 +426,12 @@ class ReleaseScorer
     end
   end
 
+  def strip_trailing_scene_group(source)
+    gsub_outside_spans(source, TRAILING_SCENE_GROUP, span_capture: :group) do |match|
+      NON_BARE_NARRATOR_WORDS.include?(match[:group_name].downcase) ? match[0] : " #{match[:trailer]}"
+    end
+  end
+
   def strip_bracketed_narrator_credits(source)
     gsub_outside_spans(source, BRACKETED_NARRATOR_CREDIT) do |match|
       plausible_narrator_credit_names?(match[:names]) ? " " : match[0]
@@ -457,8 +464,9 @@ class ReleaseScorer
       plausible_person_name_tokens?(
         segment.split,
         require_title_case: false,
-        max_content_words: 3,
-        disallowed_words: NON_BARE_NARRATOR_WORDS
+        max_content_words: 2,
+        disallowed_words: NON_BARE_NARRATOR_WORDS,
+        count_hyphen_parts: true
       )
     end
   end
@@ -557,7 +565,8 @@ class ReleaseScorer
       names.to_s.split,
       require_title_case: true,
       max_content_words: 3,
-      disallowed_words: NON_BARE_NARRATOR_WORDS
+      disallowed_words: NON_BARE_NARRATOR_WORDS,
+      count_hyphen_parts: true
     )
   end
 
@@ -570,7 +579,7 @@ class ReleaseScorer
     raw_tokens.each_with_index do |token, index|
       downcased = token.downcase
       if index.positive? && index < raw_tokens.length - 1 && NAME_PARTICLES.include?(downcased)
-        return false if require_title_case && !token.match?(/\A[[:alpha:]]+\z/)
+        return false if require_title_case && !token.match?(/\A[[:alpha:]]+\.?\z/)
 
         next
       end
@@ -657,7 +666,15 @@ class ReleaseScorer
     wanted_phrases = texts.flat_map { |text| TitleKey.new(text.to_s).forms.map(&:split) }.reject(&:empty?).uniq
     return [] if wanted_phrases.empty?
 
-    tokens = byte_folded_source_tokens(source)
+    cache = {}
+    spans = match_phrase_byte_spans(byte_folded_source_tokens(source, SOURCE_SPAN_TOKEN, cache), wanted_phrases)
+    if source.match?(/['`´’‘\u201B\u2032\u02BB\u02BC\uFF07\uFF40\u1FEF]/)
+      spans.concat(match_phrase_byte_spans(byte_folded_source_tokens(source, TitleKey::WORD_PATTERN, cache), wanted_phrases))
+    end
+    spans
+  end
+
+  def match_phrase_byte_spans(tokens, wanted_phrases)
     return [] if tokens.empty?
 
     positions_by_first = Hash.new { |hash, key| hash[key] = [] }
@@ -678,23 +695,16 @@ class ReleaseScorer
     spans
   end
 
-  def byte_folded_source_tokens(source)
+  def byte_folded_source_tokens(source, pattern, cache)
     tokens = []
-    cache = {}
-    source.scan(SOURCE_SPAN_TOKEN) do
+    source.scan(pattern) do
       match = Regexp.last_match
       byte_start, byte_end = match.byteoffset(0)
       raw = match[0]
-      norm = cache[raw] ||= normalized_source_span_token(raw)
+      norm = cache[raw] ||= TitleKey.new(raw).canonical.delete(" ")
       tokens << [ norm, byte_start, byte_end ] unless norm.empty?
     end
     tokens
-  end
-
-  def normalized_source_span_token(raw)
-    return raw.delete("'`").downcase if raw.ascii_only?
-
-    TitleKey.new(raw).canonical.delete(" ")
   end
 
   def spans_overlap?(left, right)

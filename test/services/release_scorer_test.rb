@@ -2596,6 +2596,9 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       "J R R Tolkien - The Hobbit (Illustrated by Alan Lee, 1st Edition) English EPUB",
       "J R R Tolkien - The Hobbit (Illustrated by Alan Lee, Collector's Edition) English EPUB",
       "J R R Tolkien - The Hobbit (Collector's Edition, Illustrated by Alan Lee) English EPUB",
+      "J R R Tolkien - The Hobbit (Illustrated by Alan Lee; Collector's Edition) English EPUB",
+      "J R R Tolkien - The Hobbit (Illustrated by Alan Lee; 1st Edition) English EPUB",
+      "J R R Tolkien - The Hobbit (Illustrated by John St. Clair) English EPUB",
       "J R R Tolkien - The Hobbit Illustrated by Agustín de la Peña English EPUB",
       "J.R.R.Tolkien.The.Hobbit.Illustrated.by.Tove.Jansson.2026.RETAiL.EPUB.eBook-NODE",
       "J.R.R.Tolkien.The.Hobbit.75th.Anniversary.Edition.2012.RETAiL.EPUB.eBook-NODE"
@@ -2646,6 +2649,20 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     hugo_score = ReleaseScorer.score(hugo_result, hugo_request)
     assert_equal false, ReleaseScorer.extra_title_words?(hugo_result, hugo_request)
     assert hugo_score.breakdown[:auto_select_allowed], hugo_score.breakdown.inspect
+
+    [
+      [ "A Tale of [Zip] IV", "Jane Austen", "Jane Austen - A Tale of [Zip] IV English EPUB" ],
+      [ "A Tale of [Zip] O Reilly", "Jane Austen", "Jane Austen - A Tale of [Zip] O'Reilly English EPUB" ],
+      [ "The Hobbit (Collector's Edition) IV", "J R R Tolkien", "J R R Tolkien - The Hobbit (Collector's Edition) IV English EPUB" ]
+    ].each do |book_title, author, release_title|
+      titled_book = Book.create!(title: book_title, author: author, book_type: :ebook)
+      titled_request = Request.create!(book: titled_book, user: @user, status: :pending, language: "en")
+      titled_result = SearchResult.new(title: release_title, seeders: nil, download_url: "http://example.com/book.nzb")
+      titled_score = ReleaseScorer.score(titled_result, titled_request)
+
+      assert_equal false, ReleaseScorer.extra_title_words?(titled_result, titled_request), release_title
+      assert titled_score.breakdown[:auto_select_allowed], "#{release_title} #{titled_score.breakdown.inspect}"
+    end
   end
 
   test "rejects derivative editions and adversarial title extensions" do
@@ -2675,14 +2692,19 @@ class ReleaseScorerTest < ActiveSupport::TestCase
         "Pride and Prejudice (Annotated Edition) - Jane Austen (epub)",
         "Pride and Prejudice (2nd Zombies Edition) - Jane Austen (epub)",
         "Jane Austen - [Box Set 01] - Pride and Prejudice English EPUB",
+        "Jane Austen - Pride and Prejudice [Bonus Stories 01] English EPUB",
         "Jane Austen - [Jane Austen Reimaginings 09] - Pride and Prejudice (epub)",
         "Jane Austen - [Pride and Prejudice and Zombies 01] - Pride and Prejudice (epub)",
         "Jane Austen - Pride and Prejudice (Illustrated by Jane Doe and Zombies) English EPUB",
         "Jane Austen - Pride and Prejudice (Illustrated by Jane Doe and Box Set) English EPUB",
         "Jane Austen - Pride and Prejudice (Illustrated by Jane Doe and Bonus Stories) English EPUB",
+        "Jane Austen - Pride and Prejudice (Illustrated by Jane Doe and Fan Fiction) English EPUB",
+        "Jane Austen - Pride and Prejudice (Illustrated by Jane Doe-Zombies) English EPUB",
         "Jane.Austen.Pride.and.Prejudice.Illustrated.by.Jane.Doe.Zombies.English.EPUB",
         "Jane.Austen.Pride.and.Prejudice.Illustrated.by.Jane.Doe-Zombies.English.EPUB",
         "Jane Austen - Pride and Prejudice Illustrated by Alan Lee [Collector's Edition] Zombies English EPUB",
+        "Jane Austen - Pride and Prejudice English EPUB-Retelling (retail)",
+        "Jane Austen - Pride and Prejudice English EPUB-Companion (retail)",
         "Jane.Austen.Pride.and.Prejudice.and.Zombies.English.EPUB-ZOMBIES-xpost",
         "Jane Austen - Pride and Prejudice [facade] (epub)"
       ],
