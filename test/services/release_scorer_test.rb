@@ -3197,6 +3197,239 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     end
   end
 
+  test "preserves recognized audiobook bitrate cues when stripping wrappers" do
+    SettingsService.set(:ebook_approved_formats, [])
+    SettingsService.set(:ebook_rejected_formats, [])
+    SettingsService.set(:ebook_preferred_formats, [])
+    SettingsService.set(:audiobook_approved_formats, [])
+    SettingsService.set(:audiobook_rejected_formats, [])
+    SettingsService.set(:audiobook_preferred_formats, [])
+    audiobook = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook)
+    audiobook_request = Request.create!(book: audiobook, user: @user, status: :pending, language: "en")
+    ebook = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :ebook)
+    ebook_request = Request.create!(book: ebook, user: @user, status: :pending, language: "en")
+
+    [
+      "J R R Tolkien - The Hobbit English 64.m4b",
+      "J R R Tolkien - The Hobbit English 128.mp3",
+      "J R R Tolkien - The Hobbit English 64 M4B-NODE.zip",
+      "J R R Tolkien - The Hobbit English 64 M4B-NODE-xpost.m4b",
+      "J R R Tolkien - The Hobbit English 64.m4b.zip",
+      "J R R Tolkien - The Hobbit English 64.m4b [Unabridged]"
+    ].each do |release_title|
+      result = SearchResult.new(title: release_title, seeders: 25)
+      score = ReleaseScorer.score(result, audiobook_request)
+      assert_equal false, ReleaseScorer.extra_title_words?(result, audiobook_request), release_title
+      assert score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
+    end
+
+    [
+      [ ebook_request, "J R R Tolkien - The Hobbit English 64.epub" ],
+      [ audiobook_request, "J R R Tolkien - The Hobbit English 2 M4B-NODE.zip" ]
+    ].each do |request, release_title|
+      result = SearchResult.new(title: release_title, seeders: 25)
+      score = ReleaseScorer.score(result, request)
+      assert_equal true, ReleaseScorer.extra_title_words?(result, request), release_title
+      refute score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
+    end
+  end
+
+  test "blocks explicit abridgment markers inside narrator credits across wrappers" do
+    SettingsService.set(:audiobook_approved_formats, [])
+    SettingsService.set(:audiobook_rejected_formats, [])
+    SettingsService.set(:audiobook_preferred_formats, [])
+    audiobook = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook)
+    audiobook_request = Request.create!(book: audiobook, user: @user, status: :pending, language: "en")
+
+    [
+      "J R R Tolkien - The Hobbit [Narrated by Andy Serkis Abridged] English M4B-NODE-xpost.m4b",
+      "J R R Tolkien - The Hobbit [Narrated by Andy Serkis ABR] English M4B-NODE-xpost.m4b",
+      "J R R Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Narrated by Andy Serkis Abridged]",
+      "J R R Tolkien - The Hobbit [Narrated by Andy Serkis Abridged] English M4B [ae4f95443]",
+      "J R R Tolkien - The Hobbit [Narrated by Andy Serkis Abridged] English M4B"
+    ].each do |release_title|
+      result = SearchResult.new(title: release_title, seeders: 25)
+      score = ReleaseScorer.score(result, audiobook_request)
+      assert_equal true, ReleaseScorer.extra_title_words?(result, audiobook_request), release_title
+      refute score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
+    end
+
+    unabridged = SearchResult.new(
+      title: "J R R Tolkien - The Hobbit [Narrated by Andy Serkis Unabridged] English M4B-NODE-xpost.m4b",
+      seeders: 25
+    )
+    unabridged_score = ReleaseScorer.score(unabridged, audiobook_request)
+    assert_equal false, ReleaseScorer.extra_title_words?(unabridged, audiobook_request)
+    assert unabridged_score.breakdown[:auto_select_allowed]
+  end
+
+  test "validates consecutive and non-ascii recorded series positions across wrapper placements" do
+    SettingsService.set(:ebook_approved_formats, [])
+    SettingsService.set(:ebook_rejected_formats, [])
+    SettingsService.set(:ebook_preferred_formats, [])
+    SettingsService.set(:audiobook_approved_formats, [])
+    SettingsService.set(:audiobook_rejected_formats, [])
+    SettingsService.set(:audiobook_preferred_formats, [])
+    caspian = Book.create!(
+      title: "Prince Caspian",
+      author: "C. S. Lewis",
+      book_type: :ebook,
+      series: "Chronicles of Narnia",
+      series_position: "2"
+    )
+    caspian_request = Request.create!(book: caspian, user: @user, status: :pending, language: "en")
+
+    [
+      "C. S. Lewis - Prince Caspian [Chronicles of Narnia] [Volume 2] English EPUB-xpost.epub",
+      "C. S. Lewis - Prince Caspian English EPUB-xpost.epub [Chronicles of Narnia] [Volume 2]",
+      "C. S. Lewis - Prince Caspian English EPUB-xpost.epub [Chronicles of Narnia II]",
+      "C. S. Lewis - Prince Caspian English EPUB-xpost.epub [Chronicles of Narnia ٢]"
+    ].each do |release_title|
+      result = SearchResult.new(title: release_title, seeders: 25)
+      score = ReleaseScorer.score(result, caspian_request)
+      assert_equal false, ReleaseScorer.extra_title_words?(result, caspian_request), release_title
+      assert score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
+    end
+
+    [
+      "C. S. Lewis - Prince Caspian [Chronicles of Narnia 2] [Volume 8] English EPUB-xpost.epub",
+      "C. S. Lewis - Prince Caspian [Chronicles of Narnia] [Volume 2] [Volume 8] English EPUB-xpost.epub",
+      "C. S. Lewis - Prince Caspian [Chronicles of Narnia 2] [Unabridged] [Volume 8] English EPUB-xpost.epub",
+      "C. S. Lewis - Prince Caspian English EPUB-xpost.epub [Chronicles of Narnia 2] [Volume 8]",
+      "C. S. Lewis - Prince Caspian English EPUB-xpost.epub [Chronicles of Narnia] [Volume 2] [Volume 8]",
+      "C. S. Lewis - Prince Caspian English EPUB-xpost.epub [Chronicles of Narnia VIII]",
+      "C. S. Lewis - Prince Caspian English EPUB-xpost.epub [Chronicles of Narnia ٨]",
+      "C. S. Lewis - Prince Caspian [Chronicles of Narnia VIII] English EPUB-xpost.epub",
+      "C. S. Lewis - Prince Caspian [Chronicles of Narnia ٨] English EPUB-xpost.epub"
+    ].each do |release_title|
+      result = SearchResult.new(title: release_title, seeders: 25)
+      score = ReleaseScorer.score(result, caspian_request)
+      assert_equal true, ReleaseScorer.extra_title_words?(result, caspian_request), release_title
+      refute score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
+    end
+
+    ww2 = Book.create!(
+      title: "The Battle",
+      author: "Jane Author",
+      book_type: :ebook,
+      series: "World War II",
+      series_position: "5"
+    )
+    ww2_request = Request.create!(book: ww2, user: @user, status: :pending, language: "en")
+    [
+      [ "Jane Author - The Battle [World War II 5] English EPUB-xpost.epub", false ],
+      [ "Jane Author - The Battle English EPUB-xpost.epub [World War II V]", false ],
+      [ "Jane Author - The Battle English EPUB-xpost.epub [World War II] [Volume 5]", false ],
+      [ "Jane Author - The Battle English EPUB-xpost.epub [World War II VIII]", true ],
+      [ "Jane Author - The Battle English EPUB-xpost.epub [World War II] [Volume 8]", true ]
+    ].each do |release_title, expected_extra|
+      result = SearchResult.new(title: release_title, seeders: 25)
+      score = ReleaseScorer.score(result, ww2_request)
+      assert_equal expected_extra, ReleaseScorer.extra_title_words?(result, ww2_request), release_title
+      assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
+    end
+
+    caspian_audio = Book.create!(
+      title: "Prince Caspian",
+      author: "C. S. Lewis",
+      book_type: :audiobook,
+      series: "Chronicles of Narnia",
+      series_position: "2",
+      narrator: "V. E. Schwab"
+    )
+    caspian_audio_request = Request.create!(book: caspian_audio, user: @user, status: :pending, language: "en")
+    narrator_initial = SearchResult.new(
+      title: "C. S. Lewis - Prince Caspian English M4B-NODE-xpost.m4b [V. E. Schwab]",
+      seeders: 25
+    )
+    narrator_initial_score = ReleaseScorer.score(narrator_initial, caspian_audio_request)
+    assert_equal false, ReleaseScorer.extra_title_words?(narrator_initial, caspian_audio_request)
+    assert narrator_initial_score.breakdown[:auto_select_allowed]
+  end
+
+  test "rejects zero-padded sequel numbers exposed after metadata cleanup" do
+    SettingsService.set(:ebook_approved_formats, [])
+    SettingsService.set(:ebook_rejected_formats, [])
+    SettingsService.set(:ebook_preferred_formats, [])
+    ebook = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :ebook)
+    ebook_request = Request.create!(book: ebook, user: @user, status: :pending, language: "en")
+
+    [
+      "J R R Tolkien - The Hobbit [Illustrated by Alan Lee] [0002] English EPUB",
+      "J R R Tolkien - The Hobbit [Middle Earth 01] [0002] English EPUB-xpost.epub",
+      "J R R Tolkien - The Hobbit [Illustrated by Alan Lee] (0002) English EPUB",
+      "J R R Tolkien - The Hobbit [Illustrated by Alan Lee] [٠٠٠٢] English EPUB"
+    ].each do |release_title|
+      result = SearchResult.new(title: release_title, seeders: 25)
+      score = ReleaseScorer.score(result, ebook_request)
+      assert_equal true, ReleaseScorer.extra_title_words?(result, ebook_request), release_title
+      refute score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
+    end
+
+    year_release = SearchResult.new(
+      title: "J R R Tolkien - The Hobbit [Illustrated by Alan Lee] [2024] English EPUB",
+      seeders: 25
+    )
+    year_score = ReleaseScorer.score(year_release, ebook_request)
+    assert_equal false, ReleaseScorer.extra_title_words?(year_release, ebook_request)
+    assert year_score.breakdown[:auto_select_allowed]
+  end
+
+  test "rejects compact bbc drama labels in series tags and scene groups" do
+    SettingsService.set(:audiobook_approved_formats, [])
+    SettingsService.set(:audiobook_rejected_formats, [])
+    SettingsService.set(:audiobook_preferred_formats, [])
+    audiobook = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook)
+    audiobook_request = Request.create!(book: audiobook, user: @user, status: :pending, language: "en")
+
+    [
+      "J R R Tolkien - The Hobbit [BBCDRAMA 01] English M4B",
+      "J R R Tolkien - The Hobbit English M4B-BBCDRAMA-xpost.m4b",
+      "J R R Tolkien - The Hobbit [BBCDrama 01] English M4B",
+      "J R R Tolkien - The Hobbit English M4B-BBCDrama-xpost.m4b",
+      "J R R Tolkien - The Hobbit [BBCDRAMACD 01] English M4B",
+      "J R R Tolkien - The Hobbit English M4B-BBCDRAMACD-xpost.m4b"
+    ].each do |release_title|
+      result = SearchResult.new(title: release_title, seeders: 25)
+      score = ReleaseScorer.score(result, audiobook_request)
+      assert_equal true, ReleaseScorer.extra_title_words?(result, audiobook_request), release_title
+      refute score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
+    end
+
+    [
+      "J R R Tolkien - The Hobbit English M4B-NODE-xpost.m4b",
+      "J R R Tolkien - The Hobbit [Middle Earth 01] English M4B"
+    ].each do |release_title|
+      result = SearchResult.new(title: release_title, seeders: 25)
+      score = ReleaseScorer.score(result, audiobook_request)
+      assert_equal false, ReleaseScorer.extra_title_words?(result, audiobook_request), release_title
+      assert score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
+    end
+  end
+
+  test "rejects unicode slash continuations before series and bare narrator tags" do
+    SettingsService.set(:ebook_approved_formats, [])
+    SettingsService.set(:ebook_rejected_formats, [])
+    SettingsService.set(:ebook_preferred_formats, [])
+    SettingsService.set(:audiobook_approved_formats, [])
+    SettingsService.set(:audiobook_rejected_formats, [])
+    SettingsService.set(:audiobook_preferred_formats, [])
+    ebook = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :ebook)
+    ebook_request = Request.create!(book: ebook, user: @user, status: :pending, language: "en")
+    audiobook = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook)
+    audiobook_request = Request.create!(book: audiobook, user: @user, status: :pending, language: "en")
+
+    [
+      [ ebook_request, "J R R Tolkien - The Hobbit \u2215 [Zombies 01] English EPUB" ],
+      [ audiobook_request, "J R R Tolkien - The Hobbit \u2044 [Zombie Apocalypse] English M4B" ]
+    ].each do |request, release_title|
+      result = SearchResult.new(title: release_title, seeders: 25)
+      score = ReleaseScorer.score(result, request)
+      assert_equal true, ReleaseScorer.extra_title_words?(result, request), release_title
+      refute score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
+    end
+  end
+
   def wind_score(size_bytes:)
     ReleaseScorer.score(
       SearchResult.new(

@@ -54,8 +54,10 @@ class ReleaseScorer
     companion guide sequel annotated reimagining spinoff fanfic remix
   ].to_set.freeze
   SERIES_LEADING_CONTINUATION_WORDS = %w[and or with for by from of to in on at as].to_set.freeze
-  CONTINUATION_SYMBOLS_PATTERN = /[&+\/×]/
-  CONTINUATION_SYMBOL_TOKENS = %w[& + / ×].to_set.freeze
+  CONTINUATION_SYMBOLS = "&+/×\u2215\u2044\u2571\u29F8\u2715\u2716\u2A2F\u2795"
+  CONTINUATION_SYMBOLS_PATTERN = /[#{Regexp.escape(CONTINUATION_SYMBOLS)}]/
+  CONTINUATION_SYMBOL_TOKENS = CONTINUATION_SYMBOLS.chars.to_set.freeze
+  SERIES_GAP_TOKEN_PATTERN = /[[:alnum:]]+|#{CONTINUATION_SYMBOLS_PATTERN}/
   DISQUALIFYING_PHRASES = [
     %w[sound track],
     %w[sound tracks],
@@ -85,6 +87,14 @@ class ReleaseScorer
     %w[graphic audiobook],
     %w[graphic audiobooks],
     %w[radio drama],
+    %w[bbc drama],
+    %w[bbc dramas],
+    %w[bbc radio],
+    %w[bbc play],
+    %w[bbc plays],
+    %w[bbc adaptation],
+    %w[bbc audio],
+    %w[bbc broadcast],
     %w[full cast],
     %w[movie script],
     %w[box set],
@@ -192,6 +202,7 @@ class ReleaseScorer
     studyguide studyguides cliffnotes sparknotes fanfiction fanfic
     spinoff spinoffs workbook workbooks sheetmusic karaoke tablature
     artbook artbooks cookbook cookbooks radiodrama audiodrama audioplay
+    drama dramas fullcast
     graphicaudio graphicnovel graphicnovels
     broadcast broadcasts performance performances recording recordings
     podcast podcasts interview interviews documentary documentaries
@@ -264,7 +275,7 @@ class ReleaseScorer
   ].freeze
   EXPLICIT_NARRATOR_DISQUALIFYING_WORDS = (
     NON_NARRATOR_CREDIT_WORDS.to_a + COMPACT_DISQUALIFYING_PHRASES + ADAPTATION_DISQUALIFYING_WORDS + %w[
-      graphicnovel
+      graphicnovel abridged abr
     ]
   ).to_set.freeze
   SERIES_DISQUALIFYING_WORDS = (
@@ -379,8 +390,27 @@ class ReleaseScorer
   /ix
   ABRIDGED_MARKER = /(?<![[:alnum:]])(?:abridged|abr)(?![[:alnum:]])/i
   BRACKETED_PUBLICATION_YEAR = /[\(\[]\s*(?:1[89]\d{2}|20\d{2})\s*[\)\]]/
+  BRACKETED_FOUR_DIGIT_NUMBER = /(?<open>[\(\[]\s*)(?<digits>\p{Nd}{4})(?<close>\s*[\)\]])/
   SPACED_BITRATE = /(?<![\p{L}\p{N}])\d{2,3}\s+kbps\b/i
   PUBLICATION_YEAR_TOKEN = /\A(?:1[89]\d{2}|20\d{2})\z/
+  BARE_AUDIO_BITRATE_SUFFIX = /(?<![\p{L}\p{N}])(?:32|48|56|64|80|96|112|128|160|192|224|256|320)\s*\z/
+  LEADING_AUDIO_EXTENSION = /\A\.(?<audio>m4b|m4a|mp3|flac)(?![[:alnum:]])/i
+  LEADING_AUDIO_FORMAT = /\A(?<audio>m4b|m4a|mp3|flac)(?![[:alnum:]])/i
+  ROMAN_SEGMENT_VALUES = {
+    "ii" => 2, "iii" => 3, "iv" => 4, "v" => 5, "vi" => 6, "vii" => 7,
+    "viii" => 8, "ix" => 9, "x" => 10, "xi" => 11, "xii" => 12, "xiii" => 13,
+    "xiv" => 14, "xv" => 15
+  }.freeze
+  SEGMENT_NUMBER_PATTERN = /
+    (?<![\p{L}\p{N}])
+    (?:(?<seq>volume)\s+)?
+    (?:
+      (?<whole>\p{Nd}+)(?:\.(?<frac>\p{Nd}+))?
+      |
+      (?<roman>xv|xiv|xiii|xii|xi|ix|x|viii|vii|vi|iv|v|iii|ii)
+    )
+    (?![\p{L}\p{N}])
+  /ix
   SINGLE_FILE_STRUCTURE_TAG = /\b(?:single|one|1)[\s\-_]?file\b/i
   MULTI_FILE_STRUCTURE_TAG = /\bmulti[\s\-_]?file\b/i
   LEADING_SERIES_ARTICLE = /\A(?:the|a|an)\s+/i
@@ -388,7 +418,7 @@ class ReleaseScorer
     :TRAILING_SCENE_GROUP, :TRAILING_BOOK_EXTENSION,
     :BRACKETED_ARCHIVE_TAG, :TRAILING_ZIP_EXTENSION, :NARRATOR_NAME_WORD,
     :BRACKETED_NARRATOR_CREDIT, :NON_NARRATOR_CREDIT_WORDS, :SERIES_LEADING_CONTINUATION_WORDS,
-    :CONTINUATION_SYMBOLS_PATTERN, :CONTINUATION_SYMBOL_TOKENS,
+    :CONTINUATION_SYMBOLS, :CONTINUATION_SYMBOLS_PATTERN, :CONTINUATION_SYMBOL_TOKENS, :SERIES_GAP_TOKEN_PATTERN,
     :DISQUALIFYING_PHRASES, :COMPOUND_DERIVATIVE_SUFFIXES, :UNAMBIGUOUS_COMPOUND_DERIVATIVE_SUFFIXES,
     :FULL_CAST_PHRASES, :FULL_CAST_COMPACT_WORDS, :EMPTY_SET,
     :COMPACT_DISQUALIFYING_PHRASES, :ADAPTATION_DISQUALIFYING_WORDS, :EXPLICIT_NARRATOR_DISQUALIFYING_WORDS,
@@ -403,7 +433,9 @@ class ReleaseScorer
     :SOURCE_SPAN_JOINERS, :SOURCE_SPAN_TOKEN,
     :SOURCE_SPAN_STRIPPED_TOKEN, :SOURCE_SPAN_SPLIT_TOKEN, :SERIES_TAG_WORD,
     :BRACKETED_SERIES_TAG, :BARE_BRACKETED_NARRATOR_TAG,
-    :ABRIDGED_MARKER, :BRACKETED_PUBLICATION_YEAR, :SPACED_BITRATE, :PUBLICATION_YEAR_TOKEN,
+    :ABRIDGED_MARKER, :BRACKETED_PUBLICATION_YEAR, :BRACKETED_FOUR_DIGIT_NUMBER, :SPACED_BITRATE,
+    :PUBLICATION_YEAR_TOKEN, :BARE_AUDIO_BITRATE_SUFFIX, :LEADING_AUDIO_EXTENSION, :LEADING_AUDIO_FORMAT,
+    :ROMAN_SEGMENT_VALUES, :SEGMENT_NUMBER_PATTERN,
     :SINGLE_FILE_STRUCTURE_TAG, :MULTI_FILE_STRUCTURE_TAG, :LEADING_SERIES_ARTICLE
 
   Result = Data.define(:total, :breakdown, :detected_languages, :detected_format, :total_before_file_size) do
@@ -646,13 +678,22 @@ class ReleaseScorer
   end
 
   def exposed_sequel_conflict?(cleaned)
+    normalized = gsub_outside_spans(cleaned, BRACKETED_FOUR_DIGIT_NUMBER) do |match|
+      ascii_digits = TitleKey.normalize_decimal_digits(match[:digits])
+      if ascii_digits.match?(PUBLICATION_YEAR_TOKEN)
+        match[0]
+      else
+        "#{match[:open]}#{ascii_digits.to_i}#{match[:close]}"
+      end
+    end
     comparable_titles.all? do |title|
-      SequenceMarker.conflict?(title, cleaned) || SequenceMarker.sequel_conflict?(title, cleaned)
+      SequenceMarker.conflict?(title, normalized) || SequenceMarker.sequel_conflict?(title, normalized)
     end
   end
 
   def cleaned_release_title_for_extra_words
     raw_title = @search_result.title.to_s.scrub.unicode_normalize(:nfkc)
+    explicitly_abridged = explicitly_abridged_release?(raw_title)
     before_raw_narrator = raw_title
     raw_title = strip_bracketed_narrator_credits(raw_title)
     explicit_narrator_stripped = raw_title != before_raw_narrator
@@ -673,7 +714,7 @@ class ReleaseScorer
     cleaned = strip_bracketed_narrator_credits(cleaned)
     explicit_narrator_stripped ||= cleaned != before_narrator
     cleaned = strip_bracketed_illustrator_credits(cleaned)
-    explicitly_abridged = explicitly_abridged_release?(cleaned)
+    explicitly_abridged ||= explicitly_abridged_release?(cleaned)
     allow_bare_narrator_trailer = (@parsed[:format] == :audiobook || @book.audiobook?) &&
       !explicit_narrator_stripped &&
       !explicitly_abridged &&
@@ -796,7 +837,12 @@ class ReleaseScorer
           )
         match[0]
       else
-        " #{match[:trailer]}"
+        audio_ext = match[:ext].match(LEADING_AUDIO_EXTENSION)&.[](:audio)&.downcase
+        if audio_ext && source.byteslice(0...span_start).match?(BARE_AUDIO_BITRATE_SUFFIX)
+          " #{audio_ext} #{match[:trailer]}"
+        else
+          " #{match[:trailer]}"
+        end
       end
     end
   end
@@ -889,7 +935,8 @@ class ReleaseScorer
           disqualifying_raw_token?(match[:group_name], active_scene_group_disqualifying_words)
         match[0]
       else
-        " #{trailer}"
+        audio_fmt = match[:group].match(LEADING_AUDIO_FORMAT)&.[](:audio)&.downcase
+        audio_fmt ? " #{audio_fmt} #{trailer}" : " #{trailer}"
       end
     end
   end
@@ -953,60 +1000,109 @@ class ReleaseScorer
     sorted_series_phrases = series_phrases.sort_by { |phrase| -phrase.length }.uniq
     sorted_metadata_phrases = (narrator_phrases + sorted_series_phrases).sort_by { |phrase| -phrase.length }.uniq
     expected_series_position = recorded_series_position_tuple
+    metadata_span_texts = recorded_series_span_texts
+    metadata_span_texts += [ @book.narrator ] if @book.narrator.present?
     segments = cleaned_trailer.scan(/[\(\[][^\(\[\)\]]+[\)\]]/)
     remainder = cleaned_trailer.gsub(/[\(\[][^\(\[\)\]]+[\)\]]/, "")
     segments << remainder unless remainder.match?(/\A[\s"']*\z/)
+    inherited_series = false
     segments.all? do |segment|
       neutralized = SequenceMarker.neutralize(segment)
       segment_forms = TitleKey.new(neutralized).phrase_forms
-      next true if segment_forms.empty?
+      if segment_forms.empty?
+        inherited_series = false
+        next true
+      end
       next false if any_form_has_numbered_partial_chapter?(segment_forms, metadata_phrases: sorted_metadata_phrases, trailer: true)
 
       segment_numbers = extract_segment_numbers(neutralized)
-      series_spans = @book.series.present? ? merge_spans(phrase_spans_for_texts(neutralized, recorded_series_span_texts)) : []
-      segment_forms.any? do |form|
+      metadata_spans = metadata_span_texts.any? ? merge_spans(phrase_spans_for_texts(neutralized, metadata_span_texts)) : []
+      non_series_numbers = filter_non_series_numbers(segment_numbers, metadata_spans)
+      has_series = sorted_series_phrases.any? && segment_forms.any? { |form| trailer_covered_positions(form, sorted_series_phrases).any? }
+      canonical_tokens = TitleKey.new(neutralized).canonical.split
+      pure_position_segment = segment.match?(/\A[\(\[]/) &&
+        canonical_tokens.any? &&
+        canonical_tokens.all? { |t| t == "volume" || t.match?(/\A\d+\z/) }
+      valid = segment_forms.any? do |form|
         metadata_only_trailer_form?(
           form,
           sorted_metadata_phrases,
           sorted_series_phrases,
-          segment_numbers: segment_numbers,
-          series_spans: series_spans,
-          expected_series_position: expected_series_position
+          non_series_numbers: non_series_numbers,
+          expected_series_position: expected_series_position,
+          inherited_series: inherited_series && pure_position_segment
         )
       end
+      inherited_series = if has_series
+        true
+      elsif inherited_series && pure_position_segment && expected_series_position.present?
+        true
+      else
+        false
+      end
+      valid
     end
   end
 
   def recorded_series_position_tuple
     return nil if @book.series_position.blank?
 
-    raw = SequenceMarker.neutralize(@book.series_position.to_s.scrub.unicode_normalize(:nfkc))
+    raw = SequenceMarker.neutralize(TitleKey.normalize_decimal_digits(@book.series_position.to_s.scrub))
     match = raw.match(/(?<!\d)(\d+)(?:\.(\d+))?(?!\d)/)
-    return nil unless match
+    if match
+      whole = match[1].to_i
+      frac = match[2]&.sub(/0+\z/, "")
+      return frac.present? ? [ whole, frac ] : [ whole ]
+    end
 
-    whole = match[1].to_i
-    frac = match[2]&.sub(/0+\z/, "")
-    frac.present? ? [ whole, frac ] : [ whole ]
+    roman_value = ROMAN_SEGMENT_VALUES[raw.strip.downcase]
+    roman_value ? [ roman_value ] : nil
   end
 
   def extract_segment_numbers(neutralized)
     numbers = []
-    neutralized.scan(/(?<![[:alnum:]])(?:(?<seq>volume)\s+)?(?<whole>\d+)(?:\.(?<frac>\d+))?(?![[:alnum:]])/i) do
+    neutralized.scan(SEGMENT_NUMBER_PATTERN) do
       match = Regexp.last_match
-      whole = match[:whole]
-      frac = match[:frac]
-      span_start, span_end = match.byteoffset(:whole)
-      end_byte = frac ? match.byteoffset(:frac).last : span_end
-      trimmed = frac&.sub(/0+\z/, "")
-      numbers << {
-        whole: whole,
-        frac: frac,
-        tuple: trimmed.present? ? [ whole.to_i, trimmed ] : [ whole.to_i ],
-        explicit_sequence: !match[:seq].nil?,
-        span: span_start...end_byte
-      }
+      if match[:whole]
+        whole = TitleKey.normalize_decimal_digits(match[:whole])
+        frac = match[:frac] ? TitleKey.normalize_decimal_digits(match[:frac]) : nil
+        span_start, span_end = match.byteoffset(:whole)
+        end_byte = match[:frac] ? match.byteoffset(:frac).last : span_end
+        trimmed = frac&.sub(/0+\z/, "")
+        numbers << {
+          whole: whole,
+          frac: frac,
+          tuple: trimmed.present? ? [ whole.to_i, trimmed ] : [ whole.to_i ],
+          explicit_sequence: !match[:seq].nil?,
+          span: span_start...end_byte
+        }
+      elsif match[:roman]
+        value = ROMAN_SEGMENT_VALUES[match[:roman].downcase]
+        next unless value
+
+        span_start, span_end = match.byteoffset(:roman)
+        numbers << {
+          whole: value.to_s,
+          frac: nil,
+          tuple: [ value ],
+          explicit_sequence: !match[:seq].nil?,
+          span: span_start...span_end
+        }
+      end
     end
     numbers
+  end
+
+  def filter_non_series_numbers(segment_numbers, series_spans)
+    return [] if segment_numbers.empty?
+
+    span_index = 0
+    segment_numbers.reject do |entry|
+      span = entry[:span]
+      span_index += 1 while span_index < series_spans.length && series_spans[span_index].end <= span.begin
+      overlaps_series = span_index < series_spans.length && spans_overlap?(span, series_spans[span_index])
+      overlaps_series || (!entry[:explicit_sequence] && entry[:frac].nil? && entry[:whole].match?(PUBLICATION_YEAR_TOKEN))
+    end
   end
 
   def recorded_series_span_texts
@@ -1040,35 +1136,48 @@ class ReleaseScorer
       segments << [ segment, span_start, span_end ]
     end
 
+    any_series_segment = false
     segments.each_with_index do |(segment, _seg_start, seg_end), idx|
       neutralized = SequenceMarker.neutralize(segment)
       segment_forms = TitleKey.new(neutralized).phrase_forms
       has_series = segment_forms.any? { |form| trailer_covered_positions(form, sorted_series_phrases).any? }
       next unless has_series
 
+      any_series_segment = true
       series_spans = merge_spans(phrase_spans_for_texts(neutralized, series_span_texts))
-      non_series_numbers = extract_segment_numbers(neutralized).reject do |entry|
-        series_spans.any? { |s| spans_overlap?(entry[:span], s) } ||
-          (!entry[:explicit_sequence] && entry[:frac].nil? && entry[:whole].match?(PUBLICATION_YEAR_TOKEN))
-      end
+      non_series_numbers = filter_non_series_numbers(extract_segment_numbers(neutralized), series_spans)
+      return true if non_series_numbers.any? && !non_series_numbers.all? { |entry| entry[:tuple] == expected }
 
-      if non_series_numbers.any?
-        return true unless non_series_numbers.all? { |entry| entry[:tuple] == expected }
-      elsif idx + 1 < segments.length
-        next_segment, next_start, _next_end = segments[idx + 1]
-        between = source.byteslice(seg_end...next_start)
-        next unless between.match?(/\A[\s\-–—,:;]*\z/)
+      prev_end = seg_end
+      next_idx = idx + 1
+      while next_idx < segments.length
+        next_segment, next_start, next_end = segments[next_idx]
+        between = source.byteslice(prev_end...next_start)
+        break unless between.match?(/\A[\s\-–—,:;]*\z/)
 
         next_neutralized = SequenceMarker.neutralize(next_segment)
         next_tokens = TitleKey.new(next_neutralized).canonical.split
-        next unless next_tokens.any? && next_tokens.all? { |t| t == "volume" || t.match?(/\A\d+\z/) }
+        break unless next_tokens.any? && next_tokens.all? { |t| t == "volume" || t.match?(/\A\d+\z/) }
 
-        next_numbers = extract_segment_numbers(next_neutralized).reject do |entry|
-          !entry[:explicit_sequence] && entry[:frac].nil? && entry[:whole].match?(PUBLICATION_YEAR_TOKEN)
-        end
+        next_numbers = filter_non_series_numbers(extract_segment_numbers(next_neutralized), [])
         return true if next_numbers.any? && !next_numbers.all? { |entry| entry[:tuple] == expected }
+
+        prev_end = next_end
+        next_idx += 1
       end
     end
+
+    if any_series_segment
+      segments.each do |segment, _seg_start, _seg_end|
+        neutralized = SequenceMarker.neutralize(segment)
+        next_tokens = TitleKey.new(neutralized).canonical.split
+        next unless next_tokens.any? && next_tokens.all? { |t| t == "volume" || t.match?(/\A\d+\z/) }
+
+        explicit_numbers = filter_non_series_numbers(extract_segment_numbers(neutralized), []).select { |entry| entry[:explicit_sequence] }
+        return true if explicit_numbers.any? && !explicit_numbers.all? { |entry| entry[:tuple] == expected }
+      end
+    end
+
     false
   end
 
@@ -1146,10 +1255,10 @@ class ReleaseScorer
     covered
   end
 
-  def metadata_only_trailer_form?(phrase_form, sorted_metadata_phrases, sorted_series_phrases, segment_numbers: [], series_spans: [], expected_series_position: nil)
+  def metadata_only_trailer_form?(phrase_form, sorted_metadata_phrases, sorted_series_phrases, non_series_numbers: [], expected_series_position: nil, inherited_series: false)
     trailer_tokens = phrase_form.tokens
     covered = trailer_covered_positions(phrase_form, sorted_metadata_phrases)
-    series_covered = sorted_series_phrases.any? && trailer_covered_positions(phrase_form, sorted_series_phrases).any?
+    series_covered = inherited_series || (sorted_series_phrases.any? && trailer_covered_positions(phrase_form, sorted_series_phrases).any?)
     0.upto(trailer_tokens.length - 2) do |index|
       next if covered[index] && covered[index + 1]
 
@@ -1157,11 +1266,8 @@ class ReleaseScorer
       return false if DISQUALIFYING_PHRASES.include?(pair) ||
         disqualifying_word?(pair.join, active_explicit_narrator_disqualifying_words)
     end
-    unless segment_numbers.empty?
-      valid_numbers = segment_numbers.all? do |entry|
-        next true if series_spans.any? { |s| spans_overlap?(entry[:span], s) }
-        next true if !entry[:explicit_sequence] && entry[:frac].nil? && entry[:whole].match?(PUBLICATION_YEAR_TOKEN)
-
+    unless non_series_numbers.empty?
+      valid_numbers = non_series_numbers.all? do |entry|
         series_covered && (expected_series_position.nil? || entry[:tuple] == expected_series_position)
       end
       return false unless valid_numbers
@@ -1385,7 +1491,7 @@ class ReleaseScorer
 
   def scan_last_series_token(slice, current_last_token = nil)
     last_token = current_last_token
-    SequenceMarker.neutralize(slice).scan(/[[:alnum:]]+|[&+\/×]/) do |token|
+    SequenceMarker.neutralize(slice).scan(SERIES_GAP_TOKEN_PATTERN) do |token|
       downcased = token.downcase
       next if %w[a an the].include?(downcased) ||
         downcased.match?(/\A\d+(?:kbps)?\z/) ||
@@ -1489,7 +1595,7 @@ class ReleaseScorer
   end
 
   def matches_unambiguous_derivative_suffix?(word, disallowed_words)
-    return false if word.length < 9
+    return false if word.length < 8
 
     UNAMBIGUOUS_COMPOUND_DERIVATIVE_SUFFIXES.any? do |suffix|
       word.end_with?(suffix) &&
@@ -1510,7 +1616,11 @@ class ReleaseScorer
     downcased = raw_token.downcase
     return true if disqualifying_word?(downcased, disallowed_words)
 
-    parts = raw_token.gsub(/([[:lower:]])([[:upper:]])/, '\1 \2').downcase.scan(/[[:alpha:]]+/)
+    parts = raw_token
+      .gsub(/([[:upper:]]+)([[:upper:]][[:lower:]])/, '\1 \2')
+      .gsub(/([[:lower:]])([[:upper:]])/, '\1 \2')
+      .downcase
+      .scan(/[[:alpha:]]+/)
     return true if parts.length == 1 && parts.first != downcased && disqualifying_word?(parts.first, disallowed_words)
     return false unless parts.length >= 2
 
