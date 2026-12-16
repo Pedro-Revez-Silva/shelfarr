@@ -2602,6 +2602,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       "J R R Tolkien - The Hobbit (Illustrated by John St. Clair; Collector's Edition) English EPUB",
       "J R R Tolkien - The Hobbit Illustrated by Alan Lee and Tove Jansson English EPUB",
       "J R R Tolkien - The Hobbit (Illustrated by Alan Lee & John Howe) English EPUB",
+      "J R R Tolkien - The Hobbit (Illustrated by Alan Lee, John Howe) English EPUB",
       "J R R Tolkien - The Hobbit Illustrated by Alan Lee & John Howe 2026 English EPUB",
       "J R R Tolkien - The Hobbit (Anniversary Edition) English EPUB",
       "J R R Tolkien - The Hobbit (Deluxe Edition) English EPUB",
@@ -2684,6 +2685,20 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     recorded_series_score = ReleaseScorer.score(recorded_series_xpost, hobbit_request)
     assert_equal false, ReleaseScorer.extra_title_words?(recorded_series_xpost, hobbit_request)
     assert recorded_series_score.breakdown[:auto_select_allowed], recorded_series_score.breakdown.inspect
+
+    caspian = Book.create!(title: "Prince Caspian", author: "C. S. Lewis", book_type: :ebook, series: "Chronicles of Narnia")
+    caspian_request = Request.create!(book: caspian, user: @user, status: :pending, language: "en")
+    [
+      "C. S. Lewis - Prince Caspian [The Chronicles of Narnia 02] English EPUB-xpost.epub",
+      "C. S. Lewis - Prince Caspian English EPUB-xpost.epub [The Chronicles of Narnia 02]",
+      "C. S. Lewis - Prince Caspian English EPUB-xpost.epub [Chronicles of Narnia Book 02]",
+      "C. S. Lewis - Prince Caspian English EPUB-NODE.zip [The Chronicles of Narnia 02]"
+    ].each do |release_title|
+      result = SearchResult.new(title: release_title, seeders: 25)
+      score = ReleaseScorer.score(result, caspian_request)
+      assert_equal false, ReleaseScorer.extra_title_words?(result, caspian_request), release_title
+      assert score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
+    end
 
     hugo = Book.create!(title: "Les Misérables (Collector's Edition)", author: "Victor Hugo", book_type: :ebook)
     hugo_request = Request.create!(book: hugo, user: @user, status: :pending, language: "en")
@@ -2807,6 +2822,10 @@ class ReleaseScorerTest < ActiveSupport::TestCase
         "Jane.Austen.Pride.and.Prejudice.and.[Zombies 01].English.EPUB",
         "Jane Austen - Pride and Prejudice and #{" " * 40}[Zombies 01] English EPUB",
         "Jane Austen - Pride and Prejudice & [Zombies 01] English EPUB",
+        "Jane Austen - Pride and Prejudice (retail) × [Zombies 01] English EPUB",
+        "Jane Austen - Pride and Prejudice (retail) ×-xpost.epub [Zombies 01]",
+        "Jane Austen - Pride and Prejudice English EPUB [dramatizededition 01]",
+        "Jane Austen - Pride and Prejudice English EPUB [DRAMATIZEDEDITION 01]",
         "Jane Austen - Pride and Prejudice [Zombies Comics 01] English EPUB",
         "Jane Austen - Pride and Prejudice [Zombies Edition 01] English EPUB",
         "Jane Austen - Pride and Prejudice English-xpost.epub [Zombies Edition 01]",
@@ -2916,7 +2935,13 @@ class ReleaseScorerTest < ActiveSupport::TestCase
         "J R R Tolkien - The Hobbit [Critical Essays] English M4B",
         "J R R Tolkien - The Hobbit [Narrated by Elizabeth Klett and Rob Inglis A New Ending] English M4B",
         "J R R Tolkien - The Hobbit [Narrated by Elizabeth Klett and Rob Inglis Alternate Ending] English M4B",
+        "J R R Tolkien - The Hobbit [Narrated by Elizabeth Klett and Rob Inglis and Zombies] English M4B",
+        "J R R Tolkien - The Hobbit English M4B-xpost.m4b [Narrated by Elizabeth Klett and Rob Inglis and Zombies]",
+        "J R R Tolkien - The Hobbit [Narrated by Elizabeth Klett and Zombies] English M4B",
         "J R R Tolkien - The Hobbit English M4B-xpost.m4b [Narrated by Elizabeth Klett and Rob Inglis A New Ending]",
+        "J R R Tolkien - The Hobbit (unabridged) × [Zombie Apocalypse] English M4B",
+        "J R R Tolkien - The Hobbit (unabridged) ×-xpost.m4b [Zombie Apocalypse]",
+        "J R R Tolkien - The Hobbit [Dramatizededition Highlights] English M4B",
         "J R R Tolkien - The Hobbit (Anniversary Special) English M4B",
         "J R R Tolkien - The Hobbit (Narrated by Full Cast) English M4B",
         "J R R Tolkien - The Hobbit (Narrated by Full Cast Drama) Unabridged English M4B",

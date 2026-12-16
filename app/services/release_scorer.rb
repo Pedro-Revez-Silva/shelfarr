@@ -54,6 +54,8 @@ class ReleaseScorer
     companion guide sequel annotated reimagining spinoff fanfic remix
   ].to_set.freeze
   SERIES_LEADING_CONTINUATION_WORDS = %w[and or with for by from of to in on at as].to_set.freeze
+  CONTINUATION_SYMBOLS_PATTERN = /[&+\/×]/
+  CONTINUATION_SYMBOL_TOKENS = %w[& + / ×].to_set.freeze
   DISQUALIFYING_PHRASES = [
     %w[sound track],
     %w[sound tracks],
@@ -108,8 +110,28 @@ class ReleaseScorer
     %w[chapter summaries],
     %w[book review],
     %w[book reviews],
-    %w[study notes]
+    %w[study notes],
+    %w[dramatized edition],
+    %w[dramatised edition],
+    %w[dramatized version],
+    %w[dramatised version],
+    %w[adapted edition],
+    %w[adapted version],
+    %w[reimagined edition],
+    %w[reimagined version],
+    %w[annotated edition],
+    %w[condensed edition],
+    %w[condensed version],
+    %w[retold edition],
+    %w[retold version]
   ].to_set.freeze
+  COMPOUND_DERIVATIVE_SUFFIXES = %w[
+    edition editions version versions guide guides note notes summary summaries
+    story stories collection collections audio audiobook audiobooks drama dramas
+    play plays script scripts score scores music production productions
+    recording recordings synopsis synopses essay essays novel novels comic comics
+    ending endings text theatre theater
+  ].freeze
   FULL_CAST_PHRASES = [ %w[full cast] ].to_set.freeze
   FULL_CAST_COMPACT_WORDS = %w[fullcast].to_set.freeze
   EMPTY_SET = Set.new.freeze
@@ -185,7 +207,7 @@ class ReleaseScorer
   BRACKETED_ILLUSTRATOR_CREDIT = /
     [\(\[]\s*
     (?:illustrated|illus\.?)\s+by\s+
-    (?<names>#{NARRATOR_NAME_WORD}(?:\s+(?:&\s+)?#{NARRATOR_NAME_WORD}){1,7})
+    (?<names>#{NARRATOR_NAME_WORD}(?:(?:\s+(?:&\s+)?|,\s+)#{NARRATOR_NAME_WORD}){1,7})
     \s*[\)\]]
   /ix
   ILLUSTRATOR_NAME_TOKEN = /(?:[[:alpha:]]-[[:alpha:]]|[[:alpha:]][[:alpha:]'’‘]*(?:-[[:alpha:]'’‘][[:alpha:]'’‘]+)*)/i
@@ -247,7 +269,8 @@ class ReleaseScorer
     :TRAILING_SCENE_GROUP, :TRAILING_BOOK_EXTENSION,
     :BRACKETED_ARCHIVE_TAG, :TRAILING_ZIP_EXTENSION, :NARRATOR_NAME_WORD,
     :BRACKETED_NARRATOR_CREDIT, :NON_NARRATOR_CREDIT_WORDS, :SERIES_LEADING_CONTINUATION_WORDS,
-    :DISQUALIFYING_PHRASES, :FULL_CAST_PHRASES, :FULL_CAST_COMPACT_WORDS, :EMPTY_SET,
+    :CONTINUATION_SYMBOLS_PATTERN, :CONTINUATION_SYMBOL_TOKENS,
+    :DISQUALIFYING_PHRASES, :COMPOUND_DERIVATIVE_SUFFIXES, :FULL_CAST_PHRASES, :FULL_CAST_COMPACT_WORDS, :EMPTY_SET,
     :COMPACT_DISQUALIFYING_PHRASES, :ADAPTATION_DISQUALIFYING_WORDS, :EXPLICIT_NARRATOR_DISQUALIFYING_WORDS,
     :SERIES_DISQUALIFYING_WORDS,
     :NON_COMIC_DISQUALIFYING_WORDS,
@@ -719,11 +742,19 @@ class ReleaseScorer
         end
       end
     end
-    trailer_tokens = TitleKey.new(cleaned_trailer).canonical.split
+    trailer_tokens = TitleKey.new(SequenceMarker.neutralize(cleaned_trailer)).canonical.split
     covered = Array.new(trailer_tokens.length, false)
     trailer_metadata_phrases = []
     trailer_metadata_phrases.concat(phrase_lists_for(@book.narrator)) if @book.narrator.present?
-    trailer_metadata_phrases.concat(series_phrase_lists) if @book.series.present?
+    if @book.series.present?
+      series_phrases = series_phrase_lists
+      trailer_metadata_phrases.concat(series_phrases)
+      series_phrases.each do |phrase|
+        next if phrase.empty? || %w[a an the].include?(phrase.first)
+
+        %w[the a an].each { |article| trailer_metadata_phrases << [ article, *phrase ] }
+      end
+    end
     if trailer_metadata_phrases.any? && trailer_tokens.any?
       trailer_metadata_phrases.sort_by { |phrase| -phrase.length }.uniq.each do |phrase|
         next if phrase.empty? || phrase.length > trailer_tokens.length
@@ -781,7 +812,7 @@ class ReleaseScorer
   end
 
   def bare_narrator_gap_clean?(gap_slice)
-    return false if gap_slice.match?(/[&+\/]/)
+    return false if gap_slice.match?(CONTINUATION_SYMBOLS_PATTERN)
 
     gap_slice.scan(/[[:alnum:]]+/) do |token|
       downcased = token.downcase
@@ -800,6 +831,10 @@ class ReleaseScorer
   end
 
   def plausible_narrator_credit_names?(names, allow_full_cast: false)
+    segments = names.to_s.split(/\s+and\s+/i).map(&:strip)
+    return false unless segments.length.between?(1, 2)
+    return false unless segments.all? { |segment| valid_narrator_credit_segment?(segment, multi_segment: segments.length > 1) }
+
     raw_tokens = names.to_s.split
     words = names.to_s.downcase.scan(/[[:alpha:]]+/)
     joined_tokens = raw_tokens.map { |token| token.downcase.delete("-") }
@@ -811,6 +846,26 @@ class ReleaseScorer
       joined_tokens.none? { |token| disqualifying_word?(token, disallowed) } &&
       raw_tokens.none? { |token| disqualifying_raw_token?(token, disallowed, allowed_phrases: allowed_phrases) } &&
       words.none? { |word| disqualifying_word?(word, disallowed) }
+  end
+
+  def valid_narrator_credit_segment?(segment, multi_segment:)
+    tokens = segment.split
+    return false if tokens.empty?
+    return true if author_matches_segment?(segment) || narrator_matches_segment?(segment)
+
+    if multi_segment
+      tokens.length.between?(2, 4) ||
+        (tokens.length == 1 && !initialed_surname_token(tokens.first, require_title_case: false).nil?)
+    else
+      tokens.length <= 5
+    end
+  end
+
+  def narrator_matches_segment?(segment)
+    return false if @book.narrator.blank?
+
+    tokens = TitleKey.new(segment).canonical.split
+    tokens.any? && phrase_lists_for(@book.narrator).include?(tokens)
   end
 
   def active_explicit_narrator_disqualifying_words
@@ -833,7 +888,7 @@ class ReleaseScorer
   end
 
   def plausible_illustrator_credit_names?(names)
-    segments = names.to_s.split(/\s+(?:and|&)\s+/i)
+    segments = names.to_s.split(/\s+(?:and|&)\s+|,\s+/i)
     return false unless segments.length.between?(1, 2)
 
     segments.all? do |segment|
@@ -893,7 +948,7 @@ class ReleaseScorer
 
   def scan_last_series_token(slice, current_last_token = nil)
     last_token = current_last_token
-    slice.scan(/[[:alnum:]]+|[&+\/]/) do |token|
+    slice.scan(/[[:alnum:]]+|[&+\/×]/) do |token|
       downcased = token.downcase
       next if %w[a an the].include?(downcased) ||
         downcased.match?(/\A\d+(?:kbps)?\z/) ||
@@ -916,7 +971,7 @@ class ReleaseScorer
       scan_pos = span_end
       preceded_by_continuation = last_token && (
         SERIES_LEADING_CONTINUATION_WORDS.include?(last_token.downcase) ||
-        %w[& + /].include?(last_token)
+        CONTINUATION_SYMBOL_TOKENS.include?(last_token)
       )
       raw_tokens = match[:series].to_s.split
       words = match[:series].to_s.downcase.scan(/[[:alpha:]]+/)
@@ -952,6 +1007,18 @@ class ReleaseScorer
   end
 
   def disqualifying_word?(word, disallowed_words)
+    return true if exact_disqualifying_word?(word, disallowed_words)
+    return false if word.length < 9
+
+    COMPOUND_DERIVATIVE_SUFFIXES.any? do |suffix|
+      next false unless word.end_with?(suffix)
+
+      prefix = word.delete_suffix(suffix)
+      prefix.length >= 4 && exact_disqualifying_word?(prefix, disallowed_words)
+    end
+  end
+
+  def exact_disqualifying_word?(word, disallowed_words)
     return true if disallowed_words.include?(word)
     return true if word.length > 4 && word.end_with?("ies") && disallowed_words.include?("#{word.delete_suffix('ies')}y")
     return true if word.length > 3 && word.end_with?("es") && disallowed_words.include?(word.delete_suffix("es"))
