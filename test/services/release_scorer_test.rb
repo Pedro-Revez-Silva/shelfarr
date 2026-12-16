@@ -3769,6 +3769,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit English EPUB-CAPITULOS1HASTAII.epub", true ],
       [ "J. R. R. Tolkien - The Hobbit English EPUB-CAPITULOS1HASTAII [ae4f95443].zip", true ],
       [ "J. R. R. Tolkien - The Hobbit English EPUB-CAPITULOSIHASTAII-xpost.epub", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-CAPITULOSIYII-xpost.epub", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-CAPITULOSIYII [ae4f95443].zip", true ],
       [ "J. R. R. Tolkien - The Hobbit English EPUB-FILED-xpost.epub", false ],
       [ "J. R. R. Tolkien - The Hobbit English EPUB-BANDERSNATCH-xpost.epub", false ],
       [ "J. R. R. Tolkien - The Hobbit English EPUB-BOOKMEND-xpost.epub", false ],
@@ -4070,6 +4072,10 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - [CD 1/2] The Hobbit English M4B-NODE [ae4f95443].zip", true ],
       [ "J. R. R. Tolkien - [01 of 03] The Hobbit English M4B-NODE [ae4f95443].zip", true ],
       [ "J. R. R. Tolkien - [Disc 1] The Hobbit English M4B-NODE-xpost.m4b", true ],
+      [ "J. R. R. Tolkien - [Disc–1] The Hobbit English M4B-NODE-xpost.m4b", true ],
+      [ "J. R. R. Tolkien - [Disc—1] The Hobbit English M4B-NODE-xpost.m4b", true ],
+      [ "J. R. R. Tolkien - [Disc\u20111] The Hobbit English M4B-NODE-xpost.m4b", true ],
+      [ "J. R. R. Tolkien - [Disc–1] The Hobbit English M4B-NODE [ae4f95443].zip", true ],
       [ "J. R. R. Tolkien - [File 1 of 2] The Hobbit English M4B-NODE-xpost.m4b", true ],
       [ "J. R. R. Tolkien - [2 CDs] The Hobbit English M4B-NODE-xpost.m4b", false ],
       [ "J. R. R. Tolkien - [1 CD] The Hobbit English M4B-NODE-xpost.m4b", false ],
@@ -4081,6 +4087,14 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit English M4B_CHAPTERS-xpost.m4b", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B–CHAPTERS [ae4f95443].zip", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B.CHAPTERS [ae4f95443].zip", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-AUDIO-CHAPTERS-xpost.m4b", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-AUDIO-CHAPTERS [ae4f95443].zip", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B/CHAPTERS-xpost.m4b", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B/CHAPTERS [ae4f95443].zip", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-DISC1ANDIIAND3-xpost.m4b", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-DISC1ANDIIAND3.m4b", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-DISC1ANDIIAND3 [ae4f95443].zip", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-DISCIAND2ANDIII-xpost.m4b", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-FILE1OF2-xpost.m4b", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-FILE1OF2.m4b", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-FILE1OF2 [ae4f95443].zip", true ],
@@ -4092,6 +4106,10 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit English M4B-NODE [ae4f95443].zip (Read by Jim Dale and An Unexpected-Journey)", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Narrated by Jim Dale and A New’Adventure]", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Narrated by Jim Dale and A New'Adventure]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Narrated by An Unexpected-Journey]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-NODE [ae4f95443].zip [Narrated by An Unexpected-Journey]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Narrated by Jim Dale and A.New.Adventure]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-NODE [ae4f95443].zip [Narrated by Jim Dale and A.New.Adventure]", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Narrated by Jim Dale and An Nguyen]", false ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Narrated by Jim Dale and A O'Brien]", false ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Narrated by Jim Dale and A. Smith-Jones]", false ],
@@ -4103,6 +4121,13 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b QUAD AUDIO", false ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b QUAD.AUDIO", false ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b Multi-File", false ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b DUAL AUDIO", false ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b AUDIO", false ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-NODE [ae4f95443].zip DUAL AUDIO", false ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-NODE [ae4f95443].zip AUDIO", false ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-NODE DUAL AUDIO", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-NODE AUDIO", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-NODE AUDIO [ae4f95443].zip", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-NODE 128kbps", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-NODE 128kbps [ae4f95443].zip", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-NODE TRI-AUDIO", true ],
@@ -4164,6 +4189,16 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     fraction_score = ReleaseScorer.score(fraction_result, fraction_request)
     assert_equal false, ReleaseScorer.extra_title_words?(fraction_result, fraction_request)
     assert_equal true, fraction_score.breakdown[:auto_select_allowed]
+
+    curly_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", narrator: "Andy Serkis", book_type: :audiobook)
+    curly_request = Request.create!(book: curly_book, user: @user, status: :pending, language: "en")
+    curly_result = SearchResult.new(
+      title: "[1/3] - “J. R. R. Tolkien - The Hobbit (1937) English [Andy Serkis] [Chaptered].mp3”",
+      seeders: 25
+    )
+    curly_score = ReleaseScorer.score(curly_result, curly_request)
+    assert_equal false, ReleaseScorer.extra_title_words?(curly_result, curly_request)
+    assert_equal true, curly_score.breakdown[:auto_select_allowed]
   end
 
   def wind_score(size_bytes:)
