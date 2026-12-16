@@ -57,17 +57,15 @@ class ReleaseScorer
   SERIES_LEADING_CONTINUATION_WORDS = %w[and or with for by from of to in on at as].to_set.freeze
   SERIES_DISQUALIFYING_WORDS = (
     NON_NARRATOR_CREDIT_WORDS.to_a + %w[
-      retellings variations adaptations adapted parodies parodied summaries summarized summarised
-      workbooks companions guides sequels reimaginings reimagined spinoffs remixes study notes
-      history omnibus bundle bundles boxset box set pack books volumes compendium collection
-      collections trilogy duology tetralogy quartet anthology anthologies excerpt excerpts sample
-      preview unofficial unauthorized unauthorised complete bonus stories story fan fiction
-      fanfiction deleted soundtrack soundtracks commentary analysis ending dramatized dramatised
+      adapted reimagined parodied summarized summarised study note history omnibus bundle boxset box set
+      pack book volume compendium collection trilogy duology tetralogy quartet anthology
+      excerpt sample preview unofficial unauthorized unauthorised complete bonus story fan
+      fiction fanfiction deleted soundtrack commentary analysis ending dramatized dramatised
       dramatization dramatisation novelization novelisation novelized novelised retold abridgment
       abridgement cliffnotes sparknotes version condensed text prequel epilogue prologue drama
-      play radio cast podcast interview review movie film screenplay script scripts stageplay
-      teleplay transcript transcripts libretto musical musicals opera documentary theatrical
-      cinematic broadway ost album concert symphony
+      play radio cast podcast interview review movie film screenplay script stageplay teleplay
+      transcript libretto musical opera documentary theatrical cinematic broadway ost album
+      concert symphony song track
     ]
   ).to_set.freeze
   DISQUALIFYING_PHRASES = [
@@ -136,8 +134,9 @@ class ReleaseScorer
   /ix
   SOURCE_SPAN_APOSTROPHES = "'`´’‘\u201B\u2032\u02BB\u02BC\uFF07\uFF40\u1FEF"
   SOURCE_SPAN_JOINERS = "#{SOURCE_SPAN_APOSTROPHES}\"\uFF02\u200D"
+  SOURCE_SPAN_COLLAPSED_SEPARATORS = '\.\-\u2010-\u2015\u2212'
   SOURCE_SPAN_TOKEN = /[\p{L}\p{N}][\p{L}\p{N}\p{M}]*(?:[#{SOURCE_SPAN_JOINERS}]+[\p{L}\p{N}][\p{L}\p{N}\p{M}]*)*/
-  SOURCE_SPAN_HYPHEN_TOKEN = /[\p{L}\p{N}][\p{L}\p{N}\p{M}]*(?:[#{SOURCE_SPAN_JOINERS}\-]+[\p{L}\p{N}][\p{L}\p{N}\p{M}]*)*/
+  SOURCE_SPAN_COLLAPSED_TOKEN = /[\p{L}\p{N}][\p{L}\p{N}\p{M}]*(?:[#{SOURCE_SPAN_JOINERS}#{SOURCE_SPAN_COLLAPSED_SEPARATORS}]+[\p{L}\p{N}][\p{L}\p{N}\p{M}]*)*/
   SOURCE_SPAN_SPLIT_TOKEN = /[\p{L}\p{N}&&[^#{SOURCE_SPAN_APOSTROPHES}]][\p{L}\p{N}\p{M}&&[^#{SOURCE_SPAN_APOSTROPHES}]]*(?:["\uFF02\u200D]+[\p{L}\p{N}&&[^#{SOURCE_SPAN_APOSTROPHES}]][\p{L}\p{N}\p{M}&&[^#{SOURCE_SPAN_APOSTROPHES}]]*)*/
   SERIES_TAG_WORD = /[[:alpha:]][[:alpha:]'’‘]*(?:-[[:alpha:]'’‘]+)*/i
   BRACKETED_SERIES_TAG = /
@@ -163,7 +162,8 @@ class ReleaseScorer
     :TRAILING_USENET_SUFFIX, :ORDINAL_EDITION_NOTE, :BRACKETED_EDITION_NOTE,
     :BRACKETED_ILLUSTRATOR_CREDIT, :ILLUSTRATOR_NAME_TOKEN, :ILLUSTRATOR_BOUNDARY_WORDS,
     :ILLUSTRATOR_BOUNDARY, :UNBRACKETED_ILLUSTRATOR_CREDIT, :SOURCE_SPAN_APOSTROPHES,
-    :SOURCE_SPAN_JOINERS, :SOURCE_SPAN_TOKEN, :SOURCE_SPAN_HYPHEN_TOKEN, :SOURCE_SPAN_SPLIT_TOKEN, :SERIES_TAG_WORD,
+    :SOURCE_SPAN_JOINERS, :SOURCE_SPAN_COLLAPSED_SEPARATORS, :SOURCE_SPAN_TOKEN,
+    :SOURCE_SPAN_COLLAPSED_TOKEN, :SOURCE_SPAN_SPLIT_TOKEN, :SERIES_TAG_WORD,
     :BRACKETED_SERIES_TAG, :BARE_BRACKETED_NARRATOR_TAG,
     :MULTI_FILE_STRUCTURE_TAG, :LEADING_SERIES_ARTICLE
 
@@ -515,7 +515,7 @@ class ReleaseScorer
       if (span_index < sorted_spans.length && spans_overlap?(span, sorted_spans[span_index])) ||
           span_start < first_title_end ||
           !trailer_ok ||
-          NON_BARE_NARRATOR_WORDS.include?(match[:group_name].downcase)
+          disqualifying_word?(match[:group_name].downcase, NON_BARE_NARRATOR_WORDS)
         match[0]
       else
         " #{trailer}"
@@ -615,8 +615,8 @@ class ReleaseScorer
       valid = words.any? &&
         !SERIES_LEADING_CONTINUATION_WORDS.include?(words.first) &&
         !contains_disqualifying_phrase?(words, SERIES_DISQUALIFYING_WORDS) &&
-        joined_tokens.none? { |token| SERIES_DISQUALIFYING_WORDS.include?(token) } &&
-        words.none? { |word| SERIES_DISQUALIFYING_WORDS.include?(word) } &&
+        joined_tokens.none? { |token| disqualifying_word?(token, SERIES_DISQUALIFYING_WORDS) } &&
+        words.none? { |word| disqualifying_word?(word, SERIES_DISQUALIFYING_WORDS) } &&
         words.any? { |word|
           !RELEASE_STOPWORDS.include?(word) &&
             !ignorable_release_tokens.include?(word) &&
@@ -626,9 +626,17 @@ class ReleaseScorer
     end
   end
 
+  def disqualifying_word?(word, disallowed_words)
+    return true if disallowed_words.include?(word)
+    return true if word.length > 4 && word.end_with?("ies") && disallowed_words.include?("#{word.delete_suffix('ies')}y")
+    return true if word.length > 3 && word.end_with?("es") && disallowed_words.include?(word.delete_suffix("es"))
+
+    word.length > 3 && word.end_with?("s") && disallowed_words.include?(word.delete_suffix("s"))
+  end
+
   def contains_disqualifying_phrase?(words, disallowed_words = SERIES_DISQUALIFYING_WORDS)
     words.each_cons(2).any? do |pair|
-      DISQUALIFYING_PHRASES.include?(pair) || disallowed_words.include?(pair.join)
+      DISQUALIFYING_PHRASES.include?(pair) || disqualifying_word?(pair.join, disallowed_words)
     end
   end
 
@@ -725,10 +733,10 @@ class ReleaseScorer
     all_words = content_words.flat_map { |word| word.downcase.scan(/[[:alpha:]]+/) }
     joined_words = content_words.map { |word| word.downcase.delete("-") }
     return false if contains_disqualifying_phrase?(all_words, disallowed_words)
-    return false if joined_words.any? { |word| disallowed_words.include?(word) }
+    return false if joined_words.any? { |word| disqualifying_word?(word, disallowed_words) }
 
     all_words.none? do |part|
-      disallowed_words.include?(part) ||
+      disqualifying_word?(part, disallowed_words) ||
         RELEASE_STOPWORDS.include?(part) ||
         ignorable_release_tokens.include?(part) ||
         SequenceMarker::MARKER_WORDS.include?(part)
@@ -791,10 +799,10 @@ class ReleaseScorer
       neutralize_span_tokens(byte_folded_source_tokens(source, SOURCE_SPAN_TOKEN, cache), source),
       wanted_phrases
     )
-    if source.include?("-")
+    if source.match?(/[#{SOURCE_SPAN_COLLAPSED_SEPARATORS}]/)
       spans.concat(
         match_phrase_byte_spans(
-          neutralize_span_tokens(byte_folded_source_tokens(source, SOURCE_SPAN_HYPHEN_TOKEN, cache), source),
+          neutralize_span_tokens(byte_folded_source_tokens(source, SOURCE_SPAN_COLLAPSED_TOKEN, cache), source),
           wanted_phrases
         )
       )
@@ -925,10 +933,17 @@ class ReleaseScorer
     covered = covered_token_positions(phrase_form, covered_metadata_phrases)
     tokens.each_with_index.filter_map do |token, index|
       next if covered[index]
-      next if ignorable_release_token?(token)
+      next if ignorable_release_token?(token) && !non_comic_graphic_token?(tokens, covered, index)
 
       token
     end
+  end
+
+  def non_comic_graphic_token?(tokens, covered, index)
+    return false if @book.comicbook?
+    return false unless tokens[index] == "graphic"
+
+    !covered[index + 1] && %w[novel novels].include?(tokens[index + 1])
   end
 
   def covered_token_positions(phrase_form, phrases)
