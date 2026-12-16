@@ -2576,6 +2576,114 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     assert_equal [ 3 ], spinoff.phrase_forms.flat_map { |form| form.phrase_matches(%w[the lighthouse s], short_title: false) }
   end
 
+  test "auto-selects real editions with release metadata around the requested title" do
+    SettingsService.set(:ebook_approved_formats, [])
+    SettingsService.set(:ebook_rejected_formats, [])
+    SettingsService.set(:ebook_preferred_formats, [])
+    SettingsService.set(:audiobook_approved_formats, [])
+    SettingsService.set(:audiobook_rejected_formats, [])
+    SettingsService.set(:audiobook_preferred_formats, [])
+    hobbit = Book.create!(title: "The Hobbit", author: "J R R Tolkien", book_type: :ebook, series: nil)
+    hobbit_request = Request.create!(book: hobbit, user: @user, status: :pending, language: "en")
+
+    [
+      "J R R Tolkien - [Lord of the Rings 00] - The Hobbit (retail) (epub)",
+      "J R R Tolkien - The Hobbit (75th Anniversay Edition) (retail) (epub)",
+      "J R R Tolkien - The Hobbit (75th Anniversary Edition) (retail) (epub)",
+      "J R R Tolkien - The Hobbit (illus) (retail) (epub)",
+      "J R R Tolkien - The Hobbit (Illustrated by Alan Lee) (retail) (epub)",
+      "J.R.R.Tolkien.The.Hobbit.Illustrated.by.Tove.Jansson.2026.RETAiL.EPUB.eBook-NODE",
+      "J.R.R.Tolkien.The.Hobbit.75th.Anniversary.Edition.2012.RETAiL.EPUB.eBook-NODE"
+    ].each do |release_title|
+      result = SearchResult.new(title: release_title, seeders: nil, download_url: "http://example.com/book.nzb")
+      score = ReleaseScorer.score(result, hobbit_request)
+
+      assert_equal false, ReleaseScorer.extra_title_words?(result, hobbit_request), release_title
+      assert score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
+    end
+
+    austen = Book.create!(title: "Pride and Prejudice", author: "Jane Austen", book_type: :ebook)
+    austen_request = Request.create!(book: austen, user: @user, status: :pending, language: "en")
+
+    [
+      "Jane.Austen.Pride.and.Prejudice.2000.RETAiL.EPUB.eBook-NODE-xpost",
+      "Jane.Austen.Pride.and.Prejudice.2000.RETAiL.EPUB.eBook-NODE-xpost.zip",
+      "Jane.Austen.Pride.and.Prejudice.2000.RETAiL.EPUB.eBook-NODE [ae4f95443]"
+    ].each do |release_title|
+      result = SearchResult.new(title: release_title, seeders: nil, download_url: "http://example.com/book.nzb")
+      score = ReleaseScorer.score(result, austen_request)
+
+      assert_equal false, ReleaseScorer.extra_title_words?(result, austen_request), release_title
+      assert score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
+    end
+
+    hobbit.update!(book_type: :audiobook)
+    [
+      "[1/3] - \"J. R. R. Tolkien - The Hobbit (1937) [Andy Serkis] [Chaptered].mp3\"",
+      "J.R.R.Tolkien-The.Hobbit.Unabr-FLAC.[2020]",
+      "J R R Tolkien - The Hobbit (Read by Cliff Robertson) M4B"
+    ].each do |release_title|
+      result = SearchResult.new(title: release_title, seeders: 25)
+      score = ReleaseScorer.score(result, hobbit_request)
+
+      assert_equal false, ReleaseScorer.extra_title_words?(result, hobbit_request), release_title
+      assert score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
+    end
+  end
+
+  test "rejects derivative editions and adversarial title extensions" do
+    SettingsService.set(:ebook_approved_formats, [])
+    SettingsService.set(:ebook_rejected_formats, [])
+    SettingsService.set(:ebook_preferred_formats, [])
+    SettingsService.set(:audiobook_approved_formats, [])
+    SettingsService.set(:audiobook_rejected_formats, [])
+    SettingsService.set(:audiobook_preferred_formats, [])
+    austen_ebook = Book.create!(title: "Pride and Prejudice", author: "Jane Austen", book_type: :ebook)
+    austen_ebook_request = Request.create!(book: austen_ebook, user: @user, status: :pending, language: "en")
+    hobbit_ebook = Book.create!(title: "The Hobbit", author: "J R R Tolkien", book_type: :ebook)
+    hobbit_ebook_request = Request.create!(book: hobbit_ebook, user: @user, status: :pending, language: "en")
+    hobbit_audiobook = Book.create!(title: "The Hobbit", author: "J R R Tolkien", book_type: :audiobook)
+    hobbit_audiobook_request = Request.create!(book: hobbit_audiobook, user: @user, status: :pending, language: "en")
+
+    {
+      austen_ebook_request => [
+        "Rose Fairbanks - [Jane Austen Reimaginings 09] - The Secrets of Pemberley - A Pride and Prejudice Variation (epub)",
+        "Jane.Austen.-.The.Annotated.Pride.and.Prejudice.-.David.M.Shapard.(epub)",
+        "Pride and Prejudice (Annotated Edition) - Jane Austen (epub)",
+        "Pride and Prejudice (2nd Zombies Edition) - Jane Austen (epub)",
+        "Jane Austen - [Jane Austen Reimaginings 09] - Pride and Prejudice (epub)",
+        "Jane Austen - [Pride and Prejudice and Zombies 01] - Pride and Prejudice (epub)",
+        "Jane.Austen.Pride.and.Prejudice.and.Zombies.English.EPUB-ZOMBIES-xpost",
+        "Jane Austen - Pride and Prejudice [facade] (epub)"
+      ],
+      hobbit_ebook_request => [
+        "J R R Tolkien - The History of The Hobbit John D Rateliff (retail) (epub)",
+        "J R R Tolkien - Cliff Notes The Hobbit and LoTR (epub)",
+        "The Hobbit (75th Anniversary Annotated Edition) - J R R Tolkien (epub)",
+        "J R R Tolkien - The Hobbit [Andy Serkis] (retail) (epub)",
+        "J R R Tolkien - The Hobbit - Illustrated by Tove Jansson - A Modern Retelling (epub)",
+        "J R R Tolkien - The Hobbit - Illustrated by Tove Jansson Modern Retelling (epub)"
+      ],
+      hobbit_audiobook_request => [
+        "J R R Tolkien - The Hobbit [Modern Retelling] M4B",
+        "J R R Tolkien - The Hobbit [Study Guide] M4B",
+        "J R R Tolkien - The Hobbit [A New Ending] M4B",
+        "J R R Tolkien - The Hobbit [Andy Serkis] [Bonus Stories] M4B",
+        "J R R Tolkien - The Hobbit [Elizabeth Klett.Zombies] M4B",
+        "J R R Tolkien - The Hobbit (Read by Rob Inglis) [Evil Twin] M4B",
+        "J R R Tolkien - The Hobbit and [Evil Twin] M4B"
+      ]
+    }.each do |request, release_titles|
+      release_titles.each do |release_title|
+        result = SearchResult.new(title: release_title, seeders: nil, download_url: "http://example.com/book.nzb")
+        score = ReleaseScorer.score(result, request)
+
+        assert_equal true, ReleaseScorer.extra_title_words?(result, request), release_title
+        refute score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
+      end
+    end
+  end
+
   def wind_score(size_bytes:)
     ReleaseScorer.score(
       SearchResult.new(

@@ -16,7 +16,8 @@ class ReleaseScorer
 
   RELEASE_NOISE_WORDS = %w[
     epub pdf mobi azw azw3 fb2 ebook audiobook audio cbr cbz m4a m4b mp3 flac
-    retail proper repack vbr unabridged abridged
+    retail proper repack vbr unabridged abridged unabr abr illus illustrated
+    anniversary deluxe special
     novel novels graphic comic comics manga
     file files cd cds disc discs
     hour hours hr hrs min mins minute minutes kbps
@@ -48,11 +49,80 @@ class ReleaseScorer
     retelling variation adaptation parody summary workbook
     companion guide sequel annotated reimagining spinoff fanfic remix
   ].to_set.freeze
+  DERIVATIVE_CREDIT_WORDS = (
+    NON_NARRATOR_CREDIT_WORDS.to_a + %w[
+      retellings variations adaptations parodies summaries workbooks companions guides sequels
+      reimaginings spinoffs remixes study notes history omnibus bundle bundles boxset
+      collection collections trilogy anthology anthologies excerpt excerpts sample preview unofficial
+    ]
+  ).to_set.freeze
+  NON_BARE_NARRATOR_WORDS = (
+    DERIVATIVE_CREDIT_WORDS.to_a + %w[
+      new modern ending stories story bonus deleted soundtrack drama play radio full cast
+      dramatized version extended tales saga prequel epilogue prologue commentary analysis
+      review podcast interview
+    ]
+  ).to_set.freeze
+  BARE_NARRATOR_PARTICLES = %w[de del della da di du la le van von der den ter].to_set.freeze
+  BRACKETED_HEX_HASH = /[\(\[]\s*(?<hash>[0-9a-f]{6,40})\s*[\)\]]/i
+  TRAILING_USENET_SUFFIX = /(?:-(?:xpost|postbot|obfuscated|scrambled|asrequested))+(?=\s*\z)/i
+  ORDINAL_EDITION_NOTE = /
+    (?<![[:alnum:]])
+    (?<number>\d{1,3})(?<suffix>st|nd|rd|th)
+    (?:[\s._-]+(?:revised|updated|expanded|enhanced|illustrated|illus\.?|deluxe|special|collector['’]?s?)){0,2}
+    [\s._-]+
+    (?:an+iversa?r?y|anniv\.?|edition|ed\.?|printing)
+    (?![[:alnum:]])
+  /ix
+  BRACKETED_EDITION_NOTE = /
+    [\(\[]\s*
+    (?:collector['’]?s?|centenary|commemorative|definitive|pocket|kindle|uk|us|revised|updated|expanded|enhanced|restored|deluxe|special|illustrated|illus\.?)
+    (?:\s+(?:collector['’]?s?|centenary|commemorative|definitive|pocket|kindle|uk|us|revised|updated|expanded|enhanced|restored|deluxe|special|illustrated|illus\.?)){0,2}
+    \s+(?:edition|ed\.?)
+    \s*[\)\]]
+  /ix
+  BRACKETED_ILLUSTRATOR_CREDIT = /
+    [\(\[]\s*
+    (?:illustrated|illus\.?)\s+by\s+
+    (?<names>#{NARRATOR_NAME_WORD}(?:\s+#{NARRATOR_NAME_WORD}){0,5})
+    \s*[\)\]]
+  /ix
+  ILLUSTRATOR_NAME_TOKEN = /(?:[[:alpha:]]-[[:alpha:]]|[[:alpha:]][[:alpha:]'’‘]*(?:-[[:alpha:]'’‘][[:alpha:]'’‘]+)*)/i
+  ILLUSTRATOR_BOUNDARY_WORDS = (RELEASE_NOISE_WORDS + ReleaseParserService.language_tokens)
+    .uniq.sort_by { |word| -word.length }.map { |word| Regexp.escape(word) }.join("|")
+  ILLUSTRATOR_BOUNDARY = /
+    (?:\s*\z|\s*[\(\[]|\s+[-–—]\s+|[\s._-]+(?:1[89]\d{2}|20\d{2})(?![[:alnum:]])|[\s._-]+(?:#{ILLUSTRATOR_BOUNDARY_WORDS})(?![[:alnum:]]))
+  /ix
+  UNBRACKETED_ILLUSTRATOR_CREDIT = /
+    (?<![[:alnum:]])
+    (?:illustrated|illus\.?)
+    [\s._]+by[\s._]+
+    (?<names>#{ILLUSTRATOR_NAME_TOKEN}(?:[\s._]+#{ILLUSTRATOR_NAME_TOKEN}){1,3}?)
+    (?<boundary>#{ILLUSTRATOR_BOUNDARY})
+  /ix
+  SERIES_TAG_WORD = /[[:alpha:]][[:alpha:]'’‘]*(?:-[[:alpha:]'’‘]+)*/i
+  BRACKETED_SERIES_TAG = /
+    \[\s*
+    (?<series>#{SERIES_TAG_WORD}(?:\s+#{SERIES_TAG_WORD}){0,5})
+    (?:\s+\#?|\s*\#\s*)
+    (?<index>\d{1,3}(?:\.\d+)?)
+    \s*\]
+  /ix
+  BARE_BRACKETED_NARRATOR_TAG = /
+    \[\s*
+    (?<names>#{NARRATOR_NAME_WORD}(?:\s+#{NARRATOR_NAME_WORD}){1,3})
+    \s*\]
+  /ix
   MULTI_FILE_STRUCTURE_TAG = /\bmulti[\s\-_]?file\b/i
   LEADING_SERIES_ARTICLE = /\A(?:the|a|an)\s+/i
   private_constant :RELEASE_NOISE_WORDS, :RELEASE_STOPWORDS, :TRAILING_SCENE_GROUP,
     :BRACKETED_ARCHIVE_TAG, :TRAILING_ZIP_EXTENSION, :NARRATOR_NAME_WORD,
-    :BRACKETED_NARRATOR_CREDIT, :NON_NARRATOR_CREDIT_WORDS,
+    :BRACKETED_NARRATOR_CREDIT, :NON_NARRATOR_CREDIT_WORDS, :DERIVATIVE_CREDIT_WORDS,
+    :NON_BARE_NARRATOR_WORDS, :BARE_NARRATOR_PARTICLES, :BRACKETED_HEX_HASH,
+    :TRAILING_USENET_SUFFIX, :ORDINAL_EDITION_NOTE, :BRACKETED_EDITION_NOTE,
+    :BRACKETED_ILLUSTRATOR_CREDIT, :ILLUSTRATOR_NAME_TOKEN, :ILLUSTRATOR_BOUNDARY_WORDS,
+    :ILLUSTRATOR_BOUNDARY, :UNBRACKETED_ILLUSTRATOR_CREDIT, :SERIES_TAG_WORD,
+    :BRACKETED_SERIES_TAG, :BARE_BRACKETED_NARRATOR_TAG,
     :MULTI_FILE_STRUCTURE_TAG, :LEADING_SERIES_ARTICLE
 
   Result = Data.define(:total, :breakdown, :detected_languages, :detected_format, :total_before_file_size) do
@@ -293,8 +363,17 @@ class ReleaseScorer
     cleaned = prepared_release_title
     cleaned = strip_matches_outside_spans(cleaned, BRACKETED_ARCHIVE_TAG, protected_title_spans(cleaned))
     cleaned = strip_matches_outside_spans(cleaned, TRAILING_ZIP_EXTENSION, protected_title_spans(cleaned))
+    cleaned = strip_bracketed_hex_hashes(cleaned, protected_title_spans(cleaned))
+    cleaned = strip_matches_outside_spans(cleaned, TRAILING_USENET_SUFFIX, protected_title_spans(cleaned))
     cleaned = strip_matches_outside_spans(cleaned, TRAILING_SCENE_GROUP, protected_title_spans(cleaned))
+    before_narrator = cleaned
     cleaned = strip_bracketed_narrator_credits(cleaned, protected_title_spans(cleaned))
+    explicit_narrator_stripped = cleaned != before_narrator
+    cleaned = strip_bracketed_illustrator_credits(cleaned, protected_title_spans(cleaned))
+    cleaned = strip_ordinal_edition_notes(cleaned, protected_title_spans(cleaned))
+    cleaned = strip_matches_outside_spans(cleaned, BRACKETED_EDITION_NOTE, protected_title_spans(cleaned))
+    cleaned = strip_unbracketed_illustrator_credits(cleaned, protected_title_spans(cleaned))
+    cleaned = strip_bracketed_series_tags(cleaned, protected_title_spans(cleaned))
     ReleaseParserService::MULTI_LANGUAGE_PATTERNS.each do |pattern|
       cleaned = strip_matches_outside_spans(cleaned, pattern, protected_metadata_spans(cleaned))
     end
@@ -303,6 +382,9 @@ class ReleaseScorer
         cleaned = strip_matches_outside_spans(cleaned, pattern, protected_title_spans(cleaned))
       end
       cleaned = strip_matches_outside_spans(cleaned, MULTI_FILE_STRUCTURE_TAG, protected_title_spans(cleaned))
+      unless explicit_narrator_stripped
+        cleaned = strip_bare_audiobook_narrator_tag(cleaned, protected_title_spans(cleaned))
+      end
     end
     cleaned
   end
@@ -334,7 +416,166 @@ class ReleaseScorer
 
   def plausible_narrator_credit_names?(names)
     words = names.to_s.downcase.scan(/[[:alpha:]]+/)
-    words.any? && words.none? { |word| NON_NARRATOR_CREDIT_WORDS.include?(word) }
+    words.any? && words.none? { |word| DERIVATIVE_CREDIT_WORDS.include?(word) }
+  end
+
+  def strip_bracketed_hex_hashes(source, spans)
+    return source unless BRACKETED_HEX_HASH.match?(source)
+
+    source.gsub(BRACKETED_HEX_HASH) do
+      match = Regexp.last_match
+      span = match.begin(0)...match.end(0)
+      hash = match[:hash]
+      if spans.any? { |protected_span| spans_overlap?(span, protected_span) } ||
+          !hash.match?(/\d/) ||
+          !hash.match?(/[a-f]/i)
+        match[0]
+      else
+        " "
+      end
+    end
+  end
+
+  def strip_bracketed_illustrator_credits(source, spans)
+    return source unless BRACKETED_ILLUSTRATOR_CREDIT.match?(source)
+
+    source.gsub(BRACKETED_ILLUSTRATOR_CREDIT) do
+      match = Regexp.last_match
+      span = match.begin(0)...match.end(0)
+      if spans.any? { |protected_span| spans_overlap?(span, protected_span) } ||
+          !plausible_narrator_credit_names?(match[:names])
+        match[0]
+      else
+        " "
+      end
+    end
+  end
+
+  def strip_ordinal_edition_notes(source, spans)
+    return source unless ORDINAL_EDITION_NOTE.match?(source)
+
+    source.gsub(ORDINAL_EDITION_NOTE) do
+      match = Regexp.last_match
+      span = match.begin(0)...match.end(0)
+      number = match[:number].to_i
+      if spans.any? { |protected_span| spans_overlap?(span, protected_span) } ||
+          !number.positive? ||
+          match[:suffix].downcase != ordinal_suffix(number)
+        match[0]
+      else
+        " "
+      end
+    end
+  end
+
+  def ordinal_suffix(number)
+    return "th" if (number % 100).between?(11, 13)
+
+    { 1 => "st", 2 => "nd", 3 => "rd" }.fetch(number % 10, "th")
+  end
+
+  def strip_unbracketed_illustrator_credits(source, spans)
+    return source unless UNBRACKETED_ILLUSTRATOR_CREDIT.match?(source)
+
+    source.gsub(UNBRACKETED_ILLUSTRATOR_CREDIT) do
+      match = Regexp.last_match
+      span = match.begin(0)...match.end(:names)
+      if spans.any? { |protected_span| spans_overlap?(span, protected_span) } ||
+          !plausible_unbracketed_person_name?(match[:names])
+        match[0]
+      else
+        " #{match[:boundary]}"
+      end
+    end
+  end
+
+  def plausible_unbracketed_person_name?(names)
+    tokens = names.to_s.scan(/[[:alpha:]'’‘-]+/)
+    return false unless tokens.length.between?(2, 4)
+
+    non_initial_count = tokens.count { |token| token.scan(/[[:alpha:]]+/).join.length > 1 }
+    return false unless non_initial_count.between?(1, 3)
+
+    words = names.to_s.downcase.scan(/[[:alpha:]]+/)
+    words.none? do |word|
+      RELEASE_STOPWORDS.include?(word) ||
+        DERIVATIVE_CREDIT_WORDS.include?(word) ||
+        ignorable_release_tokens.include?(word) ||
+        SequenceMarker::MARKER_WORDS.include?(word)
+    end
+  end
+
+  def strip_bracketed_series_tags(source, spans)
+    return source unless BRACKETED_SERIES_TAG.match?(source)
+
+    source.gsub(BRACKETED_SERIES_TAG) do
+      match = Regexp.last_match
+      span = match.begin(0)...match.end(0)
+      words = match[:series].to_s.downcase.scan(/[[:alpha:]]+/)
+      if spans.any? { |protected_span| spans_overlap?(span, protected_span) } ||
+          words.empty? ||
+          words.any? { |word| DERIVATIVE_CREDIT_WORDS.include?(word) } ||
+          words.none? { |word|
+            !RELEASE_STOPWORDS.include?(word) &&
+              !ignorable_release_tokens.include?(word) &&
+              !SequenceMarker::MARKER_WORDS.include?(word)
+          }
+        match[0]
+      else
+        " "
+      end
+    end
+  end
+
+  def strip_bare_audiobook_narrator_tag(source, title_spans)
+    return source unless BARE_BRACKETED_NARRATOR_TAG.match?(source)
+
+    stripped = false
+    source.gsub(BARE_BRACKETED_NARRATOR_TAG) do
+      match = Regexp.last_match
+      span = match.begin(0)...match.end(0)
+      if stripped ||
+          title_spans.any? { |title_span| spans_overlap?(span, title_span) } ||
+          !bare_narrator_tag_follows_title?(source, span, title_spans) ||
+          !plausible_bare_narrator_name?(match[:names])
+        match[0]
+      else
+        stripped = true
+        " "
+      end
+    end
+  end
+
+  def bare_narrator_tag_follows_title?(source, span, title_spans)
+    title_spans.any? do |title_span|
+      title_span.end <= span.begin &&
+        source[title_span.end...span.begin].downcase.scan(/[[:alnum:]]+/)
+          .all? { |token| token.match?(/\A\d+(?:kbps)?\z/) || ignorable_release_tokens.include?(token) }
+    end
+  end
+
+  def plausible_bare_narrator_name?(names)
+    raw_tokens = names.to_s.split
+    return false unless raw_tokens.length.between?(2, 4)
+
+    non_initial_count = raw_tokens.count { |token| token.scan(/[[:alpha:]]+/).join.length > 1 }
+    return false unless non_initial_count.between?(1, 3)
+
+    tokens_ok = raw_tokens.each_with_index.all? do |token, index|
+      token.match?(/\A(?:[[:upper:]]\.?){1,3}\z/) ||
+        token.match?(/\A(?:[[:upper:]]\.){1,2}[[:upper:]][[:lower:]'’‘-]+\z/) ||
+        (token.match?(/\A[[:upper:]][[:alpha:]'’‘-]*\z/) && token.match?(/[[:lower:]]/)) ||
+        (index.positive? && index < raw_tokens.length - 1 && BARE_NARRATOR_PARTICLES.include?(token.downcase))
+    end
+    return false unless tokens_ok
+
+    words = names.to_s.downcase.scan(/[[:alpha:]]+/)
+    words.none? do |word|
+      NON_BARE_NARRATOR_WORDS.include?(word) ||
+        RELEASE_STOPWORDS.include?(word) ||
+        ignorable_release_tokens.include?(word) ||
+        SequenceMarker::MARKER_WORDS.include?(word)
+    end
   end
 
   def protected_title_spans(source)
