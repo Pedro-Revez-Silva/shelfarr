@@ -123,15 +123,38 @@ class ReleaseScorer
     %w[condensed edition],
     %w[condensed version],
     %w[retold edition],
-    %w[retold version]
+    %w[retold version],
+    %w[extract only],
+    %w[extracts only],
+    %w[excerpt only],
+    %w[excerpts only],
+    %w[sample only],
+    %w[preview only],
+    %w[teaser only],
+    %w[selected chapters],
+    %w[selected chapter],
+    %w[selected stories],
+    %w[selected scenes],
+    %w[selected passages],
+    %w[selected excerpts],
+    %w[selected extracts],
+    %w[first chapter],
+    %w[chapter one],
+    %w[opening chapters],
+    %w[sneak peek],
+    %w[free sample],
+    %w[free preview]
   ].to_set.freeze
   COMPOUND_DERIVATIVE_SUFFIXES = %w[
-    edition editions version versions guide guides note notes summary summaries
-    story stories collection collections audio audiobook audiobooks drama dramas
-    play plays script scripts score scores music production productions
-    recording recordings synopsis synopses essay essays novel novels comic comics
-    ending endings text theatre theater special specials highlight highlights
-    bonus excerpt excerpts sample samples pack packs bundle bundles set sets box boxset
+    audiobooks audiobook collections collection productions production
+    recordings recording unabridged editions edition versions version
+    summaries summary synopses synopsis highlights highlight excerpts excerpt
+    samples sample specials special abridged theatre theater stories story
+    scripts script bundles bundle guides guide dramas drama scores score
+    essays essay novels novel comics comic endings ending tracks track
+    retail repack proper deluxe ebook files file discs disc notes note
+    plays play music audio books book packs pack epub mobi flac text
+    boxset sets set cds mp3 m4b m4a pdf zip box cd
   ].freeze
   UNAMBIGUOUS_COMPOUND_DERIVATIVE_SUFFIXES = %w[
     adaptation adaptations dramatization dramatizations dramatisation dramatisations
@@ -183,6 +206,8 @@ class ReleaseScorer
     breakdown trivia quiz quizzes retrospective encyclopedia lexicon
     glossary concordance recap digest plot themes characters lore
     artbook cookbook coloring colouring ending
+    extract extracts selection selections sampler samplers teaser teasers
+    sneak peek highlight highlights outtake outtakes extras
     adaptacion adaptaciones adaptacao adaptacoes radiofonica radiofonico
     radiofonicas radiofonicos radionovela radionovelas radioteatro
     dramatizacion dramatizaciones dramatizacao dramatizada dramatizado
@@ -213,6 +238,8 @@ class ReleaseScorer
       pack book volume collection trilogy duology tetralogy quartet
       sample complete bonus story fan fiction deleted
       version text play cast review song track
+      selected partial incomplete abbreviated only snippet snippets
+      fragment fragments demo trial
       edition ed printing reprint revised updated expanded enhanced restored deluxe special
       collector anniversary centenary commemorative definitive pocket kindle retail proper
       repack unabridged abridged unabr abr illustrated illus dub
@@ -1042,11 +1069,12 @@ class ReleaseScorer
 
   def scan_last_series_token(slice, current_last_token = nil)
     last_token = current_last_token
-    slice.scan(/[[:alnum:]]+|[&+\/×]/) do |token|
+    SequenceMarker.neutralize(slice).scan(/[[:alnum:]]+|[&+\/×]/) do |token|
       downcased = token.downcase
       next if %w[a an the].include?(downcased) ||
         downcased.match?(/\A\d+(?:kbps)?\z/) ||
-        ignorable_release_tokens.include?(downcased)
+        ignorable_release_tokens.include?(downcased) ||
+        (token.match?(/\A[ivxlcdm]+\z/i) && TitleKey.new(token).canonical.match?(/\A\d+\z/))
 
       last_token = token
     end
@@ -1105,18 +1133,30 @@ class ReleaseScorer
     folded = word.ascii_only? ? word : ActiveSupport::Inflector.transliterate(word).downcase
     return true if exact_disqualifying_word?(word, disallowed_words)
     return true if folded != word && exact_disqualifying_word?(folded, disallowed_words)
-    return false if folded.length < 9
+    return false if folded.length < 7
 
-    return true if COMPOUND_DERIVATIVE_SUFFIXES.any? do |suffix|
-      next false unless folded.end_with?(suffix)
+    return true if matches_unambiguous_derivative_suffix?(folded, disallowed_words)
 
-      prefix = folded.delete_suffix(suffix)
-      prefix.length >= 4 && exact_disqualifying_word?(prefix, disallowed_words)
+    stem = folded
+    2.times do
+      suffix = COMPOUND_DERIVATIVE_SUFFIXES.find do |candidate|
+        stem.end_with?(candidate) && stem.bytesize >= candidate.bytesize + 4
+      end
+      break unless suffix
+
+      stem = stem.delete_suffix(suffix)
+      return true if exact_disqualifying_word?(stem, disallowed_words)
+      return true if matches_unambiguous_derivative_suffix?(stem, disallowed_words)
     end
+    false
+  end
+
+  def matches_unambiguous_derivative_suffix?(word, disallowed_words)
+    return false if word.length < 9
 
     UNAMBIGUOUS_COMPOUND_DERIVATIVE_SUFFIXES.any? do |suffix|
-      folded.end_with?(suffix) &&
-        folded.bytesize >= suffix.bytesize + 3 &&
+      word.end_with?(suffix) &&
+        word.bytesize >= suffix.bytesize + 3 &&
         exact_disqualifying_word?(suffix, disallowed_words)
     end
   end
@@ -1216,6 +1256,10 @@ class ReleaseScorer
         next
       end
 
+      if !require_title_case && index.zero? && downcased == "an" && raw_tokens.length == 2
+        next
+      end
+
       if initial_name_token?(token, require_title_case: require_title_case)
         leading_undotted_a = true if index.zero? && downcased == "a"
         next
@@ -1258,7 +1302,7 @@ class ReleaseScorer
       token.match?(/\A(?:[[:upper:]]\.){1,3}\z/) ||
         (token.match?(/\A[[:upper:]]\z/) && token != "A")
     else
-      token.match?(/\A(?:[[:alpha:]]\.){1,3}\z/) || token.match?(/\A[[:alpha:]]\z/)
+      token.match?(/\A(?:[[:alpha:]]\.){1,3}[[:alpha:]]?\z/) || token.match?(/\A[[:alpha:]]\z/)
     end
   end
 
@@ -1266,7 +1310,7 @@ class ReleaseScorer
     pattern = if require_title_case
       /\A(?:[[:upper:]]\.){1,2}(?<surname>[[:upper:]][[:lower:]'’‘-]+)\z/
     else
-      /\A(?:[[:alpha:]]\.){1,2}(?<surname>[[:alpha:]][[:alpha:]'’‘-]+)\z/
+      /\A(?:[[:alpha:]]\.){1,2}(?<surname>[[:alpha:]][[:alpha:]'’‘-]+)\.?\z/
     end
     match = token.match(pattern)
     match && match[:surname]

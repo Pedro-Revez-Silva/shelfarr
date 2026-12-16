@@ -1107,6 +1107,33 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     assert_equal 0, @request.downloads.count
   end
 
+  test "skips higher-seeded derivative and selects legitimate edition with release metadata" do
+    @book.update!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :ebook, series: nil, narrator: nil)
+    derivative = create_search_result(
+      title: "J R R Tolkien - The Hobbit [Selected Chapters 01] English EPUB",
+      seeders: 200,
+      magnet_url: "magnet:?xt=urn:btih:hobbitderivative",
+      confidence_score: nil,
+      detected_language: nil
+    )
+    legitimate = create_search_result(
+      title: "J R R Tolkien - [Lord of the Rings 00] - The Hobbit (75th Anniversary Edition) English EPUB",
+      seeders: 20,
+      magnet_url: "magnet:?xt=urn:btih:hobbitlegit",
+      confidence_score: nil,
+      detected_language: nil
+    )
+    derivative.calculate_score!
+    legitimate.calculate_score!
+
+    assert_enqueued_with(job: DownloadJob) do
+      selection = AutoSelectService.call(@request)
+
+      assert selection.success?, selection.reason.to_s
+      assert_equal legitimate, selection.search_result
+    end
+  end
+
   def sized_ebook_result(size_bytes:, magnet_url:, download_url: nil, seeders: 20)
     create_search_result(
       title: "The Pending Ebook - Another Author English EPUB",
