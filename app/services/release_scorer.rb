@@ -502,6 +502,10 @@ class ReleaseScorer
     CARDINAL_ONES + CARDINAL_TEENS + CARDINAL_TENS +
     CARDINAL_TENS.product(CARDINAL_ONES).map(&:join)
   ).to_set.freeze
+  ENGLISH_CARDINAL_ALTERNATION = (
+    CARDINAL_TENS.product(CARDINAL_ONES).flat_map { |tens, ones| [ "#{tens}-#{ones}", "#{tens}#{ones}" ] } +
+    CARDINAL_TENS + CARDINAL_TEENS + CARDINAL_ONES
+  ).sort_by { |word| -word.length }.join("|").freeze
   COMPACT_REVISION_SUFFIX = /(?:ver|rev|v|r)\d+\z/
   COMPACT_REVISION_PREFIX = /\A(?:ver|rev|v|r)\d+/
   COMPACT_BITRATE_UNIT = /(?:kbps|khz|bit|k)\z/
@@ -511,7 +515,7 @@ class ReleaseScorer
   COMPACT_BITRATE_PREFIX = /\A(?:\d{4,6}hz|\d{2,3}k\d{1,2}(?:hz)?|\d{2,3}(?:kbps|khz|bit|k))/
   COMPACT_DIGITS_SUFFIX = /\d+\z/
   COMPACT_LIST_CONNECTORS = %w[through hasta thru and von bis und sur van tot del of to de di do et en y e a].freeze
-  COMPACT_SINGLE_LARGE_ROMAN = %w[l c d m].to_set.freeze
+  COMPACT_SINGLE_LARGE_ROMAN = %w[l c d m cd dc].to_set.freeze
   USENET_SUBJECT_FILE_INDEX = /\A\s*\[\s*\p{Nd}{1,3}\s*\/\s*\p{Nd}{1,3}\s*\]\s*[-\u2010-\u2015\u2212]\s*(?<quote>["“'‘])/
   USENET_CLOSING_QUOTES = { '"' => '"', "“" => "”", "'" => "'", "‘" => "’" }.freeze
   USENET_YENC_SUFFIX = /\Ayenc(?:\s|\z)/i
@@ -528,9 +532,10 @@ class ReleaseScorer
     (?<![[:alnum:]])
     (?<unit>(?:disc|disk|cd|file|track|part|book|vol|volume|tome|band|buch|chapter|section|episode|disque|disco|fichier|archivo|parte|teil|deel|capitulo|capítulo|partie)s?)
     [\s._\-\u2010-\u2015\u2212:#\/\u2215\u2044\u2571\u29F8]+
-    (?<value>\p{Nd}{1,6}|[[:alpha:]]+(?:-[[:alpha:]]+)?)
+    (?<value>\p{Nd}{1,6}|#{ENGLISH_CARDINAL_ALTERNATION}|[ivxlcdm]+)
     (?![[:alnum:]])
   /ix
+  SPLIT_UNIT_WORD_PRECEDER = /(?<![[:alnum:]])(?:disc|disk|cd|file|track|part|book|vol|volume|tome|band|buch|chapter|section|episode|disque|disco|fichier|archivo|parte|teil|deel|capitulo|capítulo|partie)s?[\s._\-\u2010-\u2015\u2212:#\/\u2215\u2044\u2571\u29F8]+\z/i
   SPLIT_MEDIUM_UNIT_WORDS = %w[disc discs disk disks cd cds file files track tracks disque disques disco discos fichier fichiers archivo archivos].to_set.freeze
   QUANTITY_FIRST_MEDIA_LABEL = /
     (?<![[:alnum:]])
@@ -539,13 +544,12 @@ class ReleaseScorer
     (?![[:alnum:]])
   /ix
   AUDIO_BITRATE_DURATION_FOLLOWER = /\A[\s._\-]*(?:kbps|kb\/s|k?hz|bits?|hours?|hrs?|mins?|minutes?)(?![[:alnum:]])/i
-  AUDIO_FILES_FOLLOWER = /\A[\s._\-]*files?(?![[:alnum:]])/i
   SERIES_SEQUENCE_UNIT_WORDS = %w[part parts book books vol vols volume volumes tome tomes band bands buch parte partes partie parties teil teile deel delen].to_set.freeze
   SEQUENCE_TOKEN_PUNCTUATION = /[-.'’‘\u200D]+/
-  BRACKETED_PUBLICATION_YEAR = /[\(\[]\s*(?:1[4-9]\d{2}|20\d{2})\s*[\)\]]/
+  BRACKETED_PUBLICATION_YEAR = /[\(\[]\s*(?<digits>\p{Nd}{4})\s*[\)\]]/
   BRACKETED_FOUR_DIGIT_NUMBER = /(?<open>[\(\[]\s*)(?<digits>\p{Nd}{4})(?<close>\s*[\)\]])/
   BRACKETED_ISBN_CANDIDATE = /[\(\[]\s*(?<digits>\p{Nd}{13}|\p{Nd}{10})\s*[\)\]]/
-  SPACED_BITRATE = /(?<![\p{L}\p{N}])\d{2,3}\s+kbps\b/i
+  SPACED_BITRATE = /(?<![\p{L}\p{N}])\p{Nd}{2,3}\s+kbps\b/i
   PUBLICATION_YEAR_TOKEN = /\A(?:1[4-9]\d{2}|20\d{2})\z/
   BARE_AUDIO_BITRATES = %w[32 48 56 64 80 96 112 128 160 192 224 256 320].to_set.freeze
   BARE_AUDIO_BITRATE_SUFFIX = /(?<![\p{L}\p{N}])(?:32|48|56|64|80|96|112|128|160|192|224|256|320)\s*\z/
@@ -599,12 +603,12 @@ class ReleaseScorer
     :SOURCE_SPAN_STRIPPED_TOKEN, :SOURCE_SPAN_SPLIT_TOKEN, :SERIES_TAG_WORD,
     :BRACKETED_SERIES_TAG, :BARE_BRACKETED_NARRATOR_TAG,
     :ABRIDGED_MARKER, :UNABRIDGED_SPLIT_PREFIX, :SERIES_POSITION_SEPARATOR, :INLINE_SERIES_NUMBER_SEPARATOR,
-    :COMPACT_SEQUENCE_PREFIXES, :LOCALIZED_SEQUENCE_PLURALS, :SEQUENCE_MARKER_WORDS_SET, :CARDINAL_ONES, :CARDINAL_TEENS, :CARDINAL_TENS, :ENGLISH_CARDINAL_WORDS,
+    :COMPACT_SEQUENCE_PREFIXES, :LOCALIZED_SEQUENCE_PLURALS, :SEQUENCE_MARKER_WORDS_SET, :CARDINAL_ONES, :CARDINAL_TEENS, :CARDINAL_TENS, :ENGLISH_CARDINAL_WORDS, :ENGLISH_CARDINAL_ALTERNATION,
     :COMPACT_REVISION_SUFFIX, :COMPACT_REVISION_PREFIX, :COMPACT_BITRATE_UNIT, :COMPACT_HZ_UNIT,
     :COMPACT_DECIMAL_KHZ_3, :COMPACT_DECIMAL_KHZ_2, :COMPACT_BITRATE_PREFIX, :COMPACT_DIGITS_SUFFIX, :COMPACT_LIST_CONNECTORS,
     :COMPACT_SINGLE_LARGE_ROMAN, :USENET_SUBJECT_FILE_INDEX, :USENET_CLOSING_QUOTES, :USENET_YENC_SUFFIX,
-    :SPLIT_POSITION_RATIO, :SPLIT_MEDIA_UNIT_LABEL, :SPLIT_MEDIUM_UNIT_WORDS, :QUANTITY_FIRST_MEDIA_LABEL,
-    :AUDIO_BITRATE_DURATION_FOLLOWER, :AUDIO_FILES_FOLLOWER,
+    :SPLIT_POSITION_RATIO, :SPLIT_MEDIA_UNIT_LABEL, :SPLIT_UNIT_WORD_PRECEDER, :SPLIT_MEDIUM_UNIT_WORDS, :QUANTITY_FIRST_MEDIA_LABEL,
+    :AUDIO_BITRATE_DURATION_FOLLOWER,
     :SERIES_SEQUENCE_UNIT_WORDS, :SEQUENCE_TOKEN_PUNCTUATION,
     :BRACKETED_PUBLICATION_YEAR, :BRACKETED_FOUR_DIGIT_NUMBER,
     :BRACKETED_ISBN_CANDIDATE,
@@ -930,22 +934,17 @@ class ReleaseScorer
     end
 
     if has_unit
-      series_offsets = recorded_series_position_offsets(source)
       quantity_spans = quantity_first_media_spans(source)
+      unit_source = mask_spans_preserving_bytes(source, quantity_spans)
+      series_offsets = recorded_series_position_offsets(unit_source)
       span_index = 0
-      qty_index = 0
       matched_unit = false
-      source.scan(SPLIT_MEDIA_UNIT_LABEL) do
+      unit_source.scan(SPLIT_MEDIA_UNIT_LABEL) do
         match = Regexp.last_match
         span_start, span_end = match.byteoffset(0)
         span = span_start...span_end
         span_index += 1 while span_index < protected_spans.length && protected_spans[span_index].end <= span.begin
         next if span_index < protected_spans.length && spans_overlap?(span, protected_spans[span_index])
-
-        unit_start, unit_end = match.byteoffset(:unit)
-        unit_span = unit_start...unit_end
-        qty_index += 1 while qty_index < quantity_spans.length && quantity_spans[qty_index].end <= unit_span.begin
-        next if qty_index < quantity_spans.length && spans_overlap?(unit_span, quantity_spans[qty_index])
 
         unit_down = match[:unit].downcase
         next if SERIES_SEQUENCE_UNIT_WORDS.include?(unit_down) && series_offsets.include?(span_start)
@@ -953,9 +952,8 @@ class ReleaseScorer
         raw_value = match[:value]
         if raw_value.match?(/\A\p{Nd}+\z/)
           if SPLIT_MEDIUM_UNIT_WORDS.include?(unit_down)
-            tail = source.byteslice(span_end, 32).to_s.scrub
+            tail = unit_source.byteslice(span_end, 32).to_s.scrub
             next if tail.match?(AUDIO_BITRATE_DURATION_FOLLOWER)
-            next if !%w[file files fichier fichiers archivo archivos].include?(unit_down) && tail.match?(AUDIO_FILES_FOLLOWER)
           end
         else
           next unless compact_single_alpha_sequence_number?(raw_value.downcase.delete("-"))
@@ -1036,7 +1034,7 @@ class ReleaseScorer
 
     if candidate_needs_suffix_check
       after_close = after_open.byteslice(candidate_byte_end..)
-      return nil unless usenet_closing_quote_metadata_suffix?(after_close)
+      return nil unless usenet_closing_quote_metadata_suffix?(after_close, raw_title: raw_title)
     end
 
     0...usenet_match.byteoffset(0).last
@@ -1048,38 +1046,88 @@ class ReleaseScorer
     spans = []
     source.scan(QUANTITY_FIRST_MEDIA_LABEL) do
       span_start, span_end = Regexp.last_match.byteoffset(0)
+      prev_span = spans.last
+      if span_start.positive? && !(prev_span && prev_span.end <= span_start && source.byteslice(prev_span.end...span_start).match?(/\A[\s._\-\u2010-\u2015\u2212]+\z/))
+        head_start = [ span_start - 24, 0 ].max
+        head_start += 1 while head_start < span_start && (source.getbyte(head_start) & 0xC0) == 0x80
+        next if source.byteslice(head_start...span_start).match?(SPLIT_UNIT_WORD_PRECEDER)
+      end
       spans << (span_start...span_end)
     end
     merge_spans(spans)
   end
 
-  def usenet_closing_quote_metadata_suffix?(suffix)
+  def mask_spans_preserving_bytes(source, sorted_spans)
+    return source if sorted_spans.empty?
+
+    masked = +""
+    cursor = 0
+    sorted_spans.each do |span|
+      masked << source.byteslice(cursor...span.begin) if span.begin > cursor
+      masked << (" " * (span.end - span.begin))
+      cursor = span.end
+    end
+    masked << source.byteslice(cursor..) if cursor < source.bytesize
+    masked
+  end
+
+  def usenet_closing_quote_metadata_suffix?(suffix, raw_title: suffix)
     stripped = suffix.to_s.strip
     return true if stripped.empty? || stripped.match?(USENET_YENC_SUFFIX)
 
-    explicitly_abridged = explicitly_abridged_release?(stripped)
+    explicitly_abridged = explicitly_abridged_release?(raw_title) || explicitly_abridged_release?(stripped)
+    before_raw_narrator = raw_title
+    raw_without_narrator = strip_bracketed_narrator_credits(raw_title, legacy: explicitly_abridged)
+    explicit_narrator_stripped = raw_without_narrator != before_raw_narrator
     cleaned = strip_bracketed_narrator_credits(stripped, legacy: explicitly_abridged)
+    explicit_narrator_stripped ||= cleaned != stripped
     unless explicitly_abridged
       cleaned = strip_bracketed_illustrator_credits(cleaned)
       cleaned = strip_unbracketed_illustrator_credits(cleaned)
     end
     cleaned = without_audiobook_file_count(cleaned)
-    cleaned = strip_matches_outside_spans(cleaned, BRACKETED_PUBLICATION_YEAR)
+    cleaned = strip_bracketed_publication_years(cleaned)
     cleaned = strip_matches_outside_spans(cleaned, SPACED_BITRATE)
     cleaned = strip_matches_outside_spans(cleaned, BRACKETED_ARCHIVE_TAG)
+    allow_bare_narrator = (@parsed[:format] == :audiobook || @book.audiobook?) &&
+      !explicit_narrator_stripped &&
+      !explicitly_abridged &&
+      @book.narrator.blank?
     wrapper_stripped = false
     unless explicitly_abridged
-      cleaned, wrapper_stripped = strip_trailing_wrappers(" #{cleaned}")
+      cleaned, wrapper_stripped = strip_trailing_wrappers(" #{cleaned}", allow_bare_narrator_trailer: allow_bare_narrator)
     end
     cleaned = strip_matches_outside_spans(cleaned, TRAILING_ZIP_EXTENSION)
     cleaned, scene_group_vetoed = strip_trailing_scene_group(
       " #{cleaned}",
-      allow_bracketed_trailer: !explicitly_abridged && wrapper_stripped
+      allow_bracketed_trailer: !explicitly_abridged && wrapper_stripped,
+      allow_bare_narrator_trailer: allow_bare_narrator
     )
     return false if scene_group_vetoed || vetoed_trailing_scene_group?(cleaned)
 
     cleaned = strip_bracketed_hex_hashes(cleaned)
     cleaned = strip_shared_metadata_tags(cleaned, strip_hashes: true)
+    if allow_bare_narrator && BARE_BRACKETED_NARRATOR_TAG.match?(cleaned)
+      stripped_bare = false
+      last_pos = 0
+      gap_clean = true
+      cleaned = cleaned.gsub(BARE_BRACKETED_NARRATOR_TAG) do
+        match = Regexp.last_match
+        next match[0] if stripped_bare || !gap_clean
+
+        tag_start = match.byteoffset(0).first
+        if tag_start > last_pos
+          gap_clean = bare_narrator_gap_clean?(cleaned.byteslice(last_pos...tag_start))
+          last_pos = tag_start
+        end
+        if gap_clean && plausible_bare_narrator_name?(match[:names])
+          stripped_bare = true
+          " "
+        else
+          match[0]
+        end
+      end
+    end
     phrase_forms = TitleKey.new(SequenceMarker.neutralize(cleaned)).phrase_forms
     return true if phrase_forms.empty?
 
@@ -1090,6 +1138,12 @@ class ReleaseScorer
       tokens.each_with_index.all? do |token, index|
         covered[index] || ignorable_release_token?(token)
       end
+    end
+  end
+
+  def strip_bracketed_publication_years(source)
+    gsub_outside_spans(source, BRACKETED_PUBLICATION_YEAR) do |match|
+      TitleKey.normalize_decimal_digits(match[:digits]).match?(PUBLICATION_YEAR_TOKEN) ? " " : match[0]
     end
   end
 
@@ -1184,7 +1238,7 @@ class ReleaseScorer
         protected_title: @book.title
       )
     )
-    cleaned = strip_matches_outside_spans(cleaned, BRACKETED_PUBLICATION_YEAR)
+    cleaned = strip_bracketed_publication_years(cleaned)
     cleaned = strip_matches_outside_spans(cleaned, SPACED_BITRATE)
     cleaned = strip_matches_outside_spans(cleaned, BRACKETED_ARCHIVE_TAG)
     before_narrator = cleaned
