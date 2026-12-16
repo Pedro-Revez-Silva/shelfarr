@@ -4095,6 +4095,13 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Disc 2024 of 2025]", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-NODE [ae4f95443].zip [Disc 2024 of 2025]", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Disc 64 M4B]", true ],
+      [ "J. R. R. Tolkien - The Hobbit [CD0002] English M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-NODE [CD0002]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-NODE [ae4f95443]", false ],
+      [ "J. R. R. Tolkien - The Hobbit [Clip 01] English M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-CLIP-xpost.m4b", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B 2 CDs 2024", false ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B 2 CDs 3 files", false ],
       [ "J. R. R. Tolkien - The Hobbit [Unexpected Journey] English M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit [Unexpected Journey] English M4B-NODE-xpost.m4b", true ],
       [ "J. R. R. Tolkien - [File 1 of 2] The Hobbit English M4B-NODE-xpost.m4b", true ],
@@ -4248,6 +4255,9 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     [
       [ "[1/3] - ‘H. G. Wells - The War of the Worlds’ English M4B", false ],
       [ "[1/3] - 'H. G. Wells - The War of the Worlds' English M4B", false ],
+      [ "[1/3] - ‘H. G. Wells - The War of the Worlds’ [Narrated by Simon Vance] English M4B", false ],
+      [ "[1/3] - ‘H. G. Wells - The War of the Worlds’ English M4B-NODE", false ],
+      [ "[1/3] - ‘H. G. Wells - The War of the Worlds’ English M4B-NODE-xpost.m4b", false ],
       [ "[1/3] - ‘H. G. Wells - Smiths’ Choir The War of the Worlds English M4B", true ]
     ].each do |release_title, expected_extra|
       result = SearchResult.new(title: release_title, seeders: 25)
