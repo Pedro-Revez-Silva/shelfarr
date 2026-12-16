@@ -130,7 +130,21 @@ class ReleaseScorer
     story stories collection collections audio audiobook audiobooks drama dramas
     play plays script scripts score scores music production productions
     recording recordings synopsis synopses essay essays novel novels comic comics
-    ending endings text theatre theater
+    ending endings text theatre theater special specials highlight highlights
+    bonus excerpt excerpts sample samples pack packs bundle bundles set sets box boxset
+  ].freeze
+  UNAMBIGUOUS_COMPOUND_DERIVATIVE_SUFFIXES = %w[
+    adaptation adaptations dramatization dramatizations dramatisation dramatisations
+    novelization novelizations novelisation novelisations retelling retellings
+    reimagining reimaginings parody parodies soundtrack soundtracks
+    screenplay screenplays stageplay stageplays teleplay teleplays
+    abridgment abridgments abridgement abridgements commentary commentaries
+    anthology anthologies compendium compendiums omnibus
+    synopsis synopses criticism critique critiques
+    studyguide studyguides cliffnotes sparknotes fanfiction fanfic
+    spinoff spinoffs workbook workbooks sheetmusic karaoke tablature
+    artbook artbooks cookbook cookbooks radiodrama audiodrama
+    graphicaudio graphicnovel graphicnovels
   ].freeze
   FULL_CAST_PHRASES = [ %w[full cast] ].to_set.freeze
   FULL_CAST_COMPACT_WORDS = %w[fullcast].to_set.freeze
@@ -207,7 +221,7 @@ class ReleaseScorer
   BRACKETED_ILLUSTRATOR_CREDIT = /
     [\(\[]\s*
     (?:illustrated|illus\.?)\s+by\s+
-    (?<names>#{NARRATOR_NAME_WORD}(?:(?:\s+(?:&\s+)?|,\s+)#{NARRATOR_NAME_WORD}){1,7})
+    (?<names>#{NARRATOR_NAME_WORD}(?:(?:\s+(?:&\s+)?|,\s*)#{NARRATOR_NAME_WORD}){1,7})
     \s*[\)\]]
   /ix
   ILLUSTRATOR_NAME_TOKEN = /(?:[[:alpha:]]-[[:alpha:]]|[[:alpha:]][[:alpha:]'’‘]*(?:-[[:alpha:]'’‘][[:alpha:]'’‘]+)*)/i
@@ -270,7 +284,8 @@ class ReleaseScorer
     :BRACKETED_ARCHIVE_TAG, :TRAILING_ZIP_EXTENSION, :NARRATOR_NAME_WORD,
     :BRACKETED_NARRATOR_CREDIT, :NON_NARRATOR_CREDIT_WORDS, :SERIES_LEADING_CONTINUATION_WORDS,
     :CONTINUATION_SYMBOLS_PATTERN, :CONTINUATION_SYMBOL_TOKENS,
-    :DISQUALIFYING_PHRASES, :COMPOUND_DERIVATIVE_SUFFIXES, :FULL_CAST_PHRASES, :FULL_CAST_COMPACT_WORDS, :EMPTY_SET,
+    :DISQUALIFYING_PHRASES, :COMPOUND_DERIVATIVE_SUFFIXES, :UNAMBIGUOUS_COMPOUND_DERIVATIVE_SUFFIXES,
+    :FULL_CAST_PHRASES, :FULL_CAST_COMPACT_WORDS, :EMPTY_SET,
     :COMPACT_DISQUALIFYING_PHRASES, :ADAPTATION_DISQUALIFYING_WORDS, :EXPLICIT_NARRATOR_DISQUALIFYING_WORDS,
     :SERIES_DISQUALIFYING_WORDS,
     :NON_COMIC_DISQUALIFYING_WORDS,
@@ -742,8 +757,9 @@ class ReleaseScorer
         end
       end
     end
-    trailer_tokens = TitleKey.new(SequenceMarker.neutralize(cleaned_trailer)).canonical.split
-    covered = Array.new(trailer_tokens.length, false)
+    phrase_forms = TitleKey.new(SequenceMarker.neutralize(cleaned_trailer)).phrase_forms
+    return true if phrase_forms.empty?
+
     trailer_metadata_phrases = []
     trailer_metadata_phrases.concat(phrase_lists_for(@book.narrator)) if @book.narrator.present?
     if @book.series.present?
@@ -755,8 +771,16 @@ class ReleaseScorer
         %w[the a an].each { |article| trailer_metadata_phrases << [ article, *phrase ] }
       end
     end
-    if trailer_metadata_phrases.any? && trailer_tokens.any?
-      trailer_metadata_phrases.sort_by { |phrase| -phrase.length }.uniq.each do |phrase|
+    sorted_metadata_phrases = trailer_metadata_phrases.sort_by { |phrase| -phrase.length }.uniq
+    phrase_forms.any? { |form| metadata_only_trailer_form?(form, sorted_metadata_phrases) }
+  end
+
+  def metadata_only_trailer_form?(phrase_form, sorted_metadata_phrases)
+    trailer_tokens = phrase_form.tokens
+    boundaries = phrase_form.boundaries
+    covered = Array.new(trailer_tokens.length, false)
+    if sorted_metadata_phrases.any? && trailer_tokens.any?
+      sorted_metadata_phrases.each do |phrase|
         next if phrase.empty? || phrase.length > trailer_tokens.length
 
         prefix_covered = Array.new(trailer_tokens.length + 1, 0)
@@ -770,7 +794,10 @@ class ReleaseScorer
           next unless matched == phrase.length
 
           start_index = index - phrase.length + 1
-          if start_index >= last_fill_end && prefix_covered[index + 1] == prefix_covered[start_index]
+          if start_index >= last_fill_end &&
+              boundaries.include?(start_index) &&
+              boundaries.include?(index + 1) &&
+              prefix_covered[index + 1] == prefix_covered[start_index]
             covered.fill(true, start_index, phrase.length)
             last_fill_end = index + 1
           end
@@ -857,7 +884,7 @@ class ReleaseScorer
       tokens.length.between?(2, 4) ||
         (tokens.length == 1 && !initialed_surname_token(tokens.first, require_title_case: false).nil?)
     else
-      tokens.length <= 5
+      tokens.length <= 6
     end
   end
 
@@ -888,7 +915,7 @@ class ReleaseScorer
   end
 
   def plausible_illustrator_credit_names?(names)
-    segments = names.to_s.split(/\s+(?:and|&)\s+|,\s+/i)
+    segments = names.to_s.split(/\s+(?:and|&)\s+|,\s*/i)
     return false unless segments.length.between?(1, 2)
 
     segments.all? do |segment|
@@ -1010,11 +1037,17 @@ class ReleaseScorer
     return true if exact_disqualifying_word?(word, disallowed_words)
     return false if word.length < 9
 
-    COMPOUND_DERIVATIVE_SUFFIXES.any? do |suffix|
+    return true if COMPOUND_DERIVATIVE_SUFFIXES.any? do |suffix|
       next false unless word.end_with?(suffix)
 
       prefix = word.delete_suffix(suffix)
       prefix.length >= 4 && exact_disqualifying_word?(prefix, disallowed_words)
+    end
+
+    UNAMBIGUOUS_COMPOUND_DERIVATIVE_SUFFIXES.any? do |suffix|
+      word.end_with?(suffix) &&
+        word.bytesize >= suffix.bytesize + 3 &&
+        exact_disqualifying_word?(suffix, disallowed_words)
     end
   end
 
@@ -1031,6 +1064,7 @@ class ReleaseScorer
     return true if disqualifying_word?(downcased, disallowed_words)
 
     parts = raw_token.gsub(/([[:lower:]])([[:upper:]])/, '\1 \2').downcase.scan(/[[:alpha:]]+/)
+    return true if parts.length == 1 && parts.first != downcased && disqualifying_word?(parts.first, disallowed_words)
     return false unless parts.length >= 2
 
     contains_disqualifying_phrase?(parts, disallowed_words, allowed_phrases: allowed_phrases) ||
