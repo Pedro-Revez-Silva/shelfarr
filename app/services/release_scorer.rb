@@ -54,16 +54,19 @@ class ReleaseScorer
     retelling variation adaptation parody summary workbook
     companion guide sequel annotated reimagining spinoff fanfic remix
   ].to_set.freeze
+  SERIES_LEADING_CONTINUATION_WORDS = %w[and or with for by from of to in on at as].to_set.freeze
   SERIES_DISQUALIFYING_WORDS = (
     NON_NARRATOR_CREDIT_WORDS.to_a + %w[
-      retellings variations adaptations parodies summaries workbooks companions guides sequels
-      reimaginings spinoffs remixes study notes history omnibus bundle bundles boxset box set
-      pack books volumes compendium collection collections trilogy duology tetralogy quartet
-      anthology anthologies excerpt excerpts sample preview unofficial complete
-      bonus stories story fan fiction fanfiction deleted soundtrack commentary analysis
-      ending dramatized dramatised dramatization dramatisation novelization novelisation
-      retold abridgment abridgement cliffnotes sparknotes version condensed text
-      prequel epilogue prologue drama play radio cast podcast interview review
+      retellings variations adaptations adapted parodies parodied summaries summarized summarised
+      workbooks companions guides sequels reimaginings reimagined spinoffs remixes study notes
+      history omnibus bundle bundles boxset box set pack books volumes compendium collection
+      collections trilogy duology tetralogy quartet anthology anthologies excerpt excerpts sample
+      preview unofficial unauthorized unauthorised complete bonus stories story fan fiction
+      fanfiction deleted soundtrack soundtracks commentary analysis ending dramatized dramatised
+      dramatization dramatisation novelization novelisation novelized novelised retold abridgment
+      abridgement cliffnotes sparknotes version condensed text prequel epilogue prologue drama
+      play radio cast podcast interview review movie film screenplay script scripts stageplay
+      teleplay transcript transcripts libretto
     ]
   ).to_set.freeze
   NON_BARE_NARRATOR_WORDS = (
@@ -132,7 +135,8 @@ class ReleaseScorer
   private_constant :RELEASE_NOISE_WORDS, :RELEASE_STOPWORDS, :TRAILING_SCENE_TRAILER,
     :TRAILING_QUOTE_TRAILER, :TRAILING_SCENE_GROUP, :TRAILING_BOOK_EXTENSION,
     :BRACKETED_ARCHIVE_TAG, :TRAILING_ZIP_EXTENSION, :NARRATOR_NAME_WORD,
-    :BRACKETED_NARRATOR_CREDIT, :NON_NARRATOR_CREDIT_WORDS, :SERIES_DISQUALIFYING_WORDS,
+    :BRACKETED_NARRATOR_CREDIT, :NON_NARRATOR_CREDIT_WORDS, :SERIES_LEADING_CONTINUATION_WORDS,
+    :SERIES_DISQUALIFYING_WORDS,
     :NON_BARE_NARRATOR_WORDS, :NAME_PARTICLES, :BRACKETED_HEX_HASH,
     :TRAILING_USENET_SUFFIX, :ORDINAL_EDITION_NOTE, :BRACKETED_EDITION_NOTE,
     :BRACKETED_ILLUSTRATOR_CREDIT, :ILLUSTRATOR_NAME_TOKEN, :ILLUSTRATOR_BOUNDARY_WORDS,
@@ -566,6 +570,7 @@ class ReleaseScorer
     gsub_outside_spans(source, BRACKETED_SERIES_TAG) do |match|
       words = match[:series].to_s.downcase.scan(/[[:alpha:]]+/)
       valid = words.any? &&
+        !SERIES_LEADING_CONTINUATION_WORDS.include?(words.first) &&
         words.none? { |word| SERIES_DISQUALIFYING_WORDS.include?(word) } &&
         words.any? { |word|
           !RELEASE_STOPWORDS.include?(word) &&
@@ -729,13 +734,13 @@ class ReleaseScorer
 
     cache = {}
     spans = match_phrase_byte_spans(
-      neutralize_span_tokens(byte_folded_source_tokens(source, SOURCE_SPAN_TOKEN, cache)),
+      neutralize_span_tokens(byte_folded_source_tokens(source, SOURCE_SPAN_TOKEN, cache), source),
       wanted_phrases
     )
     if source.match?(/[#{SOURCE_SPAN_APOSTROPHES}]/)
       spans.concat(
         match_phrase_byte_spans(
-          neutralize_span_tokens(byte_folded_source_tokens(source, SOURCE_SPAN_SPLIT_TOKEN, cache)),
+          neutralize_span_tokens(byte_folded_source_tokens(source, SOURCE_SPAN_SPLIT_TOKEN, cache), source),
           wanted_phrases
         )
       )
@@ -743,13 +748,15 @@ class ReleaseScorer
     spans
   end
 
-  def neutralize_span_tokens(tokens)
+  def neutralize_span_tokens(tokens, source)
     result = []
     index = 0
     while index < tokens.length
       current = tokens[index]
       nxt = tokens[index + 1]
-      if nxt && (number = span_marker_number(current[0], nxt[0]))
+      if nxt &&
+          !source.byteslice(current[2]...nxt[1]).match?(/[\(\[\)\]]/) &&
+          (number = span_marker_number(current[0], nxt[0]))
         result << [ SequenceMarker::NEUTRAL_MARKER, current[1], current[2] ]
         result << [ number, nxt[1], nxt[2] ]
         index += 2
@@ -772,6 +779,13 @@ class ReleaseScorer
       next_word.to_i.to_s
     elsif word != "t" && SequenceMarker::NUMBER_WORDS.key?(next_word)
       SequenceMarker::NUMBER_WORDS[next_word]
+    else
+      neutralized = SequenceMarker.neutralize("#{word} #{next_word}")
+      prefix = "#{SequenceMarker::NEUTRAL_MARKER} "
+      return nil unless neutralized.start_with?(prefix)
+
+      number = neutralized.delete_prefix(prefix)
+      number if number.match?(/\A\d+\z/)
     end
   end
 
