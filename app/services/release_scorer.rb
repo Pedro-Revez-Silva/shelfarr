@@ -64,9 +64,10 @@ class ReleaseScorer
       abridgement cliffnotes sparknotes version condensed text prequel epilogue prologue drama
       play radio cast podcast interview review movie film screenplay script stageplay teleplay
       transcript libretto musical opera documentary theatrical cinematic broadway ost album
-      concert symphony song track graphicnovel
+      concert symphony song track
     ]
   ).to_set.freeze
+  NON_COMIC_DISQUALIFYING_WORDS = %w[comic manga graphicnovel].to_set.freeze
   DISQUALIFYING_PHRASES = [
     %w[sound track],
     %w[sound tracks],
@@ -134,7 +135,6 @@ class ReleaseScorer
   SOURCE_SPAN_APOSTROPHES = "'`´’‘\u201B\u2032\u02BB\u02BC\uFF07\uFF40\u1FEF"
   SOURCE_SPAN_JOINERS = "#{SOURCE_SPAN_APOSTROPHES}\"\uFF02\u200D"
   SOURCE_SPAN_TOKEN = /[\p{L}\p{N}][\p{L}\p{N}\p{M}]*(?:[#{SOURCE_SPAN_JOINERS}]+[\p{L}\p{N}][\p{L}\p{N}\p{M}]*)*/
-  SERIES_PRECEDING_CONTINUATION = /(?:(?<![[:alnum:]])(?:and|or|with|for|by|from|of|to|in|on|at|as)|[&+\/])\s*\z/i
   SOURCE_SPAN_STRIPPED_TOKEN = /[^\s_]+/
   SOURCE_SPAN_SPLIT_TOKEN = /[\p{L}\p{N}&&[^#{SOURCE_SPAN_APOSTROPHES}]][\p{L}\p{N}\p{M}&&[^#{SOURCE_SPAN_APOSTROPHES}]]*(?:["\uFF02\u200D]+[\p{L}\p{N}&&[^#{SOURCE_SPAN_APOSTROPHES}]][\p{L}\p{N}\p{M}&&[^#{SOURCE_SPAN_APOSTROPHES}]]*)*/
   SERIES_TAG_WORD = /[[:alpha:]][[:alpha:]'’‘]*(?:-[[:alpha:]'’‘]+)*/i
@@ -156,12 +156,12 @@ class ReleaseScorer
     :TRAILING_SCENE_GROUP, :TRAILING_BOOK_EXTENSION,
     :BRACKETED_ARCHIVE_TAG, :TRAILING_ZIP_EXTENSION, :NARRATOR_NAME_WORD,
     :BRACKETED_NARRATOR_CREDIT, :NON_NARRATOR_CREDIT_WORDS, :SERIES_LEADING_CONTINUATION_WORDS,
-    :SERIES_DISQUALIFYING_WORDS, :DISQUALIFYING_PHRASES,
+    :SERIES_DISQUALIFYING_WORDS, :NON_COMIC_DISQUALIFYING_WORDS, :DISQUALIFYING_PHRASES,
     :NON_BARE_NARRATOR_WORDS, :NAME_PARTICLES, :BRACKETED_HEX_HASH,
     :TRAILING_USENET_SUFFIX, :ORDINAL_EDITION_NOTE, :BRACKETED_EDITION_NOTE,
     :BRACKETED_ILLUSTRATOR_CREDIT, :ILLUSTRATOR_NAME_TOKEN, :ILLUSTRATOR_BOUNDARY_WORDS,
     :ILLUSTRATOR_BOUNDARY, :UNBRACKETED_ILLUSTRATOR_CREDIT, :SOURCE_SPAN_APOSTROPHES,
-    :SOURCE_SPAN_JOINERS, :SOURCE_SPAN_TOKEN, :SERIES_PRECEDING_CONTINUATION,
+    :SOURCE_SPAN_JOINERS, :SOURCE_SPAN_TOKEN,
     :SOURCE_SPAN_STRIPPED_TOKEN, :SOURCE_SPAN_SPLIT_TOKEN, :SERIES_TAG_WORD,
     :BRACKETED_SERIES_TAG, :BARE_BRACKETED_NARRATOR_TAG,
     :MULTI_FILE_STRUCTURE_TAG, :LEADING_SERIES_ARTICLE
@@ -514,7 +514,7 @@ class ReleaseScorer
       if (span_index < sorted_spans.length && spans_overlap?(span, sorted_spans[span_index])) ||
           span_start < first_title_end ||
           !trailer_ok ||
-          disqualifying_word?(match[:group_name].downcase, NON_BARE_NARRATOR_WORDS)
+          disqualifying_word?(match[:group_name].downcase, active_non_bare_narrator_words)
         match[0]
       else
         " #{trailer}"
@@ -566,7 +566,7 @@ class ReleaseScorer
         segment.split,
         require_title_case: false,
         max_content_words: 2,
-        disallowed_words: NON_BARE_NARRATOR_WORDS,
+        disallowed_words: active_non_bare_narrator_words,
         count_hyphen_parts: true
       )
     end
@@ -601,37 +601,55 @@ class ReleaseScorer
         raw_tokens,
         require_title_case: false,
         max_content_words: 2,
-        disallowed_words: NON_BARE_NARRATOR_WORDS,
+        disallowed_words: active_non_bare_narrator_words,
         count_hyphen_parts: true
       )
     end
   end
 
   def strip_bracketed_series_tags(source)
+    scan_pos = 0
+    last_token = nil
+    disallowed = active_series_disqualifying_words
     gsub_outside_spans(source, BRACKETED_SERIES_TAG) do |match|
-      span_start, = match.byteoffset(0)
-      preceding = preceding_byte_window(source, span_start, 32)
+      span_start, span_end = match.byteoffset(0)
+      if span_start > scan_pos
+        tokens = source.byteslice(scan_pos...span_start).scan(/[[:alnum:]]+|[^\s._]/)
+        last_token = tokens.last if tokens.any?
+      end
+      scan_pos = span_end
+      preceded_by_continuation = last_token && (
+        SERIES_LEADING_CONTINUATION_WORDS.include?(last_token.downcase) ||
+        %w[& + /].include?(last_token)
+      )
       words = match[:series].to_s.downcase.scan(/[[:alpha:]]+/)
       joined_tokens = match[:series].to_s.split.map { |token| token.downcase.delete("-") }
       valid = words.any? &&
-        !preceding.match?(SERIES_PRECEDING_CONTINUATION) &&
+        !preceded_by_continuation &&
         !SERIES_LEADING_CONTINUATION_WORDS.include?(words.first) &&
-        !contains_disqualifying_phrase?(words, SERIES_DISQUALIFYING_WORDS) &&
-        joined_tokens.none? { |token| disqualifying_word?(token, SERIES_DISQUALIFYING_WORDS) } &&
-        words.none? { |word| disqualifying_word?(word, SERIES_DISQUALIFYING_WORDS) } &&
+        !contains_disqualifying_phrase?(words, disallowed) &&
+        joined_tokens.none? { |token| disqualifying_word?(token, disallowed) } &&
+        words.none? { |word| disqualifying_word?(word, disallowed) } &&
         words.any? { |word|
           !RELEASE_STOPWORDS.include?(word) &&
             !ignorable_release_tokens.include?(word) &&
             !SequenceMarker::MARKER_WORDS.include?(word)
         }
+      last_token = "]" unless valid
       valid ? " " : match[0]
     end
   end
 
-  def preceding_byte_window(source, byte_end, max_bytes)
-    start = [ byte_end - max_bytes, 0 ].max
-    start -= 1 while start.positive? && (source.getbyte(start) & 0xC0) == 0x80
-    source.byteslice(start...byte_end)
+  def active_series_disqualifying_words
+    return SERIES_DISQUALIFYING_WORDS if @book.comicbook?
+
+    @active_series_disqualifying_words ||= SERIES_DISQUALIFYING_WORDS | NON_COMIC_DISQUALIFYING_WORDS
+  end
+
+  def active_non_bare_narrator_words
+    return NON_BARE_NARRATOR_WORDS if @book.comicbook?
+
+    @active_non_bare_narrator_words ||= NON_BARE_NARRATOR_WORDS | NON_COMIC_DISQUALIFYING_WORDS
   end
 
   def disqualifying_word?(word, disallowed_words)
@@ -853,14 +871,6 @@ class ReleaseScorer
   def span_marker_number(current, nxt, following, source)
     word = current[0]
     return nil unless word == "t" || SequenceMarker::MARKER_WORDS.include?(word)
-
-    next_raw = nxt[3]
-    next_word = nxt[0]
-    if next_raw.match?(/\A\d+\z/)
-      return next_raw.to_i.to_s
-    elsif word != "t" && SequenceMarker::NUMBER_WORDS.key?(next_word)
-      return SequenceMarker::NUMBER_WORDS[next_word]
-    end
 
     lookahead_end = following ? following[2] : nxt[2]
     slice = source.byteslice(current[1]...lookahead_end)
