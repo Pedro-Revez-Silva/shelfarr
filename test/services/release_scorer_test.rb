@@ -2612,6 +2612,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       "J R R Tolkien - The Hobbit English EPUB-NODE.epub (retail)",
       "J R R Tolkien - The Hobbit English EPUB-NODE.epub [Middle Earth 01]",
       "J R R Tolkien - The Hobbit English EPUB-NODE.zip [Middle Earth 01]",
+      "J R R Tolkien - The Hobbit English EPUB-NODE-xpost.epub.zip (retail)",
+      "J R R Tolkien - The Hobbit English EPUB-NODE (２０２４)",
       "J R R Tolkien - The Hobbit Illustrated by Agustín de la Peña English EPUB",
       "J R R Tolkien - The Hobbit (Illustrated by Alan Lee and J R R Tolkien) English EPUB",
       "J R R Tolkien - The Hobbit (Illustrated by J. R. R. Tolkien and Alan Lee) English EPUB",
@@ -2673,6 +2675,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       "J R R Tolkien - The Hobbit [Unabridged] [Andy Serkis] English M4B",
       "J R R Tolkien - The Hobbit [UNABR] English M4B",
       "J R R Tolkien - The Hobbit [Chapters] [128 kbps] English M4B",
+      "J R R Tolkien - The Hobbit [Chapters] (１２８ kbps) English M4B",
       "J R R Tolkien - The Hobbit [Chapters] (1 File) English M4B",
       "J R R Tolkien - The Hobbit English-xpost.m4b [Andy Serkis]",
       "J R R Tolkien - The Hobbit English M4B-NODE-xpost.m4b (Unabridged Audiobook)"
@@ -2730,13 +2733,26 @@ class ReleaseScorerTest < ActiveSupport::TestCase
 
     [
       "C. S. Lewis - Prince Caspian English EPUB-NODE-xpost.epub [Chronicles of Narnia] [Volume 8]",
-      "C. S. Lewis - Prince Caspian English EPUB-NODE-xpost.epub [Chronicles of Narnia Volume 8]"
+      "C. S. Lewis - Prince Caspian English EPUB-NODE-xpost.epub [Chronicles of Narnia Volume 8]",
+      "C. S. Lewis - Prince Caspian [Chronicles of Narnia Book 8] English EPUB-NODE-xpost.epub",
+      "C. S. Lewis - Prince Caspian English EPUB-NODE-xpost.epub [Chronicles of Narnia Book 2024]"
     ].each do |release_title|
       result = SearchResult.new(title: release_title, seeders: 25)
       score = ReleaseScorer.score(result, caspian_request)
       assert_equal true, ReleaseScorer.extra_title_words?(result, caspian_request), release_title
       refute score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
     end
+
+    caspian.update!(series_position: "2.5")
+    fractional_match = SearchResult.new(title: "C. S. Lewis - Prince Caspian English EPUB-NODE-xpost.epub [Chronicles of Narnia Book 2.5]", seeders: 25)
+    fractional_match_score = ReleaseScorer.score(fractional_match, caspian_request)
+    assert_equal false, ReleaseScorer.extra_title_words?(fractional_match, caspian_request)
+    assert fractional_match_score.breakdown[:auto_select_allowed], fractional_match_score.breakdown.inspect
+
+    fractional_mismatch = SearchResult.new(title: "C. S. Lewis - Prince Caspian English EPUB-NODE-xpost.epub [Chronicles of Narnia Book 2]", seeders: 25)
+    fractional_mismatch_score = ReleaseScorer.score(fractional_mismatch, caspian_request)
+    assert_equal true, ReleaseScorer.extra_title_words?(fractional_mismatch, caspian_request)
+    refute fractional_mismatch_score.breakdown[:auto_select_allowed], fractional_mismatch_score.breakdown.inspect
 
     hugo = Book.create!(title: "Les Misérables (Collector's Edition)", author: "Victor Hugo", book_type: :ebook)
     hugo_request = Request.create!(book: hugo, user: @user, status: :pending, language: "en")
@@ -2948,6 +2964,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
         "J R R Tolkien - The Hobbit English EPUB-StudyGuide.epub (retail)",
         "J R R Tolkien - The Hobbit and EPUB-NODE.epub [Middle Earth 01]",
         "J R R Tolkien - The Hobbit and-xpost.epub [Middle Earth 01]",
+        "J R R Tolkien - The Hobbit ＋ [Zombies 01] English EPUB",
         "J R R Tolkien - The Hobbit (Illustrated by Alan Lee & Zombies) English EPUB",
         "J R R Tolkien - The Hobbit (Illustrated by Alan Lee, Zombies) English EPUB"
       ],
@@ -2995,6 +3012,9 @@ class ReleaseScorerTest < ActiveSupport::TestCase
         "J R R Tolkien - The Hobbit and [The Hobbit] [Zombie Apocalypse] English M4B",
         "J R R Tolkien - The Hobbit [Abridged] [Andy Serkis] English M4B",
         "J R R Tolkien - The Hobbit [Abridged Edition] [Andy Serkis] English M4B",
+        "J R R Tolkien - The Hobbit [Abridged] English M4B-NODE-xpost.m4b",
+        "J R R Tolkien - The Hobbit English M4B-Abridged-xpost.m4b",
+        "J R R Tolkien - The Hobbit ＆ [Andy Serkis] English M4B",
         "J R R Tolkien - The Hobbit [ABR] English M4B",
         "J R R Tolkien - The Hobbit English M4B-NODE-xpost.m4b [ABR]",
         "J R R Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Abridged]",
