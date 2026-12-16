@@ -2601,6 +2601,12 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       "J R R Tolkien - The Hobbit (Illustrated by John St. Clair) English EPUB",
       "J R R Tolkien - The Hobbit (Illustrated by John St. Clair; Collector's Edition) English EPUB",
       "J R R Tolkien - The Hobbit Illustrated by Alan Lee and Tove Jansson English EPUB",
+      "J R R Tolkien - The Hobbit (Illustrated by Alan Lee & John Howe) English EPUB",
+      "J R R Tolkien - The Hobbit Illustrated by Alan Lee & John Howe 2026 English EPUB",
+      "J R R Tolkien - The Hobbit (Anniversary Edition) English EPUB",
+      "J R R Tolkien - The Hobbit (Deluxe Edition) English EPUB",
+      "J R R Tolkien - The Hobbit English EPUB-NODE.epub (retail)",
+      "J R R Tolkien - The Hobbit English EPUB-NODE.epub [Middle Earth 01]",
       "J R R Tolkien - The Hobbit Illustrated by Agustín de la Peña English EPUB",
       "J R R Tolkien - The Hobbit (Illustrated by Alan Lee and J R R Tolkien) English EPUB",
       "J R R Tolkien - The Hobbit (Illustrated by J. R. R. Tolkien and Alan Lee) English EPUB",
@@ -2852,7 +2858,14 @@ class ReleaseScorerTest < ActiveSupport::TestCase
         "J R R Tolkien - The Hobbit - Illustrated by Tove Jansson Modern Retelling (epub)",
         "J R R Tolkien - The Hobbit [Piano Sheet Music 01] English EPUB",
         "J R R Tolkien - The Hobbit English-xpost.epub [Piano Sheet Music 01]",
+        "J R R Tolkien - The Hobbit [Plot Synopsis 01] English EPUB",
+        "J R R Tolkien - The Hobbit [Critical Essays 01] English EPUB",
+        "J R R Tolkien - The Hobbit (Anniversary Special) English EPUB",
+        "J R R Tolkien - The Hobbit (75th Anniversary Special) English EPUB",
+        "J R R Tolkien - The Hobbit English EPUB-StudyGuide.epub (retail)",
+        "J R R Tolkien - The Hobbit and EPUB-NODE.epub [Middle Earth 01]",
         "J R R Tolkien - The Hobbit and-xpost.epub [Middle Earth 01]",
+        "J R R Tolkien - The Hobbit (Illustrated by Alan Lee & Zombies) English EPUB",
         "J R R Tolkien - The Hobbit (Illustrated by Alan Lee, Zombies) English EPUB"
       ],
       hobbit_with_series_request => [
@@ -2892,6 +2905,10 @@ class ReleaseScorerTest < ActiveSupport::TestCase
         "J R R Tolkien - The Hobbit [Narrated by Andy Serkis and Sir Ian McKellen Adapted] English M4B",
         "J R R Tolkien - The Hobbit [Narrated by Full Cast Reimagined] Unabridged English M4B",
         "J R R Tolkien - The Hobbit English M4B-GraphicAudio-xpost.m4b [Andy Serkis]",
+        "J R R Tolkien - The Hobbit English M4B-GraphicAudio.m4b [Andy Serkis]",
+        "J R R Tolkien - The Hobbit [Plot Synopsis] English M4B",
+        "J R R Tolkien - The Hobbit [Critical Essays] English M4B",
+        "J R R Tolkien - The Hobbit (Anniversary Special) English M4B",
         "J R R Tolkien - The Hobbit (Narrated by Full Cast) English M4B",
         "J R R Tolkien - The Hobbit (Narrated by Full Cast Drama) Unabridged English M4B",
         "J R R Tolkien - The Hobbit [Full Cast] Unabridged English M4B",
@@ -2968,7 +2985,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     [
       "J R R Tolkien - The Hobbit [Andy Serkis] English M4B-NODE-xpost.m4b",
       "J R R Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Andy Serkis]",
-      "J R R Tolkien - The Hobbit English M4B-NODE-xpost [Andy Serkis]"
+      "J R R Tolkien - The Hobbit English M4B-NODE-xpost [Andy Serkis]",
+      "J R R Tolkien - The Hobbit English M4B-NODE.m4b [Andy Serkis]"
     ].each do |release_title|
       result = SearchResult.new(title: release_title, seeders: 25)
       score = ReleaseScorer.score(result, audiobook_request)

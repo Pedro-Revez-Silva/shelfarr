@@ -17,7 +17,6 @@ class ReleaseScorer
   RELEASE_NOISE_WORDS = %w[
     epub pdf mobi azw azw3 fb2 ebook audiobook audio cbr cbz m4a m4b mp3 flac
     retail proper repack vbr unabridged abridged unabr abr illus illustrated
-    anniversary deluxe special
     novel novels graphic comic comics manga
     file files cd cds disc discs
     hour hours hr hrs min mins minute minutes kbps
@@ -121,6 +120,10 @@ class ReleaseScorer
     omnibus compendium anthology excerpt preview
     sheet music piano guitar violin cello orchestra orchestral
     instrumental choral vocal arrangement tablature karaoke
+    synopsis synopses essay critical criticism critique overview outline
+    breakdown trivia quiz quizzes retrospective encyclopedia lexicon
+    glossary concordance recap digest plot themes characters lore
+    artbook cookbook coloring colouring
   ].freeze
   EXPLICIT_NARRATOR_DISQUALIFYING_WORDS = (
     NON_NARRATOR_CREDIT_WORDS.to_a + COMPACT_DISQUALIFYING_PHRASES + ADAPTATION_DISQUALIFYING_WORDS + %w[
@@ -151,22 +154,22 @@ class ReleaseScorer
   ORDINAL_EDITION_NOTE = /
     (?<![[:alnum:]])
     (?<number>\d{1,3})(?<suffix>st|nd|rd|th)
-    (?:[\s._-]+(?:revised|updated|expanded|enhanced|illustrated|illus\.?|deluxe|special|collector['’]?s?)){0,2}
+    (?:[\s._-]+(?:revised|updated|expanded|enhanced|illustrated|illus\.?|deluxe|special|collector['’]?s?|an+iversa?r?y|anniv\.?)){0,2}
     [\s._-]+
     (?:an+iversa?r?y|anniv\.?|edition|ed\.?|printing)
     (?![[:alnum:]])
   /ix
   BRACKETED_EDITION_NOTE = /
     [\(\[][\s,;]*
-    (?:collector['’]?s?|centenary|commemorative|definitive|pocket|kindle|uk|us|revised|updated|expanded|enhanced|restored|deluxe|special|illustrated|illus\.?)
-    (?:\s+(?:collector['’]?s?|centenary|commemorative|definitive|pocket|kindle|uk|us|revised|updated|expanded|enhanced|restored|deluxe|special|illustrated|illus\.?)){0,2}
+    (?:collector['’]?s?|centenary|commemorative|definitive|pocket|kindle|uk|us|revised|updated|expanded|enhanced|restored|deluxe|special|illustrated|illus\.?|an+iversa?r?y|anniv\.?)
+    (?:\s+(?:collector['’]?s?|centenary|commemorative|definitive|pocket|kindle|uk|us|revised|updated|expanded|enhanced|restored|deluxe|special|illustrated|illus\.?|an+iversa?r?y|anniv\.?)){0,2}
     \s+(?:edition|ed\.?)
     [\s,;]*[\)\]]
   /ix
   BRACKETED_ILLUSTRATOR_CREDIT = /
     [\(\[]\s*
     (?:illustrated|illus\.?)\s+by\s+
-    (?<names>#{NARRATOR_NAME_WORD}(?:\s+#{NARRATOR_NAME_WORD}){1,7})
+    (?<names>#{NARRATOR_NAME_WORD}(?:\s+(?:&\s+)?#{NARRATOR_NAME_WORD}){1,7})
     \s*[\)\]]
   /ix
   ILLUSTRATOR_NAME_TOKEN = /(?:[[:alpha:]]-[[:alpha:]]|[[:alpha:]][[:alpha:]'’‘]*(?:-[[:alpha:]'’‘][[:alpha:]'’‘]+)*)/i
@@ -200,7 +203,7 @@ class ReleaseScorer
     (?<credit>
       (?:illustrated|illus\.?)
       [\s._]+by[\s._]+
-      (?<names>#{ILLUSTRATOR_NAME_TOKEN}(?:[\s._]+#{ILLUSTRATOR_NAME_TOKEN}){1,7}?)
+      (?<names>#{ILLUSTRATOR_NAME_TOKEN}(?:(?:[\s._]+|\s*&\s*)#{ILLUSTRATOR_NAME_TOKEN}){1,7}?)
     )
     (?<boundary>#{ILLUSTRATOR_BOUNDARY})
   /ix
@@ -504,13 +507,15 @@ class ReleaseScorer
     allow_bare_narrator_trailer = (@parsed[:format] == :audiobook || @book.audiobook?) &&
       !explicit_narrator_stripped &&
       @book.narrator.blank?
+    before_extension = cleaned
     cleaned = strip_trailing_book_extension(cleaned, allow_bare_narrator_trailer: allow_bare_narrator_trailer)
+    book_extension_stripped = cleaned != before_extension
     before_usenet = cleaned
     cleaned = strip_trailing_usenet_suffix(cleaned, allow_bare_narrator_trailer: allow_bare_narrator_trailer)
     usenet_suffix_stripped = cleaned != before_usenet
     cleaned = strip_trailing_scene_group(
       cleaned,
-      allow_bracketed_trailer: usenet_suffix_stripped,
+      allow_bracketed_trailer: usenet_suffix_stripped || book_extension_stripped,
       allow_bare_narrator_trailer: allow_bare_narrator_trailer
     )
     cleaned = strip_shared_metadata_tags(cleaned)
@@ -584,7 +589,8 @@ class ReleaseScorer
             sorted_spans: sorted_spans,
             first_title_end: first_title_end,
             prev_title_end: span_index.positive? ? sorted_spans[span_index - 1].end : nil,
-            allow_bare_narrator_trailer: allow_bare_narrator_trailer
+            allow_bare_narrator_trailer: allow_bare_narrator_trailer,
+            allow_scene_group_prefix: true
           )
         match[0]
       else
@@ -613,7 +619,7 @@ class ReleaseScorer
             first_title_end: first_title_end,
             prev_title_end: span_index.positive? ? sorted_spans[span_index - 1].end : nil,
             allow_bare_narrator_trailer: allow_bare_narrator_trailer,
-            in_usenet_wrapper: true
+            allow_scene_group_prefix: true
           )
         match[0]
       else
@@ -657,10 +663,10 @@ class ReleaseScorer
     end
   end
 
-  def metadata_only_trailer?(trailer, prefix:, sorted_spans:, first_title_end:, prev_title_end:, allow_bare_narrator_trailer: false, in_usenet_wrapper: false)
+  def metadata_only_trailer?(trailer, prefix:, sorted_spans:, first_title_end:, prev_title_end:, allow_bare_narrator_trailer: false, allow_scene_group_prefix: false)
     cleaned_prefix = strip_trailing_wrapper_prefix(
       prefix,
-      in_usenet_wrapper: in_usenet_wrapper,
+      allow_scene_group_prefix: allow_scene_group_prefix,
       sorted_spans: sorted_spans,
       first_title_end: first_title_end
     )
@@ -728,9 +734,9 @@ class ReleaseScorer
     end
   end
 
-  def strip_trailing_wrapper_prefix(prefix, in_usenet_wrapper:, sorted_spans:, first_title_end:)
+  def strip_trailing_wrapper_prefix(prefix, allow_scene_group_prefix:, sorted_spans:, first_title_end:)
     cleaned = prefix.sub(TRAILING_USENET_SUFFIX_TAIL, "")
-    return cleaned unless in_usenet_wrapper || cleaned != prefix
+    return cleaned unless allow_scene_group_prefix || cleaned != prefix
 
     cleaned.sub(TRAILING_SCENE_GROUP) do
       match = Regexp.last_match
@@ -798,7 +804,7 @@ class ReleaseScorer
   end
 
   def plausible_illustrator_credit_names?(names)
-    segments = names.to_s.split(/\s+and\s+/i)
+    segments = names.to_s.split(/\s+(?:and|&)\s+/i)
     return false unless segments.length.between?(1, 2)
 
     segments.all? do |segment|
@@ -833,7 +839,7 @@ class ReleaseScorer
   end
 
   def plausible_unbracketed_person_name?(names)
-    segments = names.to_s.split(/[\s._]+and[\s._]+/i)
+    segments = names.to_s.split(/(?:[\s._]+and[\s._]+|\s*&\s*)/i)
     return false unless segments.length.between?(1, 2)
 
     segments.all? do |segment|
