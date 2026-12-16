@@ -2606,7 +2606,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       "J.R.R.Tolkien.The.Hobbit.75th.Anniversary.Edition.2012.RETAiL.EPUB.eBook-NODE",
       "J. R. R. Tolkien - The Hobbit-xpost.epub (retail)",
       "J. R. R. Tolkien - The Hobbit-xpost.epub (Collector's Edition)",
-      "J. R. R. Tolkien - The Hobbit-xpost.epub (75th Anniversary Edition)"
+      "J. R. R. Tolkien - The Hobbit-xpost.epub (75th Anniversary Edition)",
+      "J R R Tolkien - The Hobbit English-xpost.epub (Illustrated by Alan Lee)"
     ].each do |release_title|
       result = SearchResult.new(title: release_title, seeders: nil, download_url: "http://example.com/book.nzb")
       score = ReleaseScorer.score(result, hobbit_request)
@@ -2641,7 +2642,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       "J R R Tolkien - The Hobbit (Read by Cliff Robertson) M4B",
       "J R R Tolkien - The Hobbit (Narrated by John Sample) English M4B",
       "J R R Tolkien - The Hobbit [A. R. Serkis] English M4B",
-      "J R R Tolkien - The Hobbit [Óscar de la Fuente] English M4B"
+      "J R R Tolkien - The Hobbit [Óscar de la Fuente] English M4B",
+      "J R R Tolkien - The Hobbit English-xpost.m4b [Andy Serkis]"
     ].each do |release_title|
       result = SearchResult.new(title: release_title, seeders: 25)
       score = ReleaseScorer.score(result, hobbit_request)
@@ -2724,6 +2726,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
         "Jane Austen - Pride and Prejudice [A New Ending 01] English EPUB",
         "Jane Austen - Pride and Prejudice [and Zombies 01] English EPUB",
         "Jane Austen - Pride and Prejudice and [Zombies 01] English EPUB",
+        "Jane Austen - Pride and Prejudice and ([Zombies 01]) English EPUB",
+        "Jane Austen - Pride and Prejudice and (retail) [Zombies 01] English EPUB",
         "Jane Austen - Pride and Prejudice and-[Zombies 01] English EPUB",
         "Jane Austen - Pride and Prejudice and:[Zombies 01] English EPUB",
         "Jane Austen - Pride and Prejudice and\u2014[Zombies 01] English EPUB",
@@ -2765,6 +2769,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
         "J R R Tolkien - The Hobbit [Sound Track 01] English EPUB",
         "J R R Tolkien - The Hobbit [The Musical 01] English EPUB",
         "J R R Tolkien - The Hobbit [Illustrated Screenplays 01] English EPUB",
+        "J R R Tolkien - The Hobbit [StudyGuide 01] English EPUB",
+        "J R R Tolkien - The Hobbit English EPUB-StudyGuide-xpost (retail)",
         "J R R Tolkien - The Hobbit [Middle Earth Graphic Novels 01] English EPUB",
         "J R R Tolkien - The Hobbit [Audio Plays 01] English EPUB",
         "J R R Tolkien - The Hobbit [Re-Telling 01] English EPUB",
@@ -2794,6 +2800,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
         "J R R Tolkien - The Hobbit [Hobbit Re-Telling] English M4B",
         "J R R Tolkien - The Hobbit & [Zombie Apocalypse] English M4B",
         "J R R Tolkien - The Hobbit [GraphicNovel Zombies] English M4B",
+        "J R R Tolkien - The Hobbit [RadioDrama 01] English M4B",
+        "J R R Tolkien - The Hobbit [StudyGuide John] English M4B",
         "J R R Tolkien - The Hobbit [Modern Retelling] M4B",
         "J R R Tolkien - The Hobbit [Study Guide] M4B",
         "J R R Tolkien - The Hobbit [A New Ending] M4B",
