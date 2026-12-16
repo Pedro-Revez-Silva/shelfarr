@@ -3255,7 +3255,11 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit [Illustrated by Alan Lee] [Abridged] English M4B",
       "J. R. R. Tolkien - The Hobbit 2nd Edition Abridged English M4B",
       "J. R. R. Tolkien - The Hobbit (Collector's Edition) [Abridged] English M4B",
-      "J. R. R. Tolkien - The Hobbit [Middle Earth 01] [Abridged] English M4B"
+      "J. R. R. Tolkien - The Hobbit [Middle Earth 01] [Abridged] English M4B",
+      "J. R. R. Tolkien - The Hobbit [Illustrated] [Abridged] English M4B",
+      "J. R. R. Tolkien - The Hobbit [Narrated by A. J. Beckles and J. R. Smith] [Abridged] English M4B",
+      "J. R. R. Tolkien - The Hobbit [Illustrated by Alan Lee] [A-bridged] English M4B",
+      "J. R. R. Tolkien - The Hobbit [Illustrated by Alan Lee] [A\u200Dbridged] English M4B"
     ].each do |release_title|
       result = SearchResult.new(title: release_title, seeders: 25)
       score = ReleaseScorer.score(result, audiobook_request)
@@ -3266,7 +3270,11 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     [
       "J R R Tolkien - The Hobbit [Narrated by Andy Serkis Unabridged] English M4B-NODE-xpost.m4b",
       "J. R. R. Tolkien - The Hobbit [Illustrated by Alan Lee] [Unabridged] English M4B",
-      "J. R. R. Tolkien - The Hobbit 2nd Edition Unabridged English M4B"
+      "J. R. R. Tolkien - The Hobbit 2nd Edition Unabridged English M4B",
+      "J. R. R. Tolkien - The Hobbit [Narrated by A. J. Beckles and J. R. Smith] [Unabridged] English M4B",
+      "J. R. R. Tolkien - The Hobbit [Illustrated] [Unabridged] English M4B",
+      "J. R. R. Tolkien - The Hobbit [Abridged] [DL] English M4B",
+      "J. R. R. Tolkien - The Hobbit [onefile] [Abridged] English M4B"
     ].each do |release_title|
       unabridged = SearchResult.new(title: release_title, seeders: 25)
       unabridged_score = ReleaseScorer.score(unabridged, audiobook_request)
@@ -3297,7 +3305,9 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       "C. S. Lewis - Prince Caspian English EPUB-xpost.epub [Chronicles of Narnia II]",
       "C. S. Lewis - Prince Caspian English EPUB-xpost.epub [Chronicles of Narnia ٢]",
       "C. S. Lewis - Prince Caspian Chronicles of Narnia 2 English EPUB-xpost.epub",
-      "C. S. Lewis - Prince Caspian [Chronicles of Narnia] [2] [retail] English EPUB-xpost.epub"
+      "C. S. Lewis - Prince Caspian [Chronicles of Narnia] [2] [retail] English EPUB-xpost.epub",
+      "C. S. Lewis - Prince Caspian [Chronicles of Narnia 2] [9780141182803] English EPUB-xpost.epub",
+      "C. S. Lewis - Prince Caspian [Chronicles of Narnia 2] [0064471055] English EPUB-xpost.epub"
     ].each do |release_title|
       result = SearchResult.new(title: release_title, seeders: 25)
       score = ReleaseScorer.score(result, caspian_request)
@@ -3313,6 +3323,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       "C. S. Lewis - Prince Caspian [Chronicles of Narnia] [2] [English] [8] English EPUB-xpost.epub",
       "C. S. Lewis - Prince Caspian [Chronicles of Narnia] [2] [] [8] English EPUB-xpost.epub",
       "C. S. Lewis - Prince Caspian Chronicles of Narnia 8 English EPUB-xpost.epub",
+      "C. S. Lewis - Prince Caspian [Chronicles of Narnia 2] [0000000008] English EPUB-xpost.epub",
+      "C. S. Lewis - Prince Caspian [Chronicles of Narnia 2] [0000000000008] English EPUB-xpost.epub",
       "C. S. Lewis - Prince Caspian English EPUB-xpost.epub [Chronicles of Narnia 2] [Volume 8]",
       "C. S. Lewis - Prince Caspian English EPUB-xpost.epub [Chronicles of Narnia] [Volume 2] [Volume 8]",
       "C. S. Lewis - Prince Caspian English EPUB-xpost.epub [Chronicles of Narnia VIII]",
@@ -3359,6 +3371,9 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     [
       [ "C. S. Lewis - Prince Caspian English M4B-NODE-xpost.m4b [V. E. Schwab]", false ],
       [ "C. S. Lewis - Prince Caspian [Chronicles of Narnia 2, V. E. Schwab] English M4B", false ],
+      [ "C. S. Lewis - Prince Caspian [Chronicles of Narnia 2, V. E. Schwab] English [MP3 320]", false ],
+      [ "C. S. Lewis - Prince Caspian [Chronicles of Narnia 2, V. E. Schwab] English M4B 64", false ],
+      [ "C. S. Lewis - Prince Caspian [Chronicles of Narnia 2, V. E. Schwab] English MP3 320 [Volume 8]", true ],
       [ "C. S. Lewis - Prince Caspian [Chronicles of Narnia 8, V. E. Schwab] English M4B", true ]
     ].each do |release_title, expected_extra|
       narrator_result = SearchResult.new(title: release_title, seeders: 25)
@@ -3366,6 +3381,19 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       assert_equal expected_extra, ReleaseScorer.extra_title_words?(narrator_result, caspian_audio_request), release_title
       assert_equal !expected_extra, narrator_score.breakdown[:auto_select_allowed], "#{release_title} #{narrator_score.breakdown.inspect}"
     end
+
+    dune_messiah = Book.create!(
+      title: "Dune Messiah",
+      author: "Frank Herbert",
+      book_type: :audiobook,
+      series: "Dune",
+      series_position: "2"
+    )
+    dune_messiah_request = Request.create!(book: dune_messiah, user: @user, status: :pending, language: "en")
+    dune_bitrate = SearchResult.new(title: "Frank Herbert - Dune Messiah [Dune 2] English MP3 320", seeders: 25)
+    dune_bitrate_score = ReleaseScorer.score(dune_bitrate, dune_messiah_request)
+    assert_equal false, ReleaseScorer.extra_title_words?(dune_bitrate, dune_messiah_request)
+    assert dune_bitrate_score.breakdown[:auto_select_allowed]
   end
 
   test "rejects zero-padded sequel numbers exposed after metadata cleanup" do
@@ -3381,7 +3409,14 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       "J R R Tolkien - The Hobbit [Illustrated by Alan Lee] (0002) English EPUB",
       "J R R Tolkien - The Hobbit [Illustrated by Alan Lee] [٠٠٠٢] English EPUB",
       "J. R. R. Tolkien - The Hobbit [Illustrated by Alan Lee] [1000] English EPUB",
-      "J. R. R. Tolkien - The Hobbit [Illustrated by Alan Lee] [9999] English EPUB"
+      "J. R. R. Tolkien - The Hobbit [Illustrated by Alan Lee] [9999] English EPUB",
+      "J. R. R. Tolkien - The Hobbit [Illustrated by Alan Lee] [retail] [0002] English EPUB",
+      "J. R. R. Tolkien - The Hobbit [Illustrated by Alan Lee] [retail] [2] English EPUB",
+      "J. R. R. Tolkien - The Hobbit [Illustrated by Alan Lee] [retail] [1000] English EPUB",
+      "J. R. R. Tolkien - The Hobbit [Illustrated by Alan Lee] [retail] [9999] English EPUB",
+      "J. R. R. Tolkien - The Hobbit 2nd Edition [retail] [0002] English EPUB",
+      "J. R. R. Tolkien - The Hobbit [Middle Earth 01] [retail] [0002] English EPUB",
+      "J. R. R. Tolkien - The Hobbit [Illustrated] [retail] [0002] English EPUB"
     ].each do |release_title|
       result = SearchResult.new(title: release_title, seeders: 25)
       score = ReleaseScorer.score(result, ebook_request)
@@ -3391,7 +3426,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
 
     [
       "J R R Tolkien - The Hobbit [Illustrated by Alan Lee] [2024] English EPUB",
-      "J R R Tolkien - The Hobbit [Illustrated by Alan Lee] [1603] English EPUB"
+      "J R R Tolkien - The Hobbit [Illustrated by Alan Lee] [1603] English EPUB",
+      "J. R. R. Tolkien - The Hobbit [Illustrated by Alan Lee] [retail] [2024] English EPUB"
     ].each do |release_title|
       year_release = SearchResult.new(title: release_title, seeders: 25)
       year_score = ReleaseScorer.score(year_release, ebook_request)
