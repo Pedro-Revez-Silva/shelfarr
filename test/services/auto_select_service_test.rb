@@ -876,6 +876,178 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     assert_nil result.search_result
   end
 
+  test "selects exact title over smaller possessive spin-off release" do
+    SettingsService.set(:auto_select_confidence_threshold, 90)
+    SettingsService.set(:auto_select_min_seeders, 1)
+    SettingsService.set(:ebook_approved_formats, [])
+    SettingsService.set(:ebook_rejected_formats, [])
+    SettingsService.set(:ebook_preferred_formats, [ "epub" ])
+    book = Book.create!(title: "The Lighthouse", author: "Jane Example", book_type: :ebook)
+    request = Request.create!(book: book, user: @user, status: :pending, language: "en")
+    spinoff = request.search_results.create!(
+      guid: "lighthouse-spinoff",
+      title: "Jane Example - The Lighthouse's Wedding (epub)",
+      download_url: "http://indexer.example/lighthouse-spinoff.nzb",
+      magnet_url: nil,
+      size_bytes: 130.kilobytes,
+      seeders: nil,
+      confidence_score: nil,
+      detected_language: nil
+    )
+    secret = request.search_results.create!(
+      guid: "lighthouse-secret",
+      title: "Jane Example - The Lighthouse's Secret (epub)",
+      download_url: "http://indexer.example/lighthouse-secret.nzb",
+      magnet_url: nil,
+      size_bytes: 150.kilobytes,
+      seeders: nil,
+      confidence_score: nil,
+      detected_language: nil
+    )
+    exact = request.search_results.create!(
+      guid: "lighthouse-exact",
+      title: "Jane Example - The Lighthouse (epub)",
+      download_url: "http://indexer.example/lighthouse-exact.nzb",
+      magnet_url: nil,
+      size_bytes: 500.kilobytes,
+      seeders: nil,
+      confidence_score: nil,
+      detected_language: nil
+    )
+
+    [ spinoff, secret, exact ].each(&:calculate_score!)
+
+    assert_operator spinoff.score_breakdown["title"], :<, 100
+    assert_operator secret.score_breakdown["title"], :<, 100
+    assert_equal 100, exact.score_breakdown["title"]
+    assert_operator spinoff.confidence_score, :<, exact.confidence_score
+
+    assert_enqueued_with(job: DownloadJob) do
+      selection = AutoSelectService.call(request)
+
+      assert selection.success?, selection.reason.to_s
+      assert_equal exact, selection.search_result
+    end
+
+    assert exact.reload.selected?
+    assert_not spinoff.reload.selected?
+    assert_not secret.reload.selected?
+  end
+
+  test "vetoes sole possessive spin-off candidates including pre-upgrade persisted scores" do
+    SettingsService.set(:auto_select_min_seeders, 1)
+    SettingsService.set(:ebook_approved_formats, [])
+    SettingsService.set(:ebook_rejected_formats, [])
+    SettingsService.set(:ebook_preferred_formats, [ "epub" ])
+
+    SettingsService.set(:auto_select_confidence_threshold, 90)
+    persisted_book = Book.create!(title: "The Lighthouse", author: "Jane Example", book_type: :ebook)
+    persisted_request = Request.create!(book: persisted_book, user: @user, status: :pending, language: "en")
+    persisted_request.search_results.create!(
+      guid: "persisted-lighthouse-spinoff",
+      title: "Jane Example - The Lighthouse's Wedding (epub)",
+      download_url: "http://indexer.example/persisted-lighthouse-spinoff.nzb",
+      size_bytes: 130.kilobytes,
+      confidence_score: 100,
+      score_breakdown: { "title" => 100, "auto_select_allowed" => true },
+      detected_language: "en"
+    )
+    assert_no_enqueued_jobs(only: DownloadJob) do
+      selection = AutoSelectService.call(persisted_request)
+      assert_not selection.success?
+      assert_equal :no_matching_results, selection.reason
+    end
+
+    SettingsService.set(:auto_select_confidence_threshold, 85)
+    fresh_request = Request.create!(book: persisted_book, user: @user, status: :pending, language: "en")
+    fresh_spinoff = fresh_request.search_results.create!(
+      guid: "fresh-lighthouse-spinoff",
+      title: "Jane Example - The Lighthouse's Wedding [English] (epub)",
+      download_url: "http://indexer.example/fresh-lighthouse-spinoff.nzb",
+      size_bytes: 130.kilobytes
+    )
+    fresh_spinoff.calculate_score!
+    assert_operator fresh_spinoff.confidence_score, :>=, 85
+    assert_not fresh_spinoff.score_breakdown["auto_select_allowed"]
+    assert_no_enqueued_jobs(only: DownloadJob) do
+      selection = AutoSelectService.call(fresh_request)
+      assert_not selection.success?
+      assert_equal :no_matching_results, selection.reason
+    end
+
+    SettingsService.set(:auto_select_confidence_threshold, 90)
+    long_book = Book.create!(title: "The Great Lighthouse on the Rocky Coast", author: "Jane Example", book_type: :ebook)
+    long_request = Request.create!(book: long_book, user: @user, status: :pending, language: "en")
+    long_spinoff = long_request.search_results.create!(
+      guid: "long-lighthouse-spinoff",
+      title: "Jane Example - The Great Lighthouse on the Rocky Coast's Wedding [English] (epub)",
+      download_url: "http://indexer.example/long-lighthouse-spinoff.nzb",
+      size_bytes: 130.kilobytes
+    )
+    long_spinoff.calculate_score!
+    assert_operator long_spinoff.confidence_score, :>=, 90
+    assert_not long_spinoff.score_breakdown["auto_select_allowed"]
+    assert_no_enqueued_jobs(only: DownloadJob) do
+      selection = AutoSelectService.call(long_request)
+      assert_not selection.success?
+      assert_equal :no_matching_results, selection.reason
+    end
+
+    fullwidth_book = Book.create!(title: "The Lighthouse", author: "Susan Wedding", book_type: :ebook)
+    fullwidth_request = Request.create!(book: fullwidth_book, user: @user, status: :pending, language: "en")
+    fullwidth_spinoff = fullwidth_request.search_results.create!(
+      guid: "fullwidth-lighthouse-spinoff",
+      title: "The Lighthouse\uFF07s Wedding [English] (epub)",
+      download_url: "http://indexer.example/fullwidth-lighthouse-spinoff.nzb",
+      size_bytes: 130.kilobytes
+    )
+    fullwidth_spinoff.calculate_score!
+    assert_operator fullwidth_spinoff.score_breakdown["title"], :<, 100
+    assert_not fullwidth_spinoff.score_breakdown["auto_select_allowed"]
+    assert_no_enqueued_jobs(only: DownloadJob) do
+      selection = AutoSelectService.call(fullwidth_request)
+      assert_not selection.success?
+      assert_equal :no_matching_results, selection.reason
+    end
+
+    initial_author_book = Book.create!(title: "The Lighthouse", author: "S Wedding", book_type: :ebook)
+    [ "'", "\uFF07" ].each_with_index do |apostrophe, index|
+      SettingsService.set(:auto_select_confidence_threshold, 85)
+      initial_request = Request.create!(book: initial_author_book, user: @user, status: :pending, language: "en")
+      initial_spinoff = initial_request.search_results.create!(
+        guid: "initial-author-spinoff-#{index}",
+        title: "The Lighthouse#{apostrophe}s Wedding [English] (epub)",
+        download_url: "http://indexer.example/initial-author-spinoff-#{index}.nzb",
+        size_bytes: 130.kilobytes
+      )
+      initial_spinoff.calculate_score!
+      assert_operator initial_spinoff.score_breakdown["title"], :<, 100
+      assert_not initial_spinoff.score_breakdown["auto_select_allowed"]
+      assert_no_enqueued_jobs(only: DownloadJob) do
+        selection = AutoSelectService.call(initial_request)
+        assert_not selection.success?
+        assert_equal :no_matching_results, selection.reason
+      end
+
+      SettingsService.set(:auto_select_confidence_threshold, 90)
+      persisted_initial = Request.create!(book: initial_author_book, user: @user, status: :pending, language: "en")
+      persisted_initial.search_results.create!(
+        guid: "persisted-initial-author-spinoff-#{index}",
+        title: "The Lighthouse#{apostrophe}s Wedding [English] (epub)",
+        download_url: "http://indexer.example/persisted-initial-author-spinoff-#{index}.nzb",
+        size_bytes: 130.kilobytes,
+        confidence_score: 100,
+        score_breakdown: { "title" => 100, "auto_select_allowed" => true },
+        detected_language: "en"
+      )
+      assert_no_enqueued_jobs(only: DownloadJob) do
+        selection = AutoSelectService.call(persisted_initial)
+        assert_not selection.success?
+        assert_equal :no_matching_results, selection.reason
+      end
+    end
+  end
+
   private
 
   def assert_french_release_auto_selected(title)

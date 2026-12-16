@@ -357,6 +357,8 @@ class SequenceMarker
         text.to_enum(:scan, pattern).each do
           match = Regexp.last_match
           span = match.begin(0)...match.end(0)
+          next if TitleKey.ends_with_intra_word_apostrophe?(text[0, span.begin])
+
           spans << span unless spans.any? { |existing| spans_overlap?(existing, span) }
         end
       end
@@ -425,7 +427,7 @@ class SequenceMarker
     end
 
     def quote_cluster?(cluster)
-      cluster.each_char.all? { |char| TitleKey.quote_character?(char) }
+      cluster.each_char.all? { |char| TitleKey.quote_character?(char) || char == "\u200D" }
     end
 
     def explicit_volume?(tokens)
