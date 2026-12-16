@@ -614,7 +614,7 @@ class ReleaseScorer
     gsub_outside_spans(source, BRACKETED_SERIES_TAG) do |match|
       span_start, span_end = match.byteoffset(0)
       if span_start > scan_pos
-        tokens = source.byteslice(scan_pos...span_start).scan(/[[:alnum:]]+|[^\s._]/)
+        tokens = source.byteslice(scan_pos...span_start).scan(/[[:alnum:]]+|[&+\/()\[\]]/)
         last_token = tokens.last if tokens.any?
       end
       scan_pos = span_end
@@ -717,7 +717,7 @@ class ReleaseScorer
       names.to_s.split,
       require_title_case: true,
       max_content_words: 3,
-      disallowed_words: NON_BARE_NARRATOR_WORDS,
+      disallowed_words: active_non_bare_narrator_words,
       count_hyphen_parts: true
     )
   end
@@ -852,7 +852,7 @@ class ReleaseScorer
       nxt = tokens[index + 1]
       if nxt &&
           !source.byteslice(current[2]...nxt[1]).match?(/[\(\[\)\]]/) &&
-          (number = span_marker_number(current, nxt, tokens[index + 2], source))
+          (number = span_marker_number(tokens, index, source))
         result << [ SequenceMarker::NEUTRAL_MARKER, current[1], current[2], current[3] ]
         result << [ number, nxt[1], nxt[2], nxt[3] ]
         index += 2
@@ -868,14 +868,16 @@ class ReleaseScorer
     result
   end
 
-  def span_marker_number(current, nxt, following, source)
+  def span_marker_number(tokens, index, source)
+    current = tokens[index]
     word = current[0]
     return nil unless word == "t" || SequenceMarker::MARKER_WORDS.include?(word)
 
-    lookahead_end = following ? following[2] : nxt[2]
-    slice = source.byteslice(current[1]...lookahead_end)
+    lookahead_index = [ index + 2, tokens.length - 1 ].min
+    lookahead_index += 1 while lookahead_index < tokens.length - 1 && tokens[lookahead_index][3].length == 1
+    slice = source.byteslice(current[1]...tokens[lookahead_index][2])
     neutralized = SequenceMarker.neutralize(slice)
-    match = neutralized.match(/\A#{SequenceMarker::NEUTRAL_MARKER} (\d+)(?:\z|\s)/)
+    match = neutralized.match(/\A#{SequenceMarker::NEUTRAL_MARKER} (\d+)(?![[:alnum:]])/)
     match && match[1]
   end
 
