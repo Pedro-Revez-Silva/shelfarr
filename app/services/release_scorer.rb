@@ -134,7 +134,8 @@ class ReleaseScorer
   SOURCE_SPAN_APOSTROPHES = "'`´’‘\u201B\u2032\u02BB\u02BC\uFF07\uFF40\u1FEF"
   SOURCE_SPAN_JOINERS = "#{SOURCE_SPAN_APOSTROPHES}\"\uFF02\u200D"
   SOURCE_SPAN_TOKEN = /[\p{L}\p{N}][\p{L}\p{N}\p{M}]*(?:[#{SOURCE_SPAN_JOINERS}]+[\p{L}\p{N}][\p{L}\p{N}\p{M}]*)*/
-  SOURCE_SPAN_STRIPPED_TOKEN = /\S+/
+  SERIES_PRECEDING_CONTINUATION = /(?:(?<![[:alnum:]])(?:and|or|with|for|by|from|of|to|in|on|at|as)|[&+\/])\s*\z/i
+  SOURCE_SPAN_STRIPPED_TOKEN = /[^\s_]+/
   SOURCE_SPAN_SPLIT_TOKEN = /[\p{L}\p{N}&&[^#{SOURCE_SPAN_APOSTROPHES}]][\p{L}\p{N}\p{M}&&[^#{SOURCE_SPAN_APOSTROPHES}]]*(?:["\uFF02\u200D]+[\p{L}\p{N}&&[^#{SOURCE_SPAN_APOSTROPHES}]][\p{L}\p{N}\p{M}&&[^#{SOURCE_SPAN_APOSTROPHES}]]*)*/
   SERIES_TAG_WORD = /[[:alpha:]][[:alpha:]'’‘]*(?:-[[:alpha:]'’‘]+)*/i
   BRACKETED_SERIES_TAG = /
@@ -160,8 +161,8 @@ class ReleaseScorer
     :TRAILING_USENET_SUFFIX, :ORDINAL_EDITION_NOTE, :BRACKETED_EDITION_NOTE,
     :BRACKETED_ILLUSTRATOR_CREDIT, :ILLUSTRATOR_NAME_TOKEN, :ILLUSTRATOR_BOUNDARY_WORDS,
     :ILLUSTRATOR_BOUNDARY, :UNBRACKETED_ILLUSTRATOR_CREDIT, :SOURCE_SPAN_APOSTROPHES,
-    :SOURCE_SPAN_JOINERS, :SOURCE_SPAN_TOKEN, :SOURCE_SPAN_STRIPPED_TOKEN,
-    :SOURCE_SPAN_SPLIT_TOKEN, :SERIES_TAG_WORD,
+    :SOURCE_SPAN_JOINERS, :SOURCE_SPAN_TOKEN, :SERIES_PRECEDING_CONTINUATION,
+    :SOURCE_SPAN_STRIPPED_TOKEN, :SOURCE_SPAN_SPLIT_TOKEN, :SERIES_TAG_WORD,
     :BRACKETED_SERIES_TAG, :BARE_BRACKETED_NARRATOR_TAG,
     :MULTI_FILE_STRUCTURE_TAG, :LEADING_SERIES_ARTICLE
 
@@ -403,8 +404,8 @@ class ReleaseScorer
     cleaned = prepared_release_title
     cleaned = strip_matches_outside_spans(cleaned, BRACKETED_ARCHIVE_TAG)
     cleaned = strip_matches_outside_spans(cleaned, TRAILING_ZIP_EXTENSION)
-    cleaned = strip_trailing_book_extension(cleaned)
     cleaned = strip_bracketed_hex_hashes(cleaned)
+    cleaned = strip_trailing_book_extension(cleaned)
     before_usenet = cleaned
     cleaned = strip_trailing_usenet_suffix(cleaned)
     usenet_suffix_stripped = cleaned != before_usenet
@@ -608,9 +609,12 @@ class ReleaseScorer
 
   def strip_bracketed_series_tags(source)
     gsub_outside_spans(source, BRACKETED_SERIES_TAG) do |match|
+      span_start, = match.byteoffset(0)
+      preceding = preceding_byte_window(source, span_start, 32)
       words = match[:series].to_s.downcase.scan(/[[:alpha:]]+/)
       joined_tokens = match[:series].to_s.split.map { |token| token.downcase.delete("-") }
       valid = words.any? &&
+        !preceding.match?(SERIES_PRECEDING_CONTINUATION) &&
         !SERIES_LEADING_CONTINUATION_WORDS.include?(words.first) &&
         !contains_disqualifying_phrase?(words, SERIES_DISQUALIFYING_WORDS) &&
         joined_tokens.none? { |token| disqualifying_word?(token, SERIES_DISQUALIFYING_WORDS) } &&
@@ -622,6 +626,12 @@ class ReleaseScorer
         }
       valid ? " " : match[0]
     end
+  end
+
+  def preceding_byte_window(source, byte_end, max_bytes)
+    start = [ byte_end - max_bytes, 0 ].max
+    start -= 1 while start.positive? && (source.getbyte(start) & 0xC0) == 0x80
+    source.byteslice(start...byte_end)
   end
 
   def disqualifying_word?(word, disallowed_words)
@@ -931,14 +941,15 @@ class ReleaseScorer
     covered = covered_token_positions(phrase_form, covered_metadata_phrases)
     tokens.each_with_index.filter_map do |token, index|
       next if covered[index]
-      next if ignorable_release_token?(token) && !non_comic_graphic_token?(tokens, covered, index)
+      next if ignorable_release_token?(token) && !non_comic_format_token?(tokens, covered, index)
 
       token
     end
   end
 
-  def non_comic_graphic_token?(tokens, covered, index)
+  def non_comic_format_token?(tokens, covered, index)
     return false if @book.comicbook?
+    return true if %w[comic comics manga].include?(tokens[index])
     return false unless tokens[index] == "graphic"
 
     !covered[index + 1] && %w[novel novels].include?(tokens[index + 1])

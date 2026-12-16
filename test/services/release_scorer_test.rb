@@ -2622,6 +2622,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       "Jane.Austen.Pride.and.Prejudice.2000.RETAiL.EPUB.eBook-NODE-xpost",
       "Jane.Austen.Pride.and.Prejudice.2000.RETAiL.EPUB.eBook-NODE-xpost.zip",
       "Jane.Austen.Pride.and.Prejudice.2000.RETAiL.EPUB.eBook-NODE-xpost.epub",
+      "Jane.Austen.Pride.and.Prejudice.2000.RETAiL.EPUB.eBook-NODE-xpost.epub [ae4f95443]",
       "Jane.Austen.Pride.and.Prejudice.English.EPUB-NODE-xpost (retail)",
       "\"Jane.Austen.Pride.and.Prejudice.2000.RETAiL.EPUB.eBook-NODE-xpost\"",
       "Jane.Austen.Pride.and.Prejudice.2000.RETAiL.EPUB.eBook-NODE [ae4f95443]"
@@ -2673,7 +2674,9 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "SpiderMan (Collectors Edition)", "Jane Austen", "Jane Austen - Spider:Man (Collectors Edition) English EPUB" ],
       [ "SpiderMan (Collectors Edition)", "Jane Austen", "Jane Austen - Spider\u2011Man (Collectors Edition) English EPUB" ],
       [ "XMen (Collectors Edition)", "Jane Austen", "Jane Austen - X-Men (Collectors Edition) English EPUB" ],
+      [ "XMen (Collectors Edition)", "Jane Austen", "Jane Austen - X-Men_(Collectors Edition) English EPUB" ],
       [ "XMen (Collectors Edition)", "Jane Austen", "Jane Austen - X.Men (Collectors Edition) English EPUB" ],
+      [ "XMen (Collectors Edition)", "Jane Austen", "Jane Austen - X.Men_(Collectors Edition) English EPUB" ],
       [ "The Handbook Vol. 2 (Collector's Edition)", "Jane Austen", "Jane Austen - The Handbook Volume 2 (Collector's Edition) English EPUB" ]
     ].each do |book_title, author, release_title|
       titled_book = Book.create!(title: book_title, author: author, book_type: :ebook)
@@ -2716,6 +2719,9 @@ class ReleaseScorerTest < ActiveSupport::TestCase
         "Jane Austen - Pride and Prejudice [Bonus Stories 01] English EPUB",
         "Jane Austen - Pride and Prejudice [A New Ending 01] English EPUB",
         "Jane Austen - Pride and Prejudice [and Zombies 01] English EPUB",
+        "Jane Austen - Pride and Prejudice and [Zombies 01] English EPUB",
+        "Jane Austen - Pride and Prejudice & [Zombies 01] English EPUB",
+        "Jane Austen - Pride and Prejudice [Illustrated Comics] English EPUB",
         "Jane Austen - Pride and Prejudice [Dramatised Edition 01] English EPUB",
         "Jane Austen - [Jane Austen Reimaginings 09] - Pride and Prejudice (epub)",
         "Jane Austen - [Pride and Prejudice and Zombies 01] - Pride and Prejudice (epub)",
