@@ -2633,6 +2633,8 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English [Answer Key 01] EPUB",
       "J. R. R. Tolkien - The Hobbit English [Solution Manual 01] EPUB",
       "J. R. R. Tolkien - The Hobbit English [Reading Questions 01] EPUB",
+      "J. R. R. Tolkien - The Hobbit English [Supplemental Material 01] EPUB",
+      "J. R. R. Tolkien - The Hobbit English [Reading Exercises 01] EPUB",
       "J. R. R. Tolkien - The Hobbit English [Instructor's Manual 01] EPUB",
       "J. R. R. Tolkien - The Hobbit English [Instructor\u02BCs Manual 01] EPUB"
     ].each_with_index do |title, idx|
@@ -2695,6 +2697,8 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English M4B [Answer Key]",
       "J. R. R. Tolkien - The Hobbit English M4B [Solution Manual]",
       "J. R. R. Tolkien - The Hobbit English [Reading Questions] M4B",
+      "J. R. R. Tolkien - The Hobbit English [Supplemental Material] M4B",
+      "J. R. R. Tolkien - The Hobbit English [Reading Exercises] M4B",
       "J. R. R. Tolkien - The Hobbit English [JOhn SMith] M4B",
       "J. R. R. Tolkien - The Hobbit English [JohN SmitH] M4B"
     ].each_with_index do |title, idx|
@@ -2778,6 +2782,50 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       selection = AutoSelectService.call(starborn_request)
       assert selection.success?, selection.reason.to_s
       assert_equal starborn_ok, selection.search_result
+    end
+
+    chaptered_author_book = Book.create!(title: "The Hobbit", author: "John Chaptered", book_type: :audiobook)
+    chaptered_author_request = Request.create!(book: chaptered_author_book, user: @user, status: :searching, language: "en")
+    chaptered_author_ok = chaptered_author_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "The Hobbit - John Chaptered English M4B",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: nil,
+      download_url: "http://example.com/hobbit-author.nzb",
+      confidence_score: nil,
+      detected_language: nil
+    )
+    chaptered_author_ok.calculate_score!
+    assert_enqueued_with(job: DownloadJob) do
+      selection = AutoSelectService.call(chaptered_author_request)
+      assert selection.success?, selection.reason.to_s
+      assert_equal chaptered_author_ok, selection.search_result
+    end
+
+    chaptered_series_book = Book.create!(
+      title: "The Hobbit",
+      author: "J. R. R. Tolkien",
+      series: "Chaptered Tales",
+      series_position: "1",
+      book_type: :audiobook
+    )
+    chaptered_series_request = Request.create!(book: chaptered_series_book, user: @user, status: :searching, language: "en")
+    chaptered_series_ok = chaptered_series_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English [Chaptered Tales 01] M4B",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: nil,
+      download_url: "http://example.com/hobbit-series.nzb",
+      confidence_score: nil,
+      detected_language: nil
+    )
+    chaptered_series_ok.calculate_score!
+    assert_enqueued_with(job: DownloadJob) do
+      selection = AutoSelectService.call(chaptered_series_request)
+      assert selection.success?, selection.reason.to_s
+      assert_equal chaptered_series_ok, selection.search_result
     end
   end
 

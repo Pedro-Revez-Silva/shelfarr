@@ -347,7 +347,45 @@ class ReleaseScorer
     %w[companion guide],
     %w[reading notes],
     %w[study sheet],
-    %w[cheat sheet]
+    %w[cheat sheet],
+    %w[supplemental material],
+    %w[supplemental materials],
+    %w[supplementary material],
+    %w[supplementary materials],
+    %w[reading exercise],
+    %w[reading exercises],
+    %w[study exercise],
+    %w[study exercises],
+    %w[practice exercise],
+    %w[practice exercises],
+    %w[comprehension exercise],
+    %w[comprehension exercises],
+    %w[bonus material],
+    %w[bonus materials],
+    %w[extra material],
+    %w[extra materials],
+    %w[reference material],
+    %w[reference materials],
+    %w[teaching material],
+    %w[teaching materials],
+    %w[teacher material],
+    %w[teachers material],
+    %w[course material],
+    %w[course materials],
+    %w[study material],
+    %w[study materials],
+    %w[training manual],
+    %w[training manuals],
+    %w[user manual],
+    %w[user manuals],
+    %w[reference guide],
+    %w[reference guides],
+    %w[field guide],
+    %w[field guides],
+    %w[pocket guide],
+    %w[pocket guides],
+    %w[quick guide],
+    %w[quick guides]
   ]).to_set.freeze
   COMPACT_TECHNICAL_QUALIFIERS = %w[
     audiobooks audiobook ebooks ebook epub mobi azw3 azw fb2 cbz cbr pdf
@@ -412,7 +450,7 @@ class ReleaseScorer
     gazetteer gazetteers bestiary bestiaries guidebook guidebooks
     answerkey answerkeys solutionmanual solutionmanuals solutionsmanual
     testbank testbanks cheatsheet cheatsheets coloringbook colouringbook activitybook
-    questions
+    questions supplemental supplementary exercises curriculum syllabus homework coursework walkthrough walkthroughs
   ].freeze
   FULL_CAST_PHRASES = [ %w[full cast] ].to_set.freeze
   FULL_CAST_COMPACT_WORDS = %w[fullcast].to_set.freeze
@@ -452,6 +490,9 @@ class ReleaseScorer
     bookmark bookmarks bookplate bookplates worksheet worksheets
     handout handouts flashcard flashcards diagram diagrams blueprint blueprints
     gazetteer gazetteers bestiary bestiaries guidebook guidebooks questions
+    supplemental supplementary material materials exercise exercises
+    curriculum curricula syllabus syllabi assignment assignments homework coursework
+    walkthrough walkthroughs slideshow slides
     extract extracts selection selections sampler samplers teaser teasers
     sneak peek highlight highlights outtake outtakes extras
     adaptacion adaptaciones adaptacao adaptacoes radiofonica radiofonico
@@ -3905,14 +3946,19 @@ class ReleaseScorer
   end
 
   def usenet_release?
-    @search_result.respond_to?(:usenet?) && @search_result.usenet?
+    if @search_result.respond_to?(:download_type)
+      @search_result.download_type == "usenet"
+    else
+      @search_result.respond_to?(:usenet?) && @search_result.usenet?
+    end
   end
 
   def unprotected_chaptered_token?(source)
     return false unless source.match?(/(?<![[:alnum:]])chaptered(?![[:alnum:]])/i)
 
-    sorted_spans = merge_spans(protected_title_spans(source))
-    first_title_end = sorted_spans.first&.end || 0
+    title_spans = merge_spans(protected_title_spans(source))
+    first_title_end = title_spans.first&.end || 0
+    protected_spans = merge_spans(protected_metadata_spans(source))
     span_index = 0
     found = false
     source.scan(/(?<![[:alnum:]])chaptered(?![[:alnum:]])/i) do
@@ -3920,8 +3966,8 @@ class ReleaseScorer
       next if span_start < first_title_end
 
       span = span_start...span_end
-      span_index += 1 while span_index < sorted_spans.length && sorted_spans[span_index].end <= span.begin
-      next if span_index < sorted_spans.length && spans_overlap?(span, sorted_spans[span_index])
+      span_index += 1 while span_index < protected_spans.length && protected_spans[span_index].end <= span.begin
+      next if span_index < protected_spans.length && spans_overlap?(span, protected_spans[span_index])
 
       found = true
       break

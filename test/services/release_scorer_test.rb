@@ -6461,6 +6461,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit English [Answer Key 01] EPUB", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Solution Manual 01] EPUB", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Reading Questions 01] EPUB", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [Supplemental Material 01] EPUB", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [Reading Exercises 01] EPUB", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Instructor's Manual 01] EPUB", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Instructor’s Manual 01] EPUB", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Instructor\u02BCs Manual 01] EPUB", true ],
@@ -6491,6 +6493,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit English M4B [Answer Key]", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B [Solution Manual]", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Reading Questions] M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [Supplemental Material] M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [Reading Exercises] M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit English [JOhn SMith] M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit English [JohN SmitH] M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit English [John vAn Smith] M4B", true ],
@@ -6559,6 +6563,56 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       seeders: 25
     )
     assert_equal true, ReleaseScorer.extra_title_words?(repeated_possessive, ebook_request)
+
+    custom_direct_chaptered = SearchResult.new(
+      title: "J. R. R. Tolkien - The Hobbit English M4B-CHAPTERED",
+      source: SearchResult::SOURCE_CUSTOM,
+      download_url: "http://example.com/hobbit.m4b",
+      provider_payload: { "download_type" => "direct" },
+      seeders: nil
+    )
+    custom_direct_score = ReleaseScorer.score(custom_direct_chaptered, audio_request)
+    assert_equal false, ReleaseScorer.extra_title_words?(custom_direct_chaptered, audio_request)
+    assert_equal true, custom_direct_score.breakdown[:auto_select_allowed]
+
+    custom_usenet_chaptered = SearchResult.new(
+      title: "J. R. R. Tolkien - The Hobbit English M4B-CHAPTERED",
+      source: SearchResult::SOURCE_CUSTOM,
+      download_url: nil,
+      provider_payload: { "download_type" => "usenet" },
+      seeders: nil
+    )
+    custom_usenet_score = ReleaseScorer.score(custom_usenet_chaptered, audio_request)
+    assert_equal true, ReleaseScorer.extra_title_words?(custom_usenet_chaptered, audio_request)
+    assert_equal false, custom_usenet_score.breakdown[:auto_select_allowed]
+
+    chaptered_author_book = Book.create!(title: "The Hobbit", author: "John Chaptered", book_type: :audiobook)
+    chaptered_author_request = Request.create!(book: chaptered_author_book, user: @user, status: :pending, language: "en")
+    chaptered_author_nzb = SearchResult.new(
+      title: "The Hobbit - John Chaptered English M4B",
+      download_url: "http://example.com/hobbit-author.nzb",
+      seeders: nil
+    )
+    chaptered_author_score = ReleaseScorer.score(chaptered_author_nzb, chaptered_author_request)
+    assert_equal false, ReleaseScorer.extra_title_words?(chaptered_author_nzb, chaptered_author_request)
+    assert_equal true, chaptered_author_score.breakdown[:auto_select_allowed]
+
+    chaptered_series_book = Book.create!(
+      title: "The Hobbit",
+      author: "J. R. R. Tolkien",
+      series: "Chaptered Tales",
+      series_position: "1",
+      book_type: :audiobook
+    )
+    chaptered_series_request = Request.create!(book: chaptered_series_book, user: @user, status: :pending, language: "en")
+    chaptered_series_nzb = SearchResult.new(
+      title: "J. R. R. Tolkien - The Hobbit English [Chaptered Tales 01] M4B",
+      download_url: "http://example.com/hobbit-series.nzb",
+      seeders: nil
+    )
+    chaptered_series_score = ReleaseScorer.score(chaptered_series_nzb, chaptered_series_request)
+    assert_equal false, ReleaseScorer.extra_title_words?(chaptered_series_nzb, chaptered_series_request)
+    assert_equal true, chaptered_series_score.breakdown[:auto_select_allowed]
   end
 
   def wind_score(size_bytes:)
