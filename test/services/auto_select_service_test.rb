@@ -2625,7 +2625,11 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English EPUB-ILLUSTRATED (retail)",
       "J. R. R. Tolkien - The Hobbit English EPUB-CHAPTERED-xpost.epub [retail]",
       "J. R. R. Tolkien - The Hobbit English [Printable Maps 01] EPUB",
-      "J. R. R. Tolkien - The Hobbit English [Middle Earth Maps 01] EPUB"
+      "J. R. R. Tolkien - The Hobbit English [Middle Earth Maps 01] EPUB",
+      "J. R. R. Tolkien - The Hobbit English [middleearthmaps 01] EPUB",
+      "J. R. R. Tolkien - The Hobbit English EPUB-middleearthmaps-xpost.epub [retail]",
+      "J. R. R. Tolkien - The Hobbit English [Answer Key 01] EPUB",
+      "J. R. R. Tolkien - The Hobbit English [Solution Manual 01] EPUB"
     ].each_with_index do |title, idx|
       sr = ebook_request.search_results.create!(
         guid: SecureRandom.uuid,
@@ -2656,10 +2660,33 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       assert_equal ebook_ok, selection.search_result
     end
 
+    proper_ebook = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", series: nil, book_type: :ebook)
+    proper_ebook_request = Request.create!(book: proper_ebook, user: @user, status: :searching, language: "en")
+    proper_ebook_ok = proper_ebook_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English EPUB-PROPER (retail)",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 25,
+      magnet_url: "magnet:?xt=urn:btih:properebookok",
+      confidence_score: nil,
+      detected_language: nil
+    )
+    proper_ebook_ok.calculate_score!
+    assert_enqueued_with(job: DownloadJob) do
+      selection = AutoSelectService.call(proper_ebook_request)
+      assert selection.success?, selection.reason.to_s
+      assert_equal proper_ebook_ok, selection.search_result
+    end
+
     audiobook = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", series: nil, narrator: nil, book_type: :audiobook)
     audio_request = Request.create!(book: audiobook, user: @user, status: :searching, language: "en")
     [
+      "J. R. R. Tolkien - The Hobbit English M4B_CHAPTERED-xpost.m4b [retail]",
+      "J. R. R. Tolkien - The Hobbit English M4B.CHAPTERED-xpost.m4b [retail]",
       "J. R. R. Tolkien - The Hobbit English [Alternate Finale] M4B",
+      "J. R. R. Tolkien - The Hobbit English M4B [Answer Key]",
+      "J. R. R. Tolkien - The Hobbit English M4B [Solution Manual]",
       "J. R. R. Tolkien - The Hobbit English [JOhn SMith] M4B",
       "J. R. R. Tolkien - The Hobbit English [JohN SmitH] M4B"
     ].each_with_index do |title, idx|
@@ -2677,7 +2704,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     end
     audio_ok = audio_request.search_results.create!(
       guid: SecureRandom.uuid,
-      title: "J. R. R. Tolkien - The Hobbit English [Ian McDonald] M4B",
+      title: "J. R. R. Tolkien - The Hobbit English M4B-CHAPTERED 64kbps",
       indexer: "TestIndexer",
       status: :pending,
       seeders: 25,
@@ -2696,6 +2723,8 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     starborn_request = Request.create!(book: starborn, user: @user, status: :searching, language: "en")
     [
       "John Martin Smith - Starborn English [Illustrated by Alan Lee and John Martin Smith, Retail] EPUB",
+      "John Martin Smith - Starborn English [Illustrated by Alan Lee, John Martin Smith (Retail)] EPUB",
+      "John Martin Smith - Starborn English Illustrated by Alan Lee, John Martin Smith (Retail) EPUB",
       "John Martin Smith - Starborn English [Illustrated by John Martin Smith] EPUB"
     ].each_with_index do |title, idx|
       sr = starborn_request.search_results.create!(
@@ -2714,6 +2743,95 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       selection = AutoSelectService.call(starborn_request)
       assert_not selection.success?
     end
+  end
+
+  test "reassesses pre-upgrade persisted auto_select_allowed false rows during fallback selection while preserving format and derivative vetoes" do
+    SettingsService.set(:auto_select_enabled, true)
+    SettingsService.set(:auto_select_confidence_threshold, 90)
+    SettingsService.set(:auto_select_min_seeders, 1)
+    SettingsService.set(:ebook_approved_formats, [])
+    SettingsService.set(:ebook_rejected_formats, [ "pdf" ])
+    SettingsService.set(:ebook_preferred_formats, [])
+
+    book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", series: nil, book_type: :ebook)
+    request = Request.create!(book: book, user: @user, status: :searching, language: "en")
+
+    rejected_format = request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English PDF",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 50,
+      magnet_url: "magnet:?xt=urn:btih:staleformatpdf",
+      confidence_score: 99,
+      detected_language: "en",
+      score_breakdown: {
+        "title" => 100,
+        "author" => 100,
+        "language" => 100,
+        "format" => 100,
+        "health" => 90,
+        "auto_select_allowed" => false,
+        "file_size_adjustment" => 0,
+        "file_size_status" => "unknown"
+      }
+    )
+
+    stale_derivative = request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit Study Guide English EPUB",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 40,
+      magnet_url: "magnet:?xt=urn:btih:stalederiv",
+      confidence_score: 99,
+      detected_language: "en",
+      score_breakdown: {
+        "title" => 100,
+        "author" => 100,
+        "language" => 100,
+        "format" => 100,
+        "health" => 90,
+        "auto_select_allowed" => false,
+        "file_size_adjustment" => 0,
+        "file_size_status" => "unknown"
+      }
+    )
+
+    stale_series = request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English [Middle Earth 01] EPUB",
+      indexer: "TestIndexer",
+      status: :rejected,
+      seeders: 25,
+      magnet_url: "magnet:?xt=urn:btih:staleseries",
+      confidence_score: 99,
+      detected_language: "en",
+      score_breakdown: {
+        "title" => 100,
+        "author" => 100,
+        "language" => 100,
+        "format" => 100,
+        "health" => 90,
+        "auto_select_allowed" => false,
+        "file_size_adjustment" => 0,
+        "file_size_status" => "unknown",
+        "search_attempt" => "author_title",
+        "search_penalty" => 0
+      }
+    )
+
+    assert_enqueued_with(job: DownloadJob) do
+      outcome = request.send(:attempt_next_candidate!, failure_reason: "tracker error")
+      assert_equal :selected_next, outcome
+    end
+
+    assert stale_series.reload.selected?
+    assert_equal true, stale_series.score_breakdown["auto_select_allowed"]
+    assert_equal ReleaseScorer::SCORE_VERSION, stale_series.score_breakdown["scorer_version"]
+    assert_equal "author_title", stale_series.score_breakdown["search_attempt"]
+    assert_equal false, rejected_format.reload.score_breakdown["auto_select_allowed"]
+    assert_equal false, stale_derivative.reload.score_breakdown["auto_select_allowed"]
   end
 
   def sized_ebook_result(size_bytes:, magnet_url:, download_url: nil, seeders: 20)

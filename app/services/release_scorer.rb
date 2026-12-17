@@ -3,6 +3,7 @@
 require "strscan"
 
 class ReleaseScorer
+  SCORE_VERSION = 2
   COMIC_ISSUE_EXACT_BONUS = 15
   COMIC_ISSUE_UNKNOWN_MAX_SCORE = 49
   FILE_SIZE_OUT_OF_RANGE_PENALTY = -40
@@ -28,6 +29,7 @@ class ReleaseScorer
     read narrated narrator
     volume
   ].freeze
+  LEGACY_RELEASE_NOISE_WORDS_SET = LEGACY_RELEASE_NOISE_WORDS.to_set.freeze
   RELEASE_NOISE_WORDS = (LEGACY_RELEASE_NOISE_WORDS + %w[unabr illus illustrated wav alac]).freeze
   RELEASE_NOISE_WORDS_SET = RELEASE_NOISE_WORDS.to_set.freeze
   EXPLICIT_NARRATOR_NOISE_WORDS = (RELEASE_NOISE_WORDS_SET - %w[read]).freeze
@@ -298,7 +300,36 @@ class ReleaseScorer
     %w[teacher guide],
     %w[teachers guide],
     %w[lesson plan],
-    %w[lesson plans]
+    %w[lesson plans],
+    %w[answer key],
+    %w[answer keys],
+    %w[solution manual],
+    %w[solution manuals],
+    %w[solutions manual],
+    %w[solutions manuals],
+    %w[study questions],
+    %w[quiz questions],
+    %w[practice test],
+    %w[practice tests],
+    %w[practice exam],
+    %w[practice exams],
+    %w[test bank],
+    %w[test banks],
+    %w[teacher edition],
+    %w[teachers edition],
+    %w[instructor manual],
+    %w[instructors manual],
+    %w[instructor guide],
+    %w[instructors guide],
+    %w[activity book],
+    %w[activity pack],
+    %w[coloring book],
+    %w[colouring book],
+    %w[sticker book],
+    %w[companion guide],
+    %w[reading notes],
+    %w[study sheet],
+    %w[cheat sheet]
   ]).to_set.freeze
   COMPACT_TECHNICAL_QUALIFIERS = %w[
     audiobooks audiobook ebooks ebook epub mobi azw3 azw fb2 cbz cbr pdf
@@ -319,7 +350,6 @@ class ReleaseScorer
     teasers teaser samplers sampler extracts extract lessons lesson
     stories story scripts script bundles bundle guides guide dramas drama
     scores score essays essay novels novel comics comic endings ending
-    finales finale maps map
     tracks track retail repack proper deluxe ebook files file discs disc
     notes note plays play music audio books book packs pack epub mobi flac
     text boxset sets set edits edit cuts cut cast show shows tape tapes
@@ -358,6 +388,12 @@ class ReleaseScorer
     dramatizacion dramatizacao horspiel hoerspiel radiodramma hoorspel
     radiophonique reenactment reenactments rewritten rewrite rewrites
     pastiche pastiches spoof spoofs mashup mashups
+    maps map finale finales printable printables wallpaper wallpapers
+    bookmark bookmarks bookplate bookplates worksheet worksheets
+    handout handouts flashcard flashcards diagram diagrams blueprint blueprints
+    gazetteer gazetteers bestiary bestiaries guidebook guidebooks
+    answerkey answerkeys solutionmanual solutionmanuals solutionsmanual
+    testbank testbanks cheatsheet cheatsheets coloringbook colouringbook activitybook
   ].freeze
   FULL_CAST_PHRASES = [ %w[full cast] ].to_set.freeze
   FULL_CAST_COMPACT_WORDS = %w[fullcast].to_set.freeze
@@ -1111,7 +1147,7 @@ class ReleaseScorer
   NARRATOR_CONJUNCTION = /\s+(?:(?i:and|und|et|en|og|och|oraz)|(?-i:y|e))\s+/
   ILLUSTRATOR_CONJUNCTION = /\s+(?:(?i:and|und|et|en|og|och|oraz|&)|(?-i:y|e))\s+|,\s*/
   LEADING_SERIES_ARTICLE = /\A(?:the|a|an)\s+/i
-  private_constant :LEGACY_RELEASE_NOISE_WORDS, :RELEASE_NOISE_WORDS, :RELEASE_NOISE_WORDS_SET, :EXPLICIT_NARRATOR_NOISE_WORDS, :RELEASE_STOPWORDS,
+  private_constant :LEGACY_RELEASE_NOISE_WORDS, :LEGACY_RELEASE_NOISE_WORDS_SET, :RELEASE_NOISE_WORDS, :RELEASE_NOISE_WORDS_SET, :EXPLICIT_NARRATOR_NOISE_WORDS, :RELEASE_STOPWORDS,
     :TRAILING_SCENE_TRAILER, :UNWRAPPED_SCENE_TRAILER, :WRAPPED_PREFIX_SCENE_TRAILER, :SCENE_GROUP_RUN_PATTERN, :SCENE_GROUP_RUN_SEGMENT, :SCENE_GROUP_FORMAT_TOKENS,
     :SCENE_GROUP_CHAIN_QUALIFIERS, :SCENE_GROUP_TECH_TOKEN, :SCENE_GROUP_NAME_PATTERN,
     :TRAILING_SCENE_GROUP, :SINGLE_TRAILING_BOOK_EXTENSION,
@@ -1212,6 +1248,7 @@ class ReleaseScorer
       file_size_adjustment: size_limit[:adjustment],
       file_size_status: size_limit[:status],
       auto_select_allowed: auto_select_allowed,
+      scorer_version: SCORE_VERSION,
       extension: @format_preferences.matched_extension,
       extensions: @format_preferences.detected_extensions,
       audiobook_structure: @format_preferences.audiobook_structure,
@@ -1388,8 +1425,8 @@ class ReleaseScorer
 
     raw_title = @search_result.title.to_s.scrub.unicode_normalize(:nfkc)
     explicitly_abridged = explicitly_abridged_release?(raw_title)
-    cleaned, scene_group_vetoed = cleaned_release_title_for_extra_words(raw_title, explicitly_abridged: explicitly_abridged)
-    return true if scene_group_vetoed || vetoed_trailing_scene_group?(cleaned)
+    cleaned, scene_group_vetoed, wrapper_usenet = cleaned_release_title_for_extra_words(raw_title, explicitly_abridged: explicitly_abridged)
+    return true if scene_group_vetoed || vetoed_trailing_scene_group?(cleaned, usenet_wrapped: wrapper_usenet)
     return true if exposed_sequel_conflict?(cleaned)
     return true if conflicting_recorded_series_position?(cleaned)
     return true if exposed_split_position_label?(cleaned, raw_title: raw_title)
@@ -2663,18 +2700,20 @@ class ReleaseScorer
       @book.narrator.blank?
     wrapper_stripped = false
     wrapper_vetoed = false
+    wrapper_usenet = false
     unless explicitly_abridged
       cleaned = gsub_outside_spans(cleaned, BITRATE_KBS_UNIT) { |m| "#{m[:rate]}#{m[:sep]}kbps" }
       cleaned = normalize_vbr_bitrate_ranges(cleaned)
-      cleaned, wrapper_stripped, wrapper_vetoed = strip_trailing_wrappers(" #{cleaned}", allow_bare_narrator_trailer: allow_bare_narrator)
+      cleaned, wrapper_stripped, wrapper_vetoed, wrapper_usenet = strip_trailing_wrappers(" #{cleaned}", allow_bare_narrator_trailer: allow_bare_narrator)
     end
     cleaned = strip_matches_outside_spans(cleaned, TRAILING_ZIP_EXTENSION)
     cleaned, scene_group_vetoed = strip_trailing_scene_group(
       " #{cleaned}",
       allow_bracketed_trailer: !explicitly_abridged && wrapper_stripped,
-      allow_bare_narrator_trailer: allow_bare_narrator
+      allow_bare_narrator_trailer: allow_bare_narrator,
+      usenet_wrapped: wrapper_usenet
     )
-    return false if wrapper_vetoed || scene_group_vetoed || vetoed_trailing_scene_group?(cleaned)
+    return false if wrapper_vetoed || scene_group_vetoed || vetoed_trailing_scene_group?(cleaned, usenet_wrapped: wrapper_usenet)
 
     cleaned = gsub_outside_spans(cleaned, SPACED_BITRATE) { |m| "#{TitleKey.normalize_decimal_digits(m[:rate])}kbps" }
 
@@ -3092,7 +3131,7 @@ class ReleaseScorer
       cleaned = strip_bare_audiobook_narrator_tag(cleaned)
     end
     cleaned = normalize_recorded_series_roman_one(cleaned)
-    [ cleaned, scene_group_vetoed || ratio_vetoed || wrapper_vetoed || illustrator_vetoed ]
+    [ cleaned, scene_group_vetoed || ratio_vetoed || wrapper_vetoed || illustrator_vetoed, wrapper_usenet ]
   end
 
   def normalize_vbr_bitrate_ranges(source)
@@ -3706,9 +3745,10 @@ class ReleaseScorer
       end
       if !match && (word_match = trimmed_window.match(UNBRACKETED_TRAILER_WORD_TAIL))
         word = word_match[:word]
-        if UNBRACKETED_TRAILER_WORDS.include?(word.downcase) ||
-            (UNBRACKETED_CASE_SENSITIVE_TRAILER_WORDS.include?(word) &&
-              !(word == "DL" && trimmed_window.match?(/WEB[._]DL\z/)))
+        if !(peeled_usenet && word.downcase == "chaptered") &&
+            (UNBRACKETED_TRAILER_WORDS.include?(word.downcase) ||
+              (UNBRACKETED_CASE_SENSITIVE_TRAILER_WORDS.include?(word) &&
+                !(word == "DL" && trimmed_window.match?(/WEB[._]DL\z/))))
           match = word_match
           kind = :word
         end
@@ -3889,11 +3929,11 @@ class ReleaseScorer
       elsif (span_index < sorted_spans.length && spans_overlap?(span, sorted_spans[span_index])) ||
           span_start < first_title_end
         match[0]
-      elsif trailer_status != :ok
-        vetoed = true unless allow_bracketed_trailer
-        match[0]
       elsif disqualifying_scene_group?(match[:group_name], allow_audio_chaptered: allow_audio_chaptered)
         vetoed = true
+        match[0]
+      elsif trailer_status != :ok
+        vetoed = true unless allow_bracketed_trailer || LEGACY_RELEASE_NOISE_WORDS_SET.include?(match[:group_name].downcase)
         match[0]
       else
         audio_fmt ? " #{audio_fmt} #{trailer}" : " #{trailer}"
@@ -3902,7 +3942,7 @@ class ReleaseScorer
     [ cleaned, vetoed ]
   end
 
-  def vetoed_trailing_scene_group?(cleaned)
+  def vetoed_trailing_scene_group?(cleaned, usenet_wrapped: false)
     return false unless SCENE_GROUP_RUN_PATTERN.match?(cleaned)
 
     sorted_spans = merge_spans(protected_metadata_spans(cleaned))
@@ -3922,7 +3962,7 @@ class ReleaseScorer
           seg_span = (run_start + seg_rel_start)...(run_start + seg_rel_end)
           span_index += 1 while span_index < sorted_spans.length && sorted_spans[span_index].end <= seg_span.begin
           unless span_index < sorted_spans.length && spans_overlap?(seg_span, sorted_spans[span_index])
-            if disqualifying_scene_group?(seg, allow_audio_chaptered: in_audio_format_chain && (@parsed[:format] == :audiobook || @book.audiobook?))
+            if disqualifying_scene_group?(seg, allow_audio_chaptered: !usenet_wrapped && in_audio_format_chain && (@parsed[:format] == :audiobook || @book.audiobook?))
               vetoed = true
               break
             end
@@ -5703,7 +5743,36 @@ class ReleaseScorer
 
   def strip_unbracketed_illustrator_credits(source)
     vetoed = false
+    bracket_depth = 0
+    scan_pos = 0
     cleaned = gsub_outside_spans(source, UNBRACKETED_ILLUSTRATOR_CREDIT, span_capture: :credit) do |match|
+      credit_start = match.byteoffset(:credit).first
+      while scan_pos < credit_start
+        byte = source.getbyte(scan_pos)
+        if byte == 40 || byte == 91
+          bracket_depth += 1
+        elsif (byte == 41 || byte == 93) && bracket_depth.positive?
+          bracket_depth -= 1
+        end
+        scan_pos += 1
+      end
+
+      if bracket_depth.positive?
+        vetoed = true
+        next match[0]
+      end
+
+      if match[:boundary].strip == ","
+        after_comma = source.byteslice(match.byteoffset(0).last, 96).to_s.scrub
+        next_chunk = after_comma.split(/[,;\(\[\)\]]/, 2).first.to_s.strip
+        if !next_chunk.empty? &&
+            author_matches_segment?(next_chunk) &&
+            !author_matches_segment_within_word_cap?(next_chunk.split, max_content_words: 2, count_hyphen_parts: true)
+          vetoed = true
+          next match[0]
+        end
+      end
+
       if plausible_unbracketed_person_name?(match[:names])
         " #{match[:boundary]}"
       else

@@ -6447,11 +6447,16 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     ebook_request = Request.create!(book: ebook, user: @user, status: :pending, language: "en")
     [
       [ "J. R. R. Tolkien - The Hobbit English EPUB-ILLUSTRATED (retail)", true ],
-      [ "J. R. R. Tolkien - The Hobbit English EPUB-RETAIL (retail)", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-PROPER (retail)", false ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-RETAIL (retail)", false ],
       [ "J. R. R. Tolkien - The Hobbit English EPUB-CHAPTERED-xpost.epub [retail]", true ],
       [ "J. R. R. Tolkien - The Hobbit English EPUB-CHAPTERED", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Printable Maps 01] EPUB", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Middle Earth Maps 01] EPUB", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [middleearthmaps 01] EPUB", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-middleearthmaps-xpost.epub [retail]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [Answer Key 01] EPUB", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [Solution Manual 01] EPUB", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Middle Earth 01] EPUB", false ],
       [ "J. R. R. Tolkien - The Hobbit English [Illustrated by Alan Lee and J. R. R. Tolkien, Retail] EPUB", false ]
     ].each do |title, expected_extra|
@@ -6465,9 +6470,16 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     audio_request = Request.create!(book: audiobook, user: @user, status: :pending, language: "en")
     [
       [ "J. R. R. Tolkien - The Hobbit English M4B-CHAPTERED-xpost.m4b [retail]", true ],
-      [ "J. R. R. Tolkien - The Hobbit English M4B-CHAPTERED (retail)", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B_CHAPTERED-xpost.m4b [retail]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B.CHAPTERED-xpost.m4b [retail]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-CHAPTERED 64kbps", false ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-CHAPTERED (retail)", false ],
       [ "J. R. R. Tolkien - The Hobbit English [Alternate Finale] M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Alternative Finale] M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [alternatefinale] M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-alternatefinale-xpost.m4b [retail]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [Answer Key]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [Solution Manual]", true ],
       [ "J. R. R. Tolkien - The Hobbit English [JOhn SMith] M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit English [JohN SmitH] M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit English [John vAn Smith] M4B", true ],
@@ -6491,6 +6503,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     [
       "John Martin Smith - Starborn English [Illustrated by Alan Lee and John Martin Smith, Retail] EPUB",
       "John Martin Smith - Starborn English [Illustrated by Alan Lee, John Martin Smith, Retail] EPUB",
+      "John Martin Smith - Starborn English [Illustrated by Alan Lee, John Martin Smith (Retail)] EPUB",
+      "John Martin Smith - Starborn English Illustrated by Alan Lee, John Martin Smith (Retail) EPUB",
       "John Martin Smith - Starborn English [Illustrated by John Martin Smith] EPUB",
       "John Martin Smith - Starborn English Illustrated by John Martin Smith EPUB",
       "John Martin Smith - Starborn English [Illustrated by John Martin Jones] EPUB"
