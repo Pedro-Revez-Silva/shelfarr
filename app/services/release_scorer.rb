@@ -769,6 +769,38 @@ class ReleaseScorer
     %w[campaign guide],
     %w[adventure module],
     %w[adventure modules],
+    %w[adventure pack],
+    %w[adventure packs],
+    %w[adventure path],
+    %w[adventure paths],
+    %w[campaign module],
+    %w[campaign modules],
+    %w[campaign pack],
+    %w[campaign packs],
+    %w[campaign box],
+    %w[campaign supplement],
+    %w[campaign sourcebook],
+    %w[campaign handbook],
+    %w[campaign diary],
+    %w[campaign journal],
+    %w[campaign log],
+    %w[scenario module],
+    %w[scenario modules],
+    %w[scenario pack],
+    %w[scenario packs],
+    %w[rpg supplement],
+    %w[rpg supplements],
+    %w[roleplaying supplement],
+    %w[roleplaying module],
+    %w[game module],
+    %w[game modules],
+    %w[game supplement],
+    %w[game supplements],
+    %w[starter module],
+    %w[module pack],
+    %w[monster codex],
+    %w[rules codex],
+    %w[lore codex],
     %w[starter set],
     %w[expansion pack],
     %w[expansion packs],
@@ -939,6 +971,7 @@ class ReleaseScorer
     click clicker dlc dlcs ova ovas oad oads sfx bgm rom roms apk apks mod mods modpack modpacks addon addons plugin plugins patch patches hotfix hotfixes faq faqs diy ccg tcg lcg fps rts mmo pnp npc npcs sdk wip dvd dvds vhs bluray camrip webrip
     tile tiles matching match matches gameplay minigame minigames playset playsets ruleset rulesets splatbook splatbooks decklist decklists meeple meeples cardstock foldable foldables gacha shooter shooters brawler brawlers metroidvania soulsborne soulslike speedrunner cheatcode cheatcodes expansion expansions
     rules quickstart quickstarts loremaster gmscreen dmscreen corerules basicrules starterrules
+    module modules scenario scenarios atlas atlases almanac almanacs handbook handbooks playbook playbooks fieldbook fieldbooks databook databooks factbook factbooks lorebook lorebooks worldbook worldbooks spellbook spellbooks monograph monographs dissertation dissertations chronology chronologies timeline timelines catalog catalogs catalogue catalogues directory directories calendar calendars planner planners notebook notebooks campaignmodule campaignmodules adventuremodule adventuremodules scenariomodule scenariomodules worldatlas mapbook mapbooks referencebook referencebooks companionbook companionbooks
   ].freeze
   FULL_CAST_PHRASES = [ %w[full cast] ].to_set.freeze
   FULL_CAST_COMPACT_WORDS = %w[fullcast].to_set.freeze
@@ -1087,6 +1120,7 @@ class ReleaseScorer
     click clicker dlc dlcs ova ovas oad oads sfx bgm rom roms apk apks mod mods modpack modpacks addon addons plugin plugins patch patches hotfix hotfixes faq faqs diy ccg tcg lcg fps rts mmo pnp npc npcs sdk wip dvd dvds vhs bluray camrip webrip
     tile tiles matching match matches gameplay minigame minigames playset playsets ruleset rulesets splatbook splatbooks decklist decklists meeple meeples cardstock foldable foldables gacha shooter shooters brawler brawlers metroidvania soulsborne soulslike speedrunner cheatcode cheatcodes expansion expansions
     rules quickstart quickstarts loremaster gmscreen dmscreen corerules basicrules starterrules
+    module modules scenario scenarios atlas atlases almanac almanacs handbook handbooks playbook playbooks fieldbook fieldbooks databook databooks factbook factbooks lorebook lorebooks worldbook worldbooks spellbook spellbooks monograph monographs dissertation dissertations chronology chronologies timeline timelines catalog catalogs catalogue catalogues directory directories calendar calendars planner planners notebook notebooks campaignmodule campaignmodules adventuremodule adventuremodules scenariomodule scenariomodules worldatlas mapbook mapbooks referencebook referencebooks companionbook companionbooks
   ].freeze
   SERIES_DISQUALIFYING_WORDS = (
     NON_NARRATOR_CREDIT_WORDS.to_a + COMPACT_DISQUALIFYING_PHRASES + ADAPTATION_DISQUALIFYING_WORDS + UNLABELED_SUPPLEMENT_DISQUALIFYING_WORDS + LOCALIZED_PARTIAL_CONTENT_WORDS + %w[
@@ -1408,7 +1442,7 @@ class ReleaseScorer
   BRACKETED_RATIO_TAG = /
     (?:(?<pre_open>[\(\[])\s*(?<pre_unit>files?|cds?|discs?|disks?|tracks?|disques?|discos?|fichiers?|archivos?)\s*(?<pre_close>[\)\]])[\s._\-\u2010-\u2015\u2212,:;\/\u2215\u2044\u2571\u29F8]*)?
     (?<open>[\(\[])\s*
-    (?:(?<lead_unit>files?|cds?|discs?|disks?|tracks?|disques?|discos?|fichiers?|archivos?)[\s._\-\u2010-\u2015\u2212,:;#]+)?
+    (?:(?<lead_unit>files?|cds?|discs?|disks?|tracks?|disques?|discos?|fichiers?|archivos?)(?<lead_sep>[\s._\-\u2010-\u2015\u2212,:;#]+))?
     (?:(?<range_start>\p{Nd}+)(?:\s*[\-\u2010-\u2015\u2212~]\s*|\s+(?:to|through|thru|bis|hasta)\s+))?
     (?:
       (?<part>\p{Nd}{1,6})[\s._\-\u2010-\u2015\u2212]+(?:of|de|van|von|sur|di)[\s._\-\u2010-\u2015\u2212]+(?<total>\p{Nd}{1,6})
@@ -1421,7 +1455,7 @@ class ReleaseScorer
   UNBRACKETED_MEDIA_RATIO_TAG = /
     (?<![[:alnum:]])
     (?<lead_unit>files?|cds?|discs?|disks?|tracks?|disques?|discos?|fichiers?|archivos?)
-    [\s._\-\u2010-\u2015\u2212,:;#]+
+    (?<lead_sep>[\s._\-\u2010-\u2015\u2212,:;#]+)
     (?:(?<range_start>\p{Nd}+)(?:\s*[\-\u2010-\u2015\u2212~]\s*|\s+(?:to|through|thru|bis|hasta)\s+))?
     (?:
       (?<part>\p{Nd}{1,6})[\s._\-\u2010-\u2015\u2212]+(?:of|de|van|von|sur|di)[\s._\-\u2010-\u2015\u2212]+(?<total>\p{Nd}{1,6})
@@ -2520,6 +2554,8 @@ class ReleaseScorer
   end
 
   def complete_ratio_match_count(match)
+    return nil if match[:lead_sep]&.match?(/(?:\u2212|\s[\-\u2212])\z/)
+
     part = TitleKey.normalize_decimal_digits(match[:part] || match[:slash_part]).to_i
     total = TitleKey.normalize_decimal_digits(match[:total] || match[:slash_total]).to_i
     if match[:range_start]
