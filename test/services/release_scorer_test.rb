@@ -4842,7 +4842,9 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit English M4B [Disc 1/1] / [1 file]", false ],
       [ "J. R. R. Tolkien - The Hobbit English M4B [14 tracks]", false ],
       [ "J. R. R. Tolkien - The Hobbit English M4B [14 tracks 7,5 hours]", false ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [14 tracks - 2024 - 01:05]", false ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-NODE [Disc 1/1] / [1 CD] [English] [1 CD] [AABBCCDD]", false ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-NODE [Disc 1/1] / [1 CD] [128 kbps] [1 CD] [AABBCCDD]", false ],
       [ "J. R. R. Tolkien - The Hobbit English M4B [CD 1 of 1]", false ],
       [ "J. R. R. Tolkien - The Hobbit English M4B [File 1 of 1]", false ],
       [ "J. R. R. Tolkien - The Hobbit English M4B [CD] [1 of 1]", false ],
@@ -4895,8 +4897,11 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit English M4B [Disc 1/1] / [1 CD] [2 CDs]", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B [14 Tracks - 01]", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B [14 tracks - 2024 - 99]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [14 tracks - 2024 - 01:05 - 01]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [14 tracks English 01]", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B [1.14 tracks]", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-NODE [Disc 1/1] / [1 CD] [English] [2 CDs] [AABBCCDD]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-NODE [Disc 1/1] / [1 CD] [128 kbps] [2 CDs] [AABBCCDD]", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-NODE [Disc 1/1] / [12:34:56] / [2] [AABBCCDD]", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-NODE [Disc 1/1] / [12:34:56]", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B [Disc 1/1] / [2024-08-03] / [2]", true ],
@@ -4970,10 +4975,16 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     rules_request = Request.create!(book: rules_book, user: @user, status: :pending, language: "en")
     date_title_book = Book.create!(title: "11/22/63", author: "Stephen King", book_type: :audiobook)
     date_title_request = Request.create!(book: date_title_book, user: @user, status: :pending, language: "en")
+    on_writing_book = Book.create!(title: "On Writing", author: "Stephen King", book_type: :audiobook)
+    on_writing_request = Request.create!(book: on_writing_book, user: @user, status: :pending, language: "en")
     [
       [ rules_request, "Jordan Peterson - [Disc 1/1] - 12 Rules for Life English M4B", false ],
       [ rules_request, "Jordan Peterson - [Disc 1/1] / [2] - 12 Rules for Life English M4B", true ],
-      [ date_title_request, "Stephen King - [Disc 1/1] - 11/22/63 English M4B", false ]
+      [ date_title_request, "Stephen King - [Disc 1/1] - 11/22/63 English M4B", false ],
+      [ on_writing_request, "Stephen King - On Writing English MP3 [Read by the Author]", false ],
+      [ on_writing_request, "Stephen King - On Writing English MP3 [Narrated by the Author]", false ],
+      [ on_writing_request, "Stephen King - On Writing English MP3 [Read by the Author] [Unabridged]", false ],
+      [ on_writing_request, "Stephen King - On Writing English MP3 [Read by the Author and a New Ending]", true ]
     ].each do |request, release_title, expected_extra|
       result = SearchResult.new(title: release_title, seeders: 25)
       score = ReleaseScorer.score(result, request)

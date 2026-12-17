@@ -720,6 +720,11 @@ class ReleaseScorer
   AUDIOBOOK_TRACK_COUNT_TAG = /(?<![[:alnum:]])(?<count>\p{Nd}{1,3})(?:\s+|[-_.\u2010-\u2015\u2212])(?<unit>tracks?)(?![[:alnum:]])/i
   TRACK_COUNT_ATTACHED_NUMBER_TAIL = /\A[\s._\-\u2010-\u2015\u2212,:;#\/\u2215\u2044\u2571\u29F8]+(?<num>\p{Nd}+)/
   TRACK_COUNT_ATTACHED_CLOCK_TAIL = /\A[\s._\-\u2010-\u2015\u2212,:;#\/\u2215\u2044\u2571\u29F8]+\p{Nd}{1,3}:\p{Nd}\p{Nd}(?::\p{Nd}\p{Nd})?(?![[:alnum:]:])/
+  TRACK_COUNT_ATTACHED_WORD_TAIL = /\A[\s._\-\u2010-\u2015\u2212,:;#\/\u2215\u2044\u2571\u29F8]+(?<word>[\p{L}][\p{L}\p{N}]*)(?![\p{L}\p{N}])/
+  TRACK_COUNT_TAIL_CLOSER = /\A[\s._\-\u2010-\u2015\u2212,:;]*[\)\]]/
+  BRACKETED_CLOCK_SEGMENT = /\A[\(\[]\s*\p{Nd}{1,3}:\p{Nd}\p{Nd}(?::\p{Nd}\p{Nd})?\s*[\)\]]\z/
+  EMPTY_BRACKET_SEGMENT = /\A[\(\[]\s*[\)\]]\z/
+  READ_BY_AUTHOR_SEGMENT = /\A(?:the\s+)?author(?:\s+(?:unabridged|unabr\.?))?\z/
   ISO_DATE_TAIL_AFTER_YEAR = /\A[\-.\/](?<month>\p{Nd}{1,2})[\-.\/](?<day>\p{Nd}{1,2})(?![\p{L}\p{N}])/
   RATIO_SLASH_CLOCK_SEGMENT = /
     \A
@@ -848,7 +853,7 @@ class ReleaseScorer
     :COMPACT_REVISION_SUFFIX, :COMPACT_REVISION_PREFIX, :COMPACT_BITRATE_UNIT, :COMPACT_HZ_UNIT,
     :COMPACT_DECIMAL_KHZ_3, :COMPACT_DECIMAL_KHZ_2, :COMPACT_BITRATE_PREFIX, :COMPACT_DIGITS_SUFFIX, :COMPACT_LIST_CONNECTORS,
     :COMPACT_ABBREV_SEQUENCE_TOKEN, :COMPACT_SINGLE_LARGE_ROMAN, :USENET_SUBJECT_FILE_INDEX, :USENET_CLOSING_QUOTES, :USENET_YENC_SUFFIX,
-    :SPLIT_POSITION_RATIO, :BRACKETED_DATE_SPAN, :BRACKETED_HYPHENATED_ISBN, :BRACKETED_ANY_ISBN, :QUANTITY_BRACKETED_BETWEEN, :QUANTITY_RANGE_BETWEEN, :QUANTITY_RANGE_SEPARATOR_ONLY, :SERIES_STANDALONE_BRACKET_OPEN, :BRACKETED_NUMBER_OPEN, :NUMBER_RANGE_OR_LIST_BEFORE_TAG, :STANDALONE_DURATION_OR_BITRATE, :SPLIT_MEDIA_UNIT_LABEL, :TRAILING_BRACKET_YEAR_SEPARATORS, :SPLIT_UNIT_WORD_AT_END, :TRAILING_QUANTITY_OR_FILE_STRUCTURE, :LEADING_QUANTITY_MEDIA_UNIT_ONLY, :BRACKETED_YEAR_METADATA_TAIL, :BRACKETED_YEAR_LED_SEGMENT, :COMPACT_AUDIO_TECH_TOKEN, :AUDIOBOOK_CLOCK_DURATION_TAG, :INNER_CLOCK_DURATION_TOKEN, :INNER_DECIMAL_QUANTITY_TOKEN, :BRACKETED_RATIO_TAG, :UNBRACKETED_MEDIA_RATIO_TAG, :COMPLETE_RATIO_FOLLOWER, :RATIO_CONTINUATION_FOLLOWER, :FILE_OR_TRACK_UNIT_FOLLOWER, :RATIO_ADJACENT_COUNT_SEGMENT, :RATIO_ADJACENT_META_SEGMENT, :AUDIOBOOK_TRACK_COUNT_TAG, :TRACK_COUNT_ATTACHED_NUMBER_TAIL, :TRACK_COUNT_ATTACHED_CLOCK_TAIL, :ISO_DATE_TAIL_AFTER_YEAR, :RATIO_SLASH_CLOCK_SEGMENT, :RATIO_SLASH_DATE_SEGMENT, :RATIO_SLASH_META_SEGMENT, :NUMBERED_CHAPTER_NON_POSITION_FOLLOWERS, :SPLIT_MEDIUM_UNIT_WORDS, :QUANTITY_FIRST_MEDIA_LABEL,
+    :SPLIT_POSITION_RATIO, :BRACKETED_DATE_SPAN, :BRACKETED_HYPHENATED_ISBN, :BRACKETED_ANY_ISBN, :QUANTITY_BRACKETED_BETWEEN, :QUANTITY_RANGE_BETWEEN, :QUANTITY_RANGE_SEPARATOR_ONLY, :SERIES_STANDALONE_BRACKET_OPEN, :BRACKETED_NUMBER_OPEN, :NUMBER_RANGE_OR_LIST_BEFORE_TAG, :STANDALONE_DURATION_OR_BITRATE, :SPLIT_MEDIA_UNIT_LABEL, :TRAILING_BRACKET_YEAR_SEPARATORS, :SPLIT_UNIT_WORD_AT_END, :TRAILING_QUANTITY_OR_FILE_STRUCTURE, :LEADING_QUANTITY_MEDIA_UNIT_ONLY, :BRACKETED_YEAR_METADATA_TAIL, :BRACKETED_YEAR_LED_SEGMENT, :COMPACT_AUDIO_TECH_TOKEN, :AUDIOBOOK_CLOCK_DURATION_TAG, :INNER_CLOCK_DURATION_TOKEN, :INNER_DECIMAL_QUANTITY_TOKEN, :BRACKETED_RATIO_TAG, :UNBRACKETED_MEDIA_RATIO_TAG, :COMPLETE_RATIO_FOLLOWER, :RATIO_CONTINUATION_FOLLOWER, :FILE_OR_TRACK_UNIT_FOLLOWER, :RATIO_ADJACENT_COUNT_SEGMENT, :RATIO_ADJACENT_META_SEGMENT, :AUDIOBOOK_TRACK_COUNT_TAG, :TRACK_COUNT_ATTACHED_NUMBER_TAIL, :TRACK_COUNT_ATTACHED_CLOCK_TAIL, :TRACK_COUNT_ATTACHED_WORD_TAIL, :TRACK_COUNT_TAIL_CLOSER, :BRACKETED_CLOCK_SEGMENT, :EMPTY_BRACKET_SEGMENT, :READ_BY_AUTHOR_SEGMENT, :ISO_DATE_TAIL_AFTER_YEAR, :RATIO_SLASH_CLOCK_SEGMENT, :RATIO_SLASH_DATE_SEGMENT, :RATIO_SLASH_META_SEGMENT, :NUMBERED_CHAPTER_NON_POSITION_FOLLOWERS, :SPLIT_MEDIUM_UNIT_WORDS, :QUANTITY_FIRST_MEDIA_LABEL,
     :AUDIO_BITRATE_DURATION_FOLLOWER, :AUDIO_COMMA_DURATION_FOLLOWER,
     :SERIES_SEQUENCE_UNIT_WORDS, :SEQUENCE_TOKEN_PUNCTUATION,
     :BRACKETED_PUBLICATION_YEAR, :BRACKETED_FOUR_DIGIT_NUMBER,
@@ -1433,6 +1438,9 @@ class ReleaseScorer
         return true if seen_unit_counts.key?(:file) && seen_unit_counts[:file] != 1
 
         seen_unit_counts[:file] = 1
+      elsif segment_text.match?(BRACKETED_CLOCK_SEGMENT)
+        seen_clocks += 1
+        return true if seen_clocks > 1
       elsif !ignorable_slash_metadata_segment?(segment_text, allow_year: true)
         return false
       end
@@ -1477,9 +1485,13 @@ class ReleaseScorer
   end
 
   def ignorable_slash_metadata_segment?(text, allow_year: false)
-    tokens = TitleKey.new(text).canonical.split
-    return false if tokens.empty?
-    return true if allow_year && tokens.length == 1 && tokens.first.match?(PUBLICATION_YEAR_TOKEN)
+    return true if allow_year && text.match?(EMPTY_BRACKET_SEGMENT)
+
+    stripped = text.gsub(STANDALONE_DURATION_OR_BITRATE, " ")
+    had_audio_quantity = stripped != text
+    tokens = TitleKey.new(stripped).canonical.split
+    return had_audio_quantity if tokens.empty?
+    return true if allow_year && !had_audio_quantity && tokens.length == 1 && tokens.first.match?(PUBLICATION_YEAR_TOKEN)
 
     noise = ignorable_release_tokens
     has_codec = tokens.any? { |t| %w[m4b m4a mp3 flac].include?(t) }
@@ -2036,36 +2048,54 @@ class ReleaseScorer
 
   def track_count_tail_has_invalid_number?(tail)
     rest = tail
-    8.times do
+    seen_codec = false
+    seen_bitrate = false
+    noise = ignorable_release_tokens
+    12.times do
+      return false if rest.empty? || rest.match?(TRACK_COUNT_TAIL_CLOSER)
+
       if (clock_match = rest.match(TRACK_COUNT_ATTACHED_CLOCK_TAIL))
         rest = rest.byteslice(clock_match.byteoffset(0).last..)
         next
       end
 
-      match = rest.match(TRACK_COUNT_ATTACHED_NUMBER_TAIL)
-      return false unless match
-
-      num = TitleKey.normalize_decimal_digits(match[:num])
-      after_num = rest.byteslice(match.byteoffset(0).last..)
-      if (unit_match = after_num.match(AUDIO_BITRATE_DURATION_FOLLOWER))
-        rest = after_num.byteslice(unit_match.byteoffset(0).last..)
-      elsif !(num.length > 1 && num.start_with?("0")) && (comma_match = after_num.match(AUDIO_COMMA_DURATION_FOLLOWER))
-        rest = after_num.byteslice(comma_match.byteoffset(0).last..)
-      elsif BARE_AUDIO_BITRATES.include?(num) && (fmt_match = after_num.match(AUDIO_FORMAT_FOLLOWER))
-        rest = after_num.byteslice(fmt_match.byteoffset(0).last..)
-      elsif num.match?(PUBLICATION_YEAR_TOKEN)
-        if (date_tail = after_num.match(ISO_DATE_TAIL_AFTER_YEAR))
-          month = TitleKey.normalize_decimal_digits(date_tail[:month]).to_i
-          day = TitleKey.normalize_decimal_digits(date_tail[:day]).to_i
-          return true unless Date.valid_date?(num.to_i, month, day)
-
-          rest = after_num.byteslice(date_tail.byteoffset(0).last..)
-        else
+      if (match = rest.match(TRACK_COUNT_ATTACHED_NUMBER_TAIL))
+        num = TitleKey.normalize_decimal_digits(match[:num])
+        after_num = rest.byteslice(match.byteoffset(0).last..)
+        if (unit_match = after_num.match(AUDIO_BITRATE_DURATION_FOLLOWER))
+          rest = after_num.byteslice(unit_match.byteoffset(0).last..)
+        elsif !(num.length > 1 && num.start_with?("0")) && (comma_match = after_num.match(AUDIO_COMMA_DURATION_FOLLOWER))
+          rest = after_num.byteslice(comma_match.byteoffset(0).last..)
+        elsif BARE_AUDIO_BITRATES.include?(num) && (fmt_match = after_num.match(AUDIO_FORMAT_FOLLOWER))
+          seen_bitrate = true
+          rest = after_num.byteslice(fmt_match.byteoffset(0).last..)
+        elsif seen_codec && !seen_bitrate && BARE_AUDIO_BITRATES.include?(num)
+          seen_bitrate = true
           rest = after_num
+        elsif num.match?(PUBLICATION_YEAR_TOKEN)
+          if (date_tail = after_num.match(ISO_DATE_TAIL_AFTER_YEAR))
+            month = TitleKey.normalize_decimal_digits(date_tail[:month]).to_i
+            day = TitleKey.normalize_decimal_digits(date_tail[:day]).to_i
+            return true unless Date.valid_date?(num.to_i, month, day)
+
+            rest = after_num.byteslice(date_tail.byteoffset(0).last..)
+          else
+            rest = after_num
+          end
+        else
+          return true
         end
-      else
-        return true
+        next
       end
+
+      word_match = rest.match(TRACK_COUNT_ATTACHED_WORD_TAIL)
+      return false unless word_match
+
+      word = word_match[:word].downcase
+      return false unless noise.include?(word) || RELEASE_STOPWORDS.include?(word)
+
+      seen_codec = true if %w[m4b m4a mp3 flac].include?(word)
+      rest = rest.byteslice(word_match.byteoffset(0).last..)
     end
     true
   end
@@ -3274,6 +3304,9 @@ class ReleaseScorer
     tokens = segment.split
     return false if tokens.empty?
     return true if author_matches_segment?(segment) || narrator_matches_segment?(segment)
+    return true if (@parsed[:format] == :audiobook || @book.audiobook?) &&
+      @book.author.present? &&
+      segment.downcase.match?(READ_BY_AUTHOR_SEGMENT)
     return true if allow_full_cast && segment.downcase.match?(/\A(?:(?:a|the)\s+)?full\s*cast\z/)
 
     valid_explicit_narrator_segment?(tokens, disallowed: disallowed, max_tokens: multi_segment ? 5 : 6)
