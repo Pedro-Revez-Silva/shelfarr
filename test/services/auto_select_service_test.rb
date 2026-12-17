@@ -1972,7 +1972,13 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English M4B [AABBCCDD] | [Peter Pan]",
       "J. R. R. Tolkien - The Hobbit English M4B [Audio CD 2024] [64] [CBR] [128 VBR]",
       "J. R. R. Tolkien - The Hobbit English M4B [14 tracks] [64] [CBR] [128 VBR]",
-      "J. R. R. Tolkien - The Hobbit English M4B [2 CDs] [64] [CBR] [128 VBR]"
+      "J. R. R. Tolkien - The Hobbit English M4B [2 CDs] [64] [CBR] [128 VBR]",
+      "J. R. R. Tolkien - The Hobbit English M4B [Audio CD 2024], [64].m4b",
+      "J. R. R. Tolkien - The Hobbit English M4B [Audio CD 2024]; [64].m4b",
+      "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [64 | MP3]",
+      "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [64 | 128 kbps]",
+      "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [64] | [MP3]",
+      "J. R. R. Tolkien - The Hobbit English M4B [64 | MP3]"
     ].each_with_index.map do |bad_title, idx|
       sr = bitrate_request.search_results.create!(
         guid: SecureRandom.uuid,
@@ -2026,6 +2032,12 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English M4B Audio CD (2024-01-02) [2 CDs]",
       "J. R. R. Tolkien - The Hobbit English M4B Audio CD (2024-01-02) [128 VBR]",
       "J. R. R. Tolkien - The Hobbit English M4B [Audio CD 2024] [64 CBR]",
+      "J. R. R. Tolkien - The Hobbit English M4B [Audio CD 2024], [64 CBR]",
+      "J. R. R. Tolkien - The Hobbit English M4B [Audio CD 2024]; [64 CBR]",
+      "J. R. R. Tolkien - The Hobbit English M4B [Audio CD 2024] | [64 CBR]",
+      "J. R. R. Tolkien - The Hobbit English M4B [CBR 64] | [Audio CD 2024]",
+      "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [64 MP3]",
+      "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [MP3 | 64 kbps]",
       "J. R. R. Tolkien - The Hobbit English M4B [Audio CD 2024] [64] [CBR]",
       "J. R. R. Tolkien - The Hobbit English M4B [Audio CD 2024] [CBR] [64]",
       "J. R. R. Tolkien - The Hobbit English M4B [2 CDs] [64] [CBR].m4b",

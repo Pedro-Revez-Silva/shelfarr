@@ -829,6 +829,10 @@ class ReleaseScorer
   AUDIOBOOK_FORMAT_PRECEDER = /(?<![[:alnum:]])(?:m4b|m4a|mp3|flac|aac|ogg|opus|wma|wav|vbr|cbr)(?:[\s._\-\u2010-\u2015\u2212,:;\/\u2215\u2044\u2571\u29F8]*|[\s._\-\u2010-\u2015\u2212\/\u2215\u2044\u2571\u29F8\)\]\(\[]*)\z/i
   FRACTIONAL_AUDIO_UNIT_FOLLOWER = /\A[\s._\-\u2010-\u2015\u2212]*(?:kbps|kb\/s|k?hz|bits?|hours?|hrs?|mins?|minutes?)(?![[:alnum:]])/i
   DISCRETE_MEDIA_UNIT_FOLLOWER = /\A[\s._\-\u2010-\u2015\u2212]*(?:cds?|discs?|disks?|files?|tracks?|chapters|disques?|discos?|fichiers?|archivos?)(?![[:alnum:]])/i
+  LEADING_CONTINUATION_SEPARATOR = /[&+|~→×\u2715\u2716\u2A2F\u2795][\s._\-\u2010-\u2015\u2212,:;\(\[]*\z/
+  INTRA_TAG_TRAILING_CONTINUATION = /\A[\s._\-\u2010-\u2015\u2212,:;]*[&+|~→×\u2715\u2716\u2A2F\u2795]/
+  TRAILING_CONTINUATION_SEPARATOR = /\A[\s._\-\u2010-\u2015\u2212,:;\)\]]*[&+|~→×\u2715\u2716\u2A2F\u2795]/
+  CROSS_BRACKET_LIST_SEPARATOR = /[\)\]][\s._\-\u2010-\u2015\u2212]*[,;][\s._\-\u2010-\u2015\u2212]*[\(\[]\s*\z/
   SCENE_GROUP_NAME_SUFFIX = /-[A-Za-z][A-Za-z0-9]{1,30}\z/
   ROMAN_SEGMENT_VALUES = {
     "ii" => 2, "iii" => 3, "iv" => 4, "v" => 5, "vi" => 6, "vii" => 7,
@@ -920,7 +924,8 @@ class ReleaseScorer
     :SCENE_GROUP_NAME_SUFFIX, :ROMAN_SEGMENT_VALUES, :SEQUENCE_MARKER_SIGNED_WORDS, :STORED_POSITION_MARKER_WORDS, :STORED_POSITION_PREFIX, :STORED_POSITION_ROMAN_PREFIX, :SIGNED_SEQUENCE_MARKER, :RECORDED_POSITION_DECIMAL, :RECORDED_POSITION_ROMAN_CANDIDATE, :NEGATIVE_NUMBER_SIGN_PREFIX, :ZERO_PADDED_COMMA_LIST, :UNPARSEABLE_SERIES_POSITION, :SEGMENT_NUMBER_PATTERN,
     :SINGLE_FILE_STRUCTURE_TAG, :MULTI_FILE_STRUCTURE_TAG, :NARRATOR_CONJUNCTION, :ILLUSTRATOR_CONJUNCTION, :LEADING_SERIES_ARTICLE,
     :SIGNED_NEGATIVE_NUMBER, :YEAR_TAIL_BARE_BITRATE_WITH_CODEC, :AUDIOBOOK_BARE_BITRATE_WITH_CODEC, :AUDIOBOOK_FORMAT_FOLLOWER,
-    :AUDIOBOOK_FORMAT_PRECEDER, :SOURCE_QUALIFIER_WORDS, :SOURCE_MEDIUM_UNIT_WORDS, :TRAILING_SOURCE_QUALIFIER_WORD
+    :AUDIOBOOK_FORMAT_PRECEDER, :SOURCE_QUALIFIER_WORDS, :SOURCE_MEDIUM_UNIT_WORDS, :TRAILING_SOURCE_QUALIFIER_WORD,
+    :LEADING_CONTINUATION_SEPARATOR, :INTRA_TAG_TRAILING_CONTINUATION, :TRAILING_CONTINUATION_SEPARATOR, :CROSS_BRACKET_LIST_SEPARATOR
 
   Result = Data.define(:total, :breakdown, :detected_languages, :detected_format, :total_before_file_size) do
     def initialize(total:, breakdown:, detected_languages:, detected_format:, total_before_file_size: total)
@@ -2292,8 +2297,11 @@ class ReleaseScorer
         prev_end = entry[:index].positive? ? all_numbers[entry[:index] - 1][:span].end : first_title_span.end
         head_start = [ prev_end, first_title_span.end ].max
         head = neutralized.byteslice(head_start...entry[:span].begin).to_s
-        return :hard_conflict if head.match?(/[&+|~→×\u2715\u2716\u2A2F\u2795]\s*[\(\[]?\s*\z/)
-        return :hard_conflict if head.match?(/[\)\]]\s*[,;]\s*[\(\[]\s*\z/)
+        next_start = all_numbers[entry[:index] + 1]&.dig(:span)&.begin || neutralized.bytesize
+        tail = neutralized.byteslice(entry[:span].end...next_start).to_s
+        return :hard_conflict if head.match?(LEADING_CONTINUATION_SEPARATOR)
+        return :hard_conflict if tail.match?(TRAILING_CONTINUATION_SEPARATOR)
+        return :hard_conflict if head.match?(CROSS_BRACKET_LIST_SEPARATOR)
 
         has_conflict = true
       end
@@ -3192,12 +3200,15 @@ class ReleaseScorer
       end
       prev_seg = seg_idx.positive? ? segments[seg_idx - 1] : nil
       next_seg = segments[seg_idx + 1]
-      adjacent_codec_before = !awaiting_series_position && (
-        (prev_seg && (prev_seg[:text] + cleaned_trailer.byteslice(prev_seg[:end]...seg[:start]).to_s).match?(active_audio_format_preceder)) ||
+      gap_before = prev_seg ? cleaned_trailer.byteslice(prev_seg[:end]...seg[:start]).to_s : cleaned_trailer.byteslice(0...seg[:start]).to_s
+      gap_after = next_seg ? cleaned_trailer.byteslice(seg[:end]...next_seg[:start]).to_s : cleaned_trailer.byteslice(seg[:end]..).to_s
+      continuation_adjacent = gap_before.match?(LEADING_CONTINUATION_SEPARATOR) || gap_after.match?(TRAILING_CONTINUATION_SEPARATOR)
+      adjacent_codec_before = !awaiting_series_position && !continuation_adjacent && (
+        (prev_seg && (prev_seg[:text] + gap_before).match?(active_audio_format_preceder)) ||
         (leading_codec && seg_idx.zero? && trailer.lstrip.start_with?(seg[:text]))
       )
-      adjacent_codec_after = !awaiting_series_position && next_seg &&
-        (cleaned_trailer.byteslice(seg[:end]...next_seg[:start]).to_s + next_seg[:text]).match?(active_audio_format_follower)
+      adjacent_codec_after = !awaiting_series_position && !continuation_adjacent && next_seg &&
+        (gap_after + next_seg[:text]).match?(active_audio_format_follower)
       first_num = segment_numbers.first
       allow_after_closed_media = if dangling_marker_token &&
           SPLIT_MEDIUM_UNIT_WORDS.include?(dangling_marker_token) &&
@@ -3788,8 +3799,11 @@ class ReleaseScorer
         prev_end = entry[:index].positive? ? all_numbers[entry[:index] - 1][:span].end : (first_title_span&.end || 0)
         head_start = [ prev_end, first_title_span&.end || 0 ].max
         head = neutralized.byteslice(head_start...entry[:span].begin).to_s
-        next true if head.match?(/[&+|~→×\u2715\u2716\u2A2F\u2795]\s*[\(\[]?\s*\z/)
-        next true if head.match?(/[\)\]]\s*[,;]\s*[\(\[]\s*\z/)
+        next_start = all_numbers[entry[:index] + 1]&.dig(:span)&.begin || neutralized.bytesize
+        tail = neutralized.byteslice(entry[:span].end...next_start).to_s
+        next true if head.match?(LEADING_CONTINUATION_SEPARATOR)
+        next true if tail.match?(TRAILING_CONTINUATION_SEPARATOR)
+        next true if head.match?(CROSS_BRACKET_LIST_SEPARATOR)
       end
 
       if observed.nil?
@@ -3870,10 +3884,17 @@ class ReleaseScorer
     if !entry[:negative] && entry[:frac].nil? && BARE_AUDIO_BITRATES.include?(entry[:whole]) && !series_position_ends.include?(entry[:span].end)
       prev_end = prev_entry ? prev_entry[:span].end : 0
       head = neutralized.byteslice(prev_end...entry[:span].begin).to_s
-      return false if head.match?(/[&+|~→×\u2715\u2716\u2A2F\u2795]\s*[\(\[]?\s*\z/)
-      return false if head.match?(/[\)\]]\s*[,;]\s*[\(\[]\s*\z/)
-      return true if tail.match?(active_audio_format_follower)
-      return true if head.match?(active_audio_format_preceder)
+      fmt_match = tail.match(active_audio_format_follower)
+      return true if fmt_match && !fmt_match[0].match?(/[\(\[\)\]]/)
+      return false if tail.match?(INTRA_TAG_TRAILING_CONTINUATION)
+
+      prec_match = head.match(active_audio_format_preceder)
+      return true if prec_match && !prec_match[0].match?(/[\(\[\)\]]/)
+
+      return false if head.match?(LEADING_CONTINUATION_SEPARATOR)
+      return false if tail.match?(TRAILING_CONTINUATION_SEPARATOR)
+      return false if head.match?(CROSS_BRACKET_LIST_SEPARATOR)
+      return true if fmt_match || prec_match
       return true if adjacent_codec_before && idx.zero? && neutralized.byteslice(0...entry[:span].begin).match?(/\A[\s\(\[]*\z/)
       return true if adjacent_codec_after && idx == all_entries.length - 1 && neutralized.byteslice(entry[:span].end..).match?(/\A[\s\)\]]*\z/)
     end
