@@ -2542,6 +2542,16 @@ class ReleaseScorer
   def normalize_vbr_bitrate_ranges(source)
     return source unless source.match?(/\bvbr\b/i) && source.match?(/kb(?:ps|\/s)/i)
 
+    series_offsets = if @book.series.present?
+      title_spans = merge_spans(protected_title_spans(source))
+      first_title = title_spans.first
+      series_spans = merge_spans(phrase_spans_for_texts(source, recorded_series_span_texts))
+      active_series_spans = first_title ? series_spans.reject { |s| spans_overlap?(s, first_title) } : series_spans
+      active_series_spans.any? ? adjacent_series_position_offsets(source, active_series_spans) : EMPTY_SET
+    else
+      EMPTY_SET
+    end
+
     gsub_outside_spans(source, VBR_BITRATE_RANGE) do |match|
       lower = TitleKey.normalize_decimal_digits(match[:lower]).to_i
       upper = TitleKey.normalize_decimal_digits(match[:upper]).to_i
@@ -2549,9 +2559,16 @@ class ReleaseScorer
         span_start, span_end = match.byteoffset(0)
         win_start = [ span_start - 32, 0 ].max
         win_start += 1 while win_start < span_start && (source.getbyte(win_start) & 0xC0) == 0x80
+        before_win = source.byteslice(win_start...span_start)
+        if match[0].match?(/\A\p{Nd}+\s+[\-\u2010-\u2015\u2212]\s+/) &&
+            (series_offsets.include?(span_start) ||
+              before_win.match?(/(?:[#№]|\b(?:book|bk|vol|volume|part|pt|no|nr|num|number|tome|band|deel|libro|livre|tomo)\.?)\s*\z/i))
+          next match[0]
+        end
+
         win_end = [ span_end + 32, source.bytesize ].min
         win_end -= 1 while win_end < source.bytesize && win_end > span_end && (source.getbyte(win_end) & 0xC0) == 0x80
-        if source.byteslice(win_start...span_start).match?(/\bvbr\b/i) ||
+        if before_win.match?(/\bvbr\b/i) ||
             source.byteslice(span_end...win_end).match?(/\bvbr\b/i)
           "#{lower}-#{upper}kbps"
         else
@@ -4065,7 +4082,12 @@ class ReleaseScorer
     before_span = source.byteslice(win_start...entry[:span].begin)
     return true if before_span.match?(/\bvbr\b/i)
 
-    before_span.match?(/[\(\[]\s*\z/) && after_span.match?(/\A[^\)\]]*\bvbr\b/i)
+    range_tail = after_span.byteslice(range_match.byteoffset(0).last..).to_s
+    return false unless range_tail.match?(/\A[\s\)\]]*[\(\[]?\s*vbr\b/i)
+
+    preceded_by_field_dash = before_span.match?(/\s[\-\u2010-\u2015\u2212]\s*\z/) &&
+      !before_span.match?(/(?:\.(?:m4b|m4a|mp3|flac|zip|epub)|[\)\]])\s*[\-\u2010-\u2015\u2212]\s*\z/i)
+    !preceded_by_field_dash
   end
 
   def series_position_end_offsets(entries, adjacent_offsets)

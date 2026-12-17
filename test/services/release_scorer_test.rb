@@ -5647,6 +5647,12 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3 VBR 2024 - 64 kbps", true ],
       [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3-NODE-xpost.mp3 VBR 2024 - 64 kbps", true ],
       [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English FLAC-NODE-xpost.flac VBR 1920 - 2048kbps", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English FLAC-NODE-xpost.flac 1920 - 2048kbps VBR", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English FLAC-NODE-xpost.flac - 1920 - 2048kbps VBR", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English FLAC-NODE 1920 - 2048kbps VBR [ABCDEF12]", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3-NODE-xpost.mp3 2024 - 64 kbps VBR", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3-NODE-xpost.mp3 64 - 96 kbps VBR", false ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English FLAC-NODE-xpost.flac 2024 - 1411kbps", false ],
       [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3 [2024 - 64 kbps VBR]", true ],
       [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English - 2024 - 64 kbps VBR MP3", false ],
       [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3-NODE-xpost.mp3 English - 2024 - 64 kbps", false ],
@@ -5700,6 +5706,26 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [
         Request.create!(book: Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", series: "Middle Earth", series_position: "1", book_type: :audiobook), user: @user, status: :pending, language: "en"),
         "J. R. R. Tolkien - The Hobbit English Middle Earth 2 - 64 kbps VBR MP3",
+        true
+      ],
+      [
+        Request.create!(book: Book.create!(title: "Hogfather", author: "Terry Pratchett", series: "Discworld", series_position: "20", book_type: :audiobook), user: @user, status: :pending, language: "en"),
+        "Terry Pratchett - Hogfather Discworld 20 - 64 kbps VBR MP3",
+        false
+      ],
+      [
+        Request.create!(book: Book.create!(title: "Hogfather", author: "Terry Pratchett", series: "Discworld", series_position: "20", book_type: :audiobook), user: @user, status: :pending, language: "en"),
+        "Terry Pratchett - Hogfather Discworld Book 20 - 64 kbps VBR MP3",
+        false
+      ],
+      [
+        Request.create!(book: Book.create!(title: "Hogfather", author: "Terry Pratchett", series: "Discworld", series_position: "20", book_type: :audiobook), user: @user, status: :pending, language: "en"),
+        "Terry Pratchett - Hogfather Discworld 21 - 64 kbps VBR MP3",
+        true
+      ],
+      [
+        Request.create!(book: Book.create!(title: "Hogfather", author: "Terry Pratchett", series: "Discworld", series_position: "20", book_type: :audiobook), user: @user, status: :pending, language: "en"),
+        "Terry Pratchett - Hogfather Discworld Book 21 - 64 kbps VBR MP3",
         true
       ],
       [
