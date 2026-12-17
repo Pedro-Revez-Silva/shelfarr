@@ -5967,6 +5967,11 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "from FLAC -> ALAC -> AAX", true ],
       [ "from FLAC -> ALAC -> [AAX VBR]", true ],
       [ "from FLAC -> ALAC -> [ALAC -> Unknown]", true ],
+      [ "from [FLAC -> ALAC -> ?]", true ],
+      [ "from FLAC -> [ALAC -> ?]", true ],
+      [ "from [FLAC -> ALAC -> ? MP3]", true ],
+      [ "from FLAC -> ALAC -> ?", true ],
+      [ "from [FLAC -> ALAC -> ?] [ALAC]", false ],
       [ "from [FLAC] -> [ALAC] | [MP3]", true ],
       [ "from [M4B] | [ALAC]", false ],
       [ "ALAC from [M4B] | [MP3]", true ]
@@ -5996,6 +6001,43 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       result = SearchResult.new(title: title, seeders: 25)
       score = ReleaseScorer.score(result, request)
       assert_equal expected_extra, ReleaseScorer.extra_title_words?(result, request), title
+      assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{title} #{score.breakdown.inspect}"
+    end
+  end
+
+  test "treats ASCII continuation arrows consistently with unicode arrows for series and bare narrator tags" do
+    SettingsService.set(:ebook_approved_formats, [])
+    SettingsService.set(:ebook_rejected_formats, [])
+    SettingsService.set(:ebook_preferred_formats, [])
+    SettingsService.set(:audiobook_approved_formats, [])
+    SettingsService.set(:audiobook_rejected_formats, [])
+    SettingsService.set(:audiobook_preferred_formats, [])
+
+    ebook = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", series: nil, book_type: :ebook)
+    ebook_request = Request.create!(book: ebook, user: @user, status: :pending, language: "en")
+    [
+      [ "J. R. R. Tolkien - The Hobbit -> [Middle Earth 01] English EPUB", true ],
+      [ "J. R. R. Tolkien - The Hobbit => [Middle Earth 01] English EPUB", true ],
+      [ "J. R. R. Tolkien - The Hobbit → [Middle Earth 01] English EPUB", true ],
+      [ "J. R. R. Tolkien - The Hobbit - [Middle Earth 01] English EPUB", false ]
+    ].each do |title, expected_extra|
+      result = SearchResult.new(title: title, seeders: 25)
+      score = ReleaseScorer.score(result, ebook_request)
+      assert_equal expected_extra, ReleaseScorer.extra_title_words?(result, ebook_request), title
+      assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{title} #{score.breakdown.inspect}"
+    end
+
+    audiobook = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", narrator: nil, book_type: :audiobook)
+    audio_request = Request.create!(book: audiobook, user: @user, status: :pending, language: "en")
+    [
+      [ "J. R. R. Tolkien - The Hobbit -> [Peter Pan] English M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit => [Peter Pan] English M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit → [Peter Pan] English M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit - [Andy Serkis] English M4B", false ]
+    ].each do |title, expected_extra|
+      result = SearchResult.new(title: title, seeders: 25)
+      score = ReleaseScorer.score(result, audio_request)
+      assert_equal expected_extra, ReleaseScorer.extra_title_words?(result, audio_request), title
       assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{title} #{score.breakdown.inspect}"
     end
   end

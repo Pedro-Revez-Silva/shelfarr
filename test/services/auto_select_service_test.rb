@@ -2303,7 +2303,12 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English Audiobook ALAC-source 640-960kbps VBR.m4a",
       "J. R. R. Tolkien - The Hobbit English Audiobook from FLAC -> ALAC -> [M4A VBR] 640-960kbps VBR.m4a",
       "J. R. R. Tolkien - The Hobbit English Audiobook from [FLAC -> ALAC and MP3] 640-960kbps VBR.m4a",
-      "J. R. R. Tolkien - The Hobbit English Audiobook [from FLAC -> ALAC and MP3] 640-960kbps VBR.m4a"
+      "J. R. R. Tolkien - The Hobbit English Audiobook [from FLAC -> ALAC and MP3] 640-960kbps VBR.m4a",
+      "J. R. R. Tolkien - The Hobbit English Audiobook from [FLAC -> ALAC -> ?] 640-960kbps VBR.m4a",
+      "J. R. R. Tolkien - The Hobbit English Audiobook from FLAC -> [ALAC -> ?] 640-960kbps VBR.m4a",
+      "J. R. R. Tolkien - The Hobbit English Audiobook from [FLAC -> ALAC -> ? MP3] 640-960kbps VBR.m4a",
+      "J. R. R. Tolkien - The Hobbit -> [Peter Pan] English M4B",
+      "J. R. R. Tolkien - The Hobbit => [Peter Pan] English M4B"
     ].each_with_index do |bad_title, idx|
       sr = codec_request.search_results.create!(
         guid: SecureRandom.uuid,
@@ -2342,7 +2347,9 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English Audiobook ALAC-source [M4B] 640-960kbps VBR.m4a",
       "J. R. R. Tolkien - The Hobbit English Audiobook M4A-source 64-128kbps VBR.m4a",
       "J. R. R. Tolkien - The Hobbit [Read by Maria Eduarda Alves Martins Silva] English M4B",
-      "J. R. R. Tolkien - The Hobbit [Read by John Richard William David Edward Smith] English M4B"
+      "J. R. R. Tolkien - The Hobbit [Read by John Richard William David Edward Smith] English M4B",
+      "J. R. R. Tolkien - The Hobbit English Audiobook from [FLAC -> ALAC -> ?] [ALAC] 640-960kbps VBR.m4a",
+      "J. R. R. Tolkien - The Hobbit - [Andy Serkis] English M4B"
     ].each_with_index do |valid_title, idx|
       ok_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook)
       ok_request = Request.create!(book: ok_book, user: @user, status: :searching, language: "en")
