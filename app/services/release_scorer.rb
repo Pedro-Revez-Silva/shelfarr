@@ -405,7 +405,33 @@ class ReleaseScorer
     %w[reading comprehension],
     %w[study pack],
     %w[activity sheet],
-    %w[activity sheets]
+    %w[activity sheets],
+    %w[vocabulary builder],
+    %w[vocabulary builders],
+    %w[teacher training],
+    %w[instructor training],
+    %w[staff training],
+    %w[language learning],
+    %w[self study],
+    %w[study skills],
+    %w[reading skills],
+    %w[writing skills],
+    %w[test preparation],
+    %w[exam preparation],
+    %w[skill builder],
+    %w[skill builders],
+    %w[word list],
+    %w[word lists],
+    %w[vocabulary list],
+    %w[vocabulary lists],
+    %w[reading list],
+    %w[reading lists],
+    %w[teacher pack],
+    %w[teachers pack],
+    %w[classroom pack],
+    %w[lesson pack],
+    %w[teaching pack],
+    %w[student pack]
   ]).to_set.freeze
   COMPACT_TECHNICAL_QUALIFIERS = %w[
     audiobooks audiobook ebooks ebook epub mobi azw3 azw fb2 cbz cbr pdf
@@ -473,6 +499,9 @@ class ReleaseScorer
     questions supplemental supplementary exercises curriculum syllabus homework coursework walkthrough walkthroughs
     classroom activities tutorial tutorials rubric rubrics manuals manual solutions answers
     toolkit toolkits assessment assessments testprep examprep reproducibles
+    vocabulary builder builders training grammar phonics dictionary dictionaries thesaurus
+    phrasebook phrasebooks coursebook coursebooks textbook textbooks masterclass masterclasses
+    bootcamp bootcamps homeschool homeschooling selfstudy
   ].freeze
   FULL_CAST_PHRASES = [ %w[full cast] ].to_set.freeze
   FULL_CAST_COMPACT_WORDS = %w[fullcast].to_set.freeze
@@ -521,6 +550,12 @@ class ReleaseScorer
     pedagogy pedagogical instructional reproducible reproducibles enrichment
     assessment assessments evaluation evaluations testprep examprep
     studycard studycards notecard notecards cheat cheats
+    vocabulary builder builders training teacher teachers instructor instructors
+    grammar phonics spelling pronunciation conjugation dictionary dictionaries thesaurus
+    phrasebook phrasebooks coursebook coursebooks textbook textbooks
+    certification certifications bootcamp bootcamps masterclass masterclasses
+    coaching tutoring mentoring selfstudy homeschool homeschooling literacy numeracy
+    learner learners
     extract extracts selection selections sampler samplers teaser teasers
     sneak peek highlight highlights outtake outtakes extras
     adaptacion adaptaciones adaptacao adaptacoes radiofonica radiofonico
@@ -6779,11 +6814,18 @@ class ReleaseScorer
   end
 
   def protected_metadata_spans(source)
-    phrase_spans_for_texts(source, comparable_titles + [ @book.author, @book.narrator, @book.series ].compact_blank)
+    title_phrases = comparable_titles.flat_map { |text| TitleKey.new(SequenceMarker.neutralize(text.to_s)).forms.map(&:split) }
+    narrator_phrases = @book.narrator.present? ? phrase_lists_for(@book.narrator) : []
+    wanted_phrases = (title_phrases + author_phrase_lists + series_phrase_lists + narrator_phrases).reject(&:empty?).uniq
+    phrase_spans_for_phrases(source, wanted_phrases)
   end
 
   def phrase_spans_for_texts(source, texts)
     wanted_phrases = texts.flat_map { |text| TitleKey.new(SequenceMarker.neutralize(text.to_s)).forms.map(&:split) }.reject(&:empty?).uniq
+    phrase_spans_for_phrases(source, wanted_phrases)
+  end
+
+  def phrase_spans_for_phrases(source, wanted_phrases)
     return [] if wanted_phrases.empty?
 
     cache = {}
