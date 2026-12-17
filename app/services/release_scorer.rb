@@ -836,6 +836,7 @@ class ReleaseScorer
   BRACKETED_FOUR_DIGIT_NUMBER = /(?<open>[\(\[]\s*)(?<digits>\p{Nd}{4})(?<close>\s*[\)\]])/
   BRACKETED_ISBN_CANDIDATE = /[\(\[]\s*(?<digits>\p{Nd}{13}|\p{Nd}{9}(?:\p{Nd}|[Xx]))\s*[\)\]]/
   SPACED_BITRATE = /(?<![\p{L}\p{N}])(?<rate>\p{Nd}{2,4})\s+kbps\b/i
+  BITRATE_KBS_UNIT = /(?<![\p{L}\p{N}])(?<rate>\p{Nd}+)(?<sep>\s*)kb\/s(?![[:alnum:]])/i
   PUBLICATION_YEAR_TOKEN = /\A(?:1[4-9]\d{2}|20\d{2})\z/
   BARE_AUDIO_BITRATES = %w[32 48 56 64 80 96 112 128 160 192 224 256 320].to_set.freeze
   BARE_AUDIO_BITRATE_SUFFIX = /(?<![\p{L}\p{N}])(?:32|48|56|64|80|96|112|128|160|192|224|256|320)[\s\)\]]*\z/
@@ -942,7 +943,7 @@ class ReleaseScorer
     :SERIES_SEQUENCE_UNIT_WORDS, :SEQUENCE_TOKEN_PUNCTUATION,
     :BRACKETED_PUBLICATION_YEAR, :BRACKETED_FOUR_DIGIT_NUMBER,
     :BRACKETED_ISBN_CANDIDATE,
-    :SPACED_BITRATE,
+    :SPACED_BITRATE, :BITRATE_KBS_UNIT,
     :PUBLICATION_YEAR_TOKEN, :BARE_AUDIO_BITRATES, :BARE_AUDIO_BITRATE_SUFFIX, :AUDIO_EXTENSION_TOKEN,
     :AUDIO_FORMAT_TOKEN, :AUDIO_FORMAT_FOLLOWER, :AUDIO_FORMAT_PRECEDER, :FRACTIONAL_AUDIO_UNIT_FOLLOWER, :VBR_BITRATE_RANGE, :BITRATE_RANGE_FOLLOWER, :DISCRETE_MEDIA_UNIT_FOLLOWER,
     :SCENE_GROUP_NAME_SUFFIX, :ROMAN_SEGMENT_VALUES, :SEQUENCE_MARKER_SIGNED_WORDS, :STORED_POSITION_MARKER_WORDS, :STORED_POSITION_PREFIX, :STORED_POSITION_ROMAN_PREFIX, :SIGNED_SEQUENCE_MARKER, :RECORDED_POSITION_DECIMAL, :RECORDED_POSITION_ROMAN_CANDIDATE, :NEGATIVE_NUMBER_SIGN_PREFIX, :ZERO_PADDED_COMMA_LIST, :UNPARSEABLE_SERIES_POSITION, :SEGMENT_NUMBER_PATTERN,
@@ -2123,6 +2124,7 @@ class ReleaseScorer
     wrapper_stripped = false
     wrapper_vetoed = false
     unless explicitly_abridged
+      cleaned = gsub_outside_spans(cleaned, BITRATE_KBS_UNIT) { |m| "#{m[:rate]}#{m[:sep]}kbps" }
       cleaned = normalize_vbr_bitrate_ranges(cleaned)
       cleaned, wrapper_stripped, wrapper_vetoed = strip_trailing_wrappers(" #{cleaned}", allow_bare_narrator_trailer: allow_bare_narrator)
     end
@@ -2513,6 +2515,7 @@ class ReleaseScorer
     wrapper_stripped = false
     wrapper_vetoed = false
     unless explicitly_abridged
+      cleaned = gsub_outside_spans(cleaned, BITRATE_KBS_UNIT) { |m| "#{m[:rate]}#{m[:sep]}kbps" }
       cleaned = normalize_vbr_bitrate_ranges(cleaned)
       cleaned, wrapper_stripped, wrapper_vetoed = strip_trailing_wrappers(cleaned, allow_bare_narrator_trailer: allow_bare_narrator_trailer)
     end
@@ -4092,13 +4095,19 @@ class ReleaseScorer
     range_tail = after_span.byteslice(range_match.byteoffset(0).last..).to_s
     return false unless range_tail.match?(/\A[\s\)\]]*[\(\[]?\s*vbr\b/i)
 
-    dash_win_start = [ entry[:span].begin - 96, 0 ].max
-    dash_win_start += 1 while dash_win_start < entry[:span].begin && (source.getbyte(dash_win_start) & 0xC0) == 0x80
-    dash_win = source.byteslice(dash_win_start...entry[:span].begin)
-    dash_match = dash_win.match(/\s[\-\u2010-\u2015\u2212]\s*\z/)
+    dash_pos = entry[:span].begin
+    dash_pos -= 1 while dash_pos > 0 && ((b = source.getbyte(dash_pos - 1)) == 32 || (b >= 9 && b <= 13))
+    dash_win_start = [ dash_pos - 96, 0 ].max
+    dash_win_start += 1 while dash_win_start < dash_pos && (source.getbyte(dash_win_start) & 0xC0) == 0x80
+    dash_win = source.byteslice(dash_win_start...dash_pos)
+    dash_match = dash_win.match(/\s+[\-\u2010-\u2015\u2212]\s*\z/)
     return true unless dash_match
 
-    before_dash = dash_win.byteslice(0...dash_match.byteoffset(0).first)
+    before_dash_end = dash_win_start + dash_match.byteoffset(0).first
+    before_dash_end -= 1 while before_dash_end > 0 && ((b = source.getbyte(before_dash_end - 1)) == 32 || (b >= 9 && b <= 13))
+    bd_start = [ before_dash_end - 96, 0 ].max
+    bd_start += 1 while bd_start < before_dash_end && (source.getbyte(bd_start) & 0xC0) == 0x80
+    before_dash = source.byteslice(bd_start...before_dash_end).sub(/\s+\z/, "")
     return true if before_dash.match?(SINGLE_TRAILING_BOOK_EXTENSION) || before_dash.match?(SINGLE_TRAILING_USENET_SUFFIX)
 
     if (hash_match = before_dash.match(/[\(\[]\s*(?<hash>[0-9a-f]{6,40})\s*[\)\]]\z/i)) &&
