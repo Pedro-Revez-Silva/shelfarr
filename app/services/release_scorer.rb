@@ -337,6 +337,8 @@ class ReleaseScorer
       graphicnovel abridged abr abbreviated incomplete partial selected deleted
       snippet snippets fragment fragments demo trial bonus
       clip clips promo promos trailer trailers
+      appendix appendices addendum addenda supplement supplements
+      foreword forewords preface prefaces introduction introductions afterword afterwords errata
       boxset bundle chapter chapters section sections episode episodes issue issues dub
     ]
   ).to_set.freeze
@@ -349,7 +351,10 @@ class ReleaseScorer
       chapter chapters section sections episode episodes issue issues
       lesson lessons lecture lectures scene scenes act acts
       selected partial incomplete abbreviated only snippet snippets
-      fragment fragments demo trial clip clips promo promos trailer trailers cut cuts director directors
+      fragment fragments demo trial clip clips promo promos trailer trailers
+      appendix appendices addendum addenda supplement supplements
+      foreword forewords preface prefaces introduction introductions afterword afterwords errata
+      cut cuts director directors
       uncut unrated remastered
       edition ed printing reprint revised updated expanded enhanced restored deluxe special
       collector anniversary centenary commemorative definitive pocket kindle retail proper
@@ -362,7 +367,10 @@ class ReleaseScorer
       play cast song track cut cuts director directors
       chapter chapters section sections episode episodes issue issues
       selected partial incomplete abbreviated snippet snippets
-      fragment fragments demo trial clip clips promo promos trailer trailers abridged abr dub
+      fragment fragments demo trial clip clips promo promos trailer trailers
+      appendix appendices addendum addenda supplement supplements
+      foreword forewords preface prefaces introduction introductions afterword afterwords errata
+      abridged abr dub
     ]
   ).to_set.freeze
   NON_COMIC_DISQUALIFYING_WORDS = %w[comic manga graphic graphicnovel].to_set.freeze
@@ -535,7 +543,8 @@ class ReleaseScorer
     (?<value>\p{Nd}{1,6}|#{ENGLISH_CARDINAL_ALTERNATION}|[ivxlcdm]+)
     (?![[:alnum:]])
   /ix
-  SPLIT_UNIT_WORD_PRECEDER = /(?<![[:alnum:]])(?:disc|disk|cd|file|track|part|book|vol|volume|tome|band|buch|chapter|section|episode|disque|disco|fichier|archivo|parte|teil|deel|capitulo|capítulo|partie)s?[\s._\-\u2010-\u2015\u2212:#\/\u2215\u2044\u2571\u29F8]+\z/i
+  TRAILING_SPLIT_SEPARATORS = /[\s._\-\u2010-\u2015\u2212:#\/\u2215\u2044\u2571\u29F8]+\z/
+  SPLIT_UNIT_WORD_AT_END = /(?<![[:alnum:]])(?:disc|disk|cd|file|track|part|book|vol|volume|tome|band|buch|chapter|section|episode|disque|disco|fichier|archivo|parte|teil|deel|capitulo|capítulo|partie)s?\z/i
   SPLIT_MEDIUM_UNIT_WORDS = %w[disc discs disk disks cd cds file files track tracks disque disques disco discos fichier fichiers archivo archivos].to_set.freeze
   QUANTITY_FIRST_MEDIA_LABEL = /
     (?<![[:alnum:]])
@@ -607,7 +616,7 @@ class ReleaseScorer
     :COMPACT_REVISION_SUFFIX, :COMPACT_REVISION_PREFIX, :COMPACT_BITRATE_UNIT, :COMPACT_HZ_UNIT,
     :COMPACT_DECIMAL_KHZ_3, :COMPACT_DECIMAL_KHZ_2, :COMPACT_BITRATE_PREFIX, :COMPACT_DIGITS_SUFFIX, :COMPACT_LIST_CONNECTORS,
     :COMPACT_SINGLE_LARGE_ROMAN, :USENET_SUBJECT_FILE_INDEX, :USENET_CLOSING_QUOTES, :USENET_YENC_SUFFIX,
-    :SPLIT_POSITION_RATIO, :SPLIT_MEDIA_UNIT_LABEL, :SPLIT_UNIT_WORD_PRECEDER, :SPLIT_MEDIUM_UNIT_WORDS, :QUANTITY_FIRST_MEDIA_LABEL,
+    :SPLIT_POSITION_RATIO, :SPLIT_MEDIA_UNIT_LABEL, :TRAILING_SPLIT_SEPARATORS, :SPLIT_UNIT_WORD_AT_END, :SPLIT_MEDIUM_UNIT_WORDS, :QUANTITY_FIRST_MEDIA_LABEL,
     :AUDIO_BITRATE_DURATION_FOLLOWER,
     :SERIES_SEQUENCE_UNIT_WORDS, :SEQUENCE_TOKEN_PUNCTUATION,
     :BRACKETED_PUBLICATION_YEAR, :BRACKETED_FOUR_DIGIT_NUMBER,
@@ -1044,15 +1053,22 @@ class ReleaseScorer
     return [] unless QUANTITY_FIRST_MEDIA_LABEL.match?(source)
 
     spans = []
+    cursor = 0
+    last_token_was_bare_unit = false
     source.scan(QUANTITY_FIRST_MEDIA_LABEL) do
       span_start, span_end = Regexp.last_match.byteoffset(0)
-      prev_span = spans.last
-      if span_start.positive? && !(prev_span && prev_span.end <= span_start && source.byteslice(prev_span.end...span_start).match?(/\A[\s._\-\u2010-\u2015\u2212]+\z/))
-        head_start = [ span_start - 24, 0 ].max
-        head_start += 1 while head_start < span_start && (source.getbyte(head_start) & 0xC0) == 0x80
-        next if source.byteslice(head_start...span_start).match?(SPLIT_UNIT_WORD_PRECEDER)
+      if span_start > cursor
+        gap = source.byteslice(cursor...span_start)
+        trimmed = gap.sub(TRAILING_SPLIT_SEPARATORS, "")
+        last_token_was_bare_unit = trimmed.match?(SPLIT_UNIT_WORD_AT_END) unless trimmed.empty?
       end
-      spans << (span_start...span_end)
+      if last_token_was_bare_unit
+        last_token_was_bare_unit = true
+      else
+        spans << (span_start...span_end)
+        last_token_was_bare_unit = false
+      end
+      cursor = span_end
     end
     merge_spans(spans)
   end
