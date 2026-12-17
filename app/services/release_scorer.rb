@@ -284,6 +284,24 @@ class ReleaseScorer
     %w[final cut],
     %w[discussion question],
     %w[discussion questions],
+    %w[reading question],
+    %w[reading questions],
+    %w[comprehension question],
+    %w[comprehension questions],
+    %w[review question],
+    %w[review questions],
+    %w[practice question],
+    %w[practice questions],
+    %w[chapter question],
+    %w[chapter questions],
+    %w[exam question],
+    %w[exam questions],
+    %w[test question],
+    %w[test questions],
+    %w[essay question],
+    %w[essay questions],
+    %w[homework question],
+    %w[homework questions],
     %w[easy reader],
     %w[easy readers],
     %w[graded reader],
@@ -394,6 +412,7 @@ class ReleaseScorer
     gazetteer gazetteers bestiary bestiaries guidebook guidebooks
     answerkey answerkeys solutionmanual solutionmanuals solutionsmanual
     testbank testbanks cheatsheet cheatsheets coloringbook colouringbook activitybook
+    questions
   ].freeze
   FULL_CAST_PHRASES = [ %w[full cast] ].to_set.freeze
   FULL_CAST_COMPACT_WORDS = %w[fullcast].to_set.freeze
@@ -432,7 +451,7 @@ class ReleaseScorer
     map maps printable printables poster posters wallpaper wallpapers
     bookmark bookmarks bookplate bookplates worksheet worksheets
     handout handouts flashcard flashcards diagram diagrams blueprint blueprints
-    gazetteer gazetteers bestiary bestiaries guidebook guidebooks
+    gazetteer gazetteers bestiary bestiaries guidebook guidebooks questions
     extract extracts selection selections sampler samplers teaser teasers
     sneak peek highlight highlights outtake outtakes extras
     adaptacion adaptaciones adaptacao adaptacoes radiofonica radiofonico
@@ -2708,13 +2727,16 @@ class ReleaseScorer
       cleaned, wrapper_stripped, wrapper_vetoed, wrapper_usenet = strip_trailing_wrappers(" #{cleaned}", allow_bare_narrator_trailer: allow_bare_narrator, raw_source: stripped)
     end
     cleaned = strip_matches_outside_spans(cleaned, TRAILING_ZIP_EXTENSION)
+    usenet_context = wrapper_usenet || usenet_release?
     cleaned, scene_group_vetoed = strip_trailing_scene_group(
       " #{cleaned}",
       allow_bracketed_trailer: !explicitly_abridged && wrapper_stripped,
       allow_bare_narrator_trailer: allow_bare_narrator,
-      usenet_wrapped: wrapper_usenet
+      usenet_wrapped: usenet_context
     )
-    return false if wrapper_vetoed || scene_group_vetoed || vetoed_trailing_scene_group?(cleaned, usenet_wrapped: wrapper_usenet)
+    return false if wrapper_vetoed || scene_group_vetoed ||
+      (usenet_context && unprotected_chaptered_token?(stripped)) ||
+      vetoed_trailing_scene_group?(cleaned, usenet_wrapped: usenet_context)
 
     cleaned = gsub_outside_spans(cleaned, SPACED_BITRATE) { |m| "#{TitleKey.normalize_decimal_digits(m[:rate])}kbps" }
 
@@ -3112,11 +3134,13 @@ class ReleaseScorer
       cleaned, wrapper_stripped, wrapper_vetoed, wrapper_usenet = strip_trailing_wrappers(cleaned, allow_bare_narrator_trailer: allow_bare_narrator_trailer, raw_source: raw_title)
     end
     cleaned = strip_matches_outside_spans(cleaned, TRAILING_ZIP_EXTENSION)
+    usenet_context = wrapper_usenet || usenet_release?
+    wrapper_vetoed ||= usenet_context && unprotected_chaptered_token?(raw_title)
     cleaned, scene_group_vetoed = strip_trailing_scene_group(
       cleaned,
       allow_bracketed_trailer: !explicitly_abridged && wrapper_stripped,
       allow_bare_narrator_trailer: allow_bare_narrator_trailer,
-      usenet_wrapped: wrapper_usenet
+      usenet_wrapped: usenet_context
     )
     cleaned = gsub_outside_spans(cleaned, SPACED_BITRATE) { |m| "#{TitleKey.normalize_decimal_digits(m[:rate])}kbps" }
     if explicitly_abridged
@@ -3132,7 +3156,7 @@ class ReleaseScorer
       cleaned = strip_bare_audiobook_narrator_tag(cleaned)
     end
     cleaned = normalize_recorded_series_roman_one(cleaned)
-    [ cleaned, scene_group_vetoed || ratio_vetoed || wrapper_vetoed || illustrator_vetoed, wrapper_usenet ]
+    [ cleaned, scene_group_vetoed || ratio_vetoed || wrapper_vetoed || illustrator_vetoed, usenet_context ]
   end
 
   def normalize_vbr_bitrate_ranges(source)
@@ -3878,6 +3902,10 @@ class ReleaseScorer
           collected_trailer.match?(/\A[\s._\-\u2010-\u2015\u2212]*[\(\[]\s*\p{Nd}{2,3}\s*[\)\]]/)))
     separator = preserve_audio_ext ? " #{audio_ext} " : " "
     [ "#{peeled_head}#{separator}#{collected_trailer}", true, false, peeled_usenet ]
+  end
+
+  def usenet_release?
+    @search_result.respond_to?(:usenet?) && @search_result.usenet?
   end
 
   def unprotected_chaptered_token?(source)
@@ -6466,12 +6494,17 @@ class ReleaseScorer
     if normalized_words.length >= 3 && normalized_words.include?("s")
       merged = []
       dropped = []
+      folded_prev = false
       normalized_words.each do |word|
         if word == "s" && merged.last && merged.last.length >= 2
-          merged[-1] = "#{merged[-1]}s"
+          unless folded_prev
+            merged[-1] = "#{merged[-1]}s"
+            folded_prev = true
+          end
         else
           merged << word
           dropped << word
+          folded_prev = false
         end
       end
       word_lists << merged if merged != normalized_words

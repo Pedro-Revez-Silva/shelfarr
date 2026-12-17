@@ -6460,6 +6460,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit English EPUB-middleearthmaps-xpost.epub [retail]", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Answer Key 01] EPUB", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Solution Manual 01] EPUB", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [Reading Questions 01] EPUB", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Instructor's Manual 01] EPUB", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Instructor’s Manual 01] EPUB", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Instructor\u02BCs Manual 01] EPUB", true ],
@@ -6489,6 +6490,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit English M4B-alternatefinale-xpost.m4b [retail]", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B [Answer Key]", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B [Solution Manual]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [Reading Questions] M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit English [JOhn SMith] M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit English [JohN SmitH] M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit English [John vAn Smith] M4B", true ],
@@ -6533,6 +6535,30 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       assert_equal expected_extra, ReleaseScorer.extra_title_words?(result, starborn_request), title
       assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{title} #{score.breakdown.inspect}"
     end
+
+    usenet_chaptered = SearchResult.new(
+      title: "J. R. R. Tolkien - The Hobbit English M4B-CHAPTERED [retail]",
+      download_url: "http://example.com/hobbit.nzb",
+      seeders: nil
+    )
+    usenet_chaptered_score = ReleaseScorer.score(usenet_chaptered, audio_request)
+    assert_equal true, ReleaseScorer.extra_title_words?(usenet_chaptered, audio_request)
+    assert_equal false, usenet_chaptered_score.breakdown[:auto_select_allowed]
+
+    usenet_one_file = SearchResult.new(
+      title: "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [1 File]",
+      download_url: "http://example.com/hobbit-one-file.nzb",
+      seeders: nil
+    )
+    usenet_one_file_score = ReleaseScorer.score(usenet_one_file, audio_request)
+    assert_equal false, ReleaseScorer.extra_title_words?(usenet_one_file, audio_request)
+    assert_equal true, usenet_one_file_score.breakdown[:auto_select_allowed]
+
+    repeated_possessive = SearchResult.new(
+      title: "J. R. R. Tolkien - The Hobbit English [Instructor#{"'s" * 2000} Manual 01] EPUB",
+      seeders: 25
+    )
+    assert_equal true, ReleaseScorer.extra_title_words?(repeated_possessive, ebook_request)
   end
 
   def wind_score(size_bytes:)

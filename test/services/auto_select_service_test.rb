@@ -2632,6 +2632,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English EPUB-middleearthmaps-xpost.epub [retail]",
       "J. R. R. Tolkien - The Hobbit English [Answer Key 01] EPUB",
       "J. R. R. Tolkien - The Hobbit English [Solution Manual 01] EPUB",
+      "J. R. R. Tolkien - The Hobbit English [Reading Questions 01] EPUB",
       "J. R. R. Tolkien - The Hobbit English [Instructor's Manual 01] EPUB",
       "J. R. R. Tolkien - The Hobbit English [Instructor\u02BCs Manual 01] EPUB"
     ].each_with_index do |title, idx|
@@ -2693,6 +2694,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English [Alternate Finale] M4B",
       "J. R. R. Tolkien - The Hobbit English M4B [Answer Key]",
       "J. R. R. Tolkien - The Hobbit English M4B [Solution Manual]",
+      "J. R. R. Tolkien - The Hobbit English [Reading Questions] M4B",
       "J. R. R. Tolkien - The Hobbit English [JOhn SMith] M4B",
       "J. R. R. Tolkien - The Hobbit English [JohN SmitH] M4B"
     ].each_with_index do |title, idx|
@@ -2708,6 +2710,17 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       )
       sr.calculate_score!
     end
+    usenet_chaptered_bad = audio_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English M4B-CHAPTERED [retail]",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: nil,
+      download_url: "http://example.com/hobbit-chaptered.nzb",
+      confidence_score: nil,
+      detected_language: nil
+    )
+    usenet_chaptered_bad.calculate_score!
     audio_ok = audio_request.search_results.create!(
       guid: SecureRandom.uuid,
       title: "J. R. R. Tolkien - The Hobbit English M4B-CHAPTERED 64kbps",
