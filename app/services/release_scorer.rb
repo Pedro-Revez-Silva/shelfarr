@@ -614,7 +614,7 @@ class ReleaseScorer
   SPLIT_MEDIA_UNIT_LABEL = /
     (?<![[:alnum:]])
     (?<unit>(?:disc|disk|cd|file|track|side|tape|cassette|reel|part|book|vol|volume|tome|band|buch|chapter|section|episode|ep|chap|pt|sec|disque|disco|fichier|archivo|parte|teil|deel|capitulo|capítulo|partie)s?)
-    [\s._\-\u2010-\u2015\u2212,:;#\/\u2215\u2044\u2571\u29F8\(\[\)\]]+
+    (?<sep>[\s._\-\u2010-\u2015\u2212,:;#\/\u2215\u2044\u2571\u29F8\(\[\)\]]+)
     (?<value>\p{Nd}{1,6}|#{ENGLISH_CARDINAL_ALTERNATION}|[ivxlcdm]+|[A-Za-z])
     (?![[:alnum:]])
   /ix
@@ -622,6 +622,7 @@ class ReleaseScorer
   SPLIT_UNIT_WORD_AT_END = /(?<![[:alnum:]])(?:disc|disk|cd|file|track|side|tape|cassette|reel|part|book|vol|volume|tome|band|buch|chapter|section|episode|ep|chap|pt|sec|disque|disco|fichier|archivo|parte|teil|deel|capitulo|capítulo|partie)s?\z/i
   TRAILING_QUANTITY_OR_FILE_STRUCTURE = /(?:(?<![[:alnum:]])\p{Nd}{1,3}[\s._\-\u2010-\u2015\u2212]+(?:cds?|discs?|disks?|files?|tracks?|disques?|discos?|fichiers?|archivos?)|\b(?:single|one|1|multi)[\s\-_]?file)\z/i
   LEADING_QUANTITY_MEDIA_UNIT_ONLY = /\A[\s._\-\u2010-\u2015\u2212]+(?:cds?|discs?|disks?|files?|tracks?|disques?|discos?|fichiers?|archivos?)\z/i
+  BRACKETED_YEAR_EDITION_TAIL = /\A[\s,;\-]+(?:(?:(?:collector['’]?s?|centenary|commemorative|definitive|pocket|kindle|uk|us|revised|updated|expanded|enhanced|restored|deluxe|special|illustrated|illus\.?|an+iversa?r?y|anniv\.?|new|retail|unabridged)\s+){0,3}(?:edition|ed\.?)|unabridged|retail)\s*[\)\]]/i
   SPLIT_MEDIUM_UNIT_WORDS = %w[disc discs disk disks cd cds file files track tracks disque disques disco discos fichier fichiers archivo archivos].to_set.freeze
   QUANTITY_FIRST_MEDIA_LABEL = /
     (?<![[:alnum:]])
@@ -695,7 +696,7 @@ class ReleaseScorer
     :COMPACT_REVISION_SUFFIX, :COMPACT_REVISION_PREFIX, :COMPACT_BITRATE_UNIT, :COMPACT_HZ_UNIT,
     :COMPACT_DECIMAL_KHZ_3, :COMPACT_DECIMAL_KHZ_2, :COMPACT_BITRATE_PREFIX, :COMPACT_DIGITS_SUFFIX, :COMPACT_LIST_CONNECTORS,
     :COMPACT_ABBREV_SEQUENCE_TOKEN, :COMPACT_SINGLE_LARGE_ROMAN, :USENET_SUBJECT_FILE_INDEX, :USENET_CLOSING_QUOTES, :USENET_YENC_SUFFIX,
-    :SPLIT_POSITION_RATIO, :SPLIT_MEDIA_UNIT_LABEL, :TRAILING_BRACKET_YEAR_SEPARATORS, :SPLIT_UNIT_WORD_AT_END, :TRAILING_QUANTITY_OR_FILE_STRUCTURE, :LEADING_QUANTITY_MEDIA_UNIT_ONLY, :SPLIT_MEDIUM_UNIT_WORDS, :QUANTITY_FIRST_MEDIA_LABEL,
+    :SPLIT_POSITION_RATIO, :SPLIT_MEDIA_UNIT_LABEL, :TRAILING_BRACKET_YEAR_SEPARATORS, :SPLIT_UNIT_WORD_AT_END, :TRAILING_QUANTITY_OR_FILE_STRUCTURE, :LEADING_QUANTITY_MEDIA_UNIT_ONLY, :BRACKETED_YEAR_EDITION_TAIL, :SPLIT_MEDIUM_UNIT_WORDS, :QUANTITY_FIRST_MEDIA_LABEL,
     :AUDIO_BITRATE_DURATION_FOLLOWER,
     :SERIES_SEQUENCE_UNIT_WORDS, :SEQUENCE_TOKEN_PUNCTUATION,
     :BRACKETED_PUBLICATION_YEAR, :BRACKETED_FOUR_DIGIT_NUMBER,
@@ -1041,16 +1042,28 @@ class ReleaseScorer
         unit_down = match[:unit].downcase
         next if SERIES_SEQUENCE_UNIT_WORDS.include?(unit_down) && series_offsets.include?(span_start)
 
+        sep = match[:sep]
+        bracket_delimited = sep.include?("]") || sep.include?(")")
         raw_value = match[:value]
         if raw_value.match?(/\A\p{Nd}+\z/)
-          next if (unit_down == "pt" || unit_down == "chapters") && TitleKey.normalize_decimal_digits(raw_value).match?(PUBLICATION_YEAR_TOKEN)
+          is_pub_year = TitleKey.normalize_decimal_digits(raw_value).match?(PUBLICATION_YEAR_TOKEN)
+          next if unit_down == "pt" && is_pub_year
+          next if unit_down == "chapters" && bracket_delimited && is_pub_year
+
+          if is_pub_year &&
+              bracket_delimited &&
+              (sep.include?("(") || sep.include?("[")) &&
+              !SERIES_SEQUENCE_UNIT_WORDS.include?(unit_down)
+            year_tail = unit_source.byteslice(span_end, 96).to_s.scrub
+            next if year_tail.match?(BRACKETED_YEAR_EDITION_TAIL)
+          end
 
           if SPLIT_MEDIUM_UNIT_WORDS.include?(unit_down)
             tail = unit_source.byteslice(span_end, 32).to_s.scrub
             next if tail.match?(AUDIO_BITRATE_DURATION_FOLLOWER)
           end
         elsif raw_value.length == 1 && raw_value.match?(/\A[A-Za-z]\z/)
-          next if unit_down == "pt" || unit_down == "chapters"
+          next if (unit_down == "pt" || unit_down == "chapters") && bracket_delimited
         else
           next unless compact_single_alpha_sequence_number?(raw_value.downcase.delete("-"))
         end
@@ -1141,20 +1154,15 @@ class ReleaseScorer
 
     spans = []
     cursor = 0
-    last_token_was_bare_unit = false
     source.scan(QUANTITY_FIRST_MEDIA_LABEL) do
       span_start, span_end = Regexp.last_match.byteoffset(0)
-      if span_start > cursor
+      preceded_by_unit = if span_start > cursor
         gap = mask_spans_in_slice(source.byteslice(cursor...span_start), protected_spans, offset: cursor)
-        trimmed = gap.sub(TRAILING_BRACKET_YEAR_SEPARATORS, "")
-        last_token_was_bare_unit = dangling_split_unit_before_year?(trimmed) unless trimmed.empty?
-      end
-      if last_token_was_bare_unit
-        last_token_was_bare_unit = false
+        dangling_split_unit_before_token?(gap, year_token: false)
       else
-        spans << (span_start...span_end)
-        last_token_was_bare_unit = false
+        false
       end
+      spans << (span_start...span_end) unless preceded_by_unit
       cursor = span_end
     end
     merge_spans(spans)
@@ -1250,24 +1258,22 @@ class ReleaseScorer
     sorted_spans = merge_spans(protected_title_spans(source))
     span_index = 0
     cursor = 0
-    last_token_was_bare_unit = false
     source.gsub(BRACKETED_PUBLICATION_YEAR) do
       match = Regexp.last_match
       span_start, span_end = match.byteoffset(0)
       span = span_start...span_end
-      if span_start > cursor
+      preceded_by_unit = if span_start > cursor
         gap = mask_spans_in_slice(source.byteslice(cursor...span_start), sorted_spans, offset: cursor)
-        trimmed = gap.sub(TRAILING_BRACKET_YEAR_SEPARATORS, "")
-        last_token_was_bare_unit = dangling_split_unit_before_year?(trimmed) unless trimmed.empty?
+        dangling_split_unit_before_token?(gap, year_token: true)
+      else
+        false
       end
       cursor = span_end
       span_index += 1 while span_index < sorted_spans.length && sorted_spans[span_index].end <= span.begin
       overlaps = span_index < sorted_spans.length && spans_overlap?(span, sorted_spans[span_index])
-      if overlaps || last_token_was_bare_unit || !TitleKey.normalize_decimal_digits(match[:digits]).match?(PUBLICATION_YEAR_TOKEN)
-        last_token_was_bare_unit = false
+      if overlaps || preceded_by_unit || !TitleKey.normalize_decimal_digits(match[:digits]).match?(PUBLICATION_YEAR_TOKEN)
         match[0]
       else
-        last_token_was_bare_unit = false
         " "
       end
     end
@@ -1458,24 +1464,22 @@ class ReleaseScorer
     sorted_spans = merge_spans(protected_title_spans(source))
     span_index = 0
     cursor = 0
-    last_token_was_bare_unit = false
     source.gsub(pattern) do
       match = Regexp.last_match
       span_start, span_end = match.byteoffset(0)
       span = span_start...span_end
-      if span_start > cursor
+      preceded_by_unit = if span_start > cursor
         gap = mask_spans_in_slice(source.byteslice(cursor...span_start), sorted_spans, offset: cursor)
-        trimmed = gap.sub(TRAILING_BRACKET_YEAR_SEPARATORS, "")
-        last_token_was_bare_unit = dangling_split_unit_before_year?(trimmed) unless trimmed.empty?
+        dangling_split_unit_before_token?(gap, year_token: false)
+      else
+        false
       end
       cursor = span_end
       span_index += 1 while span_index < sorted_spans.length && sorted_spans[span_index].end <= span.begin
       overlaps = span_index < sorted_spans.length && spans_overlap?(span, sorted_spans[span_index])
-      if overlaps || last_token_was_bare_unit
-        last_token_was_bare_unit = false
+      if overlaps || preceded_by_unit
         match[0]
       else
-        last_token_was_bare_unit = false
         " "
       end
     end
@@ -1826,7 +1830,7 @@ class ReleaseScorer
         source: neutralized
       )
       quantity_numbers, position_numbers = non_series_numbers.partition do |entry|
-        non_series_quantity_number?(neutralized, entry)
+        !dangling_sequence_marker && non_series_quantity_number?(neutralized, entry)
       end
       allowed_quantity_tokens = quantity_numbers.each_with_object(Set.new) do |entry, set|
         set << entry[:whole]
@@ -1931,12 +1935,25 @@ class ReleaseScorer
     offsets
   end
 
-  def dangling_split_unit_before_year?(trimmed)
+  def dangling_split_unit_before_token?(gap, year_token: false, year_tail: "")
+    trimmed = gap.sub(TRAILING_BRACKET_YEAR_SEPARATORS, "")
+    return false if trimmed.empty?
+
     match = trimmed.match(SPLIT_UNIT_WORD_AT_END)
     return false unless match
 
     unit_down = match[0].downcase
-    return false if unit_down == "chapters" || unit_down == "pt"
+    trailing_sep = gap.byteslice(trimmed.bytesize..)
+    bracket_delimited = trailing_sep.include?("]") || trailing_sep.include?(")")
+    return false if unit_down == "chapters" && bracket_delimited
+    return false if unit_down == "pt" && year_token
+    if year_token &&
+        bracket_delimited &&
+        (trailing_sep.include?("(") || trailing_sep.include?("[")) &&
+        !SERIES_SEQUENCE_UNIT_WORDS.include?(unit_down) &&
+        year_tail.match?(BRACKETED_YEAR_EDITION_TAIL)
+      return false
+    end
     return false if trimmed.match?(TRAILING_QUANTITY_OR_FILE_STRUCTURE)
 
     true
@@ -1947,9 +1964,9 @@ class ReleaseScorer
 
     span_index = 0
     cursor = 0
-    last_token_was_bare_unit = false
     prev_was_small_number = false
-    segment_numbers.reject do |entry|
+    filtered = []
+    segment_numbers.each do |entry|
       span = entry[:span]
       preceded_by_unit = false
       if source
@@ -1957,16 +1974,16 @@ class ReleaseScorer
           gap = mask_spans_in_slice(source.byteslice(cursor...entry[:match_start]), series_spans, offset: cursor)
           trimmed = gap.sub(TRAILING_BRACKET_YEAR_SEPARATORS, "")
           unless trimmed.empty?
-            last_token_was_bare_unit = if prev_was_small_number && trimmed.match?(LEADING_QUANTITY_MEDIA_UNIT_ONLY)
+            is_pub_year = entry[:frac].nil? && !entry[:explicit_sequence] && entry[:whole].match?(PUBLICATION_YEAR_TOKEN)
+            tail = is_pub_year ? source.byteslice(span.end, 96).to_s.scrub : ""
+            preceded_by_unit = if prev_was_small_number && trimmed.match?(LEADING_QUANTITY_MEDIA_UNIT_ONLY)
               false
             else
-              dangling_split_unit_before_year?(trimmed)
+              dangling_split_unit_before_token?(gap, year_token: is_pub_year, year_tail: tail)
             end
           end
         end
-        preceded_by_unit = last_token_was_bare_unit
         cursor = span.end
-        last_token_was_bare_unit = false
         prev_was_small_number = entry[:frac].nil? && !entry[:explicit_sequence] && entry[:whole].length <= 3
       end
       span_index += 1 while span_index < series_spans.length && series_spans[span_index].end <= span.begin
@@ -1977,8 +1994,11 @@ class ReleaseScorer
         entry[:frac].nil? &&
         entry[:whole].match?(PUBLICATION_YEAR_TOKEN) &&
         !inline_series_offsets.include?(entry[:match_start])
-      overlaps_series || publication_year
+      next if overlaps_series || publication_year
+
+      filtered << (preceded_by_unit ? entry.merge(preceded_by_unit: true) : entry)
     end
+    filtered
   end
 
   def recorded_series_span_texts
@@ -2030,7 +2050,7 @@ class ReleaseScorer
   end
 
   def non_series_quantity_number?(neutralized, entry)
-    return false if entry[:explicit_sequence]
+    return false if entry[:explicit_sequence] || entry[:preceded_by_unit]
     return true if entry[:frac].nil? && valid_isbn_digits?(entry[:whole])
 
     tail = neutralized.byteslice(entry[:span].end, 32).to_s.scrub
