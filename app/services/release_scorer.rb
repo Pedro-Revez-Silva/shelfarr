@@ -2366,6 +2366,7 @@ class ReleaseScorer
         end
         next
       end
+      return :hard_conflict if entry[:span].begin >= first_title_span.end && strict_bitrate_range_start?(neutralized, entry)
       next if adjacent_offsets.include?(entry[:match_start])
 
       if entry[:span].begin < first_title_span.end
@@ -3351,30 +3352,6 @@ class ReleaseScorer
       year_led_metadata_segment = dangling_marker_token.present? &&
         !SERIES_SEQUENCE_UNIT_WORDS.include?(dangling_marker_token) &&
         bracketed_year_led_metadata_segment?(segment)
-      non_series_numbers = filter_non_series_numbers(
-        segment_numbers,
-        metadata_spans,
-        inline_series_offsets: inline_offsets,
-        allow_publication_year: dangling_marker_token.nil? || year_led_metadata_segment,
-        source: neutralized
-      )
-      non_exempt_indices = non_series_numbers.each_with_object(Set.new) { |entry, set| set << entry[:index] }
-      adjacent_offsets = series_spans.any? ? adjacent_series_position_offsets(neutralized, series_spans) : EMPTY_SET
-      series_position_ends = series_position_end_offsets(non_series_numbers, adjacent_offsets)
-      if neutralized.match?(SIGNED_NEGATIVE_NUMBER)
-        verified_neg_spans = if expected_series_position.is_a?(Array) && expected_series_position.first == :negative
-          non_series_numbers.filter_map do |entry|
-            next unless entry[:negative] && entry[:tuple] == expected_series_position
-            next unless adjacent_offsets.include?(entry[:match_start]) || inherited_series
-
-            signed_entry_span(neutralized, entry)
-          end
-        else
-          []
-        end
-        signed_exempt = verified_neg_spans.any? ? merge_spans(metadata_spans + verified_neg_spans) : metadata_spans
-        return :contradictory if signed_negative_outside_spans?(neutralized, signed_exempt)
-      end
       prev_seg = seg_idx.positive? ? segments[seg_idx - 1] : nil
       next_seg = segments[seg_idx + 1]
       gap_before = prev_seg ? cleaned_trailer.byteslice(prev_seg[:end]...seg[:start]).to_s : cleaned_trailer.byteslice(0...seg[:start]).to_s
@@ -3396,6 +3373,31 @@ class ReleaseScorer
         (next_seg && next_seg[:text].match?(/\bvbr\b/i)) ||
         (seg_idx.zero? && cleaned_prefix.match?(/\bvbr[\s._\-\u2010-\u2015\u2212\)\]]*\z/i))
       )
+      non_series_numbers = filter_non_series_numbers(
+        segment_numbers,
+        metadata_spans,
+        inline_series_offsets: inline_offsets,
+        allow_publication_year: dangling_marker_token.nil? || year_led_metadata_segment,
+        source: neutralized,
+        adjacent_vbr: adjacent_vbr
+      )
+      non_exempt_indices = non_series_numbers.each_with_object(Set.new) { |entry, set| set << entry[:index] }
+      adjacent_offsets = series_spans.any? ? adjacent_series_position_offsets(neutralized, series_spans) : EMPTY_SET
+      series_position_ends = series_position_end_offsets(non_series_numbers, adjacent_offsets)
+      if neutralized.match?(SIGNED_NEGATIVE_NUMBER)
+        verified_neg_spans = if expected_series_position.is_a?(Array) && expected_series_position.first == :negative
+          non_series_numbers.filter_map do |entry|
+            next unless entry[:negative] && entry[:tuple] == expected_series_position
+            next unless adjacent_offsets.include?(entry[:match_start]) || inherited_series
+
+            signed_entry_span(neutralized, entry)
+          end
+        else
+          []
+        end
+        signed_exempt = verified_neg_spans.any? ? merge_spans(metadata_spans + verified_neg_spans) : metadata_spans
+        return :contradictory if signed_negative_outside_spans?(neutralized, signed_exempt)
+      end
       first_num = segment_numbers.first
       allow_after_closed_media = if dangling_marker_token &&
           SPLIT_MEDIUM_UNIT_WORDS.include?(dangling_marker_token) &&
@@ -3427,6 +3429,8 @@ class ReleaseScorer
         accepted_quantity_indices << entry[:index] if is_qty
         is_qty
       end
+      return :contradictory if position_numbers.any? { |entry| strict_bitrate_range_start?(neutralized, entry, adjacent_vbr: adjacent_vbr) }
+
       allowed_quantity_tokens = quantity_numbers.each_with_object(Set.new) do |entry, set|
         if entry[:frac].nil? &&
             ((BARE_AUDIO_BITRATES.include?(entry[:whole]) && !entry_followed_by_media_unit?(neutralized, entry, segment_numbers)) ||
@@ -3867,7 +3871,7 @@ class ReleaseScorer
     has_metadata_token
   end
 
-  def filter_non_series_numbers(segment_numbers, series_spans, inline_series_offsets: EMPTY_SET, allow_publication_year: true, source: nil)
+  def filter_non_series_numbers(segment_numbers, series_spans, inline_series_offsets: EMPTY_SET, allow_publication_year: true, source: nil, adjacent_vbr: false)
     return [] if segment_numbers.empty?
 
     span_index = 0
@@ -3908,7 +3912,8 @@ class ReleaseScorer
         !entry[:negative] &&
         entry[:frac].nil? &&
         entry[:whole].match?(PUBLICATION_YEAR_TOKEN) &&
-        !inline_series_offsets.include?(entry[:match_start])
+        !inline_series_offsets.include?(entry[:match_start]) &&
+        !(source && strict_bitrate_range_start?(source, entry, adjacent_vbr: adjacent_vbr))
       next if overlaps_series || publication_year
 
       filtered << (preceded_by_unit ? entry.merge(preceded_by_unit: true) : entry)
@@ -3984,6 +3989,7 @@ class ReleaseScorer
         next false
       end
       next true if entry_followed_by_media_unit?(neutralized, entry, all_numbers)
+      next true if strict_bitrate_range_start?(neutralized, entry)
 
       unless adjacent_offsets.include?(entry[:match_start])
         prev_end = entry[:index].positive? ? all_numbers[entry[:index] - 1][:span].end : (first_title_span&.end || 0)
@@ -4030,6 +4036,20 @@ class ReleaseScorer
     tail_end = next_next_entry ? next_next_entry[:span].begin : neutralized.bytesize
     tail = neutralized.byteslice(entry[:span].end...tail_end).to_s
     tail.match?(BITRATE_RANGE_FOLLOWER)
+  end
+
+  def strict_bitrate_range_start?(source, entry, adjacent_vbr: false)
+    return false if entry[:negative] || entry[:frac].present?
+
+    after_span = source.byteslice(entry[:span].end, 64).to_s.scrub
+    range_match = after_span.match(BITRATE_RANGE_FOLLOWER)
+    return false unless range_match
+    return true if range_match[:sep] == "~" || !range_match[0].match?(/\A\s+[\-\u2010-\u2015\u2212]\s+/)
+    return true if adjacent_vbr || after_span.match?(/\bvbr\b/i)
+
+    win_start = [ entry[:span].begin - 32, 0 ].max
+    win_start += 1 while win_start < entry[:span].begin && (source.getbyte(win_start) & 0xC0) == 0x80
+    source.byteslice(win_start...entry[:span].begin).match?(/\bvbr\b/i)
   end
 
   def series_position_end_offsets(entries, adjacent_offsets)

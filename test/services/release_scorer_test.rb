@@ -5638,6 +5638,43 @@ class ReleaseScorerTest < ActiveSupport::TestCase
         "J. R. R. Tolkien - The Hobbit English M4B [Middle Earth -01] [128kbps]",
         false
       ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3 VBR [2024-64kbps]", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3-NODE-xpost.mp3 VBR [2024-64kbps]", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3 VBR 2024-64kbps", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English FLAC-NODE-xpost.flac VBR [1920-2048kbps]", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3 VBR [2024 - 64 kbps]", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3-NODE-xpost.mp3 VBR [2024 - 64 kbps]", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3 VBR 2024 - 64 kbps", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3 [2024-64kbps]", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3 2024~64kbps", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3 VBR [2024-2025kbps]", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3-NODE-xpost.mp3 VBR [2024-2025kbps]", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3 VBR [2024] [64kbps]", false ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3-NODE-xpost.mp3 VBR [2024] [64kbps]", false ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3 VBR (2024) - 64 kbps", false ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit - 2024 - 64 kbps MP3", false ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit [English - 2024 - 64 kbps] M4B", false ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3 [1411kbps]", false ],
+      [
+        Request.create!(book: Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", series: "Middle Earth", series_position: nil, book_type: :audiobook), user: @user, status: :pending, language: "en"),
+        "J. R. R. Tolkien - The Hobbit English MP3-NODE-xpost.mp3 VBR [Middle Earth 2024-64kbps]",
+        true
+      ],
+      [
+        Request.create!(book: Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", series: "Middle Earth", series_position: nil, book_type: :audiobook), user: @user, status: :pending, language: "en"),
+        "J. R. R. Tolkien - The Hobbit English MP3 VBR [Middle Earth 2024-64kbps]",
+        true
+      ],
+      [
+        Request.create!(book: Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", series: "Middle Earth", series_position: nil, book_type: :audiobook), user: @user, status: :pending, language: "en"),
+        "J. R. R. Tolkien - The Hobbit English MP3-NODE-xpost.mp3 VBR [Middle Earth 96-64kbps]",
+        true
+      ],
+      [
+        Request.create!(book: Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", series: "Middle Earth", series_position: "1", book_type: :audiobook), user: @user, status: :pending, language: "en"),
+        "J. R. R. Tolkien - The Hobbit - Middle Earth 1 - 64 kbps MP3",
+        false
+      ],
       [
         Request.create!(book: Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", series: "Middle Earth", series_position: "-1", book_type: :audiobook), user: @user, status: :pending, language: "en"),
         "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth -01] [128kbps]",
