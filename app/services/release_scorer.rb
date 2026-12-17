@@ -602,7 +602,7 @@ class ReleaseScorer
   COMPACT_BITRATE_PREFIX = /\A(?:\d{4,6}hz|\d{2,3}k\d{1,2}(?:hz)?|\d{2,3}(?:kbps|khz|bit|k))/
   COMPACT_DIGITS_SUFFIX = /\d+\z/
   COMPACT_LIST_CONNECTORS = %w[through hasta thru and von bis und sur van tot del of to de di do et en y e a].freeze
-  COMPACT_ABBREV_SEQUENCE_TOKEN = /\A(?:s\d{1,3}e\d{1,4}(?:e\d{1,4})*|(?:s|e|eps?|ch(?:aps?)?|pts?|secs?)\d+(?:(?:through|hasta|thru|and|von|bis|und|sur|van|tot|del|of|to|de|di|do|et|en|y|e|a)\d+)*|side[a-z]|disc[a-np-rt-z]|disk[a-rt-z]|tape[a-z]|cassette[a-z]|reel[a-z]|part[a-rt-xz]|cd[a-rt-z])\z/
+  COMPACT_ABBREV_SEQUENCE_TOKEN = /\A(?:s\d{1,3}(?:e\d\d?\d?\d?)+|(?:s|e|eps?|ch(?:aps?)?|pts?|secs?)\d+(?:(?:through|hasta|thru|and|von|bis|und|sur|van|tot|del|of|to|de|di|do|et|en|y|e|a)\d+)*|side[a-z]|disc[a-np-rt-z]|disk[a-rt-z]|tape[a-z]|cassette[a-z]|reel[a-z]|part[a-rt-xz]|cd[a-rt-z])\z/
   COMPACT_SINGLE_LARGE_ROMAN = %w[l c d m cd dc].to_set.freeze
   USENET_SUBJECT_FILE_INDEX = /\A\s*\[\s*\p{Nd}{1,3}\s*\/\s*\p{Nd}{1,3}\s*\]\s*[-\u2010-\u2015\u2212]\s*(?<quote>["“'‘])/
   USENET_CLOSING_QUOTES = { '"' => '"', "“" => "”", "'" => "'", "‘" => "’" }.freeze
@@ -630,8 +630,16 @@ class ReleaseScorer
   BRACKETED_YEAR_METADATA_TAIL = /\A(?<inner>[^\[\]\(\)]+)(?<close>[\)\]])/
   BRACKETED_YEAR_LED_SEGMENT = /\A(?<open>[\(\[])\s*(?<digits>\p{Nd}{4})(?<tail>[^\r\n]*)\z/
   COMPACT_AUDIO_TECH_TOKEN = /\A\d+(?:kbps|khz|hz|bit)\z/
-  AUDIOBOOK_CLOCK_DURATION_TAG = /[\(\[]\s*\p{Nd}{1,3}:\p{Nd}{2}(?::\p{Nd}{2})?\s*[\)\]]|(?<![[:alnum:]:])\p{Nd}{1,3}:\p{Nd}{2}:\p{Nd}{2}(?![[:alnum:]:])/
-  SINGLE_PART_RATIO_TAG = /[\(\[]\s*0*1\s*[\/\u2215\u2044\u2571\u29F8]\s*0*1\s*[\)\]]/
+  AUDIOBOOK_CLOCK_DURATION_TAG = /[\(\[]\s*\p{Nd}{1,3}:\p{Nd}\p{Nd}(?::\p{Nd}\p{Nd})?\s*[\)\]]|\b\p{Nd}{1,3}:\p{Nd}\p{Nd}:\p{Nd}\p{Nd}\b/
+  BRACKETED_RATIO_TAG = /
+    [\(\[]\s*
+    (?:
+      (?<part>\p{Nd}{1,6})[\s._\-\u2010-\u2015\u2212]+(?:of|de|van|von|sur|di)[\s._\-\u2010-\u2015\u2212]+(?<total>\p{Nd}{1,6})
+      |
+      (?<slash_part>\p{Nd}{1,3})\s*[\/\u2215\u2044\u2571\u29F8]\s*(?<slash_total>\p{Nd}{1,3})
+    )
+    \s*[\)\]]
+  /ix
   NUMBERED_CHAPTER_NON_POSITION_FOLLOWERS = %w[
     cd cds disc discs disk disks file files track tracks
     disque disques disco discos fichier fichiers archivo archivos
@@ -711,7 +719,7 @@ class ReleaseScorer
     :COMPACT_REVISION_SUFFIX, :COMPACT_REVISION_PREFIX, :COMPACT_BITRATE_UNIT, :COMPACT_HZ_UNIT,
     :COMPACT_DECIMAL_KHZ_3, :COMPACT_DECIMAL_KHZ_2, :COMPACT_BITRATE_PREFIX, :COMPACT_DIGITS_SUFFIX, :COMPACT_LIST_CONNECTORS,
     :COMPACT_ABBREV_SEQUENCE_TOKEN, :COMPACT_SINGLE_LARGE_ROMAN, :USENET_SUBJECT_FILE_INDEX, :USENET_CLOSING_QUOTES, :USENET_YENC_SUFFIX,
-    :SPLIT_POSITION_RATIO, :SPLIT_MEDIA_UNIT_LABEL, :TRAILING_BRACKET_YEAR_SEPARATORS, :SPLIT_UNIT_WORD_AT_END, :TRAILING_QUANTITY_OR_FILE_STRUCTURE, :LEADING_QUANTITY_MEDIA_UNIT_ONLY, :BRACKETED_YEAR_METADATA_TAIL, :BRACKETED_YEAR_LED_SEGMENT, :COMPACT_AUDIO_TECH_TOKEN, :AUDIOBOOK_CLOCK_DURATION_TAG, :SINGLE_PART_RATIO_TAG, :NUMBERED_CHAPTER_NON_POSITION_FOLLOWERS, :SPLIT_MEDIUM_UNIT_WORDS, :QUANTITY_FIRST_MEDIA_LABEL,
+    :SPLIT_POSITION_RATIO, :SPLIT_MEDIA_UNIT_LABEL, :TRAILING_BRACKET_YEAR_SEPARATORS, :SPLIT_UNIT_WORD_AT_END, :TRAILING_QUANTITY_OR_FILE_STRUCTURE, :LEADING_QUANTITY_MEDIA_UNIT_ONLY, :BRACKETED_YEAR_METADATA_TAIL, :BRACKETED_YEAR_LED_SEGMENT, :COMPACT_AUDIO_TECH_TOKEN, :AUDIOBOOK_CLOCK_DURATION_TAG, :BRACKETED_RATIO_TAG, :NUMBERED_CHAPTER_NON_POSITION_FOLLOWERS, :SPLIT_MEDIUM_UNIT_WORDS, :QUANTITY_FIRST_MEDIA_LABEL,
     :AUDIO_BITRATE_DURATION_FOLLOWER,
     :SERIES_SEQUENCE_UNIT_WORDS, :SEQUENCE_TOKEN_PUNCTUATION,
     :BRACKETED_PUBLICATION_YEAR, :BRACKETED_FOUR_DIGIT_NUMBER,
@@ -1464,7 +1472,11 @@ class ReleaseScorer
       cleaned = strip_standalone_file_structure_tags(cleaned, SINGLE_FILE_STRUCTURE_TAG)
       cleaned = strip_matches_outside_spans(cleaned, MULTI_FILE_STRUCTURE_TAG)
       cleaned = strip_standalone_file_structure_tags(cleaned, AUDIOBOOK_CLOCK_DURATION_TAG)
-      cleaned = strip_standalone_file_structure_tags(cleaned, SINGLE_PART_RATIO_TAG)
+      cleaned = strip_standalone_file_structure_tags(cleaned, BRACKETED_RATIO_TAG) do |match|
+        part = TitleKey.normalize_decimal_digits(match[:part] || match[:slash_part]).to_i
+        total = TitleKey.normalize_decimal_digits(match[:total] || match[:slash_total]).to_i
+        part == 1 && total == 1
+      end
     end
     cleaned
   end
@@ -1494,7 +1506,7 @@ class ReleaseScorer
       cursor = span_end
       span_index += 1 while span_index < sorted_spans.length && sorted_spans[span_index].end <= span.begin
       overlaps = span_index < sorted_spans.length && spans_overlap?(span, sorted_spans[span_index])
-      if overlaps || preceded_by_unit
+      if overlaps || preceded_by_unit || (block_given? && !yield(match))
         match[0]
       else
         " "
@@ -1850,7 +1862,7 @@ class ReleaseScorer
         source: neutralized
       )
       quantity_numbers, position_numbers = non_series_numbers.partition do |entry|
-        dangling_marker_token.nil? && non_series_quantity_number?(neutralized, entry)
+        (dangling_marker_token.nil? || year_led_metadata_segment) && non_series_quantity_number?(neutralized, entry)
       end
       allowed_quantity_tokens = quantity_numbers.each_with_object(Set.new) do |entry, set|
         set << entry[:whole]
@@ -1992,20 +2004,36 @@ class ReleaseScorer
     return false unless match
     return false unless (open_bracket == "(" && match[:close] == ")") || (open_bracket == "[" && match[:close] == "]")
 
-    tokens = TitleKey.new(SequenceMarker.neutralize(match[:inner])).canonical.split
-    return false if tokens.empty?
+    raw_inner = match[:inner]
+    had_clock_duration = raw_inner.match?(AUDIOBOOK_CLOCK_DURATION_TAG)
+    cleaned_inner = had_clock_duration ? raw_inner.gsub(AUDIOBOOK_CLOCK_DURATION_TAG, " ") : raw_inner
+    tokens = TitleKey.new(SequenceMarker.neutralize(cleaned_inner)).canonical.split
+    return had_clock_duration if tokens.empty?
 
     noise_tokens = ignorable_release_tokens
-    return false unless tokens.any? { |token| noise_tokens.include?(token) || token.match?(COMPACT_AUDIO_TECH_TOKEN) }
+    has_metadata_token = had_clock_duration
+    index = 0
+    while index < tokens.length
+      token = tokens[index]
+      if token.match?(/\A\d+\z/)
+        follower = tokens[index + 1]
+        return false unless follower.present? && NUMBERED_CHAPTER_NON_POSITION_FOLLOWERS.include?(follower)
 
-    tokens.all? do |token|
-      token != "of" &&
-        token != "abridged" &&
-        token != "abr" &&
-        !SEQUENCE_MARKER_WORDS_SET.include?(token) &&
-        !SPLIT_MEDIUM_UNIT_WORDS.include?(token) &&
-        (noise_tokens.include?(token) || RELEASE_STOPWORDS.include?(token) || token.match?(COMPACT_AUDIO_TECH_TOKEN))
+        has_metadata_token = true
+        index += 2
+        next
+      end
+      return false if token == "of" || token == "abridged" || token == "abr"
+      return false if SEQUENCE_MARKER_WORDS_SET.include?(token) || SPLIT_MEDIUM_UNIT_WORDS.include?(token)
+
+      if noise_tokens.include?(token) || token.match?(COMPACT_AUDIO_TECH_TOKEN)
+        has_metadata_token = true
+      elsif !RELEASE_STOPWORDS.include?(token)
+        return false
+      end
+      index += 1
     end
+    has_metadata_token
   end
 
   def filter_non_series_numbers(segment_numbers, series_spans, inline_series_offsets: EMPTY_SET, allow_publication_year: true, source: nil)
