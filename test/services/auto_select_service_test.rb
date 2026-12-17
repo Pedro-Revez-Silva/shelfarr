@@ -1556,6 +1556,46 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       assert_not candidate.reload.selected?, candidate.title
       assert_equal false, candidate.score_breakdown["auto_select_allowed"], candidate.title
     end
+
+    [
+      "J. R. R. Tolkien - The Hobbit English M4B [Disc 1 of 1]",
+      "J. R. R. Tolkien - The Hobbit English M4B [CD] [1 of 1]",
+      "J. R. R. Tolkien - The Hobbit English M4B [1 of 1 Disc]"
+    ].each_with_index do |valid_title, idx|
+      complete_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook)
+      complete_request = Request.create!(book: complete_book, user: @user, status: :searching, language: "en")
+      partial_candidate = complete_request.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: "J. R. R. Tolkien - The Hobbit English M4B [Disc 1 of 2]",
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 250,
+        magnet_url: "magnet:?xt=urn:btih:hobbitpartial#{idx}",
+        confidence_score: nil,
+        detected_language: nil
+      )
+      complete_candidate = complete_request.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: valid_title,
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 25,
+        magnet_url: "magnet:?xt=urn:btih:hobbitcomplete#{idx}",
+        confidence_score: nil,
+        detected_language: nil
+      )
+      partial_candidate.calculate_score!
+      complete_candidate.calculate_score!
+
+      assert_enqueued_with(job: DownloadJob) do
+        selection = AutoSelectService.call(complete_request)
+
+        assert selection.success?, "#{valid_title}: #{selection.reason}"
+        assert_equal complete_candidate, selection.search_result, valid_title
+      end
+      assert_not partial_candidate.reload.selected?
+      assert_equal false, partial_candidate.score_breakdown["auto_select_allowed"]
+    end
   end
 
   def sized_ebook_result(size_bytes:, magnet_url:, download_url: nil, seeders: 20)

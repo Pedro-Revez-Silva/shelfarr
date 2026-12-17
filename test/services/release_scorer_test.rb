@@ -4805,6 +4805,45 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       assert_equal expected_extra, ReleaseScorer.extra_title_words?(result, request), release_title
       assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
     end
+
+    hobbit_plain_audio = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook)
+    hobbit_plain_audio_request = Request.create!(book: hobbit_plain_audio, user: @user, status: :pending, language: "en")
+    [
+      [ "J. R. R. Tolkien - The Hobbit English M4B [Disc 1 of 1]", false ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [Disc 1/1]", false ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [CD 1 of 1]", false ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [File 1 of 1]", false ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [CD] [1 of 1]", false ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [1 of 1 Disc]", false ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Disc 1 of 1]", false ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [CD] [1 of 1]", false ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [1 of 1 Disc]", false ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [Disc 1 of 2]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [Disc 1/2]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [CD] [1 of 2]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [1 of 2 Disc]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [Disc 1]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [CD 1]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [File 1]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [Chapter 1 of 1]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [Chapter] [1 of 1]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [Chapters 1 of 1]", true ]
+    ].each do |release_title, expected_extra|
+      result = SearchResult.new(title: release_title, seeders: 25)
+      score = ReleaseScorer.score(result, hobbit_plain_audio_request)
+      assert_equal expected_extra, ReleaseScorer.extra_title_words?(result, hobbit_plain_audio_request), release_title
+      assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
+    end
+
+    [
+      "J. R. R. Tolkien - The Hobbit English M4B [Book 1 of 1]",
+      "J. R. R. Tolkien - The Hobbit English M4B [Part 1 of 1]",
+      "J. R. R. Tolkien - The Hobbit English M4B [Vol 1 of 1]"
+    ].each do |release_title|
+      result = SearchResult.new(title: release_title, seeders: 25)
+      score = ReleaseScorer.score(result, hobbit_plain_audio_request)
+      assert_equal false, score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
+    end
   end
 
   def wind_score(size_bytes:)
