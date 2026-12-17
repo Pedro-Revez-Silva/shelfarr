@@ -2318,6 +2318,14 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English from CD (2001) retail [02] M4B",
       "J. R. R. Tolkien - The Hobbit English from CD 2001 retail [02] M4B",
       "J. R. R. Tolkien - The Hobbit English from CD (2001) MP3 retail [02]",
+      "J. R. R. Tolkien - The Hobbit English [File 1/1] MP3 -> retail [02]",
+      "J. R. R. Tolkien - The Hobbit English [File 1/1] MP3 => retail [02]",
+      "J. R. R. Tolkien - The Hobbit English [File 1/1] MP3 ⇒ retail [02]",
+      "J. R. R. Tolkien - The Hobbit English from CD (2001) MP3 -> retail [128]",
+      "J. R. R. Tolkien - The Hobbit English from CD (2001) MP3 => retail [128]",
+      "J. R. R. Tolkien - The Hobbit English from CD (2001) MP3 ⇒ retail [128]",
+      "J. R. R. Tolkien - The Hobbit English [File 1/1] MP3 [retail] [02]",
+      "J. R. R. Tolkien - The Hobbit English [File 1/1] MP3 [retail] [128] [64]",
       "J. R. R. Tolkien - The Hobbit English Audiobook ALAC -> ? 640-960kbps VBR.m4a",
       "J. R. R. Tolkien - The Hobbit English Audiobook [ALAC] -> ? 640-960kbps VBR.m4a",
       "J. R. R. Tolkien - The Hobbit English Audiobook from [FLAC -> ALAC MP3] 640-960kbps VBR.m4a",
@@ -2376,6 +2384,8 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English from CD (2001) MP3 retail [128]",
       "J. R. R. Tolkien - The Hobbit English from CD 2001 MP3 retail [128]",
       "J. R. R. Tolkien - The Hobbit English [File 1/1] MP3 retail [128]",
+      "J. R. R. Tolkien - The Hobbit English [File 1/1] MP3 [retail] [128]",
+      "J. R. R. Tolkien - The Hobbit English [File 1/1] MP3 (retail) [128]",
       "J. R. R. Tolkien - The Hobbit - [Andy Serkis] English M4B"
     ].each_with_index do |valid_title, idx|
       ok_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook)

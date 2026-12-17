@@ -731,6 +731,9 @@ class ReleaseScorer
     (?![[:alnum:]])
   /ix
   COMPLETE_RATIO_FOLLOWER = /\A(?:[\s._\-\u2010-\u2015\u2212]+(?:of|de|van|von|sur|di)[\s._\-\u2010-\u2015\u2212]+|\s*[\/\u2215\u2044\u2571\u29F8]\s*)(?<total>\p{Nd}{1,6})(?![\p{L}\p{N}])/i
+  RATIO_ADJ_SEP_CHAR = /(?:->|=>|[\s._\-\u2010-\u2015\u2212,:;\)\]&+|~→⇒×\u2715\u2716\u2A2F\u2795])/
+  RATIO_CONTINUATION_NEXT_SEP = /(?:->|=>|[\s._\-\u2010-\u2015\u2212,:;&+|~→⇒×\u2715\u2716\u2A2F\u2795])/
+  RATIO_CODEC_RESET_SEP = /(?:->|=>|[,;&+|~→⇒×\u2715\u2716\u2A2F\u2795])/
   RATIO_CONTINUATION_FOLLOWER = /
     \A(?:
       (?:[\s._\-\u2010-\u2015\u2212]+(?:files?|cds?|discs?|disks?|tracks?|disques?|discos?|fichiers?|archivos?))?
@@ -741,12 +744,12 @@ class ReleaseScorer
         [\s._\-\u2010-\u2015\u2212,:;\(\[\)\]\/\u2215\u2044\u2571\u29F8]*(?:of|de|van|von|sur|di)[\s._\-\u2010-\u2015\u2212,:;#\(\[\)\]]+(?<of_num>\p{Nd}+)
       )
       |
-      [\s._\-\u2010-\u2015\u2212,:;&+|~→×\u2715\u2716\u2A2F\u2795]*(?<next_num>\p{Nd}+)
+      (?<next_sep>#{RATIO_CONTINUATION_NEXT_SEP}*)(?<next_num>\p{Nd}+)
     )
   /ix
   FILE_OR_TRACK_UNIT_FOLLOWER = /\A[\s._\-\u2010-\u2015\u2212]+(?<unit>files?|tracks?|chapters|cds?|discs?|disks?|disques?|discos?|fichiers?|archivos?)(?![[:alnum:]])/i
-  RATIO_ADJACENT_META_SEGMENT = /\A(?<adj_sep>[\s._\-\u2010-\u2015\u2212,:;\)\]&+|~→×\u2715\u2716\u2A2F\u2795]*)(?<bracket_meta>[\(\[][^\(\[\)\]]{1,80}[\)\]])/
-  RATIO_ADJACENT_WORD_SEGMENT = /\A(?<adj_sep>[\s._\-\u2010-\u2015\u2212,:;\)\]&+|~→×\u2715\u2716\u2A2F\u2795]*)(?<word_meta>[\p{L}][\p{L}\p{N}\p{M}'’‘]*)(?![\p{L}\p{N}\p{M}])/
+  RATIO_ADJACENT_META_SEGMENT = /\A(?<adj_sep>#{RATIO_ADJ_SEP_CHAR}*)(?<bracket_meta>[\(\[][^\(\[\)\]]{1,80}[\)\]])/
+  RATIO_ADJACENT_WORD_SEGMENT = /\A(?<adj_sep>#{RATIO_ADJ_SEP_CHAR}*)(?<word_meta>[\p{L}][\p{L}\p{N}\p{M}'’‘]*)(?![\p{L}\p{N}\p{M}])/
   RATIO_SLASH_BRACKET_SEGMENT = /
     \A
     (?:[\s._\-\u2010-\u2015\u2212]+(?:files?|cds?|discs?|disks?|tracks?|disques?|discos?|fichiers?|archivos?))?
@@ -883,7 +886,7 @@ class ReleaseScorer
   SOURCE_CODEC_TERMINAL_STEP = /
     (?:
       [\s:._\-\u2010-\u2015\u2212\/]+to[\s:._\-\u2010-\u2015\u2212\/]+
-      (?<to_body>#{SOURCE_CODEC_PAIRED_ITEM}|#{SOURCE_CODEC_BARE_WORD}(?![[:alnum:]])|(?![[:alnum:]]))
+      (?<to_open>[\(\[]|#{SOURCE_CODEC_BARE_WORD}(?![[:alnum:]])|(?![[:alnum:]]))
     |
       (?<arrow_delim>[\s._]*#{SOURCE_CODEC_ARROW_DELIMITER}[\s._]*)
     )
@@ -1061,7 +1064,7 @@ class ReleaseScorer
     :COMPACT_REVISION_SUFFIX, :COMPACT_REVISION_PREFIX, :COMPACT_BITRATE_UNIT, :COMPACT_HZ_UNIT,
     :COMPACT_DECIMAL_KHZ_3, :COMPACT_DECIMAL_KHZ_2, :COMPACT_BITRATE_PREFIX, :COMPACT_DIGITS_SUFFIX, :COMPACT_LIST_CONNECTORS,
     :COMPACT_ABBREV_SEQUENCE_TOKEN, :COMPACT_SINGLE_LARGE_ROMAN, :USENET_SUBJECT_FILE_INDEX, :USENET_CLOSING_QUOTES, :USENET_YENC_SUFFIX,
-    :SPLIT_POSITION_RATIO, :BRACKETED_DATE_SPAN, :BRACKETED_HYPHENATED_ISBN, :BRACKETED_ANY_ISBN, :QUANTITY_BRACKETED_BETWEEN, :QUANTITY_RANGE_BETWEEN, :QUANTITY_RANGE_SEPARATOR_ONLY, :SERIES_STANDALONE_BRACKET_OPEN, :BRACKETED_NUMBER_OPEN, :NUMBER_RANGE_OR_LIST_BEFORE_TAG, :STANDALONE_DURATION_OR_BITRATE, :SPLIT_MEDIA_UNIT_LABEL, :TRAILING_BRACKET_YEAR_SEPARATORS, :SPLIT_UNIT_WORD_AT_END, :TRAILING_QUANTITY_OR_FILE_STRUCTURE, :LEADING_QUANTITY_MEDIA_UNIT_ONLY, :BRACKETED_YEAR_METADATA_TAIL, :BRACKETED_YEAR_LED_SEGMENT, :COMPACT_AUDIO_TECH_TOKEN, :AUDIOBOOK_CLOCK_DURATION_TAG, :INNER_CLOCK_DURATION_TOKEN, :EXACT_CLOCK_DURATION_TOKEN, :INNER_DECIMAL_QUANTITY_TOKEN, :BRACKETED_RATIO_TAG, :UNBRACKETED_MEDIA_RATIO_TAG, :COMPLETE_RATIO_FOLLOWER, :RATIO_CONTINUATION_FOLLOWER, :FILE_OR_TRACK_UNIT_FOLLOWER, :RATIO_ADJACENT_META_SEGMENT, :RATIO_ADJACENT_WORD_SEGMENT, :RATIO_SLASH_BRACKET_SEGMENT, :AUDIOBOOK_TRACK_COUNT_TAG, :AUDIOBOOK_MEDIA_COUNT_TAG, :INLINE_DATE_TOKEN, :SINGULAR_DISC_UNIT_WORDS, :TRACK_COUNT_ATTACHED_NUMBER_TAIL, :TRACK_COUNT_ATTACHED_CLOCK_TAIL, :TRACK_COUNT_ATTACHED_WORD_TAIL, :TRACK_COUNT_ATTACHED_BRACKET_TAIL, :TRACK_COUNT_ROMAN_TOKEN, :TRACK_COUNT_TAIL_CLOSER, :SAME_BRACKET_REMAINDER, :AUDIO_BITRATE_CONTEXT_WORDS, :AUDIOBOOK_BITRATE_CONTEXT_WORDS, :EMPTY_BRACKET_SEGMENT, :USENET_YENC_PREFIX, :READ_BY_AUTHOR_SEGMENT, :ISO_DATE_TAIL_AFTER_YEAR, :RATIO_SLASH_CLOCK_SEGMENT, :RATIO_SLASH_DATE_SEGMENT, :RATIO_SLASH_META_SEGMENT, :NUMBERED_CHAPTER_NON_POSITION_FOLLOWERS, :SPLIT_MEDIUM_UNIT_WORDS, :QUANTITY_FIRST_MEDIA_LABEL, :EXPLICIT_MEDIA_UNIT_FOLLOWER,
+    :SPLIT_POSITION_RATIO, :BRACKETED_DATE_SPAN, :BRACKETED_HYPHENATED_ISBN, :BRACKETED_ANY_ISBN, :QUANTITY_BRACKETED_BETWEEN, :QUANTITY_RANGE_BETWEEN, :QUANTITY_RANGE_SEPARATOR_ONLY, :SERIES_STANDALONE_BRACKET_OPEN, :BRACKETED_NUMBER_OPEN, :NUMBER_RANGE_OR_LIST_BEFORE_TAG, :STANDALONE_DURATION_OR_BITRATE, :SPLIT_MEDIA_UNIT_LABEL, :TRAILING_BRACKET_YEAR_SEPARATORS, :SPLIT_UNIT_WORD_AT_END, :TRAILING_QUANTITY_OR_FILE_STRUCTURE, :LEADING_QUANTITY_MEDIA_UNIT_ONLY, :BRACKETED_YEAR_METADATA_TAIL, :BRACKETED_YEAR_LED_SEGMENT, :COMPACT_AUDIO_TECH_TOKEN, :AUDIOBOOK_CLOCK_DURATION_TAG, :INNER_CLOCK_DURATION_TOKEN, :EXACT_CLOCK_DURATION_TOKEN, :INNER_DECIMAL_QUANTITY_TOKEN, :BRACKETED_RATIO_TAG, :UNBRACKETED_MEDIA_RATIO_TAG, :COMPLETE_RATIO_FOLLOWER, :RATIO_ADJ_SEP_CHAR, :RATIO_CONTINUATION_NEXT_SEP, :RATIO_CODEC_RESET_SEP, :RATIO_CONTINUATION_FOLLOWER, :FILE_OR_TRACK_UNIT_FOLLOWER, :RATIO_ADJACENT_META_SEGMENT, :RATIO_ADJACENT_WORD_SEGMENT, :RATIO_SLASH_BRACKET_SEGMENT, :AUDIOBOOK_TRACK_COUNT_TAG, :AUDIOBOOK_MEDIA_COUNT_TAG, :INLINE_DATE_TOKEN, :SINGULAR_DISC_UNIT_WORDS, :TRACK_COUNT_ATTACHED_NUMBER_TAIL, :TRACK_COUNT_ATTACHED_CLOCK_TAIL, :TRACK_COUNT_ATTACHED_WORD_TAIL, :TRACK_COUNT_ATTACHED_BRACKET_TAIL, :TRACK_COUNT_ROMAN_TOKEN, :TRACK_COUNT_TAIL_CLOSER, :SAME_BRACKET_REMAINDER, :AUDIO_BITRATE_CONTEXT_WORDS, :AUDIOBOOK_BITRATE_CONTEXT_WORDS, :EMPTY_BRACKET_SEGMENT, :USENET_YENC_PREFIX, :READ_BY_AUTHOR_SEGMENT, :ISO_DATE_TAIL_AFTER_YEAR, :RATIO_SLASH_CLOCK_SEGMENT, :RATIO_SLASH_DATE_SEGMENT, :RATIO_SLASH_META_SEGMENT, :NUMBERED_CHAPTER_NON_POSITION_FOLLOWERS, :SPLIT_MEDIUM_UNIT_WORDS, :QUANTITY_FIRST_MEDIA_LABEL, :EXPLICIT_MEDIA_UNIT_FOLLOWER,
     :AUDIO_BITRATE_DURATION_FOLLOWER, :AUDIO_COMMA_DURATION_FOLLOWER,
     :SERIES_SEQUENCE_UNIT_WORDS, :SEQUENCE_TOKEN_PUNCTUATION,
     :BRACKETED_PUBLICATION_YEAR, :BRACKETED_FOUR_DIGIT_NUMBER,
@@ -1689,6 +1692,7 @@ class ReleaseScorer
         end
 
         if BARE_AUDIO_BITRATES.include?(next_num)
+          state[:prev_codec] = false if cont[:next_sep]&.match?(RATIO_CODEC_RESET_SEP)
           fmt_match = after_next.match(active_audio_format_follower)
           if fmt_match || state[:prev_codec]
             return true if state[:bare_bitrate]
@@ -1747,7 +1751,7 @@ class ReleaseScorer
 
       adj_meta = rest.match(RATIO_ADJACENT_META_SEGMENT)
       if adj_meta
-        state[:prev_codec] = false if adj_meta[:adj_sep].match?(/[,;&+|~→×\u2715\u2716\u2A2F\u2795]/)
+        state[:prev_codec] = false if adj_meta[:adj_sep].match?(RATIO_CODEC_RESET_SEP)
         after_segment = rest.byteslice(adj_meta.byteoffset(0).last..)
         status = classify_ratio_bracket_segment(
           adj_meta[:bracket_meta],
@@ -1772,7 +1776,7 @@ class ReleaseScorer
         break unless !word_down.empty? &&
           (ignorable_release_tokens.include?(word_down) || word_down.match?(COMPACT_AUDIO_TECH_TOKEN))
 
-        state[:prev_codec] = false if adj_word[:adj_sep].match?(/[,;&+|~→⇒×\u2715\u2716\u2A2F\u2795]|->|=>/)
+        state[:prev_codec] = false if adj_word[:adj_sep].match?(RATIO_CODEC_RESET_SEP)
         state[:prev_codec] = true if active_audio_bitrate_context_words.include?(word_down)
         rest = rest.byteslice(adj_word.byteoffset(0).last..)
         consumed_word = true
@@ -1902,7 +1906,12 @@ class ReleaseScorer
     return :stop if has_non_metadata_word
     return :contradictory if has_unexplained_number
 
-    state[:prev_codec] = segment_has_codec
+    neutral_only = working.equal?(segment_text) && tokens.none? { |t| t.match?(/\A\d+\z/) }
+    if segment_has_codec
+      state[:prev_codec] = true
+    elsif !neutral_only
+      state[:prev_codec] = false
+    end
     :continue
   end
 
@@ -4298,86 +4307,128 @@ class ReleaseScorer
 
   def terminal_conversion_target(fragment)
     text = fragment.to_s
+    return nil if text.empty?
+
+    closers = compute_matching_closers(text)
+    codec_positions = []
+    text.scan(SOURCE_CODEC_BARE_TOKEN) { codec_positions << Regexp.last_match.byteoffset(0).first }
+
     last_tail_start = nil
+    target_opens = Set.new
     text.scan(SOURCE_CODEC_TERMINAL_STEP) do
       match = Regexp.last_match
-      last_tail_start = if match[:arrow_delim]
-        match.byteoffset(0).last
+      if match[:arrow_delim]
+        arrow_end = match.byteoffset(0).last
+        last_tail_start = arrow_end
+        target_opens.add(arrow_end) if closers.key?(arrow_end)
       else
-        match.byteoffset(:to_body).first
+        open_start = match.byteoffset(:to_open).first
+        token = match[:to_open]
+        if token == "(" || token == "["
+          close_pos = closers[open_start]
+          next unless close_pos && codec_in_range?(codec_positions, open_start, close_pos)
+
+          target_opens.add(open_start)
+        end
+        last_tail_start = open_start
       end
     end
     return nil unless last_tail_start
 
-    tail = slice_until_unmatched_closer(text, last_tail_start).strip
-    extract_terminal_target_codecs(tail)
-  end
+    enclosing_stack = enclosing_open_stack_at(text, closers, last_tail_start)
+    seg_start = last_tail_start
+    seg_end = enclosing_stack.empty? ? text.bytesize : closers[enclosing_stack.last]
 
-  def extract_terminal_target_codecs(tail)
-    return nil if tail.empty?
-
-    if (split = split_leading_paired_wrapper(tail))
-      inner, rest = split
-      inner = inner.strip
-      return terminal_conversion_target(tail) if !rest.empty? && rest.match?(SOURCE_CODEC_TERMINAL_STEP)
-
-      pair_codecs = extract_terminal_target_codecs(inner)
-      return nil unless pair_codecs
-      return pair_codecs if rest.empty?
-
-      rest_codecs = rest.scan(SOURCE_CODEC_BARE_TOKEN)
-      return nil unless rest_codecs.all? { |codec| codec.match?(SOURCE_CODEC_TARGET_WORD_EXACT) }
-
-      return ([ pair_codecs ] + rest_codecs).join(" ")
+    trailing_ranges = []
+    seg_start, seg_end = trim_ascii_whitespace_range(text, seg_start, seg_end)
+    while seg_start < seg_end && (close_pos = closers[seg_start]) && close_pos < seg_end
+      rest_start, rest_end = trim_ascii_whitespace_range(text, close_pos + 1, seg_end)
+      trailing_ranges << (rest_start...rest_end) if rest_start < rest_end
+      seg_start, seg_end = trim_ascii_whitespace_range(text, seg_start + 1, close_pos)
     end
 
-    return terminal_conversion_target(tail) if tail.match?(SOURCE_CODEC_TERMINAL_STEP)
+    return nil if seg_start >= seg_end
+
+    tail = text.byteslice(seg_start...seg_end)
     return nil unless tail.match?(/\A[[:alnum:]]/)
 
     codecs = tail.scan(SOURCE_CODEC_BARE_TOKEN)
-    codecs.any? && codecs.all? { |codec| codec.match?(SOURCE_CODEC_TARGET_WORD_EXACT) } ? codecs.join(" ") : nil
-  end
+    return nil unless codecs.any? && codecs.all? { |codec| codec.match?(SOURCE_CODEC_TARGET_WORD_EXACT) }
 
-  def split_leading_paired_wrapper(text)
-    return nil if text.bytesize < 2
-
-    first_byte = text.getbyte(0)
-    expected_close = case first_byte
-    when 40 then 41
-    when 91 then 93
-    else return nil
+    outer_target_idx = enclosing_stack.index { |open_pos| target_opens.include?(open_pos) }
+    if outer_target_idx
+      (enclosing_stack.length - 1).downto(outer_target_idx + 1) do |idx|
+        inner_close = closers[enclosing_stack[idx]]
+        outer_close = closers[enclosing_stack[idx - 1]]
+        rest_start, rest_end = trim_ascii_whitespace_range(text, inner_close + 1, outer_close)
+        trailing_ranges << (rest_start...rest_end) if rest_start < rest_end
+      end
     end
 
-    inner = slice_until_unmatched_closer(text, 1)
-    close_pos = 1 + inner.bytesize
-    return nil unless close_pos < text.bytesize && text.getbyte(close_pos) == expected_close
+    trailing_ranges.each do |range|
+      rest_codecs = text.byteslice(range).scan(SOURCE_CODEC_BARE_TOKEN)
+      return nil unless rest_codecs.all? { |codec| codec.match?(SOURCE_CODEC_TARGET_WORD_EXACT) }
 
-    [ inner, text.byteslice((close_pos + 1)..).strip ]
+      codecs.concat(rest_codecs)
+    end
+
+    codecs.join(" ")
   end
 
-  def slice_until_unmatched_closer(text, start_byte)
-    paren_depth = 0
-    bracket_depth = 0
-    index = start_byte
+  def compute_matching_closers(text)
+    closers = {}
+    stack = []
+    index = 0
     limit = text.bytesize
     while index < limit
-      case text.getbyte(index)
-      when 40
-        paren_depth += 1
-      when 41
-        break if paren_depth.zero?
-
-        paren_depth -= 1
-      when 91
-        bracket_depth += 1
-      when 93
-        break if bracket_depth.zero?
-
-        bracket_depth -= 1
+      byte = text.getbyte(index)
+      if byte == 40 || byte == 91
+        stack << [ byte, index ]
+      elsif byte == 41 || byte == 93
+        if stack.last && ((stack.last[0] == 40 && byte == 41) || (stack.last[0] == 91 && byte == 93))
+          closers[stack.pop[1]] = index
+        else
+          stack.clear
+        end
       end
       index += 1
     end
-    text.byteslice(start_byte...index)
+    closers
+  end
+
+  def enclosing_open_stack_at(text, closers, limit_byte)
+    stack = []
+    index = 0
+    while index < limit_byte
+      if stack.last && index == closers[stack.last]
+        stack.pop
+      elsif closers.key?(index)
+        stack << index
+      end
+      index += 1
+    end
+    stack
+  end
+
+  def trim_ascii_whitespace_range(text, start_byte, end_byte)
+    while start_byte < end_byte
+      b = text.getbyte(start_byte)
+      break unless b == 32 || b == 9 || b == 10 || b == 13
+
+      start_byte += 1
+    end
+    while end_byte > start_byte
+      b = text.getbyte(end_byte - 1)
+      break unless b == 32 || b == 9 || b == 10 || b == 13
+
+      end_byte -= 1
+    end
+    [ start_byte, end_byte ]
+  end
+
+  def codec_in_range?(codec_positions, open_pos, close_pos)
+    pos = codec_positions.bsearch { |p| p > open_pos }
+    !pos.nil? && pos < close_pos
   end
 
   def strip_source_codec_qualifiers(text)
