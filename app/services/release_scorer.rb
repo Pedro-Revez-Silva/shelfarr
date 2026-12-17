@@ -523,7 +523,7 @@ class ReleaseScorer
     (?<lead>[\(\[]\s*|[,;]\s*|\s+[-–—]\s+)
     (?<credit>
       (?:illustrated|illus\.?)\s+by\s+
-      (?<names>#{NARRATOR_NAME_WORD}(?:(?:\s+(?:&\s+)?|,\s+)#{NARRATOR_NAME_WORD}){1,7})
+      (?<names>#{NARRATOR_NAME_WORD}(?:(?:\s+(?:&\s+)?|,\s*)#{NARRATOR_NAME_WORD}){1,7})
     )
     (?<tail>\s*[,;]\s*|\s+[-–—]\s+|\s*[\)\]])
   /ix
@@ -866,21 +866,31 @@ class ReleaseScorer
     \[\s*(?:(?:ripped|converted|encoded|transcoded|sourced)[\s._\-]+)?(?:from|via|source|src)(?![[:alnum:]])(?<inner>[^\[\]]*)\]
   /ix
   SOURCE_CODEC_CONVERSION_TARGET = /(?:[\s:._\-\u2010-\u2015\u2212\/]+to[\s:._\-\u2010-\u2015\u2212\/]+|[\s._]*(?:->|→)[\s._]*)[\(\[]?\s*(?<target>mp3|m4a|m4b|aac|ogg|opus|wma|flac|wav|alac)(?![[:alnum:]])/i
-  SOURCE_CODEC_ITEM = /(?:\(\s*(?:flac|wav|alac|mp3|m4b|m4a|aac|ogg|opus|wma|aax|cd)\s*\)|\[\s*(?:flac|wav|alac|mp3|m4b|m4a|aac|ogg|opus|wma|aax|cd)\s*\]|(?:flac|wav|alac|mp3|m4b|m4a|aac|ogg|opus|wma|aax|cd))/i
+  SOURCE_CODEC_BARE_WORD = /(?:flac|wav|alac|mp3|m4b|m4a|aac|ogg|opus|wma|aax|cd)/i
+  SOURCE_CODEC_BRACKETED_ITEM = /(?:\(\s*#{SOURCE_CODEC_BARE_WORD}\s*\)|\[\s*#{SOURCE_CODEC_BARE_WORD}\s*\])/i
+  SOURCE_CODEC_ITEM = /(?:#{SOURCE_CODEC_BRACKETED_ITEM}|#{SOURCE_CODEC_BARE_WORD})/i
   SOURCE_CODEC_QUALIFIER = /
     (?<![[:alnum:]])
     (?:
       (?:from|via|source|src)
       [\s:._\-\u2010-\u2015\u2212\/]+
-      #{SOURCE_CODEC_ITEM}
       (?:
-        (?:[\s._]*[,;&+\/][\s._]*|[\s._\-]+(?:and|or)[\s._\-]+)
+        #{SOURCE_CODEC_BARE_WORD}
+        (?:
+          (?:[\s._\-]*[,;&+\/][\s._\-]*|[\s._\-]+(?:and|or)[\s._\-]+|[\s._\-]+)
+          #{SOURCE_CODEC_BARE_WORD}
+        )*
+      |
+        #{SOURCE_CODEC_BRACKETED_ITEM}
+      )
+      (?:
+        (?:[\s._\-]*[,;&+\/][\s._\-]*|[\s._\-]+(?:and|or)[\s._\-]+)
         #{SOURCE_CODEC_ITEM}
       )*
     |
       #{SOURCE_CODEC_ITEM}
       (?:
-        (?:[\s._]*[,;&+\/][\s._]*|[\s._\-]+(?:and|or)[\s._\-]+|[.\s]+)
+        (?:[\s._\-]*[,;&+\/][\s._\-]*|[\s._\-]+(?:and|or)[\s._\-]+|[.\s_\-]+)
         #{SOURCE_CODEC_ITEM}
       )*
       (?:
@@ -991,7 +1001,7 @@ class ReleaseScorer
     :BRACKETED_ISBN_CANDIDATE,
     :SPACED_BITRATE, :BITRATE_KBS_UNIT, :VBR_TOKEN,
     :PUBLICATION_YEAR_TOKEN, :BARE_AUDIO_BITRATES, :BARE_AUDIO_BITRATE_SUFFIX, :AUDIO_EXTENSION_TOKEN,
-    :AUDIO_FORMAT_TOKEN, :AUDIO_FORMAT_FOLLOWER, :AUDIO_FORMAT_PRECEDER, :FRACTIONAL_AUDIO_UNIT_FOLLOWER, :VBR_BITRATE_RANGE, :BITRATE_RANGE_FOLLOWER, :LOSSLESS_AUDIO_CODEC, :ALAC_AUDIO_CODEC, :BRACKETED_SOURCE_CODEC_CLAUSE, :SOURCE_CODEC_CONVERSION_TARGET, :SOURCE_CODEC_ITEM, :SOURCE_CODEC_QUALIFIER, :LOSSY_AUDIO_CODEC, :NON_M4A_LOSSY_AUDIO_CODEC, :DISCRETE_MEDIA_UNIT_FOLLOWER,
+    :AUDIO_FORMAT_TOKEN, :AUDIO_FORMAT_FOLLOWER, :AUDIO_FORMAT_PRECEDER, :FRACTIONAL_AUDIO_UNIT_FOLLOWER, :VBR_BITRATE_RANGE, :BITRATE_RANGE_FOLLOWER, :LOSSLESS_AUDIO_CODEC, :ALAC_AUDIO_CODEC, :BRACKETED_SOURCE_CODEC_CLAUSE, :SOURCE_CODEC_CONVERSION_TARGET, :SOURCE_CODEC_BARE_WORD, :SOURCE_CODEC_BRACKETED_ITEM, :SOURCE_CODEC_ITEM, :SOURCE_CODEC_QUALIFIER, :LOSSY_AUDIO_CODEC, :NON_M4A_LOSSY_AUDIO_CODEC, :DISCRETE_MEDIA_UNIT_FOLLOWER,
     :SCENE_GROUP_NAME_SUFFIX, :ROMAN_SEGMENT_VALUES, :SEQUENCE_MARKER_SIGNED_WORDS, :STORED_POSITION_MARKER_WORDS, :STORED_POSITION_PREFIX, :STORED_POSITION_ROMAN_PREFIX, :SIGNED_SEQUENCE_MARKER, :RECORDED_POSITION_DECIMAL, :RECORDED_POSITION_ROMAN_CANDIDATE, :NEGATIVE_NUMBER_SIGN_PREFIX, :ZERO_PADDED_COMMA_LIST, :UNPARSEABLE_SERIES_POSITION, :SEGMENT_NUMBER_PATTERN,
     :SINGLE_FILE_STRUCTURE_TAG, :MULTI_FILE_STRUCTURE_TAG, :NARRATOR_CONJUNCTION, :ILLUSTRATOR_CONJUNCTION, :LEADING_SERIES_ARTICLE,
     :SIGNED_NEGATIVE_NUMBER, :YEAR_TAIL_BARE_BITRATE_WITH_CODEC, :AUDIOBOOK_BARE_BITRATE_WITH_CODEC, :AUDIOBOOK_FORMAT_FOLLOWER,
@@ -4741,7 +4751,7 @@ class ReleaseScorer
         candidate = m[:names]
         remainder = ""
         while !candidate.empty? && !plausible_illustrator_credit_names?(candidate)
-          break unless (comma_idx = candidate.rindex(/,\s+/))
+          break unless (comma_idx = candidate.rindex(/,\s*/))
 
           remainder = "#{candidate[comma_idx..]}#{remainder}"
           candidate = candidate[0...comma_idx]
@@ -4754,7 +4764,7 @@ class ReleaseScorer
               m[:tail]
             end
           else
-            stripped_rem = remainder.sub(/\A,\s+/, "")
+            stripped_rem = remainder.sub(/\A,\s*/, "")
             prefix = m[:lead].start_with?("(", "[") ? m[:lead] : ", "
             "#{prefix}#{stripped_rem}#{m[:tail]}"
           end
