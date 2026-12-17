@@ -689,8 +689,19 @@ class ReleaseScorer
     (?:[\s._\-\u2010-\u2015\u2212]+(?:files?|cds?|discs?|disks?|tracks?|disques?|discos?|fichiers?|archivos?))?
     \s*(?<close>[\)\]])
   /ix
+  UNBRACKETED_MEDIA_RATIO_TAG = /
+    (?<![[:alnum:]])
+    (?:files?|cds?|discs?|disks?|tracks?|disques?|discos?|fichiers?|archivos?)
+    [\s._\-\u2010-\u2015\u2212,:;#]+
+    (?:
+      (?<part>\p{Nd}{1,6})[\s._\-\u2010-\u2015\u2212]+(?:of|de|van|von|sur|di)[\s._\-\u2010-\u2015\u2212]+(?<total>\p{Nd}{1,6})
+      |
+      (?<slash_part>\p{Nd}{1,3})\s*[\/\u2215\u2044\u2571\u29F8]\s*(?<slash_total>\p{Nd}{1,3})
+    )
+    (?![[:alnum:]])
+  /ix
   COMPLETE_RATIO_FOLLOWER = /\A(?:[\s._\-\u2010-\u2015\u2212]+(?:of|de|van|von|sur|di)[\s._\-\u2010-\u2015\u2212]+|\s*[\/\u2215\u2044\u2571\u29F8]\s*)(?<total>\p{Nd}{1,6})(?![\p{L}\p{N}])/i
-  RATIO_CONTINUATION_FOLLOWER = /\A[\s._\-\u2010-\u2015\u2212,:;]*(?:[\/\u2215\u2044\u2571\u29F8]|(?:of|de|van|von|sur|di)[\s._\-\u2010-\u2015\u2212]+\p{Nd}|(?<next_num>\p{Nd}+))/i
+  RATIO_CONTINUATION_FOLLOWER = /\A(?:(?:[\s._\-\u2010-\u2015\u2212]+(?:files?|cds?|discs?|disks?|tracks?|disques?|discos?|fichiers?|archivos?))?[\s._\-\u2010-\u2015\u2212,:;\(\[\)\]]*(?:[\/\u2215\u2044\u2571\u29F8]|(?:of|de|van|von|sur|di)[\s._\-\u2010-\u2015\u2212]+\p{Nd})|[\s._\-\u2010-\u2015\u2212,:;]*(?<next_num>\p{Nd}+))/i
   NUMBERED_CHAPTER_NON_POSITION_FOLLOWERS = %w[
     cd cds disc discs disk disks file files track tracks
     disque disques disco discos fichier fichiers archivo archivos
@@ -782,7 +793,7 @@ class ReleaseScorer
     :COMPACT_REVISION_SUFFIX, :COMPACT_REVISION_PREFIX, :COMPACT_BITRATE_UNIT, :COMPACT_HZ_UNIT,
     :COMPACT_DECIMAL_KHZ_3, :COMPACT_DECIMAL_KHZ_2, :COMPACT_BITRATE_PREFIX, :COMPACT_DIGITS_SUFFIX, :COMPACT_LIST_CONNECTORS,
     :COMPACT_ABBREV_SEQUENCE_TOKEN, :COMPACT_SINGLE_LARGE_ROMAN, :USENET_SUBJECT_FILE_INDEX, :USENET_CLOSING_QUOTES, :USENET_YENC_SUFFIX,
-    :SPLIT_POSITION_RATIO, :BRACKETED_DATE_SPAN, :BRACKETED_HYPHENATED_ISBN, :BRACKETED_ANY_ISBN, :QUANTITY_BRACKETED_BETWEEN, :QUANTITY_RANGE_BETWEEN, :QUANTITY_RANGE_SEPARATOR_ONLY, :SERIES_STANDALONE_BRACKET_OPEN, :BRACKETED_NUMBER_OPEN, :NUMBER_RANGE_OR_LIST_BEFORE_TAG, :STANDALONE_DURATION_OR_BITRATE, :SPLIT_MEDIA_UNIT_LABEL, :TRAILING_BRACKET_YEAR_SEPARATORS, :SPLIT_UNIT_WORD_AT_END, :TRAILING_QUANTITY_OR_FILE_STRUCTURE, :LEADING_QUANTITY_MEDIA_UNIT_ONLY, :BRACKETED_YEAR_METADATA_TAIL, :BRACKETED_YEAR_LED_SEGMENT, :COMPACT_AUDIO_TECH_TOKEN, :AUDIOBOOK_CLOCK_DURATION_TAG, :INNER_CLOCK_DURATION_TOKEN, :INNER_DECIMAL_QUANTITY_TOKEN, :BRACKETED_RATIO_TAG, :COMPLETE_RATIO_FOLLOWER, :RATIO_CONTINUATION_FOLLOWER, :NUMBERED_CHAPTER_NON_POSITION_FOLLOWERS, :SPLIT_MEDIUM_UNIT_WORDS, :QUANTITY_FIRST_MEDIA_LABEL,
+    :SPLIT_POSITION_RATIO, :BRACKETED_DATE_SPAN, :BRACKETED_HYPHENATED_ISBN, :BRACKETED_ANY_ISBN, :QUANTITY_BRACKETED_BETWEEN, :QUANTITY_RANGE_BETWEEN, :QUANTITY_RANGE_SEPARATOR_ONLY, :SERIES_STANDALONE_BRACKET_OPEN, :BRACKETED_NUMBER_OPEN, :NUMBER_RANGE_OR_LIST_BEFORE_TAG, :STANDALONE_DURATION_OR_BITRATE, :SPLIT_MEDIA_UNIT_LABEL, :TRAILING_BRACKET_YEAR_SEPARATORS, :SPLIT_UNIT_WORD_AT_END, :TRAILING_QUANTITY_OR_FILE_STRUCTURE, :LEADING_QUANTITY_MEDIA_UNIT_ONLY, :BRACKETED_YEAR_METADATA_TAIL, :BRACKETED_YEAR_LED_SEGMENT, :COMPACT_AUDIO_TECH_TOKEN, :AUDIOBOOK_CLOCK_DURATION_TAG, :INNER_CLOCK_DURATION_TOKEN, :INNER_DECIMAL_QUANTITY_TOKEN, :BRACKETED_RATIO_TAG, :UNBRACKETED_MEDIA_RATIO_TAG, :COMPLETE_RATIO_FOLLOWER, :RATIO_CONTINUATION_FOLLOWER, :NUMBERED_CHAPTER_NON_POSITION_FOLLOWERS, :SPLIT_MEDIUM_UNIT_WORDS, :QUANTITY_FIRST_MEDIA_LABEL,
     :AUDIO_BITRATE_DURATION_FOLLOWER, :AUDIO_COMMA_DURATION_FOLLOWER,
     :SERIES_SEQUENCE_UNIT_WORDS, :SEQUENCE_TOKEN_PUNCTUATION,
     :BRACKETED_PUBLICATION_YEAR, :BRACKETED_FOUR_DIGIT_NUMBER,
@@ -1689,11 +1700,18 @@ class ReleaseScorer
           allow_closed_media_unit: true
         )
       end
-      cleaned = strip_standalone_file_structure_tags(cleaned, BRACKETED_RATIO_TAG, allow_closed_media_unit: true) do |_, _, _, match|
+      cleaned = strip_standalone_file_structure_tags(cleaned, BRACKETED_RATIO_TAG, allow_closed_media_unit: true) do |src, _, span_end, match|
         matching_brackets = (match[:open] == "(" && match[:close] == ")") || (match[:open] == "[" && match[:close] == "]")
         part = TitleKey.normalize_decimal_digits(match[:part] || match[:slash_part]).to_i
         total = TitleKey.normalize_decimal_digits(match[:total] || match[:slash_total]).to_i
-        matching_brackets && part == 1 && total == 1
+        after_ratio = src.byteslice(span_end, 48).to_s.scrub
+        matching_brackets && part == 1 && total == 1 && !contradictory_ratio_continuation?(after_ratio)
+      end
+      cleaned = strip_standalone_file_structure_tags(cleaned, UNBRACKETED_MEDIA_RATIO_TAG) do |src, _, span_end, match|
+        part = TitleKey.normalize_decimal_digits(match[:part] || match[:slash_part]).to_i
+        total = TitleKey.normalize_decimal_digits(match[:total] || match[:slash_total]).to_i
+        after_ratio = src.byteslice(span_end, 48).to_s.scrub
+        part == 1 && total == 1 && !contradictory_ratio_continuation?(after_ratio)
       end
     end
     cleaned

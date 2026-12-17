@@ -1572,7 +1572,9 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       contradictory_candidates = [
         "J. R. R. Tolkien - The Hobbit English M4B [Disc 1 of 2]",
         "J. R. R. Tolkien - The Hobbit English M4B [Disc 1/1 of 2]",
-        "J. R. R. Tolkien - The Hobbit English M4B [Disc 1/1/2]"
+        "J. R. R. Tolkien - The Hobbit English M4B [Disc 1/1/2]",
+        "J. R. R. Tolkien - The Hobbit English M4B Disc 1/1 [of 2]",
+        "J. R. R. Tolkien - The Hobbit English M4B [Disc 1/1] of 2"
       ].each_with_index.map do |bad_title, bad_idx|
         sr = complete_request.search_results.create!(
           guid: SecureRandom.uuid,
@@ -1609,6 +1611,50 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
         assert_not candidate.reload.selected?, candidate.title
         assert_equal false, candidate.score_breakdown["auto_select_allowed"], candidate.title
       end
+    end
+
+    hobbit_pos_two_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook, series: "Middle Earth", series_position: "2")
+    hobbit_pos_two_request = Request.create!(book: hobbit_pos_two_book, user: @user, status: :searching, language: "en")
+    wrong_series_or_partial = [
+      "J. R. R. Tolkien - The Hobbit [Middle Earth 03] Disc 1 of 1 English M4B",
+      "J. R. R. Tolkien - The Hobbit [Middle Earth 02] Disc 1 of 2 English M4B",
+      "J. R. R. Tolkien - The Hobbit [Middle Earth 02] Disc 1/1 [of 2] English M4B",
+      "J. R. R. Tolkien - The Hobbit [Middle Earth 02] [Disc 1/1] of 2 English M4B"
+    ].each_with_index.map do |bad_title, idx|
+      sr = hobbit_pos_two_request.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: bad_title,
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 250 - idx,
+        magnet_url: "magnet:?xt=urn:btih:hobbitpos2bad#{idx}",
+        confidence_score: nil,
+        detected_language: nil
+      )
+      sr.calculate_score!
+      sr
+    end
+    valid_pos_two_complete = hobbit_pos_two_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit [Middle Earth 02] Disc 1 of 1 English M4B",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 25,
+      magnet_url: "magnet:?xt=urn:btih:hobbitpos2valid",
+      confidence_score: nil,
+      detected_language: nil
+    )
+    valid_pos_two_complete.calculate_score!
+
+    assert_enqueued_with(job: DownloadJob) do
+      selection = AutoSelectService.call(hobbit_pos_two_request)
+
+      assert selection.success?, selection.reason.to_s
+      assert_equal valid_pos_two_complete, selection.search_result
+    end
+    wrong_series_or_partial.each do |candidate|
+      assert_not candidate.reload.selected?, candidate.title
+      assert_equal false, candidate.score_breakdown["auto_select_allowed"], candidate.title
     end
   end
 
