@@ -1559,21 +1559,30 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
 
     [
       "J. R. R. Tolkien - The Hobbit English M4B [Disc 1 of 1]",
+      "J. R. R. Tolkien - The Hobbit English M4B [Disc 1/1]",
       "J. R. R. Tolkien - The Hobbit English M4B [CD] [1 of 1]",
       "J. R. R. Tolkien - The Hobbit English M4B [1 of 1 Disc]"
     ].each_with_index do |valid_title, idx|
       complete_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook)
       complete_request = Request.create!(book: complete_book, user: @user, status: :searching, language: "en")
-      partial_candidate = complete_request.search_results.create!(
-        guid: SecureRandom.uuid,
-        title: "J. R. R. Tolkien - The Hobbit English M4B [Disc 1 of 2]",
-        indexer: "TestIndexer",
-        status: :pending,
-        seeders: 250,
-        magnet_url: "magnet:?xt=urn:btih:hobbitpartial#{idx}",
-        confidence_score: nil,
-        detected_language: nil
-      )
+      contradictory_candidates = [
+        "J. R. R. Tolkien - The Hobbit English M4B [Disc 1 of 2]",
+        "J. R. R. Tolkien - The Hobbit English M4B [Disc 1/1 of 2]",
+        "J. R. R. Tolkien - The Hobbit English M4B [Disc 1/1/2]"
+      ].each_with_index.map do |bad_title, bad_idx|
+        sr = complete_request.search_results.create!(
+          guid: SecureRandom.uuid,
+          title: bad_title,
+          indexer: "TestIndexer",
+          status: :pending,
+          seeders: 250 - bad_idx,
+          magnet_url: "magnet:?xt=urn:btih:hobbitpartial#{idx}#{bad_idx}",
+          confidence_score: nil,
+          detected_language: nil
+        )
+        sr.calculate_score!
+        sr
+      end
       complete_candidate = complete_request.search_results.create!(
         guid: SecureRandom.uuid,
         title: valid_title,
@@ -1584,7 +1593,6 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
         confidence_score: nil,
         detected_language: nil
       )
-      partial_candidate.calculate_score!
       complete_candidate.calculate_score!
 
       assert_enqueued_with(job: DownloadJob) do
@@ -1593,8 +1601,10 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
         assert selection.success?, "#{valid_title}: #{selection.reason}"
         assert_equal complete_candidate, selection.search_result, valid_title
       end
-      assert_not partial_candidate.reload.selected?
-      assert_equal false, partial_candidate.score_breakdown["auto_select_allowed"]
+      contradictory_candidates.each do |candidate|
+        assert_not candidate.reload.selected?, candidate.title
+        assert_equal false, candidate.score_breakdown["auto_select_allowed"], candidate.title
+      end
     end
   end
 
