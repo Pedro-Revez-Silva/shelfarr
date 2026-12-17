@@ -827,7 +827,7 @@ class ReleaseScorer
     disque disques disco discos fichier fichiers archivo archivos
     kbps khz hz bit bits hour hours hr hrs min mins minute minutes
   ].to_set.freeze
-  SOURCE_QUALIFIER_WORDS = %w[audio audiobook mp3 retail unabridged unabr].to_set.freeze
+  SOURCE_QUALIFIER_WORDS = %w[audio audiobook mp3 retail unabridged unabr from].to_set.freeze
   SOURCE_MEDIUM_UNIT_WORDS = %w[cd cds disc discs disk disks].to_set.freeze
   TRAILING_SOURCE_QUALIFIER_WORD = /(?<![[:alnum:]])(?<word>[[:alpha:]][[:alnum:]]*)[\s._\-\u2010-\u2015]+\z/
   SPLIT_MEDIUM_UNIT_WORDS = %w[disc discs disk disks cd cds file files track tracks disque disques disco discos fichier fichiers archivo archivos].to_set.freeze
@@ -4289,8 +4289,22 @@ class ReleaseScorer
     tail = slice_until_unmatched_closer(text, last_tail_start).strip
     return nil if tail.empty? || !tail.match?(/\A[\(\[]?\s*[[:alnum:]]/)
 
+    if paired_outer_wrapper?(tail)
+      inner = tail[1...-1]
+      return terminal_conversion_target(inner) if inner.match?(SOURCE_CODEC_TERMINAL_STEP)
+    end
+
     codecs = tail.scan(SOURCE_CODEC_BARE_TOKEN)
     codecs.any? && codecs.all? { |codec| codec.match?(SOURCE_CODEC_TARGET_WORD_EXACT) } ? codecs.join(" ") : nil
+  end
+
+  def paired_outer_wrapper?(text)
+    return false if text.bytesize < 2
+
+    first_byte = text.getbyte(0)
+    last_byte = text.getbyte(text.bytesize - 1)
+    ((first_byte == 40 && last_byte == 41) || (first_byte == 91 && last_byte == 93)) &&
+      slice_until_unmatched_closer(text, 1).bytesize == text.bytesize - 2
   end
 
   def slice_until_unmatched_closer(text, start_byte)

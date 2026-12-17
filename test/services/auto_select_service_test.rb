@@ -2306,7 +2306,9 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English Audiobook [from FLAC -> ALAC and MP3] 640-960kbps VBR.m4a",
       "J. R. R. Tolkien - The Hobbit English Audiobook from [FLAC -> ALAC -> ?] 640-960kbps VBR.m4a",
       "J. R. R. Tolkien - The Hobbit English Audiobook from FLAC -> [ALAC -> ?] 640-960kbps VBR.m4a",
+      "J. R. R. Tolkien - The Hobbit English Audiobook from FLAC to [ALAC -> ?] 640-960kbps VBR.m4a",
       "J. R. R. Tolkien - The Hobbit English Audiobook from [FLAC -> ALAC -> ? MP3] 640-960kbps VBR.m4a",
+      "J. R. R. Tolkien - The Hobbit English from CD (2001) [02] M4B",
       "J. R. R. Tolkien - The Hobbit English Audiobook ALAC -> ? 640-960kbps VBR.m4a",
       "J. R. R. Tolkien - The Hobbit English Audiobook [ALAC] -> ? 640-960kbps VBR.m4a",
       "J. R. R. Tolkien - The Hobbit English Audiobook from [FLAC -> ALAC MP3] 640-960kbps VBR.m4a",
@@ -2355,6 +2357,9 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English Audiobook from [FLAC -> ALAC -> ?] [ALAC] 640-960kbps VBR.m4a",
       "J. R. R. Tolkien - The Hobbit English Audiobook ALAC -> ? [ALAC] 640-960kbps VBR.m4a",
       "J. R. R. Tolkien - The Hobbit English Audiobook from [FLAC -> ALAC VBR] 640-960kbps VBR.m4a",
+      "J. R. R. Tolkien - The Hobbit English Audiobook from FLAC to [MP3 -> ALAC] 640-960kbps VBR.m4a",
+      "J. R. R. Tolkien - The Hobbit English from CD (2001) M4B",
+      "J. R. R. Tolkien - The Hobbit English from CD 2001 M4B",
       "J. R. R. Tolkien - The Hobbit - [Andy Serkis] English M4B"
     ].each_with_index do |valid_title, idx|
       ok_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook)
