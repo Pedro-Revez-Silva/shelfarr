@@ -2655,6 +2655,8 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English [Making Of 01] EPUB",
       "J. R. R. Tolkien - The Hobbit English [Miniatures 01] EPUB",
       "J. R. R. Tolkien - The Hobbit English [Dungeon Crawl 01] EPUB",
+      "J. R. R. Tolkien - The Hobbit English [Learning Cards 01] EPUB",
+      "J. R. R. Tolkien - The Hobbit English [Action Figures 01] EPUB",
       "J. R. R. Tolkien - The Hobbit English [Memory Match 01] EPUB",
       "J. R. R. Tolkien - The Hobbit English [Word Search 01] EPUB",
       "J. R. R. Tolkien - The Hobbit English [Instructor's Manual 01] EPUB",
@@ -2732,6 +2734,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English [Party Game] M4B",
       "J. R. R. Tolkien - The Hobbit English [Memory Match] M4B",
       "J. R. R. Tolkien - The Hobbit English [Computer Game] M4B",
+      "J. R. R. Tolkien - The Hobbit English [Reading Group] M4B",
       "J. R. R. Tolkien - The Hobbit English [Unabridged] [CDs 2-9 of 9] MP3",
       "J. R. R. Tolkien - The Hobbit English [JOhn SMith] M4B",
       "J. R. R. Tolkien - The Hobbit English [JohN SmitH] M4B"
@@ -3441,6 +3444,48 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       }
     )
 
+    stale_learning_cards = request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English [Learning Cards 01] EPUB",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 26,
+      magnet_url: "magnet:?xt=urn:btih:stalelearningcards",
+      confidence_score: 99,
+      detected_language: "en",
+      score_breakdown: {
+        "title" => 100,
+        "author" => 100,
+        "language" => 100,
+        "format" => 100,
+        "health" => 90,
+        "auto_select_allowed" => false,
+        "file_size_adjustment" => 0,
+        "file_size_status" => "unknown"
+      }
+    )
+
+    stale_action_figures = request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English [Action Figures 01] EPUB",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 26,
+      magnet_url: "magnet:?xt=urn:btih:staleactionfigures",
+      confidence_score: 99,
+      detected_language: "en",
+      score_breakdown: {
+        "title" => 100,
+        "author" => 100,
+        "language" => 100,
+        "format" => 100,
+        "health" => 90,
+        "auto_select_allowed" => false,
+        "file_size_adjustment" => 0,
+        "file_size_status" => "unknown"
+      }
+    )
+
     stale_series = request.search_results.create!(
       guid: SecureRandom.uuid,
       title: "J. R. R. Tolkien - The Hobbit English [Middle Earth 01] EPUB",
@@ -3490,6 +3535,8 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     assert_equal false, stale_making_of.reload.score_breakdown["auto_select_allowed"]
     assert_equal false, stale_miniatures.reload.score_breakdown["auto_select_allowed"]
     assert_equal false, stale_dungeon_crawl.reload.score_breakdown["auto_select_allowed"]
+    assert_equal false, stale_learning_cards.reload.score_breakdown["auto_select_allowed"]
+    assert_equal false, stale_action_figures.reload.score_breakdown["auto_select_allowed"]
 
     SettingsService.set(:audiobook_approved_formats, [])
     SettingsService.set(:audiobook_rejected_formats, [])
@@ -3541,6 +3588,28 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
         "search_penalty" => 3
       }
     )
+    stale_reading_group = audio_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English [Reading Group] M4B",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 26,
+      magnet_url: "magnet:?xt=urn:btih:stalereadinggroup",
+      confidence_score: 96,
+      detected_language: "en",
+      score_breakdown: {
+        "title" => 100,
+        "author" => 100,
+        "language" => 100,
+        "format" => 100,
+        "health" => 90,
+        "auto_select_allowed" => false,
+        "file_size_adjustment" => 0,
+        "file_size_status" => "unknown",
+        "search_attempt" => "title_only",
+        "search_penalty" => 3
+      }
+    )
     stale_audio_narrator = audio_request.search_results.create!(
       guid: SecureRandom.uuid,
       title: "J. R. R. Tolkien - The Hobbit English [Andy Serkis] M4B",
@@ -3572,6 +3641,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     assert_equal 3, stale_audio_narrator.score_breakdown["search_penalty"]
     assert_equal false, stale_word_search.reload.score_breakdown["auto_select_allowed"]
     assert_equal false, stale_memory_match.reload.score_breakdown["auto_select_allowed"]
+    assert_equal false, stale_reading_group.reload.score_breakdown["auto_select_allowed"]
 
     cd_set_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", series: nil, narrator: nil, book_type: :audiobook)
     cd_set_request = Request.create!(book: cd_set_book, user: @user, status: :searching, language: "en")

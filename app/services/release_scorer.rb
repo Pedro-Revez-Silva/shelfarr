@@ -313,6 +313,101 @@ class ReleaseScorer
     %w[reading guide],
     %w[reading guides],
     %w[book club],
+    %w[book clubs],
+    %w[book group],
+    %w[book groups],
+    %w[reading group],
+    %w[reading groups],
+    %w[reading circle],
+    %w[reading circles],
+    %w[study group],
+    %w[study groups],
+    %w[discussion group],
+    %w[discussion groups],
+    %w[learning card],
+    %w[learning cards],
+    %w[study card],
+    %w[study cards],
+    %w[flash card],
+    %w[flash cards],
+    %w[vocabulary card],
+    %w[vocabulary cards],
+    %w[trivia card],
+    %w[trivia cards],
+    %w[quiz card],
+    %w[quiz cards],
+    %w[prompt card],
+    %w[prompt cards],
+    %w[task card],
+    %w[task cards],
+    %w[activity card],
+    %w[activity cards],
+    %w[game card],
+    %w[game cards],
+    %w[character card],
+    %w[character cards],
+    %w[recipe card],
+    %w[recipe cards],
+    %w[collector card],
+    %w[collector cards],
+    %w[index card],
+    %w[index cards],
+    %w[note card],
+    %w[note cards],
+    %w[fact card],
+    %w[fact cards],
+    %w[quote card],
+    %w[quote cards],
+    %w[action figure],
+    %w[action figures],
+    %w[vinyl figure],
+    %w[vinyl figures],
+    %w[collectible figure],
+    %w[collectible figures],
+    %w[collector figure],
+    %w[collector figures],
+    %w[miniature figure],
+    %w[miniature figures],
+    %w[pop figure],
+    %w[pop figures],
+    %w[toy figure],
+    %w[toy figures],
+    %w[model kit],
+    %w[model kits],
+    %w[building set],
+    %w[building sets],
+    %w[play set],
+    %w[play sets],
+    %w[toy set],
+    %w[toy sets],
+    %w[gift box],
+    %w[gift boxes],
+    %w[collector box],
+    %w[collectors box],
+    %w[display stand],
+    %w[enamel pin],
+    %w[enamel pins],
+    %w[lapel pin],
+    %w[lapel pins],
+    %w[tote bag],
+    %w[tote bags],
+    %w[coffee mug],
+    %w[coffee mugs],
+    %w[throw blanket],
+    %w[wall art],
+    %w[art poster],
+    %w[art posters],
+    %w[canvas print],
+    %w[canvas prints],
+    %w[framed print],
+    %w[framed prints],
+    %w[coloring kit],
+    %w[craft kit],
+    %w[sewing pattern],
+    %w[knitting pattern],
+    %w[crochet pattern],
+    %w[embroidery pattern],
+    %w[quilt pattern],
     %w[teaching guide],
     %w[teaching guides],
     %w[teacher guide],
@@ -1038,6 +1133,7 @@ class ReleaseScorer
     rules quickstart quickstarts loremaster gmscreen dmscreen corerules basicrules starterrules
     module modules scenario scenarios atlas atlases almanac almanacs handbook handbooks playbook playbooks fieldbook fieldbooks databook databooks factbook factbooks lorebook lorebooks worldbook worldbooks spellbook spellbooks monograph monographs dissertation dissertations chronology chronologies timeline timelines catalog catalogs catalogue catalogues directory directories calendar calendars planner planners notebook notebooks campaignmodule campaignmodules adventuremodule adventuremodules scenariomodule scenariomodules worldatlas mapbook mapbooks referencebook referencebooks companionbook companionbooks
     miniature miniatures dungeoncrawl dungeoncrawls dungeoncrawler dungeoncrawlers hexcrawl hexcrawls pointcrawl pointcrawls battlemap battlemaps playaid playaids gameaid gameaids tiein tieins makingof fanart conceptart coverart soundboard soundboards soundeffect soundeffects ringtone ringtones screensaver screensavers diorama dioramas papermodel papermodels standee standees costume costumes recipe recipes cocktail cocktails
+    learning keychain keychains lanyard lanyards bookend bookends bobblehead bobbleheads statuette statuettes plush toys actionfigure actionfigures learningcard learningcards taskcard taskcards triviacard triviacards gamecard gamecards readinggroup readinggroups bookgroup bookgroups studygroup studygroups discussiongroup discussiongroups
   ].freeze
   FULL_CAST_PHRASES = [ %w[full cast] ].to_set.freeze
   FULL_CAST_COMPACT_WORDS = %w[fullcast].to_set.freeze
@@ -1188,6 +1284,7 @@ class ReleaseScorer
     rules quickstart quickstarts loremaster gmscreen dmscreen corerules basicrules starterrules
     module modules scenario scenarios atlas atlases almanac almanacs handbook handbooks playbook playbooks fieldbook fieldbooks databook databooks factbook factbooks lorebook lorebooks worldbook worldbooks spellbook spellbooks monograph monographs dissertation dissertations chronology chronologies timeline timelines catalog catalogs catalogue catalogues directory directories calendar calendars planner planners notebook notebooks campaignmodule campaignmodules adventuremodule adventuremodules scenariomodule scenariomodules worldatlas mapbook mapbooks referencebook referencebooks companionbook companionbooks
     miniature miniatures dungeoncrawl dungeoncrawls dungeoncrawler dungeoncrawlers hexcrawl hexcrawls pointcrawl pointcrawls battlemap battlemaps playaid playaids gameaid gameaids tiein tieins makingof fanart conceptart coverart soundboard soundboards soundeffect soundeffects ringtone ringtones screensaver screensavers diorama dioramas papermodel papermodels standee standees costume costumes recipe recipes cocktail cocktails
+    learning keychain keychains lanyard lanyards bookend bookends bobblehead bobbleheads statuette statuettes plush toys actionfigure actionfigures learningcard learningcards taskcard taskcards triviacard triviacards gamecard gamecards readinggroup readinggroups bookgroup bookgroups studygroup studygroups discussiongroup discussiongroups
   ].freeze
   SERIES_DISQUALIFYING_WORDS = (
     NON_NARRATOR_CREDIT_WORDS.to_a + COMPACT_DISQUALIFYING_PHRASES + ADAPTATION_DISQUALIFYING_WORDS + UNLABELED_SUPPLEMENT_DISQUALIFYING_WORDS + LOCALIZED_PARTIAL_CONTENT_WORDS + %w[
@@ -1259,6 +1356,7 @@ class ReleaseScorer
       scramble scrambles jumble jumbles riddle riddles maze mazes scavenger
       mobile online offline virtual interactive hardware costume costumes replica replicas
       timeline timelines tracker trackers gift gifts joke jokes quote quotes fact facts
+      reading group groups cards figure figures
     ]
   ).to_set.freeze
   NAME_PARTICLES = %w[de del della da di du la le van von der den ter st st. ste ste.].to_set.freeze
@@ -2641,7 +2739,7 @@ class ReleaseScorer
     return false if sep.nil? || sep.empty?
     return true if sep.end_with?("\u2212")
 
-    sep.length >= 2 && sep.end_with?("-")
+    sep.length >= 2 && sep.match?(/[\-\u2010-\u2015\u2212]\z/)
   end
 
   def contradictory_ratio_continuation?(after_ratio, closed_ratio: false, initial_unit: nil, initial_count: 1, initial_bare_bitrate: false, initial_prev_codec: false)
