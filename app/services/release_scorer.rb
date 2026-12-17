@@ -852,6 +852,7 @@ class ReleaseScorer
   BITRATE_RANGE_FOLLOWER = /\A\s*(?<sep>[~\-\u2010-\u2015\u2212])\s*(?<upper>\p{Nd}+)\s*(?:kbps|kb\/s)(?![[:alnum:]])/i
   LOSSLESS_AUDIO_CODEC = /(?<![[:alnum:]])(?:flac|wav)(?![[:alnum:]])/i
   ALAC_AUDIO_CODEC = /(?<![[:alnum:]])alac(?![[:alnum:]])/i
+  SOURCE_CODEC_QUALIFIER = /(?<![[:alnum:]])(?:(?:from|via|source|src)[\s:]+(?:flac|wav|alac)|(?:flac|wav|alac)[\s\-_]+(?:source|src|rip|master|transcode|input|to[\s\-_]+(?:mp3|m4a|m4b|aac|ogg|opus))|(?:flac|wav|alac)\s*(?:->|→)\s*(?:mp3|m4a|m4b|aac|ogg|opus))(?![[:alnum:]])/i
   LOSSY_AUDIO_CODEC = /(?<![[:alnum:]])(?:mp3|m4b|m4a|aac|ogg|opus|wma)(?![[:alnum:]])/i
   NON_M4A_LOSSY_AUDIO_CODEC = /(?<![[:alnum:]])(?:mp3|m4b|aac|ogg|opus|wma)(?![[:alnum:]])/i
   DISCRETE_MEDIA_UNIT_FOLLOWER = /\A[\s._\-\u2010-\u2015\u2212]*(?:cds?|discs?|disks?|files?|tracks?|chapters|disques?|discos?|fichiers?|archivos?)(?![[:alnum:]])/i
@@ -950,7 +951,7 @@ class ReleaseScorer
     :BRACKETED_ISBN_CANDIDATE,
     :SPACED_BITRATE, :BITRATE_KBS_UNIT, :VBR_TOKEN,
     :PUBLICATION_YEAR_TOKEN, :BARE_AUDIO_BITRATES, :BARE_AUDIO_BITRATE_SUFFIX, :AUDIO_EXTENSION_TOKEN,
-    :AUDIO_FORMAT_TOKEN, :AUDIO_FORMAT_FOLLOWER, :AUDIO_FORMAT_PRECEDER, :FRACTIONAL_AUDIO_UNIT_FOLLOWER, :VBR_BITRATE_RANGE, :BITRATE_RANGE_FOLLOWER, :LOSSLESS_AUDIO_CODEC, :ALAC_AUDIO_CODEC, :LOSSY_AUDIO_CODEC, :NON_M4A_LOSSY_AUDIO_CODEC, :DISCRETE_MEDIA_UNIT_FOLLOWER,
+    :AUDIO_FORMAT_TOKEN, :AUDIO_FORMAT_FOLLOWER, :AUDIO_FORMAT_PRECEDER, :FRACTIONAL_AUDIO_UNIT_FOLLOWER, :VBR_BITRATE_RANGE, :BITRATE_RANGE_FOLLOWER, :LOSSLESS_AUDIO_CODEC, :ALAC_AUDIO_CODEC, :SOURCE_CODEC_QUALIFIER, :LOSSY_AUDIO_CODEC, :NON_M4A_LOSSY_AUDIO_CODEC, :DISCRETE_MEDIA_UNIT_FOLLOWER,
     :SCENE_GROUP_NAME_SUFFIX, :ROMAN_SEGMENT_VALUES, :SEQUENCE_MARKER_SIGNED_WORDS, :STORED_POSITION_MARKER_WORDS, :STORED_POSITION_PREFIX, :STORED_POSITION_ROMAN_PREFIX, :SIGNED_SEQUENCE_MARKER, :RECORDED_POSITION_DECIMAL, :RECORDED_POSITION_ROMAN_CANDIDATE, :NEGATIVE_NUMBER_SIGN_PREFIX, :ZERO_PADDED_COMMA_LIST, :UNPARSEABLE_SERIES_POSITION, :SEGMENT_NUMBER_PATTERN,
     :SINGLE_FILE_STRUCTURE_TAG, :MULTI_FILE_STRUCTURE_TAG, :NARRATOR_CONJUNCTION, :ILLUSTRATOR_CONJUNCTION, :LEADING_SERIES_ARTICLE,
     :SIGNED_NEGATIVE_NUMBER, :YEAR_TAIL_BARE_BITRATE_WITH_CODEC, :AUDIOBOOK_BARE_BITRATE_WITH_CODEC, :AUDIOBOOK_FORMAT_FOLLOWER,
@@ -4160,7 +4161,7 @@ class ReleaseScorer
     return @lossless_audio_release unless @lossless_audio_release.nil?
 
     raw = @search_result.title.to_s.scrub.unicode_normalize(:nfkc)
-    outside_title = mask_spans_in_slice(raw, merge_spans(protected_title_spans(raw)), offset: 0)
+    outside_title = mask_spans_in_slice(raw, merge_spans(protected_title_spans(raw)), offset: 0).gsub(SOURCE_CODEC_QUALIFIER, " ")
     @lossless_audio_release = if outside_title.match?(ALAC_AUDIO_CODEC)
       !outside_title.match?(NON_M4A_LOSSY_AUDIO_CODEC)
     elsif outside_title.match?(LOSSLESS_AUDIO_CODEC)

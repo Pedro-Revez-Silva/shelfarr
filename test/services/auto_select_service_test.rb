@@ -2032,6 +2032,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English FLAC-NODE-xpost.flac VBR [1412-1600kbps]",
       "J. R. R. Tolkien - The Hobbit English MP3 640-960kbps VBR",
       "J. R. R. Tolkien - The Hobbit English Audiobook M4A 640-960kbps VBR",
+      "J. R. R. Tolkien - The Hobbit English Audiobook M4A (from ALAC) 640-960kbps VBR.m4a",
       "J. R. R. Tolkien - The Hobbit English Audiobook WAV VBR [1412-1600kbps]",
       "J. R. R. Tolkien - The Hobbit English Audiobook ALAC VBR [1412-1600kbps].m4a",
       "J. R. R. Tolkien - The Hobbit English FLAC-NODE 1411kbps",
