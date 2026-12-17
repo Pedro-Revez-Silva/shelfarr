@@ -1925,7 +1925,12 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English Audiobook MP3 Chapters 5 [2025]",
       "J. R. R. Tolkien - The Hobbit English Audiobook MP3 [128] [64 VBR]",
       "J. R. R. Tolkien - The Hobbit English Audiobook MP3 [128] [64] [VBR]",
-      "J. R. R. Tolkien - The Hobbit English Audiobook MP3 [\u0661\u0662\u0668] [\u0666\u0664 VBR]"
+      "J. R. R. Tolkien - The Hobbit English Audiobook MP3 [\u0661\u0662\u0668] [\u0666\u0664 VBR]",
+      "J. R. R. Tolkien - The Hobbit English MP3 [Chapters 5] [2025 128 MP3]",
+      "J. R. R. Tolkien - The Hobbit English MP3 [Audio CD] [2025 128 MP3 64 VBR]",
+      "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [128] [64 VBR]",
+      "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [128] [64]",
+      "J. R. R. Tolkien - The Hobbit English M4B-StudyGuide-xpost.m4b [128]"
     ].each_with_index.map do |bad_title, idx|
       sr = bitrate_request.search_results.create!(
         guid: SecureRandom.uuid,
@@ -1956,7 +1961,13 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English MP3 [Disc 1/1] [M4B] 64 files [128 VBR]",
       "J. R. R. Tolkien - The Hobbit English Audiobook MP3 [Chapters] [128 VBR]",
       "J. R. R. Tolkien - The Hobbit English Audiobook MP3 [Disc 1/1] [128 VBR] 64 chapters [2025]",
-      "J. R. R. Tolkien - The Hobbit English Audiobook MP3 [128] [64 files]"
+      "J. R. R. Tolkien - The Hobbit English Audiobook MP3 [128] [64 files]",
+      "J. R. R. Tolkien - The Hobbit English MP3 [Audio CD] [2025 128 MP3]",
+      "J. R. R. Tolkien - The Hobbit English MP3 [Disc] [2025 128 MP3]",
+      "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [128] [64 files]",
+      "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [128]",
+      "J. R. R. Tolkien - The Hobbit English M4B-NODE [128] [64 files] [AABBCCDD]",
+      "J. R. R. Tolkien - The Hobbit English-xpost.m4b [128] [64 files]"
     ].each_with_index do |valid_title, idx|
       ok_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook)
       ok_request = Request.create!(book: ok_book, user: @user, status: :searching, language: "en")

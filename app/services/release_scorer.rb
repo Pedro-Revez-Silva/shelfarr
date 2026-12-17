@@ -1936,11 +1936,14 @@ class ReleaseScorer
     cursor = 0
     source.scan(pattern) do
       match = Regexp.last_match
+      span_start, span_end = match.byteoffset(0)
       if match.names.include?("comma_whole") && match[:comma_whole]
         normalized_whole = TitleKey.normalize_decimal_digits(match[:comma_whole])
-        next if normalized_whole.length > 1 && normalized_whole.start_with?("0")
+        if normalized_whole.length > 1 && normalized_whole.start_with?("0")
+          cursor = span_end
+          next
+        end
       end
-      span_start, span_end = match.byteoffset(0)
       span = span_start...span_end
       span_index += 1 while span_index < protected_spans.length && protected_spans[span_index].end <= span.begin
       overlaps = span_index < protected_spans.length && spans_overlap?(span, protected_spans[span_index])
@@ -2408,12 +2411,14 @@ class ReleaseScorer
       match = Regexp.last_match
       span_start, span_end = match.byteoffset(0)
       span = span_start...span_end
+      if preceded_by_decimal_prefix?(source, span_start)
+        cursor = span_end
+        next
+      end
       preceded_by_unit = false
       preceded_by_range = false
       if span_start > cursor
         raw_gap = source.byteslice(cursor...span_start)
-        next if raw_gap.match?(/\p{Nd}[.,]\z/)
-
         gap = mask_spans_in_slice(raw_gap, gap_spans, offset: cursor)
         preceded_by_unit = dangling_split_unit_before_token?(gap, year_token: false, allow_closed_media_unit: true)
         range_gap = mask_spans_in_slice(raw_gap, sorted_spans, offset: cursor)
@@ -2835,22 +2840,41 @@ class ReleaseScorer
     peeled_head, peeled_wrapper, audio_ext, collected_trailer = peel_trailing_suffix(source, sorted_spans, first_title_end)
     return [ source, false, false ] unless peeled_wrapper
 
+    prefix_codec = wrapper_prefix_audio_codec(peeled_head, audio_ext, sorted_spans: sorted_spans, first_title_end: first_title_end)
     trailer_status = metadata_only_trailer_status(
       collected_trailer,
       prefix: peeled_head,
       sorted_spans: sorted_spans,
       first_title_end: first_title_end,
       allow_bare_narrator_trailer: allow_bare_narrator_trailer,
-      allow_scene_group_prefix: true
+      allow_scene_group_prefix: true,
+      leading_codec: prefix_codec.present?
     )
     return [ source, false, trailer_status == :contradictory ] unless trailer_status == :ok
 
-    separator = if audio_ext && TitleKey.normalize_decimal_digits(peeled_head).match?(BARE_AUDIO_BITRATE_SUFFIX)
-      " #{audio_ext} "
-    else
-      " "
-    end
+    preserve_audio_ext = audio_ext &&
+      (TitleKey.normalize_decimal_digits(peeled_head).match?(BARE_AUDIO_BITRATE_SUFFIX) ||
+        (!peeled_head.match?(TRAILING_SCENE_GROUP) &&
+          collected_trailer.match?(/\A[\s._\-\u2010-\u2015\u2212]*[\(\[]\s*\p{Nd}{2,3}\s*[\)\]]/)))
+    separator = preserve_audio_ext ? " #{audio_ext} " : " "
     [ "#{peeled_head}#{separator}#{collected_trailer}", true, false ]
+  end
+
+  def wrapper_prefix_audio_codec(peeled_head, audio_ext, sorted_spans:, first_title_end:)
+    return audio_ext if audio_ext.present?
+
+    if (group_match = peeled_head.match(TRAILING_SCENE_GROUP))
+      span_start, span_end = group_match.byteoffset(:group)
+      span = span_start...span_end
+      if span_start >= first_title_end &&
+          sorted_spans.none? { |protected_span| spans_overlap?(span, protected_span) } &&
+          group_match[:trailer].match?(/\A[\s"']*\z/) &&
+          !disqualifying_scene_group?(group_match[:group_name])
+        format_prefix = group_match[:group].sub(SCENE_GROUP_NAME_SUFFIX, "")
+        return format_prefix.match(AUDIO_FORMAT_TOKEN)&.[](:audio)&.downcase
+      end
+    end
+    peeled_head.match(AUDIO_FORMAT_PRECEDER)&.[](0)
   end
 
   def strip_trailing_scene_group(source, allow_bracketed_trailer:, allow_bare_narrator_trailer: false)
@@ -2866,13 +2890,16 @@ class ReleaseScorer
       span = span_start...span_end
       span_index += 1 while span_index < sorted_spans.length && sorted_spans[span_index].end <= span.begin
       trailer = match[:trailer]
+      format_prefix = match[:group].sub(SCENE_GROUP_NAME_SUFFIX, "")
+      audio_fmt = format_prefix.match(AUDIO_FORMAT_TOKEN)&.[](:audio)&.downcase
       trailer_status = if allow_bracketed_trailer
         metadata_only_trailer_status(
           trailer,
           prefix: source.byteslice(0...span_start),
           sorted_spans: sorted_spans,
           first_title_end: first_title_end,
-          allow_bare_narrator_trailer: allow_bare_narrator_trailer
+          allow_bare_narrator_trailer: allow_bare_narrator_trailer,
+          leading_codec: audio_fmt.present?
         )
       else
         trailer.match?(/\A[\s"']*\z/) ? :ok : :invalid
@@ -2888,8 +2915,6 @@ class ReleaseScorer
         vetoed = true if allow_bracketed_trailer
         match[0]
       else
-        format_prefix = match[:group].sub(SCENE_GROUP_NAME_SUFFIX, "")
-        audio_fmt = format_prefix.match(AUDIO_FORMAT_TOKEN)&.[](:audio)&.downcase
         audio_fmt ? " #{audio_fmt} #{trailer}" : " #{trailer}"
       end
     end
@@ -2934,7 +2959,7 @@ class ReleaseScorer
     vetoed
   end
 
-  def metadata_only_trailer_status(trailer, prefix:, sorted_spans:, first_title_end:, allow_bare_narrator_trailer: false, allow_scene_group_prefix: false)
+  def metadata_only_trailer_status(trailer, prefix:, sorted_spans:, first_title_end:, allow_bare_narrator_trailer: false, allow_scene_group_prefix: false, leading_codec: false)
     cleaned_prefix = strip_trailing_wrapper_prefix(
       prefix,
       allow_scene_group_prefix: allow_scene_group_prefix,
@@ -3024,8 +3049,10 @@ class ReleaseScorer
       series_position_ends = series_position_end_offsets(non_series_numbers, adjacent_offsets)
       prev_seg = seg_idx.positive? ? segments[seg_idx - 1] : nil
       next_seg = segments[seg_idx + 1]
-      adjacent_codec_before = !awaiting_series_position && prev_seg &&
-        (prev_seg[:text] + cleaned_trailer.byteslice(prev_seg[:end]...seg[:start]).to_s).match?(AUDIO_FORMAT_PRECEDER)
+      adjacent_codec_before = !awaiting_series_position && (
+        (prev_seg && (prev_seg[:text] + cleaned_trailer.byteslice(prev_seg[:end]...seg[:start]).to_s).match?(AUDIO_FORMAT_PRECEDER)) ||
+        (leading_codec && seg_idx.zero? && trailer.lstrip.start_with?(seg[:text]))
+      )
       adjacent_codec_after = !awaiting_series_position && next_seg &&
         (cleaned_trailer.byteslice(seg[:end]...next_seg[:start]).to_s + next_seg[:text]).match?(AUDIO_FORMAT_FOLLOWER)
       first_num = segment_numbers.first
@@ -3411,16 +3438,30 @@ class ReleaseScorer
 
     noise_tokens = ignorable_release_tokens
     has_metadata_token = had_structured_meta
+    seen_bare_bitrate = false
     index = 0
     while index < tokens.length
       token = tokens[index]
       if token.match?(/\A\d+\z/)
         follower = tokens[index + 1]
-        return false unless follower.present? && NUMBERED_CHAPTER_NON_POSITION_FOLLOWERS.include?(follower)
-
-        has_metadata_token = true
-        index += 2
-        next
+        if follower.present? && NUMBERED_CHAPTER_NON_POSITION_FOLLOWERS.include?(follower)
+          has_metadata_token = true
+          index += 2
+          next
+        elsif !seen_bare_bitrate && BARE_AUDIO_BITRATES.include?(token) &&
+            follower.present? && AUDIO_BITRATE_CONTEXT_WORDS.include?(follower)
+          seen_bare_bitrate = true
+          has_metadata_token = true
+          index += 2
+          next
+        elsif !seen_bare_bitrate && BARE_AUDIO_BITRATES.include?(token) &&
+            index.positive? && AUDIO_BITRATE_CONTEXT_WORDS.include?(tokens[index - 1])
+          seen_bare_bitrate = true
+          has_metadata_token = true
+          index += 1
+          next
+        end
+        return false
       end
       return false if token == "of" || token == "abridged" || token == "abr"
       return false if SEQUENCE_MARKER_WORDS_SET.include?(token) || SPLIT_MEDIUM_UNIT_WORDS.include?(token)
