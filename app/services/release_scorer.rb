@@ -710,7 +710,7 @@ class ReleaseScorer
       (?:
         [\/\u2215\u2044\u2571\u29F8](?<slash_sep>[\s._\-\u2010-\u2015\u2212,:;#\(\[\)\]\/\u2215\u2044\u2571\u29F8]*)(?<slash_num>\p{Nd}+)
         |
-        [\s._\-\u2010-\u2015\u2212,:;\(\[\)\]\/\u2215\u2044\u2571\u29F8]*(?:of|de|van|von|sur|di)[\s._\-\u2010-\u2015\u2212,:;#\(\[\)\]]+\p{Nd}
+        [\s._\-\u2010-\u2015\u2212,:;\(\[\)\]\/\u2215\u2044\u2571\u29F8]*(?:of|de|van|von|sur|di)[\s._\-\u2010-\u2015\u2212,:;#\(\[\)\]]+(?<of_num>\p{Nd}+)
       )
       |
       [\s._\-\u2010-\u2015\u2212,:;&+|~→×\u2715\u2716\u2A2F\u2795]*(?<next_num>\p{Nd}+)
@@ -1363,18 +1363,28 @@ class ReleaseScorer
 
     rest = after_ratio
     closed = closed_ratio
-    seen_unit_counts = initial_unit ? { initial_unit => initial_count } : { disc: 1 }
-    seen_clocks = 0
+    state = {
+      unit_counts: initial_unit ? { initial_unit => initial_count } : { disc: 1 },
+      clocks: 0,
+      bare_bitrate: false,
+      prev_codec: false
+    }
     12.times do
       if (slash_bracket = rest.match(RATIO_SLASH_BRACKET_SEGMENT))
         matching_brackets = (slash_bracket[:open] == "(" && slash_bracket[:close] == ")") ||
           (slash_bracket[:open] == "[" && slash_bracket[:close] == "]")
         if matching_brackets
-          status, seen_clocks = classify_ratio_bracket_segment(slash_bracket[:bracket_meta], seen_unit_counts, seen_clocks, allow_year: true)
+          after_segment = rest.byteslice(slash_bracket.byteoffset(0).last..)
+          status = classify_ratio_bracket_segment(
+            slash_bracket[:bracket_meta],
+            state,
+            allow_year: true,
+            next_has_codec: after_segment.match?(AUDIO_FORMAT_FOLLOWER)
+          )
           return true if status == :contradictory
           return false if status == :stop
 
-          rest = rest.byteslice(slash_bracket.byteoffset(0).last..)
+          rest = after_segment
           closed = true
           next
         end
@@ -1386,11 +1396,12 @@ class ReleaseScorer
         has_space = clock_match[:slash_prefix].match?(/\s/)
         return true unless has_space || has_closed_boundary || bracketed_target
 
-        seen_clocks += 1
-        return true if seen_clocks > 1
+        state[:clocks] += 1
+        return true if state[:clocks] > 1
 
         rest = rest.byteslice(clock_match.byteoffset(0).last..)
         closed = true
+        state[:prev_codec] = false
         next
       end
 
@@ -1400,6 +1411,7 @@ class ReleaseScorer
         if matching_brackets && valid_bracketed_date_match?(date_match)
           rest = rest.byteslice(date_match.byteoffset(0).last..)
           closed = true
+          state[:prev_codec] = false
           next
         end
       end
@@ -1407,6 +1419,23 @@ class ReleaseScorer
       cont = rest.match(RATIO_CONTINUATION_FOLLOWER)
       if cont
         raw_num = cont[:slash_num] || cont[:next_num]
+        if raw_num.nil? && cont[:of_num]
+          after_of = rest.byteslice(cont.byteoffset(0).last..)
+          of_num = TitleKey.normalize_decimal_digits(cont[:of_num])
+          if (unit_match = after_of.match(AUDIO_BITRATE_DURATION_FOLLOWER))
+            rest = after_of.byteslice(unit_match.byteoffset(0).last..)
+            closed = true
+            state[:prev_codec] = false
+            next
+          end
+          if !(of_num.length > 1 && of_num.start_with?("0")) && (comma_match = after_of.match(AUDIO_COMMA_DURATION_FOLLOWER))
+            rest = after_of.byteslice(comma_match.byteoffset(0).last..)
+            closed = true
+            state[:prev_codec] = false
+            next
+          end
+          return true
+        end
         return true unless raw_num
 
         next_num = TitleKey.normalize_decimal_digits(raw_num)
@@ -1423,14 +1452,27 @@ class ReleaseScorer
 
           rest = after_next.byteslice(unit_match.byteoffset(0).last..)
           closed = true
+          state[:prev_codec] = false
+          next
+        end
+
+        if !(next_num.length > 1 && next_num.start_with?("0")) && (comma_match = after_next.match(AUDIO_COMMA_DURATION_FOLLOWER))
+          return true if cont[:slash_num] && !(has_space || has_closed_boundary || bracketed_target)
+
+          rest = after_next.byteslice(comma_match.byteoffset(0).last..)
+          closed = true
+          state[:prev_codec] = false
           next
         end
 
         if BARE_AUDIO_BITRATES.include?(next_num) && (fmt_match = after_next.match(AUDIO_FORMAT_FOLLOWER))
+          return true if state[:bare_bitrate]
           return true if cont[:slash_num] && !(has_space || has_closed_boundary || bracketed_target)
 
+          state[:bare_bitrate] = true
           rest = after_next.byteslice(fmt_match.byteoffset(0).last..)
           closed = true
+          state[:prev_codec] = true
           next
         end
 
@@ -1443,12 +1485,13 @@ class ReleaseScorer
             unit_family = ratio_unit_family(unit_down)
             count = next_num.to_i
             return true if count <= 0
-            return true if seen_unit_counts.key?(unit_family) && seen_unit_counts[unit_family] != count
+            return true if state[:unit_counts].key?(unit_family) && state[:unit_counts][unit_family] != count
 
-            seen_unit_counts[unit_family] = count
+            state[:unit_counts][unit_family] = count
           end
           rest = after_next.byteslice(media_match.byteoffset(0).last..)
           closed = true
+          state[:prev_codec] = false
           next
         end
 
@@ -1465,6 +1508,7 @@ class ReleaseScorer
             rest = after_next
           end
           closed = true
+          state[:prev_codec] = false
           next
         end
 
@@ -1474,11 +1518,17 @@ class ReleaseScorer
       meta_match = rest.match(RATIO_SLASH_META_SEGMENT)
       if meta_match
         segment_text = meta_match[:bracket_meta] || meta_match[:word_meta]
-        status, seen_clocks = classify_ratio_bracket_segment(segment_text, seen_unit_counts, seen_clocks, allow_year: true)
+        after_segment = rest.byteslice(meta_match.byteoffset(0).last..)
+        status = classify_ratio_bracket_segment(
+          segment_text,
+          state,
+          allow_year: true,
+          next_has_codec: after_segment.match?(AUDIO_FORMAT_FOLLOWER)
+        )
         return true if status == :contradictory
         return false if status == :stop
 
-        rest = rest.byteslice(meta_match.byteoffset(0).last..)
+        rest = after_segment
         closed = true
         next
       end
@@ -1486,26 +1536,35 @@ class ReleaseScorer
       adj_meta = rest.match(RATIO_ADJACENT_META_SEGMENT)
       return false unless adj_meta
 
-      status, seen_clocks = classify_ratio_bracket_segment(adj_meta[:bracket_meta], seen_unit_counts, seen_clocks, allow_year: true)
+      after_segment = rest.byteslice(adj_meta.byteoffset(0).last..)
+      status = classify_ratio_bracket_segment(
+        adj_meta[:bracket_meta],
+        state,
+        allow_year: true,
+        next_has_codec: after_segment.match?(AUDIO_FORMAT_FOLLOWER)
+      )
       return true if status == :contradictory
       return false if status == :stop
 
-      rest = rest.byteslice(adj_meta.byteoffset(0).last..)
+      rest = after_segment
       closed = true
     end
     true
   end
 
-  def classify_ratio_bracket_segment(segment_text, seen_unit_counts, seen_clocks, allow_year: false)
-    return [ :continue, seen_clocks ] if allow_year && segment_text.match?(EMPTY_BRACKET_SEGMENT)
+  def classify_ratio_bracket_segment(segment_text, state, allow_year: false, next_has_codec: false)
+    if allow_year && segment_text.match?(EMPTY_BRACKET_SEGMENT)
+      state[:prev_codec] = false
+      return :continue
+    end
 
     working = segment_text
     if INNER_CLOCK_DURATION_TOKEN.match?(working)
       working = working.gsub(INNER_CLOCK_DURATION_TOKEN) do
-        seen_clocks += 1
+        state[:clocks] += 1
         " "
       end
-      return [ :contradictory, seen_clocks ] if seen_clocks > 1
+      return :contradictory if state[:clocks] > 1
     end
 
     if INLINE_DATE_TOKEN.match?(working)
@@ -1529,15 +1588,15 @@ class ReleaseScorer
     if SINGLE_FILE_STRUCTURE_TAG.match?(working)
       conflict = false
       working = working.gsub(SINGLE_FILE_STRUCTURE_TAG) do
-        if seen_unit_counts.key?(:file) && seen_unit_counts[:file] != 1
+        if state[:unit_counts].key?(:file) && state[:unit_counts][:file] != 1
           conflict = true
           Regexp.last_match[0]
         else
-          seen_unit_counts[:file] = 1
+          state[:unit_counts][:file] = 1
           " "
         end
       end
-      return [ :contradictory, seen_clocks ] if conflict
+      return :contradictory if conflict
     end
 
     if AUDIOBOOK_MEDIA_COUNT_TAG.match?(working)
@@ -1556,25 +1615,28 @@ class ReleaseScorer
           else
             count = count_digits.to_i
             family = ratio_unit_family(unit_down)
-            if count <= 0 || (seen_unit_counts.key?(family) && seen_unit_counts[family] != count)
+            if count <= 0 || (state[:unit_counts].key?(family) && state[:unit_counts][family] != count)
               conflict = true
               match[0]
             else
-              seen_unit_counts[family] = count
+              state[:unit_counts][family] = count
               " "
             end
           end
         end
       end
-      return [ :contradictory, seen_clocks ] if conflict
+      return :contradictory if conflict
     end
 
     tokens = TitleKey.new(working).canonical.split
-    return [ :continue, seen_clocks ] if tokens.empty?
+    if tokens.empty?
+      state[:prev_codec] = false
+      return :continue
+    end
 
     noise = ignorable_release_tokens
-    has_codec = tokens.any? { |t| AUDIO_BITRATE_CONTEXT_WORDS.include?(t) }
-    seen_bare_bitrate = false
+    segment_has_codec = tokens.any? { |t| AUDIO_BITRATE_CONTEXT_WORDS.include?(t) }
+    has_codec = segment_has_codec || state[:prev_codec] || next_has_codec
     has_unexplained_number = false
     has_non_metadata_word = false
     tokens.each do |t|
@@ -1583,8 +1645,8 @@ class ReleaseScorer
           next
         elsif valid_isbn_digits?(t)
           next
-        elsif has_codec && !seen_bare_bitrate && BARE_AUDIO_BITRATES.include?(t)
-          seen_bare_bitrate = true
+        elsif has_codec && !state[:bare_bitrate] && BARE_AUDIO_BITRATES.include?(t)
+          state[:bare_bitrate] = true
           next
         else
           has_unexplained_number = true
@@ -1598,10 +1660,11 @@ class ReleaseScorer
       end
     end
 
-    return [ :stop, seen_clocks ] if has_non_metadata_word
-    return [ :contradictory, seen_clocks ] if has_unexplained_number
+    return :stop if has_non_metadata_word
+    return :contradictory if has_unexplained_number
 
-    [ :continue, seen_clocks ]
+    state[:prev_codec] = segment_has_codec
+    :continue
   end
 
   def contradictory_complete_ratio?(source)
@@ -2847,6 +2910,7 @@ class ReleaseScorer
     inherited_series = false
     awaiting_series_position = false
     dangling_marker_token = nil
+    seen_bare_bitrate = false
     segments.each_with_index.all? do |seg, seg_idx|
       segment = normalize_recorded_series_roman_one(seg[:text], inherited_series: inherited_series)
       neutralized = neutralize_for_position_check(segment)
@@ -2909,6 +2973,12 @@ class ReleaseScorer
           )
       end
       allowed_quantity_tokens = quantity_numbers.each_with_object(Set.new) do |entry, set|
+        if entry[:frac].nil? && BARE_AUDIO_BITRATES.include?(entry[:whole]) &&
+            !entry_followed_by_media_unit?(neutralized, entry, segment_numbers)
+          return false if seen_bare_bitrate
+
+          seen_bare_bitrate = true
+        end
         set << entry[:whole]
         set << entry[:frac] if entry[:frac]
       end
