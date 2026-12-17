@@ -1896,6 +1896,71 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       assert_not candidate.reload.selected?, candidate.title
       assert_equal false, candidate.score_breakdown["auto_select_allowed"], candidate.title
     end
+
+    SettingsService.set(:audiobook_preferred_formats, [ "m4b" ])
+    SettingsService.set(:auto_select_confidence_threshold, 90)
+    bitrate_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook)
+    bitrate_request = Request.create!(book: bitrate_book, user: @user, status: :searching, language: "en")
+    conflicting_bitrate_candidates = [
+      "J. R. R. Tolkien - The Hobbit English M4B [128 VBR].zip [64 VBR] [AABBCCDD]",
+      "J. R. R. Tolkien - The Hobbit English M4B [128 VBR] MP3-NODE [64 VBR] [AABBCCDD]",
+      "J. R. R. Tolkien - The Hobbit English M4B [14 tracks 128 VBR 64 VBR]",
+      "J. R. R. Tolkien - The Hobbit English M4B [14 tracks 128 VBR] [64 VBR]",
+      "J. R. R. Tolkien - The Hobbit English M4B [File 1/1] [M4B] 128 [02]",
+      "J. R. R. Tolkien - The Hobbit English M4B [File 1/1] [128] / [M4B] [02]",
+      "J. R. R. Tolkien - The Hobbit English M4B [File 1/1] 128 [M4B Retail 02]"
+    ].each_with_index.map do |bad_title, idx|
+      sr = bitrate_request.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: bad_title,
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 200 - idx,
+        magnet_url: "magnet:?xt=urn:btih:bitratebad#{idx}",
+        confidence_score: nil,
+        detected_language: nil
+      )
+      sr.calculate_score!
+      sr
+    end
+    assert_no_enqueued_jobs(only: DownloadJob) do
+      selection = AutoSelectService.call(bitrate_request)
+      assert_not selection.success?
+    end
+    conflicting_bitrate_candidates.each do |candidate|
+      assert_not candidate.reload.selected?, candidate.title
+      assert_equal false, candidate.score_breakdown["auto_select_allowed"], candidate.title
+    end
+
+    [
+      "J. R. R. Tolkien - The Hobbit English M4B [File 1/1] [M4B] 128",
+      "J. R. R. Tolkien - The Hobbit English M4B [File 1/1] [128] / [M4B]",
+      "J. R. R. Tolkien - The Hobbit English M4B [File 1/1] [M4B] / 128",
+      "J. R. R. Tolkien - The Hobbit English M4B [14 tracks 128] / [M4B]",
+      "J. R. R. Tolkien - The Hobbit English M4B [14 tracks M4B] 128",
+      "J. R. R. Tolkien - The Hobbit [Middle Earth \u0660\u0661] English M4B"
+    ].each_with_index do |valid_title, idx|
+      ok_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook)
+      ok_request = Request.create!(book: ok_book, user: @user, status: :searching, language: "en")
+      ok_candidate = ok_request.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: valid_title,
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 25,
+        magnet_url: "magnet:?xt=urn:btih:bitrateok#{idx}",
+        confidence_score: nil,
+        detected_language: nil
+      )
+      ok_candidate.calculate_score!
+
+      assert_enqueued_with(job: DownloadJob) do
+        selection = AutoSelectService.call(ok_request)
+
+        assert selection.success?, "#{valid_title}: #{selection.reason}"
+        assert_equal ok_candidate, selection.search_result, valid_title
+      end
+    end
   end
 
   def sized_ebook_result(size_bytes:, magnet_url:, download_url: nil, seeders: 20)

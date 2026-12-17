@@ -546,7 +546,7 @@ class ReleaseScorer
     \[\s*
     (?<series>#{SERIES_TAG_WORD}(?:\s+#{SERIES_TAG_WORD}){0,5})
     (?:\s+\#?|\s*\#\s*)
-    (?<index>\d{1,3}(?:\.\d+)?)
+    (?<index>\p{Nd}{1,3}(?:\.\p{Nd}+)?)
     \s*\]
   /ix
   BARE_BRACKETED_NARRATOR_TAG = /
@@ -820,8 +820,8 @@ class ReleaseScorer
   BARE_AUDIO_BITRATE_SUFFIX = /(?<![\p{L}\p{N}])(?:32|48|56|64|80|96|112|128|160|192|224|256|320)[\s\)\]]*\z/
   AUDIO_EXTENSION_TOKEN = /\.(?<audio>m4b|m4a|mp3|flac)(?![[:alnum:]])/i
   AUDIO_FORMAT_TOKEN = /(?<![[:alnum:]])(?<audio>m4b|m4a|mp3|flac)(?![[:alnum:]])/i
-  AUDIO_FORMAT_FOLLOWER = /\A[\s._\-\u2010-\u2015\u2212\)\]\(\[]*(?:m4b|m4a|mp3|flac|aac|ogg|opus|wma|wav|vbr)(?![[:alnum:]])/i
-  AUDIO_FORMAT_PRECEDER = /(?<![[:alnum:]])(?:m4b|m4a|mp3|flac|aac|ogg|opus|wma|wav|vbr)[\s._\-\u2010-\u2015\u2212\)\]\(\[]*\z/i
+  AUDIO_FORMAT_FOLLOWER = /\A[\s._\-\u2010-\u2015\u2212\/\u2215\u2044\u2571\u29F8\)\]\(\[]*(?:m4b|m4a|mp3|flac|aac|ogg|opus|wma|wav|vbr)(?![[:alnum:]])/i
+  AUDIO_FORMAT_PRECEDER = /(?<![[:alnum:]])(?:m4b|m4a|mp3|flac|aac|ogg|opus|wma|wav|vbr)[\s._\-\u2010-\u2015\u2212\/\u2215\u2044\u2571\u29F8\)\]\(\[]*\z/i
   FRACTIONAL_AUDIO_UNIT_FOLLOWER = /\A[\s._\-\u2010-\u2015\u2212]*(?:kbps|kb\/s|k?hz|bits?|hours?|hrs?|mins?|minutes?)(?![[:alnum:]])/i
   DISCRETE_MEDIA_UNIT_FOLLOWER = /\A[\s._\-\u2010-\u2015\u2212]*(?:cds?|discs?|disks?|files?|tracks?)(?![[:alnum:]])/i
   SCENE_GROUP_NAME_SUFFIX = /-[A-Za-z][A-Za-z0-9]{1,30}\z/
@@ -1358,7 +1358,7 @@ class ReleaseScorer
     match.names.include?("pre_unit") ? ratio_unit_family(match[:pre_unit]) : nil
   end
 
-  def contradictory_ratio_continuation?(after_ratio, closed_ratio: false, initial_unit: nil, initial_count: 1)
+  def contradictory_ratio_continuation?(after_ratio, closed_ratio: false, initial_unit: nil, initial_count: 1, initial_bare_bitrate: false, initial_prev_codec: false)
     return true if initial_unit == :conflict
 
     rest = after_ratio
@@ -1366,8 +1366,8 @@ class ReleaseScorer
     state = {
       unit_counts: initial_unit ? { initial_unit => initial_count } : { disc: 1 },
       clocks: 0,
-      bare_bitrate: false,
-      prev_codec: false
+      bare_bitrate: initial_bare_bitrate,
+      prev_codec: initial_prev_codec
     }
     12.times do
       if (slash_bracket = rest.match(RATIO_SLASH_BRACKET_SEGMENT))
@@ -1465,15 +1465,23 @@ class ReleaseScorer
           next
         end
 
-        if BARE_AUDIO_BITRATES.include?(next_num) && (fmt_match = after_next.match(AUDIO_FORMAT_FOLLOWER))
-          return true if state[:bare_bitrate]
-          return true if cont[:slash_num] && !(has_space || has_closed_boundary || bracketed_target)
+        if BARE_AUDIO_BITRATES.include?(next_num)
+          fmt_match = after_next.match(AUDIO_FORMAT_FOLLOWER)
+          if fmt_match || state[:prev_codec]
+            return true if state[:bare_bitrate]
+            return true if cont[:slash_num] && !(has_space || has_closed_boundary || bracketed_target)
 
-          state[:bare_bitrate] = true
-          rest = after_next.byteslice(fmt_match.byteoffset(0).last..)
-          closed = true
-          state[:prev_codec] = true
-          next
+            state[:bare_bitrate] = true
+            if fmt_match && !fmt_match[0].match?(/[\(\[\)\]]/)
+              rest = after_next.byteslice(fmt_match.byteoffset(0).last..)
+              state[:prev_codec] = true
+            else
+              rest = after_next
+              state[:prev_codec] = false
+            end
+            closed = true
+            next
+          end
         end
 
         if (media_match = after_next.match(FILE_OR_TRACK_UNIT_FOLLOWER))
@@ -1826,12 +1834,19 @@ class ReleaseScorer
 
     noise = ignorable_release_tokens
     has_codec = tokens.any? { |t| AUDIO_BITRATE_CONTEXT_WORDS.include?(t) }
+    seen_bitrate = false
     tokens.all? do |t|
-      noise.include?(t) ||
-        RELEASE_STOPWORDS.include?(t) ||
-        t.match?(COMPACT_AUDIO_TECH_TOKEN) ||
-        (allow_year && t.match?(PUBLICATION_YEAR_TOKEN)) ||
-        (has_codec && BARE_AUDIO_BITRATES.include?(t))
+      if noise.include?(t) ||
+          RELEASE_STOPWORDS.include?(t) ||
+          t.match?(COMPACT_AUDIO_TECH_TOKEN) ||
+          (allow_year && t.match?(PUBLICATION_YEAR_TOKEN))
+        true
+      elsif has_codec && !seen_bitrate && BARE_AUDIO_BITRATES.include?(t)
+        seen_bitrate = true
+        true
+      else
+        false
+      end
     end
   end
 
@@ -1961,8 +1976,9 @@ class ReleaseScorer
       !explicitly_abridged &&
       @book.narrator.blank?
     wrapper_stripped = false
+    wrapper_vetoed = false
     unless explicitly_abridged
-      cleaned, wrapper_stripped = strip_trailing_wrappers(" #{cleaned}", allow_bare_narrator_trailer: allow_bare_narrator)
+      cleaned, wrapper_stripped, wrapper_vetoed = strip_trailing_wrappers(" #{cleaned}", allow_bare_narrator_trailer: allow_bare_narrator)
     end
     cleaned = strip_matches_outside_spans(cleaned, TRAILING_ZIP_EXTENSION)
     cleaned, scene_group_vetoed = strip_trailing_scene_group(
@@ -1970,7 +1986,7 @@ class ReleaseScorer
       allow_bracketed_trailer: !explicitly_abridged && wrapper_stripped,
       allow_bare_narrator_trailer: allow_bare_narrator
     )
-    return false if scene_group_vetoed || vetoed_trailing_scene_group?(cleaned)
+    return false if wrapper_vetoed || scene_group_vetoed || vetoed_trailing_scene_group?(cleaned)
 
     cleaned = strip_bracketed_hex_hashes(cleaned)
     cleaned = strip_shared_metadata_tags(cleaned, strip_hashes: true)
@@ -2126,8 +2142,17 @@ class ReleaseScorer
     adjacent_offsets = active_series_spans.any? ? adjacent_series_position_offsets(neutralized, active_series_spans) : EMPTY_SET
     series_position_ends = series_position_end_offsets(non_exempt_numbers, adjacent_offsets)
     pre_title_count = 0
+    seen_bare_bitrate = false
     non_exempt_numbers.any? do |entry|
-      next false if non_series_quantity_number?(neutralized, entry, all_entries: all_numbers, non_exempt_indices: non_exempt_indices, series_position_ends: series_position_ends, inline_series_offsets: inline_offsets)
+      if non_series_quantity_number?(neutralized, entry, all_entries: all_numbers, non_exempt_indices: non_exempt_indices, series_position_ends: series_position_ends, inline_series_offsets: inline_offsets)
+        if entry[:frac].nil? && BARE_AUDIO_BITRATES.include?(entry[:whole]) &&
+            !entry_followed_by_media_unit?(neutralized, entry, all_numbers)
+          next true if seen_bare_bitrate
+
+          seen_bare_bitrate = true
+        end
+        next false
+      end
       next false if adjacent_offsets.include?(entry[:match_start])
 
       if entry[:span].begin < first_title_span.end
@@ -2239,8 +2264,9 @@ class ReleaseScorer
       !explicitly_abridged &&
       @book.narrator.blank?
     wrapper_stripped = false
+    wrapper_vetoed = false
     unless explicitly_abridged
-      cleaned, wrapper_stripped = strip_trailing_wrappers(cleaned, allow_bare_narrator_trailer: allow_bare_narrator_trailer)
+      cleaned, wrapper_stripped, wrapper_vetoed = strip_trailing_wrappers(cleaned, allow_bare_narrator_trailer: allow_bare_narrator_trailer)
     end
     cleaned = strip_matches_outside_spans(cleaned, TRAILING_ZIP_EXTENSION)
     cleaned, scene_group_vetoed = strip_trailing_scene_group(
@@ -2261,7 +2287,7 @@ class ReleaseScorer
       cleaned = strip_bare_audiobook_narrator_tag(cleaned)
     end
     cleaned = normalize_recorded_series_roman_one(cleaned)
-    [ cleaned, scene_group_vetoed || ratio_vetoed ]
+    [ cleaned, scene_group_vetoed || ratio_vetoed || wrapper_vetoed ]
   end
 
   def normalize_split_unabridged_outside_title(source)
@@ -2408,7 +2434,14 @@ class ReleaseScorer
         return false unless check_adjacent
 
         after_close = rest.byteslice(closer_match.byteoffset(0).last..)
-        return contradictory_ratio_continuation?(after_close, closed_ratio: true, initial_unit: unit_family, initial_count: initial_count)
+        return contradictory_ratio_continuation?(
+          after_close,
+          closed_ratio: true,
+          initial_unit: unit_family,
+          initial_count: initial_count,
+          initial_bare_bitrate: seen_bitrate,
+          initial_prev_codec: seen_codec
+        )
       end
 
       if (clock_match = rest.match(TRACK_COUNT_ATTACHED_CLOCK_TAIL))
@@ -2426,8 +2459,24 @@ class ReleaseScorer
         elsif (media_match = after_num.match(FILE_OR_TRACK_UNIT_FOLLOWER))
           rest = after_num.byteslice(media_match.byteoffset(0).last..)
         elsif BARE_AUDIO_BITRATES.include?(num) && (fmt_match = after_num.match(AUDIO_FORMAT_FOLLOWER))
+          return true if seen_bitrate
+
           seen_bitrate = true
-          rest = after_num.byteslice(fmt_match.byteoffset(0).last..)
+          if fmt_match[0].match?(/[\)\]]/)
+            rest = after_num
+          elsif fmt_match[0].match?(/[\(\[]/)
+            return check_adjacent && contradictory_ratio_continuation?(
+              after_num,
+              closed_ratio: true,
+              initial_unit: unit_family,
+              initial_count: initial_count,
+              initial_bare_bitrate: true,
+              initial_prev_codec: false
+            )
+          else
+            seen_codec = true
+            rest = after_num.byteslice(fmt_match.byteoffset(0).last..)
+          end
         elsif seen_codec && !seen_bitrate && BARE_AUDIO_BITRATES.include?(num)
           seen_bitrate = true
           rest = after_num
@@ -2754,9 +2803,9 @@ class ReleaseScorer
     sorted_spans = merge_spans(protected_title_spans(source))
     first_title_end = sorted_spans.first&.end || 0
     peeled_head, peeled_wrapper, audio_ext, collected_trailer = peel_trailing_suffix(source, sorted_spans, first_title_end)
-    return [ source, false ] unless peeled_wrapper
+    return [ source, false, false ] unless peeled_wrapper
 
-    trailer_ok = metadata_only_trailer?(
+    trailer_status = metadata_only_trailer_status(
       collected_trailer,
       prefix: peeled_head,
       sorted_spans: sorted_spans,
@@ -2764,14 +2813,14 @@ class ReleaseScorer
       allow_bare_narrator_trailer: allow_bare_narrator_trailer,
       allow_scene_group_prefix: true
     )
-    return [ source, false ] unless trailer_ok
+    return [ source, false, trailer_status == :contradictory ] unless trailer_status == :ok
 
     separator = if audio_ext && TitleKey.normalize_decimal_digits(peeled_head).match?(BARE_AUDIO_BITRATE_SUFFIX)
       " #{audio_ext} "
     else
       " "
     end
-    [ "#{peeled_head}#{separator}#{collected_trailer}", true ]
+    [ "#{peeled_head}#{separator}#{collected_trailer}", true, false ]
   end
 
   def strip_trailing_scene_group(source, allow_bracketed_trailer:, allow_bare_narrator_trailer: false)
@@ -2787,8 +2836,8 @@ class ReleaseScorer
       span = span_start...span_end
       span_index += 1 while span_index < sorted_spans.length && sorted_spans[span_index].end <= span.begin
       trailer = match[:trailer]
-      trailer_ok = if allow_bracketed_trailer
-        metadata_only_trailer?(
+      trailer_status = if allow_bracketed_trailer
+        metadata_only_trailer_status(
           trailer,
           prefix: source.byteslice(0...span_start),
           sorted_spans: sorted_spans,
@@ -2796,11 +2845,14 @@ class ReleaseScorer
           allow_bare_narrator_trailer: allow_bare_narrator_trailer
         )
       else
-        trailer.match?(/\A[\s"']*\z/)
+        trailer.match?(/\A[\s"']*\z/) ? :ok : :invalid
       end
-      if (span_index < sorted_spans.length && spans_overlap?(span, sorted_spans[span_index])) ||
+      if trailer_status == :contradictory
+        vetoed = true
+        match[0]
+      elsif (span_index < sorted_spans.length && spans_overlap?(span, sorted_spans[span_index])) ||
           span_start < first_title_end ||
-          !trailer_ok
+          trailer_status != :ok
         match[0]
       elsif disqualifying_scene_group?(match[:group_name])
         vetoed = true if allow_bracketed_trailer
@@ -2852,7 +2904,7 @@ class ReleaseScorer
     vetoed
   end
 
-  def metadata_only_trailer?(trailer, prefix:, sorted_spans:, first_title_end:, allow_bare_narrator_trailer: false, allow_scene_group_prefix: false)
+  def metadata_only_trailer_status(trailer, prefix:, sorted_spans:, first_title_end:, allow_bare_narrator_trailer: false, allow_scene_group_prefix: false)
     cleaned_prefix = strip_trailing_wrapper_prefix(
       prefix,
       allow_scene_group_prefix: allow_scene_group_prefix,
@@ -2911,7 +2963,7 @@ class ReleaseScorer
     awaiting_series_position = false
     dangling_marker_token = nil
     seen_bare_bitrate = false
-    segments.each_with_index.all? do |seg, seg_idx|
+    all_valid = segments.each_with_index.all? do |seg, seg_idx|
       segment = normalize_recorded_series_roman_one(seg[:text], inherited_series: inherited_series)
       neutralized = neutralize_for_position_check(segment)
       segment_forms = TitleKey.new(neutralized).phrase_forms
@@ -2975,7 +3027,7 @@ class ReleaseScorer
       allowed_quantity_tokens = quantity_numbers.each_with_object(Set.new) do |entry, set|
         if entry[:frac].nil? && BARE_AUDIO_BITRATES.include?(entry[:whole]) &&
             !entry_followed_by_media_unit?(neutralized, entry, segment_numbers)
-          return false if seen_bare_bitrate
+          return :contradictory if seen_bare_bitrate
 
           seen_bare_bitrate = true
         end
@@ -3022,6 +3074,7 @@ class ReleaseScorer
       end
       valid
     end
+    all_valid ? :ok : :invalid
   end
 
   def trailer_segments_with_offsets(source)
@@ -3437,8 +3490,17 @@ class ReleaseScorer
     adjacent_offsets = adjacent_series_position_offsets(neutralized, active_series_spans)
     series_position_ends = series_position_end_offsets(non_exempt_numbers, adjacent_offsets)
     observed = expected
+    seen_bare_bitrate = false
     non_exempt_numbers.any? do |entry|
-      next false if non_series_quantity_number?(neutralized, entry, all_entries: all_numbers, non_exempt_indices: non_exempt_indices, series_position_ends: series_position_ends, inline_series_offsets: inline_offsets)
+      if non_series_quantity_number?(neutralized, entry, all_entries: all_numbers, non_exempt_indices: non_exempt_indices, series_position_ends: series_position_ends, inline_series_offsets: inline_offsets)
+        if entry[:frac].nil? && BARE_AUDIO_BITRATES.include?(entry[:whole]) &&
+            !entry_followed_by_media_unit?(neutralized, entry, all_numbers)
+          next true if seen_bare_bitrate
+
+          seen_bare_bitrate = true
+        end
+        next false
+      end
       next true if entry_followed_by_media_unit?(neutralized, entry, all_numbers)
 
       if observed.nil?
