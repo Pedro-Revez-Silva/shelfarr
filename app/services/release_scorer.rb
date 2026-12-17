@@ -402,6 +402,7 @@ class ReleaseScorer
       text play cast review song track
       chapter chapters section sections episode episodes issue issues
       ep eps ch chap chaps pt pts sec secs
+      side sides tape tapes cassette cassettes reel reels seite seiten cara caras lado lados
       lesson lessons lecture lectures scene scenes act acts
       selected partial incomplete abbreviated only snippet snippets
       fragment fragments demo trial clip clips promo promos trailer trailers
@@ -426,7 +427,8 @@ class ReleaseScorer
       study bundle boxset sample bonus fan fiction deleted
       play cast song track cut cuts director directors
       chapter chapters section sections episode episodes issue issues
-      ep eps chap chaps pt pts sec secs
+      ep eps chap chaps pts sec secs
+      side sides tape tapes cassette cassettes reel reels seite seiten cara caras lado lados
       selected partial incomplete abbreviated snippet snippets
       fragment fragments demo trial clip clips promo promos trailer trailers
       appendix appendices addendum addenda supplement supplements
@@ -567,6 +569,7 @@ class ReleaseScorer
       livres livre libros libro livros livro
       deel boek
       discs disc disks disk cds cd files file tracks track
+      sides side tapes tape cassettes cassette reels reel
       seasons season episodes episode folge folgen staffel staffeln
       saisons saison temporadas temporada episodios episodio
     ] + LOCALIZED_SEQUENCE_PLURALS.select(&:ascii_only?)
@@ -594,7 +597,7 @@ class ReleaseScorer
   COMPACT_BITRATE_PREFIX = /\A(?:\d{4,6}hz|\d{2,3}k\d{1,2}(?:hz)?|\d{2,3}(?:kbps|khz|bit|k))/
   COMPACT_DIGITS_SUFFIX = /\d+\z/
   COMPACT_LIST_CONNECTORS = %w[through hasta thru and von bis und sur van tot del of to de di do et en y e a].freeze
-  COMPACT_ABBREV_SEQUENCE_TOKEN = /\A(?:s\d{1,3}e\d{1,4}(?:e\d{1,4})*|(?:eps?|ch(?:aps?)?|pts?|secs?)\d+(?:(?:through|hasta|thru|and|von|bis|und|sur|van|tot|del|of|to|de|di|do|et|en|y|e|a)\d+)*)\z/
+  COMPACT_ABBREV_SEQUENCE_TOKEN = /\A(?:s\d{1,3}e\d{1,4}(?:e\d{1,4})*|(?:s|e|eps?|ch(?:aps?)?|pts?|secs?)\d+(?:(?:through|hasta|thru|and|von|bis|und|sur|van|tot|del|of|to|de|di|do|et|en|y|e|a)\d+)*|side[a-d])\z/
   COMPACT_SINGLE_LARGE_ROMAN = %w[l c d m cd dc].to_set.freeze
   USENET_SUBJECT_FILE_INDEX = /\A\s*\[\s*\p{Nd}{1,3}\s*\/\s*\p{Nd}{1,3}\s*\]\s*[-\u2010-\u2015\u2212]\s*(?<quote>["“'‘])/
   USENET_CLOSING_QUOTES = { '"' => '"', "“" => "”", "'" => "'", "‘" => "’" }.freeze
@@ -610,7 +613,7 @@ class ReleaseScorer
   /ix
   SPLIT_MEDIA_UNIT_LABEL = /
     (?<![[:alnum:]])
-    (?<unit>(?:disc|disk|cd|file|track|part|book|vol|volume|tome|band|buch|chapter|section|episode|ep|chap|pt|sec|disque|disco|fichier|archivo|parte|teil|deel|capitulo|capítulo|partie)s?)
+    (?<unit>(?:disc|disk|cd|file|track|side|tape|cassette|reel|part|book|vol|volume|tome|band|buch|chapter|section|episode|ep|chap|pt|sec|disque|disco|fichier|archivo|parte|teil|deel|capitulo|capítulo|partie)s?)
     [\s._\-\u2010-\u2015\u2212:#\/\u2215\u2044\u2571\u29F8]+
     (?<value>\p{Nd}{1,6}|#{ENGLISH_CARDINAL_ALTERNATION}|[ivxlcdm]+)
     (?![[:alnum:]])
@@ -1038,6 +1041,8 @@ class ReleaseScorer
 
         raw_value = match[:value]
         if raw_value.match?(/\A\p{Nd}+\z/)
+          next if unit_down == "pt" && TitleKey.normalize_decimal_digits(raw_value).match?(PUBLICATION_YEAR_TOKEN)
+
           if SPLIT_MEDIUM_UNIT_WORDS.include?(unit_down)
             tail = unit_source.byteslice(span_end, 32).to_s.scrub
             next if tail.match?(AUDIO_BITRATE_DURATION_FOLLOWER)

@@ -4122,6 +4122,13 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Ep 01]", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-EP01-xpost.m4b", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-S01E01-xpost.m4b", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-S02-xpost.m4b", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-E02-xpost.m4b", true ],
+      [ "J. R. R. Tolkien - The Hobbit [Side 2] English M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Side 2]", true ],
+      [ "J. R. R. Tolkien - The Hobbit [Side B] English M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-SIDE2-xpost.m4b", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-SIDEB-xpost.m4b", true ],
       [ "J. R. R. Tolkien - The Hobbit (Narrated by J E Freeman) English M4B", false ],
       [ "J. R. R. Tolkien - The Hobbit (Narrated by J E Freeman and Rob Inglis) English M4B", false ],
       [ "J. R. R. Tolkien - The Hobbit (Narrated by J E Freeman Reimagined) English M4B", true ],
@@ -4364,6 +4371,20 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     end
     jungle_part = SearchResult.new(title: "Rudyard Kipling - The Jungle Book Part 1 English M4B", seeders: 25)
     assert_equal false, ReleaseScorer.score(jungle_part, jungle_request).breakdown[:auto_select_allowed]
+
+    pt_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :ebook)
+    pt_request = Request.create!(book: pt_book, user: @user, status: :pending, language: "pt")
+    [
+      [ "J. R. R. Tolkien - The Hobbit EPUB-PT", false ],
+      [ "J. R. R. Tolkien - The Hobbit EPUB-PT.zip", false ],
+      [ "J. R. R. Tolkien - The Hobbit EPUB PT 2024", false ],
+      [ "J. R. R. Tolkien - The Hobbit EPUB-PT01-xpost.epub", true ]
+    ].each do |release_title, expected_extra|
+      result = SearchResult.new(title: release_title, seeders: 25)
+      score = ReleaseScorer.score(result, pt_request)
+      assert_equal expected_extra, ReleaseScorer.extra_title_words?(result, pt_request), release_title
+      assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
+    end
   end
 
   def wind_score(size_bytes:)
