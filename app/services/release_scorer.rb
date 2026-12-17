@@ -371,6 +371,11 @@ class ReleaseScorer
     введение отрывок отрывки фрагмент фрагменты содержание оглавление
     сокращенный сокращенная сокращенное сокращённый сокращённая сокращённое
     образец пробник превью издание чтение
+    season seasons folge folgen staffel staffeln saison saisons
+    temporada temporadas stagione stagioni seizoen seizoenen
+    sasong sasonger sesong sesonger sezon sezony
+    episodio episodios episodi aflevering afleveringen avsnitt odcinek odcinki
+    сезон сезоны серия серии эпизод эпизоды
   ].freeze
   EXPLICIT_NARRATOR_DISQUALIFYING_WORDS = (
     NON_NARRATOR_CREDIT_WORDS.to_a + COMPACT_DISQUALIFYING_PHRASES + ADAPTATION_DISQUALIFYING_WORDS + LOCALIZED_PARTIAL_CONTENT_WORDS + %w[
@@ -560,6 +565,8 @@ class ReleaseScorer
       livres livre libros libro livros livro
       deel boek
       discs disc disks disk cds cd files file tracks track
+      seasons season episodes episode folge folgen staffel staffeln
+      saisons saison temporadas temporada episodios episodio
     ] + LOCALIZED_SEQUENCE_PLURALS.select(&:ascii_only?)
   ).uniq.sort_by { |prefix| -prefix.bytesize }.freeze
   SEQUENCE_MARKER_WORDS_SET = (
@@ -647,6 +654,8 @@ class ReleaseScorer
   /ix
   SINGLE_FILE_STRUCTURE_TAG = /\b(?:single|one|1)[\s\-_]?file\b/i
   MULTI_FILE_STRUCTURE_TAG = /\bmulti[\s\-_]?file\b/i
+  NARRATOR_CONJUNCTION = /\s+(?:and|und|et|en|og|och|oraz|y|e)\s+/i
+  ILLUSTRATOR_CONJUNCTION = /\s+(?:and|und|et|en|og|och|oraz|y|e|&)\s+|,\s*/i
   LEADING_SERIES_ARTICLE = /\A(?:the|a|an)\s+/i
   private_constant :LEGACY_RELEASE_NOISE_WORDS, :RELEASE_NOISE_WORDS, :RELEASE_NOISE_WORDS_SET, :EXPLICIT_NARRATOR_NOISE_WORDS, :RELEASE_STOPWORDS,
     :TRAILING_SCENE_TRAILER, :SCENE_GROUP_RUN_PATTERN, :SCENE_GROUP_RUN_SEGMENT, :SCENE_GROUP_FORMAT_TOKENS,
@@ -687,7 +696,7 @@ class ReleaseScorer
     :PUBLICATION_YEAR_TOKEN, :BARE_AUDIO_BITRATES, :BARE_AUDIO_BITRATE_SUFFIX, :AUDIO_EXTENSION_TOKEN,
     :AUDIO_FORMAT_TOKEN, :AUDIO_FORMAT_FOLLOWER, :AUDIO_FORMAT_PRECEDER, :NON_AUDIO_UNIT_FOLLOWER,
     :SCENE_GROUP_NAME_SUFFIX, :ROMAN_SEGMENT_VALUES, :SEGMENT_NUMBER_PATTERN,
-    :SINGLE_FILE_STRUCTURE_TAG, :MULTI_FILE_STRUCTURE_TAG, :LEADING_SERIES_ARTICLE
+    :SINGLE_FILE_STRUCTURE_TAG, :MULTI_FILE_STRUCTURE_TAG, :NARRATOR_CONJUNCTION, :ILLUSTRATOR_CONJUNCTION, :LEADING_SERIES_ARTICLE
 
   Result = Data.define(:total, :breakdown, :detected_languages, :detected_format, :total_before_file_size) do
     def initialize(total:, breakdown:, detected_languages:, detected_format:, total_before_file_size: total)
@@ -2155,7 +2164,7 @@ class ReleaseScorer
 
   def plausible_narrator_credit_names?(names, allow_full_cast: false)
     raw_tokens = names.to_s.split
-    segments = names.to_s.split(/\s+and\s+/i).map(&:strip)
+    segments = names.to_s.split(NARRATOR_CONJUNCTION).map(&:strip)
     max_segments = raw_tokens.length <= 6 ? 3 : 2
     return false unless segments.length.between?(1, max_segments)
 
@@ -2328,7 +2337,7 @@ class ReleaseScorer
   end
 
   def plausible_illustrator_credit_names?(names)
-    segments = names.to_s.split(/\s+(?:and|&)\s+|,\s*/i)
+    segments = names.to_s.split(ILLUSTRATOR_CONJUNCTION)
     return false unless segments.length.between?(1, 2)
 
     segments.all? do |segment|

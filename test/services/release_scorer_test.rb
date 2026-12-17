@@ -3804,6 +3804,9 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit English EPUB-NODE-xpost.epub [Table of Contents 01]", true ],
       [ "J. R. R. Tolkien - The Hobbit English EPUB-REVISED-CHAPTERS-xpost.epub", true ],
       [ "J. R. R. Tolkien - The Hobbit English EPUB-EDITION-CHAPTERS-xpost.epub", true ],
+      [ "J. R. R. Tolkien - The Hobbit [Season 01] English EPUB", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-NODE-xpost.epub [Season 01]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-SEASON01-xpost.epub", true ],
       [ "J. R. R. Tolkien - The Hobbit English EPUB-NODE-xpost.epub.EN.", false ],
       [ "J. R. R. Tolkien - The Hobbit English EPUB-NODE-xpost.epub English", false ],
       [ "J. R. R. Tolkien - The Hobbit English EPUB-ZOMBIES-xpost.epub English", false ],
@@ -4326,6 +4329,11 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     german_audio_request = Request.create!(book: german_audio_book, user: @user, status: :pending, language: "de")
     [
       [ "J. R. R. Tolkien - Der Hobbit [Gekürzte Lesung] German M4B", true ],
+      [ "J. R. R. Tolkien - Der Hobbit [Folge 01] German M4B", true ],
+      [ "J. R. R. Tolkien - Der Hobbit German M4B-NODE-xpost.m4b [Folge 01]", true ],
+      [ "J. R. R. Tolkien - Der Hobbit (Narrated by Gert Heidenreich und Rufus Beck) German M4B", false ],
+      [ "J. R. R. Tolkien - Der Hobbit (Narrated by Gert Heidenreich und Rufus Beck Reimagined) German M4B", true ],
+      [ "J. R. R. Tolkien - Der Hobbit (Narrated by Jean Dupont et Marie Martin) German M4B", false ],
       [ "J. R. R. Tolkien - Der Hobbit [Gert Heidenreich] German M4B", false ]
     ].each do |release_title, expected_extra|
       result = SearchResult.new(title: release_title, seeders: 25)
