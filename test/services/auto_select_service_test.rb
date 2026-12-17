@@ -1560,6 +1560,8 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     [
       "J. R. R. Tolkien - The Hobbit English M4B [Disc 1 of 1]",
       "J. R. R. Tolkien - The Hobbit English M4B [Disc 1/1]",
+      "J. R. R. Tolkien - The Hobbit [Disc 1/1] / English / M4B",
+      "J. R. R. Tolkien - The Hobbit Disc 1 of 1 / English M4B",
       "J. R. R. Tolkien - The Hobbit English M4B [CD] [1 of 1]",
       "J. R. R. Tolkien - The Hobbit English M4B [1 of 1 Disc]",
       "J. R. R. Tolkien - The Hobbit English M4B Disc 1 of 1",
@@ -1574,7 +1576,9 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
         "J. R. R. Tolkien - The Hobbit English M4B [Disc 1/1 of 2]",
         "J. R. R. Tolkien - The Hobbit English M4B [Disc 1/1/2]",
         "J. R. R. Tolkien - The Hobbit English M4B Disc 1/1 [of 2]",
-        "J. R. R. Tolkien - The Hobbit English M4B [Disc 1/1] of 2"
+        "J. R. R. Tolkien - The Hobbit English M4B [Disc 1/1] of 2",
+        "J. R. R. Tolkien - The Hobbit English M4B [Disc 1/1] of [2]",
+        "J. R. R. Tolkien - The Hobbit English M4B [Disc 1/1] [of: 2]"
       ].each_with_index.map do |bad_title, bad_idx|
         sr = complete_request.search_results.create!(
           guid: SecureRandom.uuid,
@@ -1619,7 +1623,8 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit [Middle Earth 03] Disc 1 of 1 English M4B",
       "J. R. R. Tolkien - The Hobbit [Middle Earth 02] Disc 1 of 2 English M4B",
       "J. R. R. Tolkien - The Hobbit [Middle Earth 02] Disc 1/1 [of 2] English M4B",
-      "J. R. R. Tolkien - The Hobbit [Middle Earth 02] [Disc 1/1] of 2 English M4B"
+      "J. R. R. Tolkien - The Hobbit [Middle Earth 02] [Disc 1/1] of 2 English M4B",
+      "J. R. R. Tolkien - The Hobbit [Middle Earth 02] [Disc 1/1] [of: 2] English M4B"
     ].each_with_index.map do |bad_title, idx|
       sr = hobbit_pos_two_request.search_results.create!(
         guid: SecureRandom.uuid,

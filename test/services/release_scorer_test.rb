@@ -4811,6 +4811,10 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     [
       [ "J. R. R. Tolkien - The Hobbit English M4B [Disc 1 of 1]", false ],
       [ "J. R. R. Tolkien - The Hobbit English M4B [Disc 1/1]", false ],
+      [ "J. R. R. Tolkien - The Hobbit [Disc 1/1] / English / M4B", false ],
+      [ "J. R. R. Tolkien - The Hobbit Disc 1 of 1 / English M4B", false ],
+      [ "J. R. R. Tolkien - The Hobbit [Disc 1/1] / 2024 / English / M4B", false ],
+      [ "J. R. R. Tolkien - The Hobbit [Disc 1/1] / 64kbps / English / M4B", false ],
       [ "J. R. R. Tolkien - The Hobbit English M4B [CD 1 of 1]", false ],
       [ "J. R. R. Tolkien - The Hobbit English M4B [File 1 of 1]", false ],
       [ "J. R. R. Tolkien - The Hobbit English M4B [CD] [1 of 1]", false ],
@@ -4834,6 +4838,11 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit English M4B Disc 1/1 [of 2]", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B [Disc 1/1] of 2", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B [Disc 1/1] [of 2]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [Disc 1/1] of [2]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [Disc 1/1] [of: 2]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [Disc 1/1] [of] [2]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [Disc 1/1] / [2]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B Disc 1/1 [/2]", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B [1 of 1 Disc] of 2", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B [Disc 1/1/2]", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B [Disc 1 / 1 / 2]", true ],
@@ -4867,13 +4876,16 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     hobbit_pos_two_request = Request.create!(book: hobbit_pos_two, user: @user, status: :pending, language: "en")
     [
       [ "J. R. R. Tolkien - The Hobbit [Middle Earth 02] Disc 1 of 1 English M4B", false ],
+      [ "J. R. R. Tolkien - The Hobbit [Middle Earth 02] [Disc 1/1] / English M4B", false ],
       [ "J. R. R. Tolkien - The Hobbit [Middle Earth 02] Disc 1/1 English M4B", false ],
       [ "J. R. R. Tolkien - The Hobbit [Middle Earth 02] CD 1 of 1 English M4B", false ],
       [ "J. R. R. Tolkien - The Hobbit [Middle Earth 02] File 1 of 1 English M4B", false ],
       [ "J. R. R. Tolkien - The Hobbit [Middle Earth 03] Disc 1 of 1 English M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit [Middle Earth 02] Disc 1 of 2 English M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit [Middle Earth 02] Disc 1/1 [of 2] English M4B", true ],
-      [ "J. R. R. Tolkien - The Hobbit [Middle Earth 02] [Disc 1/1] of 2 English M4B", true ]
+      [ "J. R. R. Tolkien - The Hobbit [Middle Earth 02] [Disc 1/1] of 2 English M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit [Middle Earth 02] [Disc 1/1] [of: 2] English M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit [Middle Earth 02] [Disc 1/1] of [2] English M4B", true ]
     ].each do |release_title, expected_extra|
       result = SearchResult.new(title: release_title, seeders: 25)
       score = ReleaseScorer.score(result, hobbit_pos_two_request)

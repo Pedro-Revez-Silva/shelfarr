@@ -701,7 +701,19 @@ class ReleaseScorer
     (?![[:alnum:]])
   /ix
   COMPLETE_RATIO_FOLLOWER = /\A(?:[\s._\-\u2010-\u2015\u2212]+(?:of|de|van|von|sur|di)[\s._\-\u2010-\u2015\u2212]+|\s*[\/\u2215\u2044\u2571\u29F8]\s*)(?<total>\p{Nd}{1,6})(?![\p{L}\p{N}])/i
-  RATIO_CONTINUATION_FOLLOWER = /\A(?:(?:[\s._\-\u2010-\u2015\u2212]+(?:files?|cds?|discs?|disks?|tracks?|disques?|discos?|fichiers?|archivos?))?[\s._\-\u2010-\u2015\u2212,:;\(\[\)\]]*(?:[\/\u2215\u2044\u2571\u29F8]|(?:of|de|van|von|sur|di)[\s._\-\u2010-\u2015\u2212]+\p{Nd})|[\s._\-\u2010-\u2015\u2212,:;]*(?<next_num>\p{Nd}+))/i
+  RATIO_CONTINUATION_FOLLOWER = /
+    \A(?:
+      (?:[\s._\-\u2010-\u2015\u2212]+(?:files?|cds?|discs?|disks?|tracks?|disques?|discos?|fichiers?|archivos?))?
+      [\s._\-\u2010-\u2015\u2212,:;\(\[\)\]]*
+      (?:
+        [\/\u2215\u2044\u2571\u29F8][\s._\-\u2010-\u2015\u2212,:;#\(\[\)\]]*(?<slash_num>\p{Nd}+)
+        |
+        (?:of|de|van|von|sur|di)[\s._\-\u2010-\u2015\u2212,:;#\(\[\)\]]+\p{Nd}
+      )
+      |
+      [\s._\-\u2010-\u2015\u2212,:;]*(?<next_num>\p{Nd}+)
+    )
+  /ix
   NUMBERED_CHAPTER_NON_POSITION_FOLLOWERS = %w[
     cd cds disc discs disk disks file files track tracks
     disque disques disco discos fichier fichiers archivo archivos
@@ -1225,9 +1237,11 @@ class ReleaseScorer
   def contradictory_ratio_continuation?(after_ratio)
     cont = after_ratio.match(RATIO_CONTINUATION_FOLLOWER)
     return false unless cont
-    return true unless cont[:next_num]
 
-    next_num = TitleKey.normalize_decimal_digits(cont[:next_num])
+    raw_num = cont[:slash_num] || cont[:next_num]
+    return true unless raw_num
+
+    next_num = TitleKey.normalize_decimal_digits(raw_num)
     after_next = after_ratio.byteslice(cont.byteoffset(0).last..)
     !(next_num.match?(PUBLICATION_YEAR_TOKEN) || after_next.match?(AUDIO_BITRATE_DURATION_FOLLOWER))
   end
