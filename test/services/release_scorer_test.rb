@@ -3884,9 +3884,16 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - [01–03] The Hobbit English EPUB-NODE-xpost.epub", true ],
       [ "J. R. R. Tolkien - [01]–[03] The Hobbit English EPUB-NODE-xpost.epub", true ],
       [ "J. R. R. Tolkien - [01–03 & 05–08] The Hobbit English EPUB-NODE-xpost.epub", true ],
+      [ "J. R. R. Tolkien - [01–03 files] The Hobbit English EPUB-NODE-xpost.epub", true ],
+      [ "J. R. R. Tolkien - [3 files] The Hobbit English EPUB-NODE-xpost.epub", false ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB [Middle Earth 01] [Middle Earth 02]", true ],
+      [ "J. R. R. Tolkien - [Middle Earth 01] [Middle Earth 02] The Hobbit English EPUB", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB [Middle Earth 01] [Middle Earth 1]", false ],
       [ "J. R. R. Tolkien - [2024] The Hobbit English EPUB-NODE-xpost.epub", false ],
       [ "J. R. R. Tolkien - (2024-05-12) The Hobbit English EPUB-NODE-xpost.epub", false ],
-      [ "J. R. R. Tolkien - (978-0-14-118280-3) The Hobbit English EPUB-NODE-xpost.epub", false ]
+      [ "J. R. R. Tolkien - (978-0-14-118280-3) The Hobbit English EPUB-NODE-xpost.epub", false ],
+      [ "J. R. R. Tolkien - (0-8044-2957-X) The Hobbit English EPUB-NODE-xpost.epub", false ],
+      [ "J. R. R. Tolkien - (0-8044-2957-x) The Hobbit English EPUB-NODE-xpost.epub", false ]
     ].each do |release_title, expected_extra|
       result = SearchResult.new(title: release_title, seeders: 25)
       score = ReleaseScorer.score(result, hobbit_request)
@@ -4218,6 +4225,13 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - [01–03] The Hobbit English M4B-NODE-xpost.m4b", true ],
       [ "J. R. R. Tolkien - [01]–[03] The Hobbit English M4B-NODE-xpost.m4b", true ],
       [ "J. R. R. Tolkien - [01–03 & 05–08] The Hobbit English M4B-NODE-xpost.m4b", true ],
+      [ "J. R. R. Tolkien - [01–03 files] The Hobbit English M4B-NODE-xpost.m4b", true ],
+      [ "J. R. R. Tolkien - [3 files] The Hobbit English M4B-NODE-xpost.m4b", false ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [Middle Earth 01] [Middle Earth 02]", true ],
+      [ "J. R. R. Tolkien - [Middle Earth 01] [Middle Earth 02] The Hobbit English M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [Middle Earth 01] [Middle Earth 1]", false ],
+      [ "J. R. R. Tolkien - (0-8044-2957-X) The Hobbit English M4B-NODE-xpost.m4b", false ],
+      [ "J. R. R. Tolkien - (0-8044-2957-x) The Hobbit English M4B-NODE-xpost.m4b", false ],
       [ "J. R. R. Tolkien - [01/03] The Hobbit English M4B-NODE-xpost.m4b", true ],
       [ "J. R. R. Tolkien - [2024] The Hobbit English M4B-NODE-xpost.m4b", false ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [CD] (2024 Reprint 128kbps)", false ],
