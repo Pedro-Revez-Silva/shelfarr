@@ -541,7 +541,7 @@ class ReleaseScorer
   SOURCE_SPAN_TOKEN = /[\p{L}\p{N}][\p{L}\p{N}\p{M}]*(?:[#{SOURCE_SPAN_JOINERS}]+[\p{L}\p{N}][\p{L}\p{N}\p{M}]*)*/
   SOURCE_SPAN_STRIPPED_TOKEN = /[^\s_]+/
   SOURCE_SPAN_SPLIT_TOKEN = /[\p{L}\p{N}&&[^#{SOURCE_SPAN_APOSTROPHES}]][\p{L}\p{N}\p{M}&&[^#{SOURCE_SPAN_APOSTROPHES}]]*(?:["\uFF02\u200D]+[\p{L}\p{N}&&[^#{SOURCE_SPAN_APOSTROPHES}]][\p{L}\p{N}\p{M}&&[^#{SOURCE_SPAN_APOSTROPHES}]]*)*/
-  SERIES_TAG_WORD = /[[:alpha:]][[:alpha:]'’‘]*(?:-[[:alpha:]'’‘]+)*/i
+  SERIES_TAG_WORD = /[[:alpha:]][[:alpha:]\p{M}'’‘]*(?:-[[:alpha:]\p{M}'’‘]+)*/i
   BRACKETED_SERIES_TAG = /
     \[\s*
     (?<series>#{SERIES_TAG_WORD}(?:\s+#{SERIES_TAG_WORD}){0,5})
@@ -717,7 +717,7 @@ class ReleaseScorer
     )
   /ix
   FILE_OR_TRACK_UNIT_FOLLOWER = /\A[\s._\-\u2010-\u2015\u2212]+(?<unit>files?|tracks?|chapters|cds?|discs?|disks?|disques?|discos?|fichiers?|archivos?)(?![[:alnum:]])/i
-  RATIO_ADJACENT_META_SEGMENT = /\A[\s._\-\u2010-\u2015\u2212,:;\)\]&+|~→×\u2715\u2716\u2A2F\u2795]*(?<bracket_meta>[\(\[][^\(\[\)\]]{1,80}[\)\]])/
+  RATIO_ADJACENT_META_SEGMENT = /\A(?<adj_sep>[\s._\-\u2010-\u2015\u2212,:;\)\]&+|~→×\u2715\u2716\u2A2F\u2795]*)(?<bracket_meta>[\(\[][^\(\[\)\]]{1,80}[\)\]])/
   RATIO_SLASH_BRACKET_SEGMENT = /
     \A
     (?:[\s._\-\u2010-\u2015\u2212]+(?:files?|cds?|discs?|disks?|tracks?|disques?|discos?|fichiers?|archivos?))?
@@ -1270,6 +1270,14 @@ class ReleaseScorer
             if open_bracket
               year_tail = source.byteslice(span_end, 96).to_s.scrub
               next if bracketed_year_metadata_tail?(year_tail, open_bracket: open_bracket)
+              if !bracket_delimited && SPLIT_MEDIUM_UNIT_WORDS.include?(unit_down)
+                win_start = [ span_start - 96, 0 ].max
+                win_start += 1 while win_start < span_start && (unit_source.getbyte(win_start) & 0xC0) == 0x80
+                before_slice = unit_source.byteslice(win_start...span_start)
+                if unbracketed_source_qualified_unit?(before_slice, before_slice.bytesize, unit_down)
+                  next if valid_source_qualified_year_tail?(year_tail, open_bracket: open_bracket)
+                end
+              end
             elsif !bracket_delimited && SPLIT_MEDIUM_UNIT_WORDS.include?(unit_down)
               win_start = [ span_start - 96, 0 ].max
               win_start += 1 while win_start < span_start && (unit_source.getbyte(win_start) & 0xC0) == 0x80
@@ -1571,6 +1579,7 @@ class ReleaseScorer
       adj_meta = rest.match(RATIO_ADJACENT_META_SEGMENT)
       return false unless adj_meta
 
+      state[:prev_codec] = false if adj_meta[:adj_sep].match?(/[,;&+|~→×\u2715\u2716\u2A2F\u2795]/)
       after_segment = rest.byteslice(adj_meta.byteoffset(0).last..)
       status = classify_ratio_bracket_segment(
         adj_meta[:bracket_meta],
@@ -1594,6 +1603,8 @@ class ReleaseScorer
     end
 
     working = segment_text
+    return :contradictory if working.match?(SIGNED_NEGATIVE_NUMBER)
+
     if INNER_CLOCK_DURATION_TOKEN.match?(working)
       working = working.gsub(INNER_CLOCK_DURATION_TOKEN) do
         state[:clocks] += 1
@@ -1663,8 +1674,6 @@ class ReleaseScorer
       return :contradictory if conflict
     end
 
-    return :contradictory if working.match?(SIGNED_NEGATIVE_NUMBER)
-
     tokens = TitleKey.new(working).canonical.split
     if tokens.empty?
       state[:prev_codec] = false
@@ -1673,7 +1682,8 @@ class ReleaseScorer
 
     noise = ignorable_release_tokens
     segment_has_codec = tokens.any? { |t| AUDIO_BITRATE_CONTEXT_WORDS.include?(t) }
-    has_codec = segment_has_codec || state[:prev_codec] || next_has_codec
+    segment_bitrate_codec = segment_has_codec && working.match?(YEAR_TAIL_BARE_BITRATE_WITH_CODEC)
+    has_codec = segment_bitrate_codec || state[:prev_codec] || next_has_codec
     has_unexplained_number = false
     has_non_metadata_word = false
     tokens.each do |t|
@@ -1881,8 +1891,9 @@ class ReleaseScorer
   def ignorable_slash_metadata_segment?(text, allow_year: false)
     return true if allow_year && text.match?(EMPTY_BRACKET_SEGMENT)
 
+    return false if text.match?(SIGNED_NEGATIVE_NUMBER)
+
     stripped = text.gsub(STANDALONE_DURATION_OR_BITRATE, " ")
-    return false if stripped.match?(SIGNED_NEGATIVE_NUMBER)
     had_audio_quantity = stripped != text
     tokens = TitleKey.new(stripped).canonical.split
     return had_audio_quantity if tokens.empty?
@@ -2097,7 +2108,7 @@ class ReleaseScorer
       span = span_start...span_end
       preceded_by_unit = if span_start > cursor
         gap = mask_spans_in_slice(cleaned.byteslice(cursor...span_start), gap_spans, offset: cursor)
-        dangling_split_unit_before_token?(gap, year_token: true)
+        dangling_split_unit_before_token?(gap, year_token: true, allow_unbracketed_source_year: false)
       else
         false
       end
@@ -2193,6 +2204,8 @@ class ReleaseScorer
     pre_title_exempt = pre_title_date_and_isbn_spans(neutralized, first_title_span.begin)
     pre_title_exempt << usenet_span if usenet_span
     exempt_spans = merge_spans(title_spans + active_series_spans + extra_exempt_spans + pre_title_exempt)
+    return :hard_conflict if signed_negative_outside_spans?(neutralized, exempt_spans, after: first_title_span.end)
+
     all_numbers = extract_segment_numbers(neutralized)
     non_exempt_numbers = filter_non_series_numbers(all_numbers, exempt_spans, source: neutralized)
     return has_conflict ? :conflict : nil if non_exempt_numbers.empty?
@@ -2223,10 +2236,35 @@ class ReleaseScorer
       else
         return :hard_conflict if entry[:negative]
 
+        prev_end = entry[:index].positive? ? all_numbers[entry[:index] - 1][:span].end : first_title_span.end
+        head_start = [ prev_end, first_title_span.end ].max
+        head = neutralized.byteslice(head_start...entry[:span].begin).to_s
+        return :hard_conflict if head.match?(/[&+~→×\u2715\u2716\u2A2F\u2795]\s*[\(\[]?\s*\z/)
+        return :hard_conflict if head.match?(/[\)\]]\s*[,;]\s*[\(\[]\s*\z/)
+
         has_conflict = true
       end
     end
     has_conflict ? :conflict : nil
+  end
+
+  def signed_negative_outside_spans?(source, exempt_spans, after: 0)
+    return false unless SIGNED_NEGATIVE_NUMBER.match?(source)
+
+    span_index = 0
+    found = false
+    source.scan(SIGNED_NEGATIVE_NUMBER) do
+      span_start, span_end = Regexp.last_match.byteoffset(0)
+      next if span_end <= after
+
+      span = span_start...span_end
+      span_index += 1 while span_index < exempt_spans.length && exempt_spans[span_index].end <= span.begin
+      next if span_index < exempt_spans.length && spans_overlap?(span, exempt_spans[span_index])
+
+      found = true
+      break
+    end
+    found
   end
 
   def pre_title_date_and_isbn_spans(source, limit)
@@ -3404,7 +3442,7 @@ class ReleaseScorer
     offsets
   end
 
-  def dangling_split_unit_before_token?(gap, year_token: false, year_tail: "", allow_closed_media_unit: false)
+  def dangling_split_unit_before_token?(gap, year_token: false, year_tail: "", allow_closed_media_unit: false, allow_unbracketed_source_year: true)
     trimmed = gap.sub(TRAILING_BRACKET_YEAR_SEPARATORS, "")
     return false if trimmed.empty?
 
@@ -3423,7 +3461,7 @@ class ReleaseScorer
       if !bracket_delimited
         if (source_open = qualified_source_bracket_open(trimmed, match.byteoffset(0).first, unit_down))
           return false if valid_source_qualified_year_tail?(year_tail, open_bracket: source_open)
-        elsif unbracketed_source_qualified_unit?(trimmed, match.byteoffset(0).first, unit_down)
+        elsif allow_unbracketed_source_year && unbracketed_source_qualified_unit?(trimmed, match.byteoffset(0).first, unit_down)
           return false
         end
       end
@@ -3500,6 +3538,8 @@ class ReleaseScorer
     return false unless (open_bracket == "(" && match[:close] == ")") || (open_bracket == "[" && match[:close] == "]")
 
     raw_inner = TitleKey.normalize_decimal_digits(match[:inner])
+    return false if raw_inner.match?(SIGNED_NEGATIVE_NUMBER)
+
     clock_count = 0
     raw_inner.scan(INNER_CLOCK_DURATION_TOKEN) do
       clock_count += 1
@@ -3508,7 +3548,6 @@ class ReleaseScorer
 
     had_structured_meta = clock_count == 1 || raw_inner.match?(INNER_DECIMAL_QUANTITY_TOKEN)
     cleaned_inner = raw_inner.gsub(INNER_CLOCK_DURATION_TOKEN, " ").gsub(INNER_DECIMAL_QUANTITY_TOKEN, " ")
-    return false if cleaned_inner.match?(SIGNED_NEGATIVE_NUMBER)
 
     has_codec_adjacent_bitrate = cleaned_inner.match?(YEAR_TAIL_BARE_BITRATE_WITH_CODEC)
     tokens = TitleKey.new(SequenceMarker.neutralize(cleaned_inner)).canonical.split
@@ -3631,6 +3670,9 @@ class ReleaseScorer
     extra_exempt_texts = [ @book.narrator, @book.author ].compact_blank
     extra_exempt_spans = extra_exempt_texts.any? ? phrase_spans_for_texts(neutralized, extra_exempt_texts) : []
     exempt_spans = merge_spans(title_spans + series_spans + extra_exempt_spans)
+    if expected.nil? || (expected.is_a?(Array) && expected.first != :negative)
+      return true if signed_negative_outside_spans?(neutralized, exempt_spans, after: first_title_span.end)
+    end
     inline_offsets = inline_series_number_offsets(neutralized, active_series_spans)
     all_numbers = extract_segment_numbers(neutralized)
     non_exempt_numbers = filter_non_series_numbers(
@@ -3685,7 +3727,7 @@ class ReleaseScorer
   end
 
   def non_series_quantity_number?(neutralized, entry, all_entries:, non_exempt_indices: nil, accepted_quantity_indices: nil, series_position_ends: EMPTY_SET, inline_series_offsets: EMPTY_SET, adjacent_codec_before: false, adjacent_codec_after: false)
-    return false if entry[:explicit_sequence] || entry[:preceded_by_unit]
+    return false if entry[:explicit_sequence] || entry[:preceded_by_unit] || entry[:negative]
     return false if entry[:comma_frac] && inline_series_offsets.include?(entry[:match_start])
     return true if entry[:frac].nil? && valid_isbn_digits?(entry[:whole])
 
@@ -4275,7 +4317,7 @@ class ReleaseScorer
       )
       series_text = match[:series].to_s
       raw_tokens = series_text.split
-      words = series_text.downcase.scan(/[[:alpha:]]+/)
+      words = series_text.downcase.scan(/[[:alpha:]][[:alpha:]\p{M}]*/)
       joined_tokens = raw_tokens.map { |token| token.downcase.delete("-") }
       has_content_word = words.any? do |word|
         !RELEASE_STOPWORDS.include?(word) &&

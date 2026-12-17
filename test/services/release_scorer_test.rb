@@ -5137,6 +5137,29 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit English M4B Audio CD 2", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B Audio CD - 2", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B Audio CD (2)", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B Audio CD (2024) [2 CDs]", false ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B Audio CD [2024] [128 VBR]", false ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B Audio CD (2024) [2 CDs].m4b", false ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B Audio CD [2024] [128 VBR] [AABBCCDD]", false ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B Audio CD 2024 [2 CDs]", false ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B Audio CD - 2024 [128 VBR]", false ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B Audio CD [2024] [02]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [Audio CD 2024] [-2 CDs] [Middle Earth 01]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [Audio CD 2024] [\u22122 CDs] [Middle Earth 01]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [Audio CD 2024] [MP3 -128kbps] [Middle Earth 01]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [Audio CD 2024] [MP3 \u2212128kbps] [Middle Earth 01]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [-2 CDs]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [MP3 -128kbps]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [MP3 \u2212128kbps]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [Audio CD 2024] [2 CDs] [Middle Earth 01]", false ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [Audio CD 2024] [MP3 128kbps] [Middle Earth 01]", false ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [MP3-128kbps]", false ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [MP3 - 128kbps]", false ],
+      [ "J. R. R. Tolkien - The Hobbit English [M4B], [64]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [Audio CD 2024] [M4B], [64]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [Audio CD 2024] [MP3 + 128]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [MP3 + 128]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [Audio CD 2024 MP3 + 128]", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B [128 VBR] [64 VBR] [AABBCCDD]", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B [128 VBR] MP3-NODE [64 VBR] [AABBCCDD]", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B [14 tracks 128 VBR 64 VBR]", true ],
@@ -5316,7 +5339,22 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ shining_request, "Stephen King - The Shining English M4B-xpost.m4b / [AABBCCDD] [Doctor Sleep]", true ],
       [ shining_request, "Stephen King - The Shining English M4B-xpost.m4b / [Middle Earth 01]", true ],
       [ shining_request, "Stephen King - The Shining English M4B-xpost.m4b [Campbell Scott]", false ],
-      [ shining_request, "Stephen King - The Shining English M4B [AABBCCDD] [Campbell Scott]", false ]
+      [ shining_request, "Stephen King - The Shining English M4B [AABBCCDD] [Campbell Scott]", false ],
+      [
+        Request.create!(book: Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :ebook), user: @user, status: :pending, language: "hi"),
+        "J. R. R. Tolkien - The Hobbit Hindi EPUB [\u092e\u0927\u094d\u092f \u092a\u0943\u0925\u094d\u0935\u0940 01]",
+        false
+      ],
+      [
+        Request.create!(book: Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :ebook), user: @user, status: :pending, language: "hi"),
+        "J. R. R. Tolkien - The Hobbit Hindi EPUB [\u092e\u0927\u094d\u092f-\u092a\u0943\u0925\u094d\u0935\u0940 01]",
+        false
+      ],
+      [
+        Request.create!(book: Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :ebook), user: @user, status: :pending, language: "hi"),
+        "J. R. R. Tolkien - The Hobbit Hindi EPUB + [\u092e\u0927\u094d\u092f \u092a\u0943\u0925\u094d\u0935\u0940 01]",
+        true
+      ]
     ].each do |request, release_title, expected_extra|
       result = SearchResult.new(title: release_title, seeders: 25)
       score = ReleaseScorer.score(result, request)
