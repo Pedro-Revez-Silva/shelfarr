@@ -1284,9 +1284,29 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       confidence_score: nil,
       detected_language: nil
     )
+    roman_one_wrong = pos2_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth I]",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 280,
+      magnet_url: "magnet:?xt=urn:btih:hobbitromanone",
+      confidence_score: nil,
+      detected_language: nil
+    )
+    spaced_comma_dash = pos2_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth] [02, - 1 file]",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 290,
+      magnet_url: "magnet:?xt=urn:btih:hobbitspacedcommadash",
+      confidence_score: nil,
+      detected_language: nil
+    )
     valid_one_file = pos2_request.search_results.create!(
       guid: SecureRandom.uuid,
-      title: "J. R. R. Tolkien - The Hobbit English M4B-xpost.m4b [Middle Earth] [02] [1 file]",
+      title: "J. R. R. Tolkien - The Hobbit [Middle Earth 02] [1/1 file] English M4B",
       indexer: "TestIndexer",
       status: :pending,
       seeders: 25,
@@ -1297,6 +1317,8 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     one_file_list.calculate_score!
     one_file_range.calculate_score!
     one_file_ratio.calculate_score!
+    roman_one_wrong.calculate_score!
+    spaced_comma_dash.calculate_score!
     valid_one_file.calculate_score!
 
     assert_enqueued_with(job: DownloadJob) do

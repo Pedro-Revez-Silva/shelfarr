@@ -621,7 +621,7 @@ class ReleaseScorer
   BRACKETED_HYPHENATED_ISBN = /[\(\[]\s*\p{Nd}+(?:-\p{Nd}+){1,3}-(?:\p{Nd}+|[Xx])\s*[\)\]]/
   BRACKETED_ANY_ISBN = /[\(\[]\s*(?<isbn>(?:\p{Nd}{13}|\p{Nd}{9}(?:\p{Nd}|[Xx])|\p{Nd}+(?:-\p{Nd}+){1,3}-(?:\p{Nd}+|[Xx])))\s*[\)\]]/
   QUANTITY_BRACKETED_BETWEEN = /\A[\s._\-–—,:;#]*[\)\]][\s._\-\u2010-\u2015\u2212~→|&+,;]*(?:(?<![[:alnum:]])(?:to|through|thru|bis|hasta|and|und|et|en|y|e|a)(?![[:alnum:]])[\s._\-\u2010-\u2015\u2212~→|&+,;]*)?(?:[\(\[][\s._\-–—,:;#]*)?\z/i
-  QUANTITY_RANGE_BETWEEN = /\A(?:[\s._]*[\-\u2010-\u2015\u2212~→|&+]+[\s._\(\[]*|[\s._]*[,;]+[\s._\(\[]*|[\s._]*(?<![[:alnum:]])(?:to|through|thru|bis|hasta|and|und|et|en|y|e|a)(?![[:alnum:]])[\s._\(\[]*)\z/i
+  QUANTITY_RANGE_BETWEEN = /\A(?:[\s._]*[\-\u2010-\u2015\u2212~→|&+,;][\s._\-\u2010-\u2015\u2212~→|&+,;\(\[]*|[\s._,;:]*(?<![[:alnum:]])(?:to|through|thru|bis|hasta|and|und|et|en|y|e|a)(?![[:alnum:]])[\s._\-\u2010-\u2015\u2212~→|&+,;\(\[]*)\z/i
   QUANTITY_RANGE_SEPARATOR_ONLY = /[\-\u2010-\u2015\u2212~→|&+]|(?<![[:alnum:]])(?:to|through|thru|bis|hasta|and|und|et|en|y|e|a)(?![[:alnum:]])/i
   SERIES_STANDALONE_BRACKET_OPEN = /[\(\[][\s._\-–—,:;#]*(?:volume[\s._\-–—,:;#]+)?\z/i
   BRACKETED_NUMBER_OPEN = /[\(\[][\s._\-–—,:;#]*\z/
@@ -634,9 +634,9 @@ class ReleaseScorer
       |
       (?<![[:alnum:]])(?:(?<num>\p{Nd}+)|(?<roman>xv|xiv|xiii|xii|xi|ix|x|viii|vii|vi|iv|v|iii|ii))
       (?:
-        [\s._]*[\-\u2010-\u2015\u2212~→|&+,;\/\u2215\u2044\u2571\u29F8]+[\s._\(\[]*
+        [\s._]*[\-\u2010-\u2015\u2212~→|&+,;\/\u2215\u2044\u2571\u29F8][\s._,;:~\-\u2010-\u2015\u2212→|&+\/\u2215\u2044\u2571\u29F8\(\[]*
         |
-        [\s._]+(?:to|through|thru|bis|hasta|and|und|et|en|y|e|a|of)[\s._\(\[]+
+        [\s._,;:]+(?:to|through|thru|bis|hasta|and|und|et|en|y|e|a|of)[\s._\(\[]+
       )
     )\z
   /ix
@@ -665,6 +665,7 @@ class ReleaseScorer
       |
       (?<slash_part>\p{Nd}{1,3})\s*[\/\u2215\u2044\u2571\u29F8]\s*(?<slash_total>\p{Nd}{1,3})
     )
+    (?:[\s._\-]+(?:files?|cds?|discs?|disks?|tracks?|disques?|discos?|fichiers?|archivos?))?
     \s*[\)\]]
   /ix
   NUMBERED_CHAPTER_NON_POSITION_FOLLOWERS = %w[
@@ -3366,8 +3367,7 @@ class ReleaseScorer
   def recorded_series_matches_segment?(segment)
     return false if @book.series.blank?
 
-    tokens = TitleKey.new(segment).canonical.split
-    tokens.any? && expanded_recorded_series_phrases.include?(tokens)
+    phrase_spans_for_texts(segment, recorded_series_span_texts).any?
   end
 
   def plausible_person_name_tokens?(raw_tokens, require_title_case:, max_content_words:, disallowed_words:, count_hyphen_parts: false, reject_languages: true)

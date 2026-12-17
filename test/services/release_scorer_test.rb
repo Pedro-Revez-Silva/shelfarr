@@ -4659,8 +4659,13 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     hobbit_audio_pos2 = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", series: "Middle Earth", series_position: "2", book_type: :audiobook)
     hobbit_audio_pos2_request = Request.create!(book: hobbit_audio_pos2, user: @user, status: :pending, language: "en")
     [
+      [ hobbit_audio_pos2_request, "J. R. R. Tolkien - The Hobbit [Middle Earth I] English M4B", true ],
+      [ hobbit_audio_pos2_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth I]", true ],
+      [ hobbit_audio_pos2_request, "J. R. R. Tolkien - The Hobbit [Middle Earth II] English M4B", false ],
+      [ hobbit_audio_pos2_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth II]", false ],
       [ hobbit_audio_pos2_request, "J. R. R. Tolkien - The Hobbit English M4B-xpost.m4b [Middle Earth] [02, 1 file]", true ],
       [ hobbit_audio_pos2_request, "J. R. R. Tolkien - The Hobbit English M4B-xpost.m4b [Middle Earth] [02 - 1 file]", true ],
+      [ hobbit_audio_pos2_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth] [02, - 1 file]", true ],
       [ hobbit_audio_pos2_request, "J. R. R. Tolkien - The Hobbit English M4B-xpost.m4b [Middle Earth] [02] – [1 file]", true ],
       [ hobbit_audio_pos2_request, "J. R. R. Tolkien - The Hobbit English M4B-xpost.m4b [Middle Earth] [02/1 file]", true ],
       [ hobbit_audio_pos2_request, "J. R. R. Tolkien - The Hobbit [Middle Earth] [02, 1 file] English M4B", true ],
@@ -4668,6 +4673,10 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ hobbit_audio_pos2_request, "J. R. R. Tolkien - The Hobbit [Middle Earth] [II] - [03 files] English M4B", true ],
       [ hobbit_audio_pos2_request, "J. R. R. Tolkien - The Hobbit [Middle Earth II-03 files] English M4B", true ],
       [ hobbit_audio_pos2_request, "J. R. R. Tolkien - The Hobbit [Middle Earth] [II] [03 files] English M4B", false ],
+      [ hobbit_audio_pos2_request, "J. R. R. Tolkien - The Hobbit [Middle Earth 02] [1/1 file] English M4B", false ],
+      [ hobbit_audio_pos2_request, "J. R. R. Tolkien - The Hobbit [Middle Earth 02] [1 of 1 file] English M4B", false ],
+      [ hobbit_audio_pos2_request, "J. R. R. Tolkien - The Hobbit [Middle Earth 02] [1/2 file] English M4B", true ],
+      [ hobbit_audio_pos2_request, "J. R. R. Tolkien - The Hobbit [Middle Earth 02] [2/1 file] English M4B", true ],
       [ hobbit_audio_pos2_request, "J. R. R. Tolkien - The Hobbit English M4B-xpost.m4b [Middle Earth] [02] [1 file]", false ]
     ].each do |request, release_title, expected_extra|
       result = SearchResult.new(title: release_title, seeders: 25)
