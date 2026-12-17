@@ -1983,6 +1983,12 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [2024], [64]",
       "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [64], [CBR]",
       "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [64]; [CBR]",
+      "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Unabridged] | [ABCDEF12] [Peter Pan]",
+      "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [64] | [ABCDEF12] [CBR]",
+      "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [CBR] | [ABCDEF12] [64]",
+      "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [64], [ABCDEF12] [CBR]",
+      "J. R. R. Tolkien - The Hobbit English M4B [64], [ABCDEF12]",
+      "J. R. R. Tolkien - The Hobbit English M4B [64], [978-0-14-118280-3]",
       "J. R. R. Tolkien - The Hobbit English M4B [64 | MP3]"
     ].each_with_index.map do |bad_title, idx|
       sr = bitrate_request.search_results.create!(
@@ -2047,6 +2053,11 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English M4B-NODE [Audio CD 2024] | [64 CBR].m4b",
       "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [2024], [64 CBR]",
       "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [64 CBR], [2024]",
+      "J. R. R. Tolkien - The Hobbit M4B [64 CBR | English]",
+      "J. R. R. Tolkien - The Hobbit English M4B [64 CBR | Unabridged]",
+      "J. R. R. Tolkien - The Hobbit M4B [English | 64 CBR]",
+      "J. R. R. Tolkien - The Hobbit MP3 [64], English",
+      "J. R. R. Tolkien - The Hobbit MP3 [64]; English",
       "J. R. R. Tolkien - The Hobbit English M4B [Audio CD 2024] [64] [CBR]",
       "J. R. R. Tolkien - The Hobbit English M4B [Audio CD 2024] [CBR] [64]",
       "J. R. R. Tolkien - The Hobbit English M4B [2 CDs] [64] [CBR].m4b",
