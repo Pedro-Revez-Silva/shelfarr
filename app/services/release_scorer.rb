@@ -680,6 +680,7 @@ class ReleaseScorer
   EXACT_CLOCK_DURATION_TOKEN = /\A\p{Nd}{1,3}:\p{Nd}\p{Nd}(?::\p{Nd}\p{Nd})?\z/
   INNER_DECIMAL_QUANTITY_TOKEN = /(?<![[:alnum:]])(?:\p{Nd}{1,4}\.\p{Nd}{1,2}|(?:[1-9]\p{Nd}{1,3}|\p{Nd}),\p{Nd}{1,2})[\s._\-\u2010-\u2015\u2212]*(?:hours?|hrs?|mins?|minutes?|k?hz)(?![[:alnum:]])/i
   BRACKETED_RATIO_TAG = /
+    (?:(?<pre_open>[\(\[])\s*(?<pre_unit>files?|cds?|discs?|disks?|tracks?|disques?|discos?|fichiers?|archivos?)\s*(?<pre_close>[\)\]])[\s._\-\u2010-\u2015\u2212,:;]*)?
     (?<open>[\(\[])\s*
     (?:(?<lead_unit>files?|cds?|discs?|disks?|tracks?|disques?|discos?|fichiers?|archivos?)[\s._\-\u2010-\u2015\u2212,:;#]+)?
     (?:
@@ -1328,12 +1329,24 @@ class ReleaseScorer
     end
   end
 
-  def complete_ratio_unit_family(match)
-    lead = ratio_unit_family(match[:lead_unit])
-    trail = match.names.include?("trail_unit") ? ratio_unit_family(match[:trail_unit]) : nil
-    return :conflict if lead && trail && lead != trail
+  def matching_ratio_brackets?(match)
+    main_ok = (match[:open] == "(" && match[:close] == ")") || (match[:open] == "[" && match[:close] == "]")
+    return false unless main_ok
+    return true unless match[:pre_open]
 
-    lead || trail
+    (match[:pre_open] == "(" && match[:pre_close] == ")") || (match[:pre_open] == "[" && match[:pre_close] == "]")
+  end
+
+  def complete_ratio_unit_family(match)
+    families = []
+    families << ratio_unit_family(match[:pre_unit]) if match.names.include?("pre_unit")
+    families << ratio_unit_family(match[:lead_unit])
+    families << ratio_unit_family(match[:trail_unit]) if match.names.include?("trail_unit")
+    families.compact!
+    families.uniq!
+    return :conflict if families.length > 1
+
+    families.first
   end
 
   def contradictory_ratio_continuation?(after_ratio, closed_ratio: false, initial_unit: nil)
@@ -1505,7 +1518,7 @@ class ReleaseScorer
         span_index += 1 while span_index < sorted_spans.length && sorted_spans[span_index].end <= span.begin
         next if span_index < sorted_spans.length && spans_overlap?(span, sorted_spans[span_index])
         if bracketed
-          next unless (match[:open] == "(" && match[:close] == ")") || (match[:open] == "[" && match[:close] == "]")
+          next unless matching_ratio_brackets?(match)
         end
 
         part = TitleKey.normalize_decimal_digits(match[:part] || match[:slash_part]).to_i
@@ -1597,7 +1610,7 @@ class ReleaseScorer
         span_index += 1 while span_index < sorted_spans.length && sorted_spans[span_index].end <= span.begin
         next if span_index < sorted_spans.length && spans_overlap?(span, sorted_spans[span_index])
         if bracketed
-          next unless (match[:open] == "(" && match[:close] == ")") || (match[:open] == "[" && match[:close] == "]")
+          next unless matching_ratio_brackets?(match)
           next if usenet_span && spans_overlap?(span, usenet_span)
           next if span_start > 0 && source.byteslice(0...span_start).match?(USENET_YENC_PREFIX)
         end
@@ -2135,7 +2148,7 @@ class ReleaseScorer
       )
     end
     cleaned = strip_standalone_file_structure_tags(cleaned, BRACKETED_RATIO_TAG, allow_closed_media_unit: true) do |src, _, span_end, match, sorted_spans|
-      matching_brackets = (match[:open] == "(" && match[:close] == ")") || (match[:open] == "[" && match[:close] == "]")
+      matching_brackets = matching_ratio_brackets?(match)
       part = TitleKey.normalize_decimal_digits(match[:part] || match[:slash_part]).to_i
       total = TitleKey.normalize_decimal_digits(match[:total] || match[:slash_total]).to_i
       initial_unit = complete_ratio_unit_family(match)
@@ -3044,15 +3057,18 @@ class ReleaseScorer
     end
     return false if trimmed.match?(TRAILING_QUANTITY_OR_FILE_STRUCTURE)
 
-    if bracket_delimited && SINGULAR_DISC_UNIT_WORDS.include?(unit_down)
+    if bracket_delimited && SPLIT_MEDIUM_UNIT_WORDS.include?(unit_down)
       before_unit = trimmed.byteslice(0...match.byteoffset(0).first)
       last_open = before_unit.rindex(/[\(\[]/)
-      if last_open && !before_unit.byteslice((last_open + 1)..).match?(/[\)\]]/)
-        inside_before = before_unit.byteslice((last_open + 1)..).strip
-        if inside_before.present? &&
-            (ignorable_slash_metadata_segment?(inside_before, allow_year: true) ||
-              inside_before.match?(EXACT_CLOCK_DURATION_TOKEN))
-          return false
+      if last_open
+        after_open = before_unit[(last_open + 1)..]
+        unless after_open.match?(/[\)\]]/)
+          inside_before = after_open.strip
+          if inside_before.present? &&
+              (ignorable_slash_metadata_segment?(inside_before, allow_year: true) ||
+                inside_before.match?(EXACT_CLOCK_DURATION_TOKEN))
+            return false
+          end
         end
       end
     end
