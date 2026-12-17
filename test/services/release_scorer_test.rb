@@ -3880,7 +3880,11 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J R R Tolkien - The Hobbit English EPUB-CHAPTERS [ae4f95443] [Collected Novels]", true ],
       [ "J R R Tolkien - The Hobbit English EPUB-NODE-xpost.epub (A Novel)", false ],
       [ "J R R Tolkien - The Hobbit English EPUB-NODE-xpost.epub (A Novel) [2021]", false ],
-      [ "J R R Tolkien - The Hobbit English EPUB [ae4f95443] (A Novel)", false ]
+      [ "J R R Tolkien - The Hobbit English EPUB [ae4f95443] (A Novel)", false ],
+      [ "J. R. R. Tolkien - [01–03] The Hobbit English EPUB-NODE-xpost.epub", true ],
+      [ "J. R. R. Tolkien - [2024] The Hobbit English EPUB-NODE-xpost.epub", false ],
+      [ "J. R. R. Tolkien - (2024-05-12) The Hobbit English EPUB-NODE-xpost.epub", false ],
+      [ "J. R. R. Tolkien - (978-0-14-118280-3) The Hobbit English EPUB-NODE-xpost.epub", false ]
     ].each do |release_title, expected_extra|
       result = SearchResult.new(title: release_title, seeders: 25)
       score = ReleaseScorer.score(result, hobbit_request)
@@ -4209,6 +4213,9 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - [10:12–10:35] The Hobbit English M4B-NODE-xpost.m4b", true ],
       [ "J. R. R. Tolkien - [CD] [2024 10:12] – [10:35] The Hobbit English M4B-NODE-xpost.m4b", true ],
       [ "J. R. R. Tolkien - [CD] [2024 10:12] The Hobbit English M4B-NODE-xpost.m4b", false ],
+      [ "J. R. R. Tolkien - [01–03] The Hobbit English M4B-NODE-xpost.m4b", true ],
+      [ "J. R. R. Tolkien - [01/03] The Hobbit English M4B-NODE-xpost.m4b", true ],
+      [ "J. R. R. Tolkien - [2024] The Hobbit English M4B-NODE-xpost.m4b", false ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [CD] (2024 Reprint 128kbps)", false ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [CD] (2024 Reprint 10:12)", false ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [CD] (2024 10:12)", false ],

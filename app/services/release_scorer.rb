@@ -616,6 +616,12 @@ class ReleaseScorer
     )
     (?![[:alnum:]\/\u2215\u2044\u2571\u29F8])
   /ix
+  BRACKETED_NUMERIC_RANGE = /
+    [\(\[]\s*
+    (?<first>\p{Nd}+)
+    (?:(?:[\s._]*[\-\u2010-\u2015\u2212~→|,;]+[\s._]*|[\s._]*(?<![[:alnum:]])(?:to|through|thru|bis|hasta|and|und|et|a)(?![[:alnum:]])[\s._]*)(?<last>\p{Nd}+))+
+    \s*[\)\]]
+  /ix
   SPLIT_MEDIA_UNIT_LABEL = /
     (?<![[:alnum:]])
     (?<unit>(?:disc|disk|cd|file|track|side|tape|cassette|reel|part|book|vol|volume|tome|band|buch|chapter|section|episode|ep|chap|pt|sec|disque|disco|fichier|archivo|parte|teil|deel|capitulo|capítulo|partie)s?)
@@ -721,7 +727,7 @@ class ReleaseScorer
     :COMPACT_REVISION_SUFFIX, :COMPACT_REVISION_PREFIX, :COMPACT_BITRATE_UNIT, :COMPACT_HZ_UNIT,
     :COMPACT_DECIMAL_KHZ_3, :COMPACT_DECIMAL_KHZ_2, :COMPACT_BITRATE_PREFIX, :COMPACT_DIGITS_SUFFIX, :COMPACT_LIST_CONNECTORS,
     :COMPACT_ABBREV_SEQUENCE_TOKEN, :COMPACT_SINGLE_LARGE_ROMAN, :USENET_SUBJECT_FILE_INDEX, :USENET_CLOSING_QUOTES, :USENET_YENC_SUFFIX,
-    :SPLIT_POSITION_RATIO, :SPLIT_MEDIA_UNIT_LABEL, :TRAILING_BRACKET_YEAR_SEPARATORS, :SPLIT_UNIT_WORD_AT_END, :TRAILING_QUANTITY_OR_FILE_STRUCTURE, :LEADING_QUANTITY_MEDIA_UNIT_ONLY, :BRACKETED_YEAR_METADATA_TAIL, :BRACKETED_YEAR_LED_SEGMENT, :COMPACT_AUDIO_TECH_TOKEN, :AUDIOBOOK_CLOCK_DURATION_TAG, :INNER_CLOCK_DURATION_TOKEN, :INNER_DECIMAL_QUANTITY_TOKEN, :BRACKETED_RATIO_TAG, :NUMBERED_CHAPTER_NON_POSITION_FOLLOWERS, :SPLIT_MEDIUM_UNIT_WORDS, :QUANTITY_FIRST_MEDIA_LABEL,
+    :SPLIT_POSITION_RATIO, :BRACKETED_NUMERIC_RANGE, :SPLIT_MEDIA_UNIT_LABEL, :TRAILING_BRACKET_YEAR_SEPARATORS, :SPLIT_UNIT_WORD_AT_END, :TRAILING_QUANTITY_OR_FILE_STRUCTURE, :LEADING_QUANTITY_MEDIA_UNIT_ONLY, :BRACKETED_YEAR_METADATA_TAIL, :BRACKETED_YEAR_LED_SEGMENT, :COMPACT_AUDIO_TECH_TOKEN, :AUDIOBOOK_CLOCK_DURATION_TAG, :INNER_CLOCK_DURATION_TOKEN, :INNER_DECIMAL_QUANTITY_TOKEN, :BRACKETED_RATIO_TAG, :NUMBERED_CHAPTER_NON_POSITION_FOLLOWERS, :SPLIT_MEDIUM_UNIT_WORDS, :QUANTITY_FIRST_MEDIA_LABEL,
     :AUDIO_BITRATE_DURATION_FOLLOWER,
     :SERIES_SEQUENCE_UNIT_WORDS, :SEQUENCE_TOKEN_PUNCTUATION,
     :BRACKETED_PUBLICATION_YEAR, :BRACKETED_FOUR_DIGIT_NUMBER,
@@ -1019,6 +1025,7 @@ class ReleaseScorer
     return true if (@parsed[:format] == :audiobook || @book.audiobook?) && multiple_unprotected_clocks?(source)
 
     has_ratio = SPLIT_POSITION_RATIO.match?(source)
+    has_range = BRACKETED_NUMERIC_RANGE.match?(source)
     has_unit = SPLIT_MEDIA_UNIT_LABEL.match?(source)
     has_qty = QUANTITY_FIRST_MEDIA_LABEL.match?(source)
     protected_spans = nil
@@ -1030,9 +1037,9 @@ class ReleaseScorer
     end
     neutralized = SequenceMarker.neutralize(unit_source)
     has_explicit_seq = neutralized.include?("#{SequenceMarker::NEUTRAL_MARKER} ")
-    return false unless has_ratio || has_unit || has_explicit_seq
+    return false unless has_ratio || has_range || has_unit || has_explicit_seq
 
-    protected_spans ||= merge_spans(protected_metadata_spans(source)) if has_ratio
+    protected_spans ||= merge_spans(protected_metadata_spans(source)) if has_ratio || has_range
     if has_ratio
       usenet_span = usenet_subject_file_index_span(source, raw_title)
       ratio_exempt = usenet_span ? merge_spans(protected_spans + [ usenet_span ]) : protected_spans
@@ -1053,6 +1060,27 @@ class ReleaseScorer
         break
       end
       return true if matched_ratio
+    end
+
+    if has_range
+      span_index = 0
+      matched_range = false
+      source.scan(BRACKETED_NUMERIC_RANGE) do
+        match = Regexp.last_match
+        span_start, span_end = match.byteoffset(0)
+        span = span_start...span_end
+        span_index += 1 while span_index < protected_spans.length && protected_spans[span_index].end <= span.begin
+        next if span_index < protected_spans.length && spans_overlap?(span, protected_spans[span_index])
+
+        first_ascii = TitleKey.normalize_decimal_digits(match[:first])
+        last_ascii = TitleKey.normalize_decimal_digits(match[:last])
+        next if first_ascii.match?(PUBLICATION_YEAR_TOKEN) || last_ascii.match?(PUBLICATION_YEAR_TOKEN)
+        next if valid_isbn_digits?(TitleKey.normalize_decimal_digits(match[0]).gsub(/\D/, ""))
+
+        matched_range = true
+        break
+      end
+      return true if matched_range
     end
 
     if has_unit
