@@ -3789,6 +3789,12 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit English EPUB-NODE [ae4f95443].zip AZW3", false ],
       [ "J. R. R. Tolkien - The Hobbit English EPUB-NODE AZW3", true ],
       [ "J. R. R. Tolkien - The Hobbit English EPUB-NODE (٢٠٢٤)", false ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-NODE [A1B2C3D4] [English]", false ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-NODE [AABBCCDD] [English]", false ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-NODE [12345678]", false ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-NODE [CD000002]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-NODE [00000001]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-CHAPTERS [AABBCCDD] [English]", true ],
       [ "J. R. R. Tolkien - The Hobbit [Appendix 01] English EPUB", true ],
       [ "J. R. R. Tolkien - The Hobbit [Appendices 01] English EPUB", true ],
       [ "J. R. R. Tolkien - The Hobbit English EPUB-NODE-xpost.epub [Appendix 01]", true ],
@@ -4292,6 +4298,9 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     [
       [ "J. R. R. Tolkien - El hobbit [Prólogo 01] Spanish EPUB", true ],
       [ "J. R. R. Tolkien - El hobbit Spanish EPUB-NODE-xpost.epub [Prólogo 01]", true ],
+      [ "J. R. R. Tolkien - El hobbit [Muestra 01] Spanish EPUB", true ],
+      [ "J. R. R. Tolkien - El hobbit Spanish EPUB-NODE-xpost.epub [Muestra 01]", true ],
+      [ "J. R. R. Tolkien - El hobbit [Edición Abreviada 01] Spanish EPUB", true ],
       [ "J. R. R. Tolkien - El hobbit [El Señor de los Anillos 01] Spanish EPUB", false ]
     ].each do |release_title, expected_extra|
       result = SearchResult.new(title: release_title, seeders: 25)
@@ -4310,6 +4319,18 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       result = SearchResult.new(title: release_title, seeders: 25)
       score = ReleaseScorer.score(result, german_request)
       assert_equal expected_extra, ReleaseScorer.extra_title_words?(result, german_request), release_title
+      assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
+    end
+
+    german_audio_book = Book.create!(title: "Der Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook)
+    german_audio_request = Request.create!(book: german_audio_book, user: @user, status: :pending, language: "de")
+    [
+      [ "J. R. R. Tolkien - Der Hobbit [Gekürzte Lesung] German M4B", true ],
+      [ "J. R. R. Tolkien - Der Hobbit [Gert Heidenreich] German M4B", false ]
+    ].each do |release_title, expected_extra|
+      result = SearchResult.new(title: release_title, seeders: 25)
+      score = ReleaseScorer.score(result, german_audio_request)
+      assert_equal expected_extra, ReleaseScorer.extra_title_words?(result, german_audio_request), release_title
       assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
     end
 

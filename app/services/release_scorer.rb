@@ -339,15 +339,38 @@ class ReleaseScorer
   LOCALIZED_PARTIAL_CONTENT_WORDS = %w[
     prologo prologos epilogo epilogos prefacio prefacios apendice apendices
     introduccion introducciones interludio interludios indice indices
-    capitulo capitulos contenido contenidos prolog epilog kapitel anhang anhange anhaenge
+    capitulo capitulos contenido contenidos
+    muestra muestras amostra amostras avance avances adelanto adelantos
+    extracto extractos extrato extratos fragmento fragmentos
+    abreviada abreviado abreviadas abreviados resumida resumido condensada condensado
+    edicion edicao lectura leitura seleccion selecao incompleta incompleto
+    parcial parciales parciais prueba pruebas prova provas gratuito gratuita
+    prolog epilog kapitel anhang anhange anhaenge
     vorwort vorworte nachwort nachworte einleitung einleitungen inhalt inhaltsverzeichnis
-    auszug auszuge auszuege leseprobe leseproben kapittel forord etterord inledning bilaga bilagor
+    auszug auszuge auszuege leseprobe leseproben
+    gekurzt gekurzte gekurzter gekurztes gekuerzt gekuerzte gekuerzter gekuerztes
+    kurzfassung kurzausgabe lesung lesungen horprobe hoerprobe horproben hoerproben
+    probe proben vorschau teilausgabe ausgabe ausgaben auflage auflagen
+    bearbeitung bearbeitungen unvollstandig unvollstaendig fassung
+    kapittel forord etterord inledning bilaga bilagor
+    forkortad forkortet smakprov smakebit smagsprove utdrag uddrag provlasning
+    upplaga utgave udgave lasning lesning
     chapitre chapitres annexe annexes avantpropos postface sommaire extrait extraits
+    abrege abregee abreges abregees apercu apercus echantillon echantillons
+    lecture lectures condense condensee incomplet incomplete partiel partielle
     appendice appendici prefazione postfazione introduzione estratto estratti
+    abbreviata abbreviato ridotta ridotto anteprima anteprime campione campioni
+    lettura letture edizione edizioni parziale selezione
     hoofdstuk hoofdstukken voorwoord nawoord bijlage bijlagen inleiding inhoud inhoudsopgave fragmenten
+    verkort verkorte ingekort ingekorte voorbeeld voorbeelden voorproefje lezing
+    editie edities onvolledig onvolledige gedeeltelijk gedeeltelijke selectie
     rozdzial rozdzialy przedmowa poslowie wstep dodatek dodatki fragmenty spis
+    skrocona skrocony skrocone probka probki wydanie lektura niekompletna niekompletny
+    czesciowa czesciowy
     глава главы пролог эпилог предисловие послесловие приложение приложения
     введение отрывок отрывки фрагмент фрагменты содержание оглавление
+    сокращенный сокращенная сокращенное сокращённый сокращённая сокращённое
+    образец пробник превью издание чтение
   ].freeze
   EXPLICIT_NARRATOR_DISQUALIFYING_WORDS = (
     NON_NARRATOR_CREDIT_WORDS.to_a + COMPACT_DISQUALIFYING_PHRASES + ADAPTATION_DISQUALIFYING_WORDS + LOCALIZED_PARTIAL_CONTENT_WORDS + %w[
@@ -429,6 +452,7 @@ class ReleaseScorer
   NAME_PARTICLES = %w[de del della da di du la le van von der den ter st st. ste ste.].to_set.freeze
   BRACKETED_HEX_HASH = /[\(\[]\s*(?<hash>[0-9a-f]{6,40})\s*[\)\]]/i
   EXACT_BRACKETED_HEX_HASH = /\A[\(\[]\s*(?<hash>[0-9a-f]{6,40})\s*[\)\]]\z/i
+  STANDARD_CHECKSUM_LENGTHS = [ 8, 32, 40 ].to_set.freeze
   WRAPPER_BOUNDARY_SEPARATORS = /[\s"'“”‘’._\-–—]+\z/
   UNBRACKETED_TRAILER_WORD_TAIL = /(?<=[\s._])(?<word>[[:alpha:]][[:alnum:]]*)\z/
   UNBRACKETED_TRAILER_META_TAIL = /(?<=[\s._])(?<meta>\d{2,3}kbps|tri-audio|quad[\s.]audio|\d{1,3}[\s._\-]+(?:cds?|discs?|hours?|hrs?|mins?|minutes?|files?)|1[4-9]\d{2}|20\d{2})\z/i
@@ -638,7 +662,7 @@ class ReleaseScorer
     :SERIES_DISQUALIFYING_WORDS,
     :SCENE_GROUP_DISQUALIFYING_WORDS,
     :NON_COMIC_DISQUALIFYING_WORDS,
-    :NON_BARE_NARRATOR_WORDS, :NAME_PARTICLES, :BRACKETED_HEX_HASH, :EXACT_BRACKETED_HEX_HASH,
+    :NON_BARE_NARRATOR_WORDS, :NAME_PARTICLES, :BRACKETED_HEX_HASH, :EXACT_BRACKETED_HEX_HASH, :STANDARD_CHECKSUM_LENGTHS,
     :WRAPPER_BOUNDARY_SEPARATORS, :UNBRACKETED_TRAILER_WORD_TAIL, :UNBRACKETED_TRAILER_META_TAIL,
     :UNBRACKETED_AUDIO_STRUCTURE_TAIL, :UNBRACKETED_TRAILER_WORDS,
     :UNBRACKETED_CASE_SENSITIVE_TRAILER_WORDS,
@@ -2285,10 +2309,16 @@ class ReleaseScorer
   end
 
   def bracketed_hex_hash_token?(hash)
-    hash.match?(/\d/) &&
-      hash.match?(/[a-f]/i) &&
-      !compact_sequence_marker_token?(hash) &&
-      !disqualifying_word?(hash.downcase, active_scene_group_disqualifying_words)
+    return false if compact_sequence_marker_token?(hash) ||
+      disqualifying_word?(hash.downcase, active_scene_group_disqualifying_words)
+
+    if hash.match?(/\d/) && hash.match?(/[a-f]/i)
+      true
+    elsif STANDARD_CHECKSUM_LENGTHS.include?(hash.length)
+      !hash.match?(/\A0{4,}/) && hash.downcase.chars.uniq.length >= 2
+    else
+      false
+    end
   end
 
   def strip_bracketed_illustrator_credits(source)
