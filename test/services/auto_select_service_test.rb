@@ -1564,6 +1564,9 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English [Disc 1/1] / [64 M4B]",
       "J. R. R. Tolkien - The Hobbit English [Disc 1/1] / [128 MP3]",
       "J. R. R. Tolkien - The Hobbit English [Disc 1/1]/[256kbps] [M4B]",
+      "J. R. R. Tolkien - The Hobbit English M4B [Disc 1/1]/256kbps",
+      "J. R. R. Tolkien - The Hobbit English M4B [Disc 1/1]/14 files",
+      "J. R. R. Tolkien - The Hobbit English M4B Disc 1/1/[256kbps]",
       "J. R. R. Tolkien - The Hobbit English [Disc 1/1]/[64 M4B]",
       "J. R. R. Tolkien - The Hobbit English M4B [Disc 1/1] / [14 files]",
       "J. R. R. Tolkien - The Hobbit English M4B [Disc 1/1] / 14 files",
@@ -1635,6 +1638,10 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit [Middle Earth 02] [Disc 1/1] of 2 English M4B",
       "J. R. R. Tolkien - The Hobbit [Middle Earth 02] [Disc 1/1] [of: 2] English M4B",
       "J. R. R. Tolkien - The Hobbit [Middle Earth 02] [Disc 1/1] / [2024] / [2] English M4B",
+      "J. R. R. Tolkien - The Hobbit [Middle Earth 02] [Disc 1/1] / [2024] / [English] / [2] M4B",
+      "J. R. R. Tolkien - The Hobbit [Middle Earth 02] [Disc 1/1] / [14 files] / [M4B] / [2]",
+      "J. R. R. Tolkien - The Hobbit [Middle Earth 02] [Disc 1/1 / 2 files / 4 files] M4B",
+      "J. R. R. Tolkien - The Hobbit [Middle Earth 02] [Disc 1/1] / [2 files] / [4 files] M4B",
       "J. R. R. Tolkien - The Hobbit [Middle Earth 02] [Disc 1/1] / 64 kbps / [2] English M4B"
     ].each_with_index.map do |bad_title, idx|
       sr = hobbit_pos_two_request.search_results.create!(
