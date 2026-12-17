@@ -795,12 +795,12 @@ class ReleaseScorer
   QUANTITY_FIRST_MEDIA_LABEL = /
     (?<![[:alnum:]:])
     \p{Nd}+[\s._\-\u2010-\u2015\u2212]*
-    (?:cds?|discs?|disks?|files?|tracks?|disques?|discos?|fichiers?|archivos?)
+    (?<unit>cds?|discs?|disks?|files?|tracks?|disques?|discos?|fichiers?|archivos?)
     (?![[:alnum:]])
   /ix
   PLURAL_MEDIA_QUANTITY_TAG = /\A(?<count>\p{Nd}+)[\s._\-\u2010-\u2015\u2212]*(?:cds|discs|disks|files|tracks|disques|discos|fichiers|archivos)\z/i
   PLURAL_MEDIA_UNIT_FOLLOWER = /\A[\s._\-\u2010-\u2015\u2212]*(?:cds|discs|disks|files|tracks|disques|discos|fichiers|archivos)(?![[:alnum:]])/i
-  BRACKETED_PLURAL_MEDIA_QUANTITY_SEGMENT = /\A[\(\[]\s*(?<count>\p{Nd}+)[\s._\-\u2010-\u2015\u2212]*(?:cds|discs|disks|files|tracks|disques|discos|fichiers|archivos)\s*[\)\]]\z/i
+  SINGULAR_MEDIA_UNIT_FOLLOWER = /\A[\s._\-\u2010-\u2015\u2212]*(?<unit>cd|disc|disk|file|track|disque|disco|fichier|archivo)(?![[:alnum:]])/i
   AUDIO_BITRATE_DURATION_FOLLOWER = /\A(?:(?:\.\p{Nd}\p{Nd}?)?[\s._\-\u2010-\u2015\u2212]*(?:k?hz|hours?|hrs?|mins?|minutes?)|[\s._\-\u2010-\u2015\u2212]*(?:kbps|kb\/s|bits?))(?![[:alnum:]])/i
   AUDIO_COMMA_DURATION_FOLLOWER = /\A,\p{Nd}\p{Nd}?[\s._\-\u2010-\u2015\u2212]*(?:k?hz|hours?|hrs?|mins?|minutes?)(?![[:alnum:]])/i
   SERIES_SEQUENCE_UNIT_WORDS = %w[part parts book books vol vols volume volumes tome tomes band bands buch parte partes partie parties teil teile deel delen].to_set.freeze
@@ -879,7 +879,7 @@ class ReleaseScorer
     :COMPACT_REVISION_SUFFIX, :COMPACT_REVISION_PREFIX, :COMPACT_BITRATE_UNIT, :COMPACT_HZ_UNIT,
     :COMPACT_DECIMAL_KHZ_3, :COMPACT_DECIMAL_KHZ_2, :COMPACT_BITRATE_PREFIX, :COMPACT_DIGITS_SUFFIX, :COMPACT_LIST_CONNECTORS,
     :COMPACT_ABBREV_SEQUENCE_TOKEN, :COMPACT_SINGLE_LARGE_ROMAN, :USENET_SUBJECT_FILE_INDEX, :USENET_CLOSING_QUOTES, :USENET_YENC_SUFFIX,
-    :SPLIT_POSITION_RATIO, :BRACKETED_DATE_SPAN, :BRACKETED_HYPHENATED_ISBN, :BRACKETED_ANY_ISBN, :QUANTITY_BRACKETED_BETWEEN, :QUANTITY_RANGE_BETWEEN, :QUANTITY_RANGE_SEPARATOR_ONLY, :SERIES_STANDALONE_BRACKET_OPEN, :BRACKETED_NUMBER_OPEN, :NUMBER_RANGE_OR_LIST_BEFORE_TAG, :STANDALONE_DURATION_OR_BITRATE, :SPLIT_MEDIA_UNIT_LABEL, :TRAILING_BRACKET_YEAR_SEPARATORS, :SPLIT_UNIT_WORD_AT_END, :TRAILING_QUANTITY_OR_FILE_STRUCTURE, :LEADING_QUANTITY_MEDIA_UNIT_ONLY, :BRACKETED_YEAR_METADATA_TAIL, :BRACKETED_YEAR_LED_SEGMENT, :COMPACT_AUDIO_TECH_TOKEN, :AUDIOBOOK_CLOCK_DURATION_TAG, :INNER_CLOCK_DURATION_TOKEN, :EXACT_CLOCK_DURATION_TOKEN, :INNER_DECIMAL_QUANTITY_TOKEN, :BRACKETED_RATIO_TAG, :UNBRACKETED_MEDIA_RATIO_TAG, :COMPLETE_RATIO_FOLLOWER, :RATIO_CONTINUATION_FOLLOWER, :FILE_OR_TRACK_UNIT_FOLLOWER, :RATIO_ADJACENT_COUNT_SEGMENT, :RATIO_ADJACENT_META_SEGMENT, :AUDIOBOOK_TRACK_COUNT_TAG, :AUDIOBOOK_MEDIA_COUNT_TAG, :INLINE_DATE_TOKEN, :SINGULAR_DISC_UNIT_WORDS, :TRACK_COUNT_ATTACHED_NUMBER_TAIL, :TRACK_COUNT_ATTACHED_CLOCK_TAIL, :TRACK_COUNT_ATTACHED_WORD_TAIL, :TRACK_COUNT_ATTACHED_BRACKET_TAIL, :TRACK_COUNT_ROMAN_TOKEN, :TRACK_COUNT_TAIL_CLOSER, :BRACKETED_CLOCK_SEGMENT, :EMPTY_BRACKET_SEGMENT, :USENET_YENC_PREFIX, :READ_BY_AUTHOR_SEGMENT, :ISO_DATE_TAIL_AFTER_YEAR, :RATIO_SLASH_CLOCK_SEGMENT, :RATIO_SLASH_DATE_SEGMENT, :RATIO_SLASH_META_SEGMENT, :NUMBERED_CHAPTER_NON_POSITION_FOLLOWERS, :SPLIT_MEDIUM_UNIT_WORDS, :QUANTITY_FIRST_MEDIA_LABEL, :PLURAL_MEDIA_QUANTITY_TAG, :PLURAL_MEDIA_UNIT_FOLLOWER, :BRACKETED_PLURAL_MEDIA_QUANTITY_SEGMENT,
+    :SPLIT_POSITION_RATIO, :BRACKETED_DATE_SPAN, :BRACKETED_HYPHENATED_ISBN, :BRACKETED_ANY_ISBN, :QUANTITY_BRACKETED_BETWEEN, :QUANTITY_RANGE_BETWEEN, :QUANTITY_RANGE_SEPARATOR_ONLY, :SERIES_STANDALONE_BRACKET_OPEN, :BRACKETED_NUMBER_OPEN, :NUMBER_RANGE_OR_LIST_BEFORE_TAG, :STANDALONE_DURATION_OR_BITRATE, :SPLIT_MEDIA_UNIT_LABEL, :TRAILING_BRACKET_YEAR_SEPARATORS, :SPLIT_UNIT_WORD_AT_END, :TRAILING_QUANTITY_OR_FILE_STRUCTURE, :LEADING_QUANTITY_MEDIA_UNIT_ONLY, :BRACKETED_YEAR_METADATA_TAIL, :BRACKETED_YEAR_LED_SEGMENT, :COMPACT_AUDIO_TECH_TOKEN, :AUDIOBOOK_CLOCK_DURATION_TAG, :INNER_CLOCK_DURATION_TOKEN, :EXACT_CLOCK_DURATION_TOKEN, :INNER_DECIMAL_QUANTITY_TOKEN, :BRACKETED_RATIO_TAG, :UNBRACKETED_MEDIA_RATIO_TAG, :COMPLETE_RATIO_FOLLOWER, :RATIO_CONTINUATION_FOLLOWER, :FILE_OR_TRACK_UNIT_FOLLOWER, :RATIO_ADJACENT_COUNT_SEGMENT, :RATIO_ADJACENT_META_SEGMENT, :AUDIOBOOK_TRACK_COUNT_TAG, :AUDIOBOOK_MEDIA_COUNT_TAG, :INLINE_DATE_TOKEN, :SINGULAR_DISC_UNIT_WORDS, :TRACK_COUNT_ATTACHED_NUMBER_TAIL, :TRACK_COUNT_ATTACHED_CLOCK_TAIL, :TRACK_COUNT_ATTACHED_WORD_TAIL, :TRACK_COUNT_ATTACHED_BRACKET_TAIL, :TRACK_COUNT_ROMAN_TOKEN, :TRACK_COUNT_TAIL_CLOSER, :BRACKETED_CLOCK_SEGMENT, :EMPTY_BRACKET_SEGMENT, :USENET_YENC_PREFIX, :READ_BY_AUTHOR_SEGMENT, :ISO_DATE_TAIL_AFTER_YEAR, :RATIO_SLASH_CLOCK_SEGMENT, :RATIO_SLASH_DATE_SEGMENT, :RATIO_SLASH_META_SEGMENT, :NUMBERED_CHAPTER_NON_POSITION_FOLLOWERS, :SPLIT_MEDIUM_UNIT_WORDS, :QUANTITY_FIRST_MEDIA_LABEL, :PLURAL_MEDIA_QUANTITY_TAG, :PLURAL_MEDIA_UNIT_FOLLOWER, :SINGULAR_MEDIA_UNIT_FOLLOWER,
     :AUDIO_BITRATE_DURATION_FOLLOWER, :AUDIO_COMMA_DURATION_FOLLOWER,
     :SERIES_SEQUENCE_UNIT_WORDS, :SEQUENCE_TOKEN_PUNCTUATION,
     :BRACKETED_PUBLICATION_YEAR, :BRACKETED_FOUR_DIGIT_NUMBER,
@@ -1341,15 +1341,15 @@ class ReleaseScorer
   end
 
   def complete_ratio_unit_family(match)
-    families = []
-    families << ratio_unit_family(match[:pre_unit]) if match.names.include?("pre_unit")
-    families << ratio_unit_family(match[:lead_unit])
-    families << ratio_unit_family(match[:trail_unit]) if match.names.include?("trail_unit")
-    families.compact!
-    families.uniq!
-    return :conflict if families.length > 1
+    inner = []
+    inner << ratio_unit_family(match[:lead_unit])
+    inner << ratio_unit_family(match[:trail_unit]) if match.names.include?("trail_unit")
+    inner.compact!
+    inner.uniq!
+    return :conflict if inner.length > 1
+    return inner.first if inner.any?
 
-    families.first
+    match.names.include?("pre_unit") ? ratio_unit_family(match[:pre_unit]) : nil
   end
 
   def contradictory_ratio_continuation?(after_ratio, closed_ratio: false, initial_unit: nil)
@@ -1743,9 +1743,10 @@ class ReleaseScorer
       overlaps = span_index < protected_spans.length && spans_overlap?(span, protected_spans[span_index])
       plural_match = pattern == QUANTITY_FIRST_MEDIA_LABEL ? match[0].match(PLURAL_MEDIA_QUANTITY_TAG) : nil
       is_plural_quantity = plural_match && TitleKey.normalize_decimal_digits(plural_match[:count]).to_i >= 2
+      qty_family = !is_plural_quantity && pattern == QUANTITY_FIRST_MEDIA_LABEL ? ratio_unit_family(match[:unit]) : nil
       preceded_by_unit = if span_start > cursor
         gap = mask_spans_in_slice(source.byteslice(cursor...span_start), gap_spans, offset: cursor)
-        dangling_split_unit_before_token?(gap, year_token: false, allow_closed_media_unit: is_plural_quantity)
+        dangling_split_unit_before_token?(gap, year_token: false, allow_closed_media_unit: is_plural_quantity, closed_media_family: qty_family)
       else
         false
       end
@@ -2131,7 +2132,7 @@ class ReleaseScorer
   def strip_legacy_metadata_tags(source)
     cleaned = source
     if @parsed[:format] == :audiobook || @book.audiobook?
-      cleaned = strip_standalone_file_structure_tags(cleaned, SINGLE_FILE_STRUCTURE_TAG, reject_range_preceder: true, range_replacement: "1 file")
+      cleaned = strip_standalone_file_structure_tags(cleaned, SINGLE_FILE_STRUCTURE_TAG, reject_range_preceder: true, range_replacement: "1 file", closed_media_family: :file)
       cleaned = strip_matches_outside_spans(cleaned, MULTI_FILE_STRUCTURE_TAG)
     end
     ReleaseParserService::MULTI_LANGUAGE_PATTERNS.each do |pattern|
@@ -2295,7 +2296,7 @@ class ReleaseScorer
   def strip_standalone_audiobook_one_file_count(source)
     return source unless @parsed[:format] == :audiobook
 
-    strip_standalone_file_structure_tags(source, ReleaseParserService::ONE_FILE_COUNT_PATTERN, reject_range_preceder: true)
+    strip_standalone_file_structure_tags(source, ReleaseParserService::ONE_FILE_COUNT_PATTERN, reject_range_preceder: true, closed_media_family: :file)
   end
 
   def multiple_unprotected_clocks?(source, sorted_spans = nil)
@@ -2316,7 +2317,7 @@ class ReleaseScorer
     false
   end
 
-  def strip_standalone_file_structure_tags(source, pattern, replacement: " ", allow_closed_media_unit: false, reject_range_preceder: false, range_replacement: nil)
+  def strip_standalone_file_structure_tags(source, pattern, replacement: " ", allow_closed_media_unit: false, closed_media_family: nil, reject_range_preceder: false, range_replacement: nil)
     return source unless pattern.match?(source)
 
     sorted_spans = merge_spans(protected_title_spans(source))
@@ -2331,7 +2332,7 @@ class ReleaseScorer
       preceded_by_range = false
       if span_start > cursor
         gap = mask_spans_in_slice(source.byteslice(cursor...span_start), gap_spans, offset: cursor)
-        preceded_by_unit = dangling_split_unit_before_token?(gap, year_token: false, allow_closed_media_unit: allow_closed_media_unit)
+        preceded_by_unit = dangling_split_unit_before_token?(gap, year_token: false, allow_closed_media_unit: allow_closed_media_unit, closed_media_family: closed_media_family)
         if reject_range_preceder && (range_match = gap.match(NUMBER_RANGE_OR_LIST_BEFORE_TAG))
           raw_num = range_match[:num_b] || range_match[:num]
           preceded_by_range = raw_num.nil? || !TitleKey.normalize_decimal_digits(raw_num).match?(PUBLICATION_YEAR_TOKEN)
@@ -2755,13 +2756,27 @@ class ReleaseScorer
         (prev_seg[:text] + cleaned_trailer.byteslice(prev_seg[:end]...seg[:start]).to_s).match?(AUDIO_FORMAT_PRECEDER)
       adjacent_codec_after = !awaiting_series_position && next_seg &&
         (cleaned_trailer.byteslice(seg[:end]...next_seg[:start]).to_s + next_seg[:text]).match?(AUDIO_FORMAT_FOLLOWER)
-      plural_seg_match = segment.match(BRACKETED_PLURAL_MEDIA_QUANTITY_SEGMENT)
-      allow_plural_after_closed_media = dangling_marker_token &&
-        SPLIT_MEDIUM_UNIT_WORDS.include?(dangling_marker_token) &&
-        plural_seg_match &&
-        TitleKey.normalize_decimal_digits(plural_seg_match[:count]).to_i >= 2
+      first_num = segment_numbers.first
+      allow_after_closed_media = if dangling_marker_token &&
+          SPLIT_MEDIUM_UNIT_WORDS.include?(dangling_marker_token) &&
+          segment.match?(/\A[\(\[]/) &&
+          first_num &&
+          first_num[:frac].nil? &&
+          !first_num[:explicit_sequence] &&
+          !first_num[:negative]
+        after_first = neutralized.byteslice(first_num[:span].end, 32).to_s.scrub
+        if first_num[:whole].to_i >= 2 && after_first.match?(PLURAL_MEDIA_UNIT_FOLLOWER)
+          true
+        elsif first_num[:whole].to_i == 1 && (u_match = after_first.match(SINGULAR_MEDIA_UNIT_FOLLOWER))
+          ratio_unit_family(u_match[:unit]) == ratio_unit_family(dangling_marker_token)
+        else
+          false
+        end
+      else
+        false
+      end
       quantity_numbers, position_numbers = non_series_numbers.partition do |entry|
-        (dangling_marker_token.nil? || year_led_metadata_segment || allow_plural_after_closed_media) &&
+        (dangling_marker_token.nil? || year_led_metadata_segment || allow_after_closed_media) &&
           non_series_quantity_number?(
             neutralized,
             entry,
@@ -3053,7 +3068,7 @@ class ReleaseScorer
     offsets
   end
 
-  def dangling_split_unit_before_token?(gap, year_token: false, year_tail: "", allow_closed_media_unit: false)
+  def dangling_split_unit_before_token?(gap, year_token: false, year_tail: "", allow_closed_media_unit: false, closed_media_family: nil)
     trimmed = gap.sub(TRAILING_BRACKET_YEAR_SEPARATORS, "")
     return false if trimmed.empty?
 
@@ -3064,7 +3079,8 @@ class ReleaseScorer
     trailing_sep = gap.byteslice(trimmed.bytesize..)
     bracket_delimited = trailing_sep.include?("]") || trailing_sep.include?(")")
     return false if unit_down == "chapters" && bracket_delimited
-    return false if allow_closed_media_unit && bracket_delimited && SPLIT_MEDIUM_UNIT_WORDS.include?(unit_down)
+    return false if bracket_delimited && SPLIT_MEDIUM_UNIT_WORDS.include?(unit_down) &&
+      (allow_closed_media_unit || (closed_media_family && ratio_unit_family(unit_down) == closed_media_family))
     return false if unit_down == "pt" && year_token
     if year_token && !SERIES_SEQUENCE_UNIT_WORDS.include?(unit_down)
       open_bracket = trailing_sep.match(/([\(\[])[^\(\[]*\z/)&.[](1)
@@ -3160,15 +3176,20 @@ class ReleaseScorer
           unless trimmed.empty?
             is_pub_year = entry[:frac].nil? && !entry[:explicit_sequence] && entry[:whole].match?(PUBLICATION_YEAR_TOKEN)
             tail = is_pub_year ? source.byteslice(span.end, 96).to_s.scrub : ""
+            after_span = source.byteslice(span.end, 32).to_s.scrub
             is_plural_quantity = entry[:frac].nil? &&
               !entry[:explicit_sequence] &&
               !entry[:negative] &&
               entry[:whole].to_i >= 2 &&
-              source.byteslice(span.end, 32).to_s.scrub.match?(PLURAL_MEDIA_UNIT_FOLLOWER)
+              after_span.match?(PLURAL_MEDIA_UNIT_FOLLOWER)
+            singular_unit_match = if !is_plural_quantity && entry[:frac].nil? && !entry[:explicit_sequence] && !entry[:negative] && entry[:whole].to_i == 1
+              after_span.match(SINGULAR_MEDIA_UNIT_FOLLOWER)
+            end
+            qty_family = singular_unit_match ? ratio_unit_family(singular_unit_match[:unit]) : nil
             preceded_by_unit = if prev_was_small_number && trimmed.match?(LEADING_QUANTITY_MEDIA_UNIT_ONLY)
               false
             else
-              dangling_split_unit_before_token?(gap, year_token: is_pub_year, year_tail: tail, allow_closed_media_unit: is_plural_quantity)
+              dangling_split_unit_before_token?(gap, year_token: is_pub_year, year_tail: tail, allow_closed_media_unit: is_plural_quantity, closed_media_family: qty_family)
             end
           end
         end
