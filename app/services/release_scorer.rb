@@ -461,6 +461,8 @@ class ReleaseScorer
     %w[video game],
     %w[board game],
     %w[roleplaying game],
+    %w[role playing game],
+    %w[role playing],
     %w[rpg module],
     %w[audio commentary],
     %w[director commentary],
@@ -550,6 +552,7 @@ class ReleaseScorer
     vocabulary builder builders training grammar phonics dictionary dictionaries thesaurus
     phrasebook phrasebooks coursebook coursebooks textbook textbooks masterclass masterclasses
     bootcamp bootcamps homeschool homeschooling selfstudy visualnovel visualnovels strategyguide gameguide
+    roleplaying tabletop rulebook rulebooks sourcebook sourcebooks boardgame boardgames cardgame cardgames videogame videogames
   ].freeze
   FULL_CAST_PHRASES = [ %w[full cast] ].to_set.freeze
   FULL_CAST_COMPACT_WORDS = %w[fullcast].to_set.freeze
@@ -685,6 +688,8 @@ class ReleaseScorer
     coaching tutoring mentoring selfstudy homeschool homeschooling literacy numeracy
     learner learners missing corrupt corrupted damaged truncated unfinished uncorrected
     unproofed galley pages practice listening speaking
+    roleplaying rpg tabletop rulebook rulebooks sourcebook sourcebooks
+    boardgame boardgames cardgame cardgames videogame videogames
   ].freeze
   SERIES_DISQUALIFYING_WORDS = (
     NON_NARRATOR_CREDIT_WORDS.to_a + COMPACT_DISQUALIFYING_PHRASES + ADAPTATION_DISQUALIFYING_WORDS + UNLABELED_SUPPLEMENT_DISQUALIFYING_WORDS + LOCALIZED_PARTIAL_CONTENT_WORDS + %w[
@@ -2873,18 +2878,13 @@ class ReleaseScorer
       !explicit_narrator_stripped &&
       !explicitly_abridged &&
       @book.narrator.blank?
-    raw_after_author = strip_author_credit(
-      stripped,
-      author: @book.author,
-      protected_title: @book.title
-    )
     wrapper_stripped = false
     wrapper_vetoed = false
     wrapper_usenet = false
     unless explicitly_abridged
       cleaned = gsub_outside_spans(cleaned, BITRATE_KBS_UNIT) { |m| "#{m[:rate]}#{m[:sep]}kbps" }
       cleaned = normalize_vbr_bitrate_ranges(cleaned)
-      cleaned, wrapper_stripped, wrapper_vetoed, wrapper_usenet = strip_trailing_wrappers(" #{cleaned}", allow_bare_narrator_trailer: allow_bare_narrator, raw_source: raw_after_author)
+      cleaned, wrapper_stripped, wrapper_vetoed, wrapper_usenet = strip_trailing_wrappers(" #{cleaned}", allow_bare_narrator_trailer: allow_bare_narrator, raw_source: stripped)
     end
     cleaned = strip_matches_outside_spans(cleaned, TRAILING_ZIP_EXTENSION)
     usenet_context = wrapper_usenet || usenet_release?
@@ -2895,7 +2895,7 @@ class ReleaseScorer
       usenet_wrapped: usenet_context
     )
     return false if wrapper_vetoed || scene_group_vetoed ||
-      (usenet_context && unprotected_chaptered_token?(raw_after_author)) ||
+      (usenet_context && unprotected_chaptered_token?(stripped)) ||
       vetoed_trailing_scene_group?(cleaned, usenet_wrapped: usenet_context)
 
     cleaned = gsub_outside_spans(cleaned, SPACED_BITRATE) { |m| "#{TitleKey.normalize_decimal_digits(m[:rate])}kbps" }
@@ -3266,7 +3266,6 @@ class ReleaseScorer
       author: @book.author,
       protected_title: @book.title
     )
-    raw_after_author = cleaned
     ratio_vetoed = (@parsed[:format] == :audiobook || @book.audiobook?) &&
       (contradictory_complete_ratio?(cleaned) ||
         conflicting_audiobook_media_counts?(cleaned) ||
@@ -3292,11 +3291,11 @@ class ReleaseScorer
     unless explicitly_abridged
       cleaned = gsub_outside_spans(cleaned, BITRATE_KBS_UNIT) { |m| "#{m[:rate]}#{m[:sep]}kbps" }
       cleaned = normalize_vbr_bitrate_ranges(cleaned)
-      cleaned, wrapper_stripped, wrapper_vetoed, wrapper_usenet = strip_trailing_wrappers(cleaned, allow_bare_narrator_trailer: allow_bare_narrator_trailer, raw_source: raw_after_author)
+      cleaned, wrapper_stripped, wrapper_vetoed, wrapper_usenet = strip_trailing_wrappers(cleaned, allow_bare_narrator_trailer: allow_bare_narrator_trailer, raw_source: raw_title)
     end
     cleaned = strip_matches_outside_spans(cleaned, TRAILING_ZIP_EXTENSION)
     usenet_context = wrapper_usenet || usenet_release?
-    wrapper_vetoed ||= usenet_context && unprotected_chaptered_token?(raw_after_author)
+    wrapper_vetoed ||= usenet_context && unprotected_chaptered_token?(raw_title)
     cleaned, scene_group_vetoed = strip_trailing_scene_group(
       cleaned,
       allow_bracketed_trailer: !explicitly_abridged && wrapper_stripped,
@@ -4077,8 +4076,9 @@ class ReleaseScorer
     return false unless source.match?(/(?<![[:alnum:]])chaptered(?![[:alnum:]])/i)
 
     title_spans = protected_title_spans(source)
-    non_title_spans = protected_non_title_metadata_spans(source).reject do |span|
-      source.byteslice(span).match?(/[\(\[\)\]]/)
+    allowed_brackets = [ @book.author, @book.series, @book.narrator ].compact_blank.any? { |text| text.match?(/[\(\[\)\]]/) }
+    non_title_spans = protected_non_title_metadata_spans(source, include_abbreviated_author: true).reject do |span|
+      span_crosses_bracket_boundary?(source, span, allowed_brackets: allowed_brackets)
     end
     protected_spans = merge_spans(title_spans + non_title_spans)
     span_index = 0
@@ -4093,6 +4093,44 @@ class ReleaseScorer
       break
     end
     found
+  end
+
+  def span_crosses_bracket_boundary?(source, span, allowed_brackets:)
+    slice = source.byteslice(span)
+    return false unless slice.match?(/[\(\[\)\]]/)
+    return true unless allowed_brackets
+
+    depth_paren = 0
+    depth_sq = 0
+    slice.each_byte do |byte|
+      if byte == 40
+        depth_paren += 1
+      elsif byte == 41
+        return true if depth_paren.zero?
+
+        depth_paren -= 1
+      elsif byte == 91
+        depth_sq += 1
+      elsif byte == 93
+        return true if depth_sq.zero?
+
+        depth_sq -= 1
+      end
+    end
+    pos = span.end
+    while (depth_paren.positive? || depth_sq.positive?) && pos < source.bytesize
+      byte = source.getbyte(pos)
+      if byte == 41 && depth_paren.positive?
+        depth_paren -= 1
+        pos += 1
+      elsif byte == 93 && depth_sq.positive?
+        depth_sq -= 1
+        pos += 1
+      else
+        break
+      end
+    end
+    depth_paren.nonzero? || depth_sq.nonzero?
   end
 
   def wrapper_prefix_audio_codec(peeled_head, audio_ext, sorted_spans:, first_title_end:, usenet_wrapped: false)
@@ -6682,6 +6720,10 @@ class ReleaseScorer
         next false if allowed_phrases.include?(pair)
 
         DISQUALIFYING_PHRASES.include?(pair) || disqualifying_word?(pair.join, disallowed_words)
+      end || list.each_cons(3).any? do |triple|
+        DISQUALIFYING_PHRASES.include?(triple) ||
+          DISQUALIFYING_PHRASES.include?([ "#{triple[0]}#{triple[1]}", triple[2] ]) ||
+          DISQUALIFYING_PHRASES.include?([ triple[0], "#{triple[1]}#{triple[2]}" ])
       end
     end
   end
@@ -6875,10 +6917,30 @@ class ReleaseScorer
     phrase_spans_for_phrases(source, wanted_phrases)
   end
 
-  def protected_non_title_metadata_spans(source)
+  def protected_non_title_metadata_spans(source, include_abbreviated_author: false)
     narrator_phrases = @book.narrator.present? ? phrase_lists_for(@book.narrator) : []
-    wanted_phrases = (author_phrase_lists + series_phrase_lists + narrator_phrases).reject(&:empty?).uniq
+    author_phrases = include_abbreviated_author ? author_phrase_lists + abbreviated_author_phrase_lists : author_phrase_lists
+    wanted_phrases = (author_phrases + series_phrase_lists + narrator_phrases).reject(&:empty?).uniq
     phrase_spans_for_phrases(source, wanted_phrases)
+  end
+
+  def abbreviated_author_phrase_lists
+    return [] if @book.author.blank?
+
+    @abbreviated_author_phrase_lists ||= SearchTitleVariantService.call(@book.author).flat_map do |variant|
+      TitleKey.new(SequenceMarker.neutralize(variant)).forms.map(&:split).flat_map do |tokens|
+        next [] unless tokens.length >= 2
+
+        surname = tokens.last
+        given_initials = tokens[0...-1].map { |token| token[0] }
+        [
+          [ given_initials.first, surname ],
+          [ *given_initials, surname ],
+          [ surname, given_initials.first ],
+          [ surname, *given_initials ]
+        ]
+      end
+    end.reject(&:empty?).uniq
   end
 
   def phrase_spans_for_texts(source, texts)
