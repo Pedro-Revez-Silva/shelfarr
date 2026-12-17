@@ -2330,11 +2330,19 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English Audiobook ALAC [from M4B to VBR MP3] 640-960kbps VBR.m4a",
       "J. R. R. Tolkien - The Hobbit English Audiobook ALAC from M4B to (VBR MP3) to [ALAC 640-960kbps VBR.m4a",
       "J. R. R. Tolkien - The Hobbit English Audiobook ALAC from M4B to (VBR MP3) to (?? (ALAC)) 640-960kbps VBR.m4a",
+      "J. R. R. Tolkien - The Hobbit English Audiobook ALAC from M4B to VBR MP3 to (?? (ALAC)) 640-960kbps VBR.m4a",
+      "J. R. R. Tolkien - The Hobbit English Audiobook ALAC [from M4B to (VBR MP3) to [ALAC] 640-960kbps VBR.m4a",
       "J. R. R. Tolkien - The Hobbit English Audiobook (from MP3 to VBR [ALAC) 640-960kbps VBR.m4a",
+      "J. R. R. Tolkien - The Hobbit [Discussion Questions] English M4B",
+      "J. R. R. Tolkien - The Hobbit [Easy Reader] English M4B",
+      "J. R. R. Tolkien - The Hobbit English M4B-Condensation-xpost.m4b [retail]",
       "J. R. R. Tolkien - The Hobbit English MP3 | [1 file] [128]",
       "J. R. R. Tolkien - The Hobbit English MP3 [1 file] | [128]",
       "J. R. R. Tolkien - The Hobbit English MP3 [1/1] | [128]",
       "J. R. R. Tolkien - The Hobbit English MP3 [1 file] / [128] [deadbeef]",
+      "J. R. R. Tolkien - The Hobbit English MP3 [1 file] / [Unabridged] [128]",
+      "J. R. R. Tolkien - The Hobbit English MP3 [1 file] / English 128",
+      "J. R. R. Tolkien - The Hobbit English MP3 [1 disc] / [128]",
       "J. R. R. Tolkien - The Hobbit English MP3 [1/1] / [128]",
       "J. R. R. Tolkien - The Hobbit English MP3 / [1 file] [128]",
       "J. R. R. Tolkien - The Hobbit English MP3 \u2215 [1 file] [128]",
@@ -2472,6 +2480,9 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Fellowship of the Ring English [The Lord of the Rings] [Unabridged] [Book 1-1] M4B",
       "J. R. R. Tolkien - The Fellowship of the Ring English [The Lord of the Rings] [Unabridged] [Book 1 and 1] M4B",
       "J. R. R. Tolkien - The Fellowship of the Ring English [The Lord of the Rings] [Unabridged] [Book 1 / 1] M4B",
+      "J. R. R. Tolkien - The Fellowship of the Ring English [The Lord of the Rings] [Tome 1 \u00e0 1] M4B [deadbeef]",
+      "J. R. R. Tolkien - The Fellowship of the Ring English [The Lord of the Rings] [and] [Book 1] M4B [deadbeef]",
+      "J. R. R. Tolkien - The Fellowship of the Ring English [The Lord of the Rings] [MP3; 128] [Book 1] M4B [deadbeef]",
       "J. R. R. Tolkien - The Fellowship of the Ring English [The Lord of the Rings] [MP3 128] [64] [Book 1] M4B",
       "J. R. R. Tolkien - The Fellowship of the Ring English [The Lord of the Rings] + [Book 1] M4B",
       "J. R. R. Tolkien - The Fellowship of the Ring English [The Lord of the Rings] [Bonus] [Book 1] M4B"
@@ -2506,30 +2517,39 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       assert_equal lotr_ok, selection.search_result
     end
 
-    lotr_codec_gap_book = Book.create!(
-      title: "The Fellowship of the Ring",
-      author: "J. R. R. Tolkien",
-      series: "The Lord of the Rings",
-      series_position: "1",
-      book_type: :audiobook
-    )
-    lotr_codec_gap_request = Request.create!(book: lotr_codec_gap_book, user: @user, status: :searching, language: "en")
-    lotr_codec_gap_ok = lotr_codec_gap_request.search_results.create!(
-      guid: SecureRandom.uuid,
-      title: "J. R. R. Tolkien - The Fellowship of the Ring English [The Lord of the Rings] [MP3 128] [Book 1] M4B",
-      indexer: "TestIndexer",
-      status: :pending,
-      seeders: 25,
-      magnet_url: "magnet:?xt=urn:btih:lotrcodecgapok1",
-      confidence_score: nil,
-      detected_language: nil
-    )
-    lotr_codec_gap_ok.calculate_score!
-    assert_enqueued_with(job: DownloadJob) do
-      selection = AutoSelectService.call(lotr_codec_gap_request)
+    [
+      "J. R. R. Tolkien - The Fellowship of the Ring English [The Lord of the Rings] [MP3 128] [Book 1] M4B",
+      "J. R. R. Tolkien - The Fellowship of the Ring English [The Lord of the Rings] 128 MP3 [Book 1] M4B",
+      "J. R. R. Tolkien - The Fellowship of the Ring English M4B-NODE-xpost.m4b [The Lord of the Rings] [MP3 128] [Book 1] [deadbeef]",
+      "J. R. R. Tolkien - The Fellowship of the Ring English M4B-NODE-xpost.m4b [The Lord of the Rings] [128 MP3] [Book 1] [deadbeef]",
+      "J. R. R. Tolkien - The Fellowship of the Ring English M4B-NODE-xpost.m4b [The Lord of the Rings] [MP3] [128] [Book 1] [deadbeef]",
+      "J. R. R. Tolkien - The Fellowship of the Ring English M4B-NODE-xpost.m4b [The Lord of the Rings] [Unabridged] [Book 1] [deadbeef]"
+    ].each_with_index do |valid_title, idx|
+      lotr_codec_gap_book = Book.create!(
+        title: "The Fellowship of the Ring",
+        author: "J. R. R. Tolkien",
+        series: "The Lord of the Rings",
+        series_position: "1",
+        book_type: :audiobook
+      )
+      lotr_codec_gap_request = Request.create!(book: lotr_codec_gap_book, user: @user, status: :searching, language: "en")
+      lotr_codec_gap_ok = lotr_codec_gap_request.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: valid_title,
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 25,
+        magnet_url: "magnet:?xt=urn:btih:lotrcodecgapok#{idx}",
+        confidence_score: nil,
+        detected_language: nil
+      )
+      lotr_codec_gap_ok.calculate_score!
+      assert_enqueued_with(job: DownloadJob) do
+        selection = AutoSelectService.call(lotr_codec_gap_request)
 
-      assert selection.success?, selection.reason.to_s
-      assert_equal lotr_codec_gap_ok, selection.search_result
+        assert selection.success?, "#{valid_title}: #{selection.reason}"
+        assert_equal lotr_codec_gap_ok, selection.search_result, valid_title
+      end
     end
   end
 
