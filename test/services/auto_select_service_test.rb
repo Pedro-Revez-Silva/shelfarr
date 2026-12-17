@@ -1581,6 +1581,8 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English M4B-NODE [Disc 1/1] / [12:34:56] [AABBCCDD]",
       "J. R. R. Tolkien - The Hobbit English M4B-NODE [Disc 1/1] / [2024-08] [AABBCCDD]",
       "J. R. R. Tolkien - The Hobbit English M4B-NODE [Disc 1/1] / [1 disc] [AABBCCDD]",
+      "J. R. R. Tolkien - The Hobbit English M4B [14 tracks 7,5 hours]",
+      "J. R. R. Tolkien - The Hobbit English M4B-NODE [Disc 1/1] / [1 CD] [English] [1 CD] [AABBCCDD]",
       "J. R. R. Tolkien - The Hobbit Disc 1 of 1 / English M4B",
       "J. R. R. Tolkien - The Hobbit English M4B [CD] [1 of 1]",
       "J. R. R. Tolkien - The Hobbit English M4B [1 of 1 Disc]",
@@ -1608,7 +1610,9 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
         "J. R. R. Tolkien - The Hobbit English M4B [Disc 1/1] / [1 disc] [2 discs]",
         "J. R. R. Tolkien - The Hobbit English M4B [Disc 1/1] / [1 CD] [2 CDs]",
         "J. R. R. Tolkien - The Hobbit English M4B [14 Tracks - 01]",
+        "J. R. R. Tolkien - The Hobbit English M4B [14 tracks - 2024 - 99]",
         "J. R. R. Tolkien - The Hobbit English M4B [1.14 tracks]",
+        "J. R. R. Tolkien - The Hobbit English M4B-NODE [Disc 1/1] / [1 CD] [English] [2 CDs] [AABBCCDD]",
         "J. R. R. Tolkien - The Hobbit English M4B-NODE [Disc 1/1] / [12:34:56] / [2] [AABBCCDD]",
         "J. R. R. Tolkien - The Hobbit English M4B Disc 1/1 [of 2]",
         "J. R. R. Tolkien - The Hobbit English M4B [Disc 1/1] of 2",
@@ -1705,6 +1709,32 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     wrong_series_or_partial.each do |candidate|
       assert_not candidate.reload.selected?, candidate.title
       assert_equal false, candidate.score_breakdown["auto_select_allowed"], candidate.title
+    end
+
+    [
+      [ "12 Rules for Life", "Jordan Peterson", "Jordan Peterson - [Disc 1/1] - 12 Rules for Life English M4B" ],
+      [ "11/22/63", "Stephen King", "Stephen King - [Disc 1/1] - 11/22/63 English M4B" ]
+    ].each_with_index do |(title, author, release_title), idx|
+      num_book = Book.create!(title: title, author: author, book_type: :audiobook)
+      num_request = Request.create!(book: num_book, user: @user, status: :searching, language: "en")
+      candidate = num_request.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: release_title,
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 25,
+        magnet_url: "magnet:?xt=urn:btih:numtitle#{idx}",
+        confidence_score: nil,
+        detected_language: nil
+      )
+      candidate.calculate_score!
+
+      assert_enqueued_with(job: DownloadJob) do
+        selection = AutoSelectService.call(num_request)
+
+        assert selection.success?, "#{release_title}: #{selection.reason}"
+        assert_equal candidate, selection.search_result, release_title
+      end
     end
   end
 
