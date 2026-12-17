@@ -3659,6 +3659,10 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ caspian_audio_request, "C. S. Lewis - Prince Caspian English MP3-NODE-xpost.mp3 [Chronicles of Narnia 2] [Volume 8]", true ],
       [ caspian_ebook_request, "C. S. Lewis - Prince Caspian English EPUB-NODE-xpost.epub [Chronicles of Narnia 2] [0000000008]", true ],
       [ caspian_ebook_request, "C. S. Lewis - Prince Caspian English EPUB-NODE-xpost.epub [0000000008]", true ],
+      [ caspian_ebook_request, "C. S. Lewis - Prince Caspian English EPUB-NODE-xpost.epub [Chronicles of Narnia Volume] [2024]", true ],
+      [ caspian_ebook_request, "C. S. Lewis - Prince Caspian [Chronicles of Narnia Volume] [2024] English EPUB", true ],
+      [ caspian_ebook_request, "C. S. Lewis - Prince Caspian English EPUB-NODE-xpost.epub [Chronicles of Narnia Volume 2] [2024]", false ],
+      [ caspian_ebook_request, "C. S. Lewis - Prince Caspian English EPUB-NODE-xpost.epub [Chronicles of Narnia 2] [2024]", false ],
       [ caspian_ebook_request, "C. S. Lewis - Prince Caspian English EPUB-xpost.epub [Chronicles of Narnia 2024]", true ],
       [ caspian_ebook_request, "C. S. Lewis - Prince Caspian [Chronicles of Narnia 2024] English EPUB", true ],
       [ caspian_ebook_request, "C. S. Lewis - Prince Caspian English EPUB-xpost.epub [Chronicles.of.Narnia.2024]", true ],
@@ -4129,6 +4133,9 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit [Side B] English M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-SIDE2-xpost.m4b", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-SIDEB-xpost.m4b", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-SIDEE-xpost.m4b", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-DISCB-xpost.m4b", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-DISCO-xpost.m4b", false ],
       [ "J. R. R. Tolkien - The Hobbit (Narrated by J E Freeman) English M4B", false ],
       [ "J. R. R. Tolkien - The Hobbit (Narrated by J E Freeman and Rob Inglis) English M4B", false ],
       [ "J. R. R. Tolkien - The Hobbit (Narrated by J E Freeman Reimagined) English M4B", true ],
@@ -4362,6 +4369,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "Rudyard Kipling - The Jungle Book 1 file English M4B", false ],
       [ "Rudyard Kipling - The Jungle Book 1 file.m4b", false ],
       [ "Rudyard Kipling - The Jungle Book 2 CDs 2024 English M4B", false ],
+      [ "Rudyard Kipling - The Jungle Book (2024) English M4B", false ],
       [ "Rudyard Kipling - [Part 1] The Jungle Book English M4B-NODE-xpost.m4b", true ]
     ].each do |release_title, expected_extra|
       result = SearchResult.new(title: release_title, seeders: 25)
