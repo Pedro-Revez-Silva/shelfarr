@@ -680,18 +680,18 @@ class ReleaseScorer
   INNER_DECIMAL_QUANTITY_TOKEN = /(?<![[:alnum:]])(?:\p{Nd}{1,4}\.\p{Nd}{1,2}|(?:[1-9]\p{Nd}{1,3}|\p{Nd}),\p{Nd}{1,2})[\s._\-\u2010-\u2015\u2212]*(?:hours?|hrs?|mins?|minutes?|k?hz)(?![[:alnum:]])/i
   BRACKETED_RATIO_TAG = /
     (?<open>[\(\[])\s*
-    (?:(?:files?|cds?|discs?|disks?|tracks?|disques?|discos?|fichiers?|archivos?)[\s._\-\u2010-\u2015\u2212,:;#]+)?
+    (?:(?<lead_unit>files?|cds?|discs?|disks?|tracks?|disques?|discos?|fichiers?|archivos?)[\s._\-\u2010-\u2015\u2212,:;#]+)?
     (?:
       (?<part>\p{Nd}{1,6})[\s._\-\u2010-\u2015\u2212]+(?:of|de|van|von|sur|di)[\s._\-\u2010-\u2015\u2212]+(?<total>\p{Nd}{1,6})
       |
       (?<slash_part>\p{Nd}{1,3})\s*[\/\u2215\u2044\u2571\u29F8]\s*(?<slash_total>\p{Nd}{1,3})
     )
-    (?:[\s._\-\u2010-\u2015\u2212]+(?:files?|cds?|discs?|disks?|tracks?|disques?|discos?|fichiers?|archivos?))?
+    (?:[\s._\-\u2010-\u2015\u2212]+(?<trail_unit>files?|cds?|discs?|disks?|tracks?|disques?|discos?|fichiers?|archivos?))?
     \s*(?<close>[\)\]])
   /ix
   UNBRACKETED_MEDIA_RATIO_TAG = /
     (?<![[:alnum:]])
-    (?:files?|cds?|discs?|disks?|tracks?|disques?|discos?|fichiers?|archivos?)
+    (?<lead_unit>files?|cds?|discs?|disks?|tracks?|disques?|discos?|fichiers?|archivos?)
     [\s._\-\u2010-\u2015\u2212,:;#]+
     (?:
       (?<part>\p{Nd}{1,6})[\s._\-\u2010-\u2015\u2212]+(?:of|de|van|von|sur|di)[\s._\-\u2010-\u2015\u2212]+(?<total>\p{Nd}{1,6})
@@ -720,10 +720,19 @@ class ReleaseScorer
   AUDIOBOOK_TRACK_COUNT_TAG = /(?<![[:alnum:]])(?<count>\p{Nd}{1,3})(?:\s+|[-_.\u2010-\u2015\u2212])(?<unit>tracks?)(?![[:alnum:]])/i
   TRACK_COUNT_ATTACHED_NUMBER_TAIL = /\A[\s._\-\u2010-\u2015\u2212,:;#\/\u2215\u2044\u2571\u29F8]+(?<num>\p{Nd}+)/
   TRACK_COUNT_ATTACHED_CLOCK_TAIL = /\A[\s._\-\u2010-\u2015\u2212,:;#\/\u2215\u2044\u2571\u29F8]+\p{Nd}{1,3}:\p{Nd}\p{Nd}(?::\p{Nd}\p{Nd})?(?![[:alnum:]:])/
+  AUDIOBOOK_MEDIA_COUNT_TAG = /
+    (?<![[:alnum:]])
+    (?<count>\p{Nd}{1,3})[\s._\-\u2010-\u2015\u2212]+
+    (?<unit>cds?|discs?|disks?|files?|tracks?|chapters|disques?|discos?|fichiers?|archivos?)
+    (?![[:alnum:]])
+  /ix
   TRACK_COUNT_ATTACHED_WORD_TAIL = /\A[\s._\-\u2010-\u2015\u2212,:;#\/\u2215\u2044\u2571\u29F8]+(?<word>[\p{L}][\p{L}\p{N}]*)(?![\p{L}\p{N}])/
+  TRACK_COUNT_ATTACHED_BRACKET_TAIL = /\A[\s._\-\u2010-\u2015\u2212,:;#\/\u2215\u2044\u2571\u29F8]+[\(\[]\s*(?:(?<num>\p{Nd}{1,4})|(?<roman>xv|xiv|xiii|xii|xi|ix|x|viii|vii|vi|iv|v|iii|ii|i))\s*[\)\]]/i
+  TRACK_COUNT_ROMAN_TOKEN = /\A(?:xv|xiv|xiii|xii|xi|ix|x|viii|vii|vi|iv|v|iii|ii|i)\z/
   TRACK_COUNT_TAIL_CLOSER = /\A[\s._\-\u2010-\u2015\u2212,:;]*[\)\]]/
   BRACKETED_CLOCK_SEGMENT = /\A[\(\[]\s*\p{Nd}{1,3}:\p{Nd}\p{Nd}(?::\p{Nd}\p{Nd})?\s*[\)\]]\z/
   EMPTY_BRACKET_SEGMENT = /\A[\(\[]\s*[\)\]]\z/
+  USENET_YENC_PREFIX = /\byenc\s*\z/i
   READ_BY_AUTHOR_SEGMENT = /\A(?:the\s+)?author(?:\s+(?:unabridged|unabr\.?))?\z/
   ISO_DATE_TAIL_AFTER_YEAR = /\A[\-.\/](?<month>\p{Nd}{1,2})[\-.\/](?<day>\p{Nd}{1,2})(?![\p{L}\p{N}])/
   RATIO_SLASH_CLOCK_SEGMENT = /
@@ -853,7 +862,7 @@ class ReleaseScorer
     :COMPACT_REVISION_SUFFIX, :COMPACT_REVISION_PREFIX, :COMPACT_BITRATE_UNIT, :COMPACT_HZ_UNIT,
     :COMPACT_DECIMAL_KHZ_3, :COMPACT_DECIMAL_KHZ_2, :COMPACT_BITRATE_PREFIX, :COMPACT_DIGITS_SUFFIX, :COMPACT_LIST_CONNECTORS,
     :COMPACT_ABBREV_SEQUENCE_TOKEN, :COMPACT_SINGLE_LARGE_ROMAN, :USENET_SUBJECT_FILE_INDEX, :USENET_CLOSING_QUOTES, :USENET_YENC_SUFFIX,
-    :SPLIT_POSITION_RATIO, :BRACKETED_DATE_SPAN, :BRACKETED_HYPHENATED_ISBN, :BRACKETED_ANY_ISBN, :QUANTITY_BRACKETED_BETWEEN, :QUANTITY_RANGE_BETWEEN, :QUANTITY_RANGE_SEPARATOR_ONLY, :SERIES_STANDALONE_BRACKET_OPEN, :BRACKETED_NUMBER_OPEN, :NUMBER_RANGE_OR_LIST_BEFORE_TAG, :STANDALONE_DURATION_OR_BITRATE, :SPLIT_MEDIA_UNIT_LABEL, :TRAILING_BRACKET_YEAR_SEPARATORS, :SPLIT_UNIT_WORD_AT_END, :TRAILING_QUANTITY_OR_FILE_STRUCTURE, :LEADING_QUANTITY_MEDIA_UNIT_ONLY, :BRACKETED_YEAR_METADATA_TAIL, :BRACKETED_YEAR_LED_SEGMENT, :COMPACT_AUDIO_TECH_TOKEN, :AUDIOBOOK_CLOCK_DURATION_TAG, :INNER_CLOCK_DURATION_TOKEN, :INNER_DECIMAL_QUANTITY_TOKEN, :BRACKETED_RATIO_TAG, :UNBRACKETED_MEDIA_RATIO_TAG, :COMPLETE_RATIO_FOLLOWER, :RATIO_CONTINUATION_FOLLOWER, :FILE_OR_TRACK_UNIT_FOLLOWER, :RATIO_ADJACENT_COUNT_SEGMENT, :RATIO_ADJACENT_META_SEGMENT, :AUDIOBOOK_TRACK_COUNT_TAG, :TRACK_COUNT_ATTACHED_NUMBER_TAIL, :TRACK_COUNT_ATTACHED_CLOCK_TAIL, :TRACK_COUNT_ATTACHED_WORD_TAIL, :TRACK_COUNT_TAIL_CLOSER, :BRACKETED_CLOCK_SEGMENT, :EMPTY_BRACKET_SEGMENT, :READ_BY_AUTHOR_SEGMENT, :ISO_DATE_TAIL_AFTER_YEAR, :RATIO_SLASH_CLOCK_SEGMENT, :RATIO_SLASH_DATE_SEGMENT, :RATIO_SLASH_META_SEGMENT, :NUMBERED_CHAPTER_NON_POSITION_FOLLOWERS, :SPLIT_MEDIUM_UNIT_WORDS, :QUANTITY_FIRST_MEDIA_LABEL,
+    :SPLIT_POSITION_RATIO, :BRACKETED_DATE_SPAN, :BRACKETED_HYPHENATED_ISBN, :BRACKETED_ANY_ISBN, :QUANTITY_BRACKETED_BETWEEN, :QUANTITY_RANGE_BETWEEN, :QUANTITY_RANGE_SEPARATOR_ONLY, :SERIES_STANDALONE_BRACKET_OPEN, :BRACKETED_NUMBER_OPEN, :NUMBER_RANGE_OR_LIST_BEFORE_TAG, :STANDALONE_DURATION_OR_BITRATE, :SPLIT_MEDIA_UNIT_LABEL, :TRAILING_BRACKET_YEAR_SEPARATORS, :SPLIT_UNIT_WORD_AT_END, :TRAILING_QUANTITY_OR_FILE_STRUCTURE, :LEADING_QUANTITY_MEDIA_UNIT_ONLY, :BRACKETED_YEAR_METADATA_TAIL, :BRACKETED_YEAR_LED_SEGMENT, :COMPACT_AUDIO_TECH_TOKEN, :AUDIOBOOK_CLOCK_DURATION_TAG, :INNER_CLOCK_DURATION_TOKEN, :INNER_DECIMAL_QUANTITY_TOKEN, :BRACKETED_RATIO_TAG, :UNBRACKETED_MEDIA_RATIO_TAG, :COMPLETE_RATIO_FOLLOWER, :RATIO_CONTINUATION_FOLLOWER, :FILE_OR_TRACK_UNIT_FOLLOWER, :RATIO_ADJACENT_COUNT_SEGMENT, :RATIO_ADJACENT_META_SEGMENT, :AUDIOBOOK_TRACK_COUNT_TAG, :AUDIOBOOK_MEDIA_COUNT_TAG, :TRACK_COUNT_ATTACHED_NUMBER_TAIL, :TRACK_COUNT_ATTACHED_CLOCK_TAIL, :TRACK_COUNT_ATTACHED_WORD_TAIL, :TRACK_COUNT_ATTACHED_BRACKET_TAIL, :TRACK_COUNT_ROMAN_TOKEN, :TRACK_COUNT_TAIL_CLOSER, :BRACKETED_CLOCK_SEGMENT, :EMPTY_BRACKET_SEGMENT, :USENET_YENC_PREFIX, :READ_BY_AUTHOR_SEGMENT, :ISO_DATE_TAIL_AFTER_YEAR, :RATIO_SLASH_CLOCK_SEGMENT, :RATIO_SLASH_DATE_SEGMENT, :RATIO_SLASH_META_SEGMENT, :NUMBERED_CHAPTER_NON_POSITION_FOLLOWERS, :SPLIT_MEDIUM_UNIT_WORDS, :QUANTITY_FIRST_MEDIA_LABEL,
     :AUDIO_BITRATE_DURATION_FOLLOWER, :AUDIO_COMMA_DURATION_FOLLOWER,
     :SERIES_SEQUENCE_UNIT_WORDS, :SEQUENCE_TOKEN_PUNCTUATION,
     :BRACKETED_PUBLICATION_YEAR, :BRACKETED_FOUR_DIGIT_NUMBER,
@@ -1291,10 +1300,35 @@ class ReleaseScorer
     source.byteslice(span_end...window_end).to_s.scrub
   end
 
-  def contradictory_ratio_continuation?(after_ratio, closed_ratio: false)
+  def ratio_unit_family(unit)
+    return nil if unit.nil? || unit.empty?
+
+    unit_down = unit.downcase
+    if unit_down.start_with?("t")
+      :track
+    elsif unit_down == "chapters"
+      :chapter
+    elsif unit_down.start_with?("c", "d")
+      :disc
+    else
+      :file
+    end
+  end
+
+  def complete_ratio_unit_family(match)
+    lead = ratio_unit_family(match[:lead_unit])
+    trail = match.names.include?("trail_unit") ? ratio_unit_family(match[:trail_unit]) : nil
+    return :conflict if lead && trail && lead != trail
+
+    lead || trail
+  end
+
+  def contradictory_ratio_continuation?(after_ratio, closed_ratio: false, initial_unit: nil)
+    return true if initial_unit == :conflict
+
     rest = after_ratio
     closed = closed_ratio
-    seen_unit_counts = {}
+    seen_unit_counts = initial_unit ? { initial_unit => 1 } : {}
     seen_clocks = 0
     12.times do
       if (clock_match = rest.match(RATIO_SLASH_CLOCK_SEGMENT))
@@ -1354,16 +1388,7 @@ class ReleaseScorer
         if next_num.length <= 3 && (media_match = after_next.match(FILE_OR_TRACK_UNIT_FOLLOWER))
           return true if cont[:slash_num] && !(has_space || has_closed_boundary || bracketed_target)
 
-          unit_down = media_match[:unit].downcase
-          unit_family = if unit_down.start_with?("t")
-            :track
-          elsif unit_down == "chapters"
-            :chapter
-          elsif unit_down.start_with?("c", "d")
-            :disc
-          else
-            :file
-          end
+          unit_family = ratio_unit_family(media_match[:unit])
           count = next_num.to_i
           return true if unit_family == :disc && count != 1
           return true if seen_unit_counts.key?(unit_family) && seen_unit_counts[unit_family] != count
@@ -1394,16 +1419,7 @@ class ReleaseScorer
       end
 
       if (adj_match = rest.match(RATIO_ADJACENT_COUNT_SEGMENT))
-        unit_down = adj_match[:unit].downcase
-        unit_family = if unit_down.start_with?("t")
-          :track
-        elsif unit_down == "chapters"
-          :chapter
-        elsif unit_down.start_with?("c", "d")
-          :disc
-        else
-          :file
-        end
+        unit_family = ratio_unit_family(adj_match[:unit])
         count = TitleKey.normalize_decimal_digits(adj_match[:count]).to_i
         return true if unit_family == :disc && count != 1
         return true if seen_unit_counts.key?(unit_family) && seen_unit_counts[unit_family] != count
@@ -1474,14 +1490,106 @@ class ReleaseScorer
         total = TitleKey.normalize_decimal_digits(match[:total] || match[:slash_total]).to_i
         next unless part == 1 && total == 1
 
+        initial_unit = complete_ratio_unit_family(match)
         after_ratio = ratio_continuation_window(source, span_end, sorted_spans)
-        if contradictory_ratio_continuation?(after_ratio, closed_ratio: bracketed)
+        if contradictory_ratio_continuation?(after_ratio, closed_ratio: bracketed, initial_unit: initial_unit)
           found = true
           break
         end
       end
       found
     end
+  end
+
+  def conflicting_audiobook_media_counts?(source)
+    has_media = AUDIOBOOK_MEDIA_COUNT_TAG.match?(source) ||
+      SINGLE_FILE_STRUCTURE_TAG.match?(source) ||
+      MULTI_FILE_STRUCTURE_TAG.match?(source) ||
+      BRACKETED_RATIO_TAG.match?(source) ||
+      UNBRACKETED_MEDIA_RATIO_TAG.match?(source)
+    return false unless has_media
+
+    sorted_spans = merge_spans(protected_title_spans(source))
+    usenet_span = usenet_subject_file_index_span(source, source)
+    unit_counts = {}
+    seen_multi_file = false
+
+    record_count = lambda do |family, count|
+      return true if count <= 0
+      return true if family == :file && count == 1 && seen_multi_file
+      return true if unit_counts.key?(family) && unit_counts[family] != count
+
+      unit_counts[family] = count
+      false
+    end
+
+    if MULTI_FILE_STRUCTURE_TAG.match?(source)
+      span_index = 0
+      source.scan(MULTI_FILE_STRUCTURE_TAG) do
+        span_start, span_end = Regexp.last_match.byteoffset(0)
+        span = span_start...span_end
+        span_index += 1 while span_index < sorted_spans.length && sorted_spans[span_index].end <= span.begin
+        next if span_index < sorted_spans.length && spans_overlap?(span, sorted_spans[span_index])
+
+        seen_multi_file = true
+        break
+      end
+    end
+
+    if SINGLE_FILE_STRUCTURE_TAG.match?(source)
+      span_index = 0
+      source.scan(SINGLE_FILE_STRUCTURE_TAG) do
+        span_start, span_end = Regexp.last_match.byteoffset(0)
+        span = span_start...span_end
+        span_index += 1 while span_index < sorted_spans.length && sorted_spans[span_index].end <= span.begin
+        next if span_index < sorted_spans.length && spans_overlap?(span, sorted_spans[span_index])
+        return true if record_count.call(:file, 1)
+      end
+    end
+
+    [ [ BRACKETED_RATIO_TAG, true ], [ UNBRACKETED_MEDIA_RATIO_TAG, false ] ].each do |pattern, bracketed|
+      next unless pattern.match?(source)
+
+      span_index = 0
+      source.scan(pattern) do
+        match = Regexp.last_match
+        span_start, span_end = match.byteoffset(0)
+        span = span_start...span_end
+        span_index += 1 while span_index < sorted_spans.length && sorted_spans[span_index].end <= span.begin
+        next if span_index < sorted_spans.length && spans_overlap?(span, sorted_spans[span_index])
+        if bracketed
+          next unless (match[:open] == "(" && match[:close] == ")") || (match[:open] == "[" && match[:close] == "]")
+          next if usenet_span && spans_overlap?(span, usenet_span)
+          next if span_start > 0 && source.byteslice(0...span_start).match?(USENET_YENC_PREFIX)
+        end
+
+        part = TitleKey.normalize_decimal_digits(match[:part] || match[:slash_part]).to_i
+        total = TitleKey.normalize_decimal_digits(match[:total] || match[:slash_total]).to_i
+        next unless part == 1 && total == 1
+
+        family = complete_ratio_unit_family(match)
+        return true if family == :conflict
+        return true if record_count.call(family || :disc, 1)
+      end
+    end
+
+    if AUDIOBOOK_MEDIA_COUNT_TAG.match?(source)
+      span_index = 0
+      source.scan(AUDIOBOOK_MEDIA_COUNT_TAG) do
+        match = Regexp.last_match
+        span_start, span_end = match.byteoffset(0)
+        span = span_start...span_end
+        span_index += 1 while span_index < sorted_spans.length && sorted_spans[span_index].end <= span.begin
+        next if span_index < sorted_spans.length && spans_overlap?(span, sorted_spans[span_index])
+        next if span_start > 0 && source.byteslice(0...span_start).match?(/\p{Nd}[.,]\z/)
+
+        count = TitleKey.normalize_decimal_digits(match[:count]).to_i
+        family = ratio_unit_family(match[:unit])
+        return true if record_count.call(family, count)
+      end
+    end
+
+    false
   end
 
   def ignorable_slash_metadata_segment?(text, allow_year: false)
@@ -1499,6 +1607,7 @@ class ReleaseScorer
       noise.include?(t) ||
         RELEASE_STOPWORDS.include?(t) ||
         t.match?(COMPACT_AUDIO_TECH_TOKEN) ||
+        (allow_year && t.match?(PUBLICATION_YEAR_TOKEN)) ||
         (has_codec && BARE_AUDIO_BITRATES.include?(t))
     end
   end
@@ -1882,7 +1991,8 @@ class ReleaseScorer
       author: @book.author,
       protected_title: @book.title
     )
-    ratio_vetoed = (@parsed[:format] == :audiobook || @book.audiobook?) && contradictory_complete_ratio?(cleaned)
+    ratio_vetoed = (@parsed[:format] == :audiobook || @book.audiobook?) &&
+      (contradictory_complete_ratio?(cleaned) || conflicting_audiobook_media_counts?(cleaned))
     cleaned = strip_standalone_audiobook_one_file_count(cleaned)
     cleaned = strip_bracketed_publication_years(cleaned)
     cleaned = strip_matches_outside_spans(cleaned, SPACED_BITRATE)
@@ -1963,30 +2073,38 @@ class ReleaseScorer
     if @parsed[:format] == :audiobook || @book.audiobook?
       cleaned = strip_standalone_file_structure_tags(cleaned, SINGLE_FILE_STRUCTURE_TAG, reject_range_preceder: true, range_replacement: "1 file")
       cleaned = strip_matches_outside_spans(cleaned, MULTI_FILE_STRUCTURE_TAG)
-      unless multiple_unprotected_clocks?(cleaned)
-        cleaned = strip_standalone_file_structure_tags(
-          cleaned,
-          AUDIOBOOK_CLOCK_DURATION_TAG,
-          replacement: ->(m) { m[0].start_with?("(", "[") ? " " : " chaptered " },
-          allow_closed_media_unit: true
-        )
-      end
-      cleaned = strip_standalone_file_structure_tags(cleaned, BRACKETED_RATIO_TAG, allow_closed_media_unit: true) do |src, _, span_end, match, sorted_spans|
-        matching_brackets = (match[:open] == "(" && match[:close] == ")") || (match[:open] == "[" && match[:close] == "]")
-        part = TitleKey.normalize_decimal_digits(match[:part] || match[:slash_part]).to_i
-        total = TitleKey.normalize_decimal_digits(match[:total] || match[:slash_total]).to_i
-        after_ratio = ratio_continuation_window(src, span_end, sorted_spans)
-        matching_brackets && part == 1 && total == 1 && !contradictory_ratio_continuation?(after_ratio, closed_ratio: true)
-      end
-      cleaned = strip_standalone_file_structure_tags(cleaned, UNBRACKETED_MEDIA_RATIO_TAG) do |src, _, span_end, match, sorted_spans|
-        part = TitleKey.normalize_decimal_digits(match[:part] || match[:slash_part]).to_i
-        total = TitleKey.normalize_decimal_digits(match[:total] || match[:slash_total]).to_i
-        after_ratio = ratio_continuation_window(src, span_end, sorted_spans)
-        part == 1 && total == 1 && !contradictory_ratio_continuation?(after_ratio)
-      end
-      cleaned = strip_consistent_audiobook_track_counts(cleaned)
     end
     cleaned
+  end
+
+  def strip_audiobook_extended_metadata_tags(source)
+    return source unless @parsed[:format] == :audiobook || @book.audiobook?
+
+    cleaned = source
+    unless multiple_unprotected_clocks?(cleaned)
+      cleaned = strip_standalone_file_structure_tags(
+        cleaned,
+        AUDIOBOOK_CLOCK_DURATION_TAG,
+        replacement: ->(m) { m[0].start_with?("(", "[") ? " " : " chaptered " },
+        allow_closed_media_unit: true
+      )
+    end
+    cleaned = strip_standalone_file_structure_tags(cleaned, BRACKETED_RATIO_TAG, allow_closed_media_unit: true) do |src, _, span_end, match, sorted_spans|
+      matching_brackets = (match[:open] == "(" && match[:close] == ")") || (match[:open] == "[" && match[:close] == "]")
+      part = TitleKey.normalize_decimal_digits(match[:part] || match[:slash_part]).to_i
+      total = TitleKey.normalize_decimal_digits(match[:total] || match[:slash_total]).to_i
+      initial_unit = complete_ratio_unit_family(match)
+      after_ratio = ratio_continuation_window(src, span_end, sorted_spans)
+      matching_brackets && part == 1 && total == 1 && !contradictory_ratio_continuation?(after_ratio, closed_ratio: true, initial_unit: initial_unit)
+    end
+    cleaned = strip_standalone_file_structure_tags(cleaned, UNBRACKETED_MEDIA_RATIO_TAG) do |src, _, span_end, match, sorted_spans|
+      part = TitleKey.normalize_decimal_digits(match[:part] || match[:slash_part]).to_i
+      total = TitleKey.normalize_decimal_digits(match[:total] || match[:slash_total]).to_i
+      initial_unit = complete_ratio_unit_family(match)
+      after_ratio = ratio_continuation_window(src, span_end, sorted_spans)
+      part == 1 && total == 1 && !contradictory_ratio_continuation?(after_ratio, initial_unit: initial_unit)
+    end
+    strip_consistent_audiobook_track_counts(cleaned)
   end
 
   def strip_consistent_audiobook_track_counts(source)
@@ -2088,10 +2206,21 @@ class ReleaseScorer
         next
       end
 
+      if (bracket_match = rest.match(TRACK_COUNT_ATTACHED_BRACKET_TAIL))
+        return true if bracket_match[:roman]
+
+        num = TitleKey.normalize_decimal_digits(bracket_match[:num])
+        return true unless num.match?(PUBLICATION_YEAR_TOKEN)
+
+        rest = rest.byteslice(bracket_match.byteoffset(0).last..)
+        next
+      end
+
       word_match = rest.match(TRACK_COUNT_ATTACHED_WORD_TAIL)
       return false unless word_match
 
       word = word_match[:word].downcase
+      return true if word.length == 1 || word.match?(TRACK_COUNT_ROMAN_TOKEN)
       return false unless noise.include?(word) || RELEASE_STOPWORDS.include?(word)
 
       seen_codec = true if %w[m4b m4a mp3 flac].include?(word)
@@ -2175,7 +2304,8 @@ class ReleaseScorer
     cleaned = strip_unbracketed_illustrator_credits(cleaned)
     cleaned = strip_ordinal_edition_notes(cleaned)
     cleaned = strip_matches_outside_spans(cleaned, BRACKETED_EDITION_NOTE)
-    strip_legacy_metadata_tags(cleaned)
+    cleaned = strip_legacy_metadata_tags(cleaned)
+    strip_audiobook_extended_metadata_tags(cleaned)
   end
 
   def strip_shared_metadata_tags(source, initial_last_token: nil, strip_hashes: true, prior_series_positions: nil)
