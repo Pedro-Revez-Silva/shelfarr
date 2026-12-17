@@ -5470,6 +5470,15 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [64 CBR] [ABCDEF12] | [DEADBEEF],", false ],
       [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3-NODE 96 kbps", false ],
       [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE 96 kbps", false ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE 96 kbps [Unabridged] [ABCDEF12]", false ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE 96 kbps (retail).zip", false ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE 96 kbps [ABCDEF12]", false ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE [Unabridged] 96 kbps [ABCDEF12]", false ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost 96 kbps [Unabridged] [ABCDEF12]", false ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE 96 kbps (retail)", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-CHAPTERS 96 kbps [Unabridged] [ABCDEF12]", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE -96 kbps [Unabridged] [ABCDEF12]", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE 96 kbps [64] [ABCDEF12]", true ],
       [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3-CHAPTERS 96 kbps", true ],
       [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3-NODE -96 kbps", true ],
       [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3-NODE 96 kbps (retail)", true ],
@@ -5563,6 +5572,25 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       assert_equal expected_extra, ReleaseScorer.extra_title_words?(result, request), release_title
       assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
     end
+  end
+
+  test "all ReleaseScorer regexp constants are linear time" do
+    require "prism"
+
+    source = File.read(Rails.root.join("app/services/release_scorer.rb"))
+    names = []
+    stack = [ Prism.parse(source).value ]
+    while (node = stack.pop)
+      names << node.name if node.is_a?(Prism::ConstantWriteNode)
+      stack.concat(node.compact_child_nodes)
+    end
+
+    non_linear = names.uniq.select do |name|
+      value = ReleaseScorer.const_get(name)
+      value.is_a?(Regexp) && !Regexp.linear_time?(value)
+    end
+
+    assert_empty non_linear
   end
 
   def wind_score(size_bytes:)

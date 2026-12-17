@@ -32,7 +32,24 @@ class ReleaseScorer
   RELEASE_NOISE_WORDS_SET = RELEASE_NOISE_WORDS.to_set.freeze
   EXPLICIT_NARRATOR_NOISE_WORDS = (RELEASE_NOISE_WORDS_SET - %w[read]).freeze
   RELEASE_STOPWORDS = %w[a an the of and or to for by with from in on at as].freeze
-  TRAILING_SCENE_TRAILER = /(?:[\s"']*(?:\s+\p{Nd}{2,3}\s+kbps[\s"']*)*|[\s"',;|]*(?:[\(\[][^\(\[\)\]]+[\)\]][\s"',;._\-\u2010-\u2015\u2212\/\u2215\u2044\u2571\u29F8|]*)+)\z/i
+  TRAILING_SCENE_TRAILER = /
+    (?:
+      [\s"']*
+    |
+      (?:
+        [\s"',;|]*[\(\[][^\(\[\)\]]+[\)\]]
+      |
+        ["']*\s+\p{Nd}\p{Nd}\p{Nd}?\s+kbps
+      )
+      (?:
+        [\s"',;._\-\u2010-\u2015\u2212\/\u2215\u2044\u2571\u29F8|]*[\(\[][^\(\[\)\]]+[\)\]]
+      |
+        [\s"',;._\/\u2215\u2044\u2571\u29F8|]*\s\p{Nd}\p{Nd}\p{Nd}?\s+kbps
+      )*
+      [\s"',;._\-\u2010-\u2015\u2212\/\u2215\u2044\u2571\u29F8|]*
+    )\z
+  /ix
+  UNWRAPPED_SCENE_TRAILER = /\A(?:[\s"']*|["']*\s+\p{Nd}\p{Nd}\p{Nd}?\s+kbps(?:\s+\p{Nd}\p{Nd}\p{Nd}?\s+kbps)*[\s"']*)\z/i
   SCENE_GROUP_RUN_PATTERN = /(?<![[:alnum:]])(?<run>[A-Za-z0-9]+(?:[-.\u2010-\u2015\u2212_\/\u2215\u2044\u2571\u29F8]+[A-Za-z0-9]+)+)(?![[:alnum:]])/
   SCENE_GROUP_RUN_SEGMENT = /[A-Za-z0-9]+/
   SCENE_GROUP_FORMAT_TOKENS = %w[epub ebook pdf mobi azw3 azw fb2 m4b m4a mp3 flac retail cbr cbz].to_set.freeze
@@ -888,7 +905,7 @@ class ReleaseScorer
   ILLUSTRATOR_CONJUNCTION = /\s+(?:(?i:and|und|et|en|og|och|oraz|&)|(?-i:y|e))\s+|,\s*/
   LEADING_SERIES_ARTICLE = /\A(?:the|a|an)\s+/i
   private_constant :LEGACY_RELEASE_NOISE_WORDS, :RELEASE_NOISE_WORDS, :RELEASE_NOISE_WORDS_SET, :EXPLICIT_NARRATOR_NOISE_WORDS, :RELEASE_STOPWORDS,
-    :TRAILING_SCENE_TRAILER, :SCENE_GROUP_RUN_PATTERN, :SCENE_GROUP_RUN_SEGMENT, :SCENE_GROUP_FORMAT_TOKENS,
+    :TRAILING_SCENE_TRAILER, :UNWRAPPED_SCENE_TRAILER, :SCENE_GROUP_RUN_PATTERN, :SCENE_GROUP_RUN_SEGMENT, :SCENE_GROUP_FORMAT_TOKENS,
     :SCENE_GROUP_CHAIN_QUALIFIERS, :SCENE_GROUP_TECH_TOKEN, :SCENE_GROUP_NAME_PATTERN,
     :TRAILING_SCENE_GROUP, :SINGLE_TRAILING_BOOK_EXTENSION,
     :BRACKETED_ARCHIVE_TAG, :TRAILING_ZIP_EXTENSION, :NARRATOR_NAME_WORD,
@@ -3157,7 +3174,7 @@ class ReleaseScorer
           leading_codec: audio_fmt.present?
         )
       else
-        trailer.match?(/\A[\s"']*(?:\s+\p{Nd}{2,3}\s+kbps[\s"']*)*\z/i) ? :ok : :invalid
+        trailer.match?(UNWRAPPED_SCENE_TRAILER) ? :ok : :invalid
       end
       if trailer_status == :contradictory
         vetoed = true
