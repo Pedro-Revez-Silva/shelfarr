@@ -670,13 +670,14 @@ class ReleaseScorer
   /ix
   TRAILING_BRACKET_YEAR_SEPARATORS = /[\s._\-\u2010-\u2015\u2212,:;#\/\u2215\u2044\u2571\u29F8\(\[\)\]]+\z/
   SPLIT_UNIT_WORD_AT_END = /(?<![[:alnum:]])(?:disc|disk|cd|file|track|side|tape|cassette|reel|part|book|vol|volume|tome|band|buch|chapter|section|episode|ep|chap|pt|sec|disque|disco|fichier|archivo|parte|teil|deel|capitulo|capítulo|partie)s?\z/i
-  TRAILING_QUANTITY_OR_FILE_STRUCTURE = /(?:(?<![[:alnum:]])\p{Nd}{1,3}[\s._\-\u2010-\u2015\u2212]+(?:cds?|discs?|disks?|files?|tracks?|disques?|discos?|fichiers?|archivos?)|\b(?:single|one|1|multi)[\s\-_]?file)\z/i
+  TRAILING_QUANTITY_OR_FILE_STRUCTURE = /(?:(?<![[:alnum:]:])\p{Nd}+[\s._\-\u2010-\u2015\u2212]*(?:cds?|discs?|disks?|files?|tracks?|disques?|discos?|fichiers?|archivos?)|\b(?:single|one|1|multi)[\s\-_]?file)\z/i
   LEADING_QUANTITY_MEDIA_UNIT_ONLY = /\A[\s._\-\u2010-\u2015\u2212]+(?:cds?|discs?|disks?|files?|tracks?|disques?|discos?|fichiers?|archivos?)\z/i
   BRACKETED_YEAR_METADATA_TAIL = /\A(?<inner>[^\[\]\(\)]+)(?<close>[\)\]])/
   BRACKETED_YEAR_LED_SEGMENT = /\A(?<open>[\(\[])\s*(?<digits>\p{Nd}{4})(?<tail>[^\r\n]*)\z/
   COMPACT_AUDIO_TECH_TOKEN = /\A\d+(?:kbps|khz|hz|bit)\z/
   AUDIOBOOK_CLOCK_DURATION_TAG = /[\(\[]\s*\p{Nd}{1,3}:\p{Nd}\p{Nd}(?::\p{Nd}\p{Nd})?\s*[\)\]]|(?<![[:alnum:]:])\p{Nd}{1,3}:\p{Nd}\p{Nd}(?::\p{Nd}\p{Nd})?(?![[:alnum:]:])/
   INNER_CLOCK_DURATION_TOKEN = /(?<![[:alnum:]:])\p{Nd}{1,3}:\p{Nd}\p{Nd}(?::\p{Nd}\p{Nd})?(?![[:alnum:]:])/
+  EXACT_CLOCK_DURATION_TOKEN = /\A\p{Nd}{1,3}:\p{Nd}\p{Nd}(?::\p{Nd}\p{Nd})?\z/
   INNER_DECIMAL_QUANTITY_TOKEN = /(?<![[:alnum:]])(?:\p{Nd}{1,4}\.\p{Nd}{1,2}|(?:[1-9]\p{Nd}{1,3}|\p{Nd}),\p{Nd}{1,2})[\s._\-\u2010-\u2015\u2212]*(?:hours?|hrs?|mins?|minutes?|k?hz)(?![[:alnum:]])/i
   BRACKETED_RATIO_TAG = /
     (?<open>[\(\[])\s*
@@ -791,8 +792,8 @@ class ReleaseScorer
   ].to_set.freeze
   SPLIT_MEDIUM_UNIT_WORDS = %w[disc discs disk disks cd cds file files track tracks disque disques disco discos fichier fichiers archivo archivos].to_set.freeze
   QUANTITY_FIRST_MEDIA_LABEL = /
-    (?<![[:alnum:]])
-    \p{Nd}{1,3}[\s._\-\u2010-\u2015\u2212]+
+    (?<![[:alnum:]:])
+    \p{Nd}+[\s._\-\u2010-\u2015\u2212]*
     (?:cds?|discs?|disks?|files?|tracks?|disques?|discos?|fichiers?|archivos?)
     (?![[:alnum:]])
   /ix
@@ -874,7 +875,7 @@ class ReleaseScorer
     :COMPACT_REVISION_SUFFIX, :COMPACT_REVISION_PREFIX, :COMPACT_BITRATE_UNIT, :COMPACT_HZ_UNIT,
     :COMPACT_DECIMAL_KHZ_3, :COMPACT_DECIMAL_KHZ_2, :COMPACT_BITRATE_PREFIX, :COMPACT_DIGITS_SUFFIX, :COMPACT_LIST_CONNECTORS,
     :COMPACT_ABBREV_SEQUENCE_TOKEN, :COMPACT_SINGLE_LARGE_ROMAN, :USENET_SUBJECT_FILE_INDEX, :USENET_CLOSING_QUOTES, :USENET_YENC_SUFFIX,
-    :SPLIT_POSITION_RATIO, :BRACKETED_DATE_SPAN, :BRACKETED_HYPHENATED_ISBN, :BRACKETED_ANY_ISBN, :QUANTITY_BRACKETED_BETWEEN, :QUANTITY_RANGE_BETWEEN, :QUANTITY_RANGE_SEPARATOR_ONLY, :SERIES_STANDALONE_BRACKET_OPEN, :BRACKETED_NUMBER_OPEN, :NUMBER_RANGE_OR_LIST_BEFORE_TAG, :STANDALONE_DURATION_OR_BITRATE, :SPLIT_MEDIA_UNIT_LABEL, :TRAILING_BRACKET_YEAR_SEPARATORS, :SPLIT_UNIT_WORD_AT_END, :TRAILING_QUANTITY_OR_FILE_STRUCTURE, :LEADING_QUANTITY_MEDIA_UNIT_ONLY, :BRACKETED_YEAR_METADATA_TAIL, :BRACKETED_YEAR_LED_SEGMENT, :COMPACT_AUDIO_TECH_TOKEN, :AUDIOBOOK_CLOCK_DURATION_TAG, :INNER_CLOCK_DURATION_TOKEN, :INNER_DECIMAL_QUANTITY_TOKEN, :BRACKETED_RATIO_TAG, :UNBRACKETED_MEDIA_RATIO_TAG, :COMPLETE_RATIO_FOLLOWER, :RATIO_CONTINUATION_FOLLOWER, :FILE_OR_TRACK_UNIT_FOLLOWER, :RATIO_ADJACENT_COUNT_SEGMENT, :RATIO_ADJACENT_META_SEGMENT, :AUDIOBOOK_TRACK_COUNT_TAG, :AUDIOBOOK_MEDIA_COUNT_TAG, :INLINE_DATE_TOKEN, :SINGULAR_DISC_UNIT_WORDS, :TRACK_COUNT_ATTACHED_NUMBER_TAIL, :TRACK_COUNT_ATTACHED_CLOCK_TAIL, :TRACK_COUNT_ATTACHED_WORD_TAIL, :TRACK_COUNT_ATTACHED_BRACKET_TAIL, :TRACK_COUNT_ROMAN_TOKEN, :TRACK_COUNT_TAIL_CLOSER, :BRACKETED_CLOCK_SEGMENT, :EMPTY_BRACKET_SEGMENT, :USENET_YENC_PREFIX, :READ_BY_AUTHOR_SEGMENT, :ISO_DATE_TAIL_AFTER_YEAR, :RATIO_SLASH_CLOCK_SEGMENT, :RATIO_SLASH_DATE_SEGMENT, :RATIO_SLASH_META_SEGMENT, :NUMBERED_CHAPTER_NON_POSITION_FOLLOWERS, :SPLIT_MEDIUM_UNIT_WORDS, :QUANTITY_FIRST_MEDIA_LABEL,
+    :SPLIT_POSITION_RATIO, :BRACKETED_DATE_SPAN, :BRACKETED_HYPHENATED_ISBN, :BRACKETED_ANY_ISBN, :QUANTITY_BRACKETED_BETWEEN, :QUANTITY_RANGE_BETWEEN, :QUANTITY_RANGE_SEPARATOR_ONLY, :SERIES_STANDALONE_BRACKET_OPEN, :BRACKETED_NUMBER_OPEN, :NUMBER_RANGE_OR_LIST_BEFORE_TAG, :STANDALONE_DURATION_OR_BITRATE, :SPLIT_MEDIA_UNIT_LABEL, :TRAILING_BRACKET_YEAR_SEPARATORS, :SPLIT_UNIT_WORD_AT_END, :TRAILING_QUANTITY_OR_FILE_STRUCTURE, :LEADING_QUANTITY_MEDIA_UNIT_ONLY, :BRACKETED_YEAR_METADATA_TAIL, :BRACKETED_YEAR_LED_SEGMENT, :COMPACT_AUDIO_TECH_TOKEN, :AUDIOBOOK_CLOCK_DURATION_TAG, :INNER_CLOCK_DURATION_TOKEN, :EXACT_CLOCK_DURATION_TOKEN, :INNER_DECIMAL_QUANTITY_TOKEN, :BRACKETED_RATIO_TAG, :UNBRACKETED_MEDIA_RATIO_TAG, :COMPLETE_RATIO_FOLLOWER, :RATIO_CONTINUATION_FOLLOWER, :FILE_OR_TRACK_UNIT_FOLLOWER, :RATIO_ADJACENT_COUNT_SEGMENT, :RATIO_ADJACENT_META_SEGMENT, :AUDIOBOOK_TRACK_COUNT_TAG, :AUDIOBOOK_MEDIA_COUNT_TAG, :INLINE_DATE_TOKEN, :SINGULAR_DISC_UNIT_WORDS, :TRACK_COUNT_ATTACHED_NUMBER_TAIL, :TRACK_COUNT_ATTACHED_CLOCK_TAIL, :TRACK_COUNT_ATTACHED_WORD_TAIL, :TRACK_COUNT_ATTACHED_BRACKET_TAIL, :TRACK_COUNT_ROMAN_TOKEN, :TRACK_COUNT_TAIL_CLOSER, :BRACKETED_CLOCK_SEGMENT, :EMPTY_BRACKET_SEGMENT, :USENET_YENC_PREFIX, :READ_BY_AUTHOR_SEGMENT, :ISO_DATE_TAIL_AFTER_YEAR, :RATIO_SLASH_CLOCK_SEGMENT, :RATIO_SLASH_DATE_SEGMENT, :RATIO_SLASH_META_SEGMENT, :NUMBERED_CHAPTER_NON_POSITION_FOLLOWERS, :SPLIT_MEDIUM_UNIT_WORDS, :QUANTITY_FIRST_MEDIA_LABEL,
     :AUDIO_BITRATE_DURATION_FOLLOWER, :AUDIO_COMMA_DURATION_FOLLOWER,
     :SERIES_SEQUENCE_UNIT_WORDS, :SEQUENCE_TOKEN_PUNCTUATION,
     :BRACKETED_PUBLICATION_YEAR, :BRACKETED_FOUR_DIGIT_NUMBER,
@@ -1340,7 +1341,7 @@ class ReleaseScorer
 
     rest = after_ratio
     closed = closed_ratio
-    seen_unit_counts = initial_unit ? { initial_unit => 1 } : {}
+    seen_unit_counts = initial_unit ? { initial_unit => 1 } : { disc: 1 }
     seen_clocks = 0
     12.times do
       if (clock_match = rest.match(RATIO_SLASH_CLOCK_SEGMENT))
@@ -1400,12 +1401,16 @@ class ReleaseScorer
         if (media_match = after_next.match(FILE_OR_TRACK_UNIT_FOLLOWER))
           return true if cont[:slash_num] && !(has_space || has_closed_boundary || bracketed_target)
 
-          unit_family = ratio_unit_family(media_match[:unit])
-          count = next_num.to_i
-          return true if unit_family == :disc && count != 1
-          return true if seen_unit_counts.key?(unit_family) && seen_unit_counts[unit_family] != count
+          unit_down = media_match[:unit].downcase
+          unless SINGULAR_DISC_UNIT_WORDS.include?(unit_down) &&
+              (next_num.match?(PUBLICATION_YEAR_TOKEN) || valid_isbn_digits?(next_num))
+            unit_family = ratio_unit_family(unit_down)
+            count = next_num.to_i
+            return true if count <= 0
+            return true if seen_unit_counts.key?(unit_family) && seen_unit_counts[unit_family] != count
 
-          seen_unit_counts[unit_family] = count
+            seen_unit_counts[unit_family] = count
+          end
           rest = after_next.byteslice(media_match.byteoffset(0).last..)
           closed = true
           next
@@ -1431,12 +1436,17 @@ class ReleaseScorer
       end
 
       if (adj_match = rest.match(RATIO_ADJACENT_COUNT_SEGMENT))
-        unit_family = ratio_unit_family(adj_match[:unit])
-        count = TitleKey.normalize_decimal_digits(adj_match[:count]).to_i
-        return true if unit_family == :disc && count != 1
-        return true if seen_unit_counts.key?(unit_family) && seen_unit_counts[unit_family] != count
+        count_digits = TitleKey.normalize_decimal_digits(adj_match[:count])
+        unit_down = adj_match[:unit].downcase
+        unless SINGULAR_DISC_UNIT_WORDS.include?(unit_down) &&
+            (count_digits.match?(PUBLICATION_YEAR_TOKEN) || valid_isbn_digits?(count_digits))
+          unit_family = ratio_unit_family(unit_down)
+          count = count_digits.to_i
+          return true if count <= 0
+          return true if seen_unit_counts.key?(unit_family) && seen_unit_counts[unit_family] != count
 
-        seen_unit_counts[unit_family] = count
+          seen_unit_counts[unit_family] = count
+        end
         rest = rest.byteslice(adj_match.byteoffset(0).last..)
         closed = true
         next
@@ -2416,6 +2426,10 @@ class ReleaseScorer
 
         hash_match = tag.match(EXACT_BRACKETED_HEX_HASH)
         if hash_match && bracketed_hex_hash_token?(hash_match[:hash])
+          if metadata_tags.any? && span_end < cursor
+            wrapper_gap = source.byteslice(span_end...cursor).tr("\"'“”‘’", " ").gsub(/\s+/, " ")
+            metadata_tags << wrapper_gap if wrapper_gap.match?(CONTINUATION_SYMBOLS_PATTERN)
+          end
           peeled_wrapper = true
           prev_tag_start = nil
           unconfirmed_word_checkpoint = nil
@@ -2487,6 +2501,10 @@ class ReleaseScorer
       if kind == :ext
         ext_match = match[0].match(AUDIO_EXTENSION_TOKEN)
         audio_ext = ext_match[:audio].downcase if ext_match
+      end
+      if metadata_tags.any? && span_end < cursor
+        wrapper_gap = source.byteslice(span_end...cursor).tr("\"'“”‘’", " ").gsub(/\s+/, " ")
+        metadata_tags << wrapper_gap if wrapper_gap.match?(CONTINUATION_SYMBOLS_PATTERN)
       end
       cursor = span_start
       peeled_wrapper = true
@@ -3025,6 +3043,19 @@ class ReleaseScorer
       return false if open_bracket && bracketed_year_metadata_tail?(year_tail, open_bracket: open_bracket)
     end
     return false if trimmed.match?(TRAILING_QUANTITY_OR_FILE_STRUCTURE)
+
+    if bracket_delimited && SINGULAR_DISC_UNIT_WORDS.include?(unit_down)
+      before_unit = trimmed.byteslice(0...match.byteoffset(0).first)
+      last_open = before_unit.rindex(/[\(\[]/)
+      if last_open && !before_unit.byteslice((last_open + 1)..).match?(/[\)\]]/)
+        inside_before = before_unit.byteslice((last_open + 1)..).strip
+        if inside_before.present? &&
+            (ignorable_slash_metadata_segment?(inside_before, allow_year: true) ||
+              inside_before.match?(EXACT_CLOCK_DURATION_TOKEN))
+          return false
+        end
+      end
+    end
 
     true
   end

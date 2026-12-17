@@ -1595,6 +1595,11 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "[1/1] - J. R. R. Tolkien - The Hobbit English MP3 [2 CDs] [1 file]",
       "J. R. R. Tolkien - The Hobbit English M4B [3 CDs] [12:34:56 CD]",
       "J. R. R. Tolkien - The Hobbit English M4B [3 CDs] [2024 CD]",
+      "J. R. R. Tolkien - The Hobbit English MP3 [File 1/1] [2 CDs]",
+      "J. R. R. Tolkien - The Hobbit English MP3 [File 1/1] / [2 CDs]",
+      "J. R. R. Tolkien - The Hobbit English M4B [Disc 1/1] [2024 CD]",
+      "J. R. R. Tolkien - The Hobbit English MP3 [MP3 CD] [2 CDs]",
+      "J. R. R. Tolkien - The Hobbit English M4B [1000 files] [2 CDs]",
       "J. R. R. Tolkien - The Hobbit English M4B-NODE [Single File] [1 file] [AABBCCDD]",
       "J. R. R. Tolkien - The Hobbit Disc 1 of 1 / English M4B",
       "J. R. R. Tolkien - The Hobbit English M4B [CD] [1 of 1]",
@@ -1638,7 +1643,9 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
         "J. R. R. Tolkien - The Hobbit English M4B [14 tracks / [02]]",
         "J. R. R. Tolkien - The Hobbit English M4B [14 tracks] / [02]",
         "J. R. R. Tolkien - The Hobbit English MP3 [File] [14]",
+        "J. R. R. Tolkien - The Hobbit English MP3 [MP3 CD] [2]",
         "J. R. R. Tolkien - The Hobbit English MP3 [2 CDs] [Disc 1/1]",
+        "J. R. R. Tolkien - The Hobbit English M4B [Disc 1/1] [2024 CD] [2 CDs]",
         "J. R. R. Tolkien - The Hobbit English M4B-NODE [Single File] [1000 files] [AABBCCDD]",
         "J. R. R. Tolkien - The Hobbit English M4B-NODE [Disc 1/1] / [12:34:56] / [2] [AABBCCDD]",
         "J. R. R. Tolkien - The Hobbit English M4B Disc 1/1 [of 2]",
@@ -1742,7 +1749,8 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       [ "12 Rules for Life", "Jordan Peterson", "Jordan Peterson - [Disc 1/1] - 12 Rules for Life English M4B" ],
       [ "11/22/63", "Stephen King", "Stephen King - [Disc 1/1] - 11/22/63 English M4B" ],
       [ "On Writing", "Stephen King", "Stephen King - On Writing English MP3 [Read by the Author]" ],
-      [ "On Writing", "Stephen King", "Stephen King - On Writing English MP3 [Narrated by the Author]" ]
+      [ "On Writing", "Stephen King", "Stephen King - On Writing English MP3 [Narrated by the Author]" ],
+      [ "The Shining", "Stephen King", "Stephen King - The Shining English M4B-xpost.m4b [Campbell Scott]" ]
     ].each_with_index do |(title, author, release_title), idx|
       num_book = Book.create!(title: title, author: author, book_type: :audiobook)
       num_request = Request.create!(book: num_book, user: @user, status: :searching, language: "en")
@@ -1764,6 +1772,36 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
         assert selection.success?, "#{release_title}: #{selection.reason}"
         assert_equal candidate, selection.search_result, release_title
       end
+    end
+
+    shining_book = Book.create!(title: "The Shining", author: "Stephen King", book_type: :audiobook)
+    shining_request = Request.create!(book: shining_book, user: @user, status: :searching, language: "en")
+    wrapped_slash_candidates = [
+      "Stephen King - The Shining English M4B-xpost.m4b / [Doctor Sleep]",
+      "Stephen King - The Shining English M4B [AABBCCDD] / [Doctor Sleep]",
+      "Stephen King - The Shining English M4B [AABBCCDD] \u2044 [Doctor Sleep]",
+      "Stephen King - The Shining English M4B-xpost.m4b / [Middle Earth 01]"
+    ].each_with_index.map do |bad_title, idx|
+      sr = shining_request.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: bad_title,
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 100 - idx,
+        magnet_url: "magnet:?xt=urn:btih:shiningwrap#{idx}",
+        confidence_score: nil,
+        detected_language: nil
+      )
+      sr.calculate_score!
+      sr
+    end
+    assert_no_enqueued_jobs(only: DownloadJob) do
+      selection = AutoSelectService.call(shining_request)
+      assert_not selection.success?
+    end
+    wrapped_slash_candidates.each do |candidate|
+      assert_not candidate.reload.selected?, candidate.title
+      assert_equal false, candidate.score_breakdown["auto_select_allowed"], candidate.title
     end
   end
 

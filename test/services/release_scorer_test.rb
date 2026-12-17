@@ -4943,6 +4943,19 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit English M4B [3 CDs] [2024 CD]", false ],
       [ "J. R. R. Tolkien - The Hobbit English M4B [3 CDs] [2024-08-03 CD]", false ],
       [ "J. R. R. Tolkien - The Hobbit English M4B [3 CDs] [08/2024 CD]", false ],
+      [ "J. R. R. Tolkien - The Hobbit English MP3 [File 1/1] [2 CDs]", false ],
+      [ "J. R. R. Tolkien - The Hobbit English MP3 [File 1/1] / [2 CDs]", false ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [Disc 1/1] [2024 CD]", false ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [Disc 1/1] / [2024 CD]", false ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [Disc 1/1] [2024 CD] [2 CDs]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [Disc 1/1] [2024 CDs]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English MP3 [MP3 CD] [2 CDs]", false ],
+      [ "J. R. R. Tolkien - The Hobbit English MP3 [Audio CD] [2 CDs]", false ],
+      [ "J. R. R. Tolkien - The Hobbit English MP3 [MP3 CD] [2024]", false ],
+      [ "J. R. R. Tolkien - The Hobbit English MP3 [MP3 CD] [2]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [1000 files] [2 CDs]", false ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [12:34:56 CD] [2 CDs]", false ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [2024-08-03 CD] [2 CDs]", false ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-NODE [Disc 1/1] / [12:34:56] / [2] [AABBCCDD]", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-NODE [Disc 1/1] / [12:34:56]", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B [Disc 1/1] / [2024-08-03] / [2]", true ],
@@ -5018,6 +5031,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     date_title_request = Request.create!(book: date_title_book, user: @user, status: :pending, language: "en")
     on_writing_book = Book.create!(title: "On Writing", author: "Stephen King", book_type: :audiobook)
     on_writing_request = Request.create!(book: on_writing_book, user: @user, status: :pending, language: "en")
+    shining_book = Book.create!(title: "The Shining", author: "Stephen King", book_type: :audiobook)
+    shining_request = Request.create!(book: shining_book, user: @user, status: :pending, language: "en")
     [
       [ rules_request, "Jordan Peterson - [Disc 1/1] - 12 Rules for Life English M4B", false ],
       [ rules_request, "Jordan Peterson - [Disc 1/1] / [2] - 12 Rules for Life English M4B", true ],
@@ -5025,7 +5040,15 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ on_writing_request, "Stephen King - On Writing English MP3 [Read by the Author]", false ],
       [ on_writing_request, "Stephen King - On Writing English MP3 [Narrated by the Author]", false ],
       [ on_writing_request, "Stephen King - On Writing English MP3 [Read by the Author] [Unabridged]", false ],
-      [ on_writing_request, "Stephen King - On Writing English MP3 [Read by the Author and a New Ending]", true ]
+      [ on_writing_request, "Stephen King - On Writing English MP3 [Read by the Author and a New Ending]", true ],
+      [ shining_request, "Stephen King - The Shining English M4B-xpost.m4b / [Doctor Sleep]", true ],
+      [ shining_request, "Stephen King - The Shining English M4B-xpost.m4b \u2044 [Doctor Sleep]", true ],
+      [ shining_request, "Stephen King - The Shining English M4B [AABBCCDD] / [Doctor Sleep]", true ],
+      [ shining_request, "Stephen King - The Shining English M4B [AABBCCDD] \u2044 [Doctor Sleep]", true ],
+      [ shining_request, "Stephen King - The Shining English M4B-xpost.m4b / [AABBCCDD] [Doctor Sleep]", true ],
+      [ shining_request, "Stephen King - The Shining English M4B-xpost.m4b / [Middle Earth 01]", true ],
+      [ shining_request, "Stephen King - The Shining English M4B-xpost.m4b [Campbell Scott]", false ],
+      [ shining_request, "Stephen King - The Shining English M4B [AABBCCDD] [Campbell Scott]", false ]
     ].each do |request, release_title, expected_extra|
       result = SearchResult.new(title: release_title, seeders: 25)
       score = ReleaseScorer.score(result, request)
