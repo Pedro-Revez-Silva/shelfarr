@@ -618,7 +618,8 @@ class ReleaseScorer
   /ix
   BRACKETED_DATE_SPAN = /[\(\[]\s*(?:(?<y1>\p{Nd}{4})[\-.\/]\p{Nd}{1,2}(?:[\-.\/]\p{Nd}\p{Nd}?)?|\p{Nd}{1,2}[\-.\/]\p{Nd}{1,2}[\-.\/](?<y2>\p{Nd}{4})|\p{Nd}{1,2}[\-.\/](?<y3>\p{Nd}{4}))\s*[\)\]]/
   BRACKETED_HYPHENATED_ISBN = /[\(\[]\s*\p{Nd}+(?:-\p{Nd}+){1,3}-(?:\p{Nd}+|[Xx])\s*[\)\]]/
-  QUANTITY_RANGE_PRECEDER = /(?<range_start>\p{Nd}+)(?:[\s._\)\]]*[\-\u2010-\u2015\u2212~→|]+[\s._\(\[]*|[\s._\)\]]*(?<![[:alnum:]])(?:to|through|thru|bis|hasta|a)(?![[:alnum:]])[\s._\(\[]*)\z/i
+  BRACKETED_ANY_ISBN = /[\(\[]\s*(?<isbn>(?:\p{Nd}{13}|\p{Nd}{9}(?:\p{Nd}|[Xx])|\p{Nd}+(?:-\p{Nd}+){1,3}-(?:\p{Nd}+|[Xx])))\s*[\)\]]/
+  QUANTITY_RANGE_PRECEDER = /(?<range_start>\p{Nd}+)(?:[\s._\)\]]*[\-\u2010-\u2015\u2212~→|&+]+[\s._\(\[]*|[\s._]*[,;]+[\s._]*|[\s._\)\]]*(?<![[:alnum:]])(?:to|through|thru|bis|hasta|and|und|et|en|y|e|a)(?![[:alnum:]])[\s._\(\[]*)\z/i
   SPLIT_MEDIA_UNIT_LABEL = /
     (?<![[:alnum:]])
     (?<unit>(?:disc|disk|cd|file|track|side|tape|cassette|reel|part|book|vol|volume|tome|band|buch|chapter|section|episode|ep|chap|pt|sec|disque|disco|fichier|archivo|parte|teil|deel|capitulo|capítulo|partie)s?)
@@ -724,7 +725,7 @@ class ReleaseScorer
     :COMPACT_REVISION_SUFFIX, :COMPACT_REVISION_PREFIX, :COMPACT_BITRATE_UNIT, :COMPACT_HZ_UNIT,
     :COMPACT_DECIMAL_KHZ_3, :COMPACT_DECIMAL_KHZ_2, :COMPACT_BITRATE_PREFIX, :COMPACT_DIGITS_SUFFIX, :COMPACT_LIST_CONNECTORS,
     :COMPACT_ABBREV_SEQUENCE_TOKEN, :COMPACT_SINGLE_LARGE_ROMAN, :USENET_SUBJECT_FILE_INDEX, :USENET_CLOSING_QUOTES, :USENET_YENC_SUFFIX,
-    :SPLIT_POSITION_RATIO, :BRACKETED_DATE_SPAN, :BRACKETED_HYPHENATED_ISBN, :QUANTITY_RANGE_PRECEDER, :SPLIT_MEDIA_UNIT_LABEL, :TRAILING_BRACKET_YEAR_SEPARATORS, :SPLIT_UNIT_WORD_AT_END, :TRAILING_QUANTITY_OR_FILE_STRUCTURE, :LEADING_QUANTITY_MEDIA_UNIT_ONLY, :BRACKETED_YEAR_METADATA_TAIL, :BRACKETED_YEAR_LED_SEGMENT, :COMPACT_AUDIO_TECH_TOKEN, :AUDIOBOOK_CLOCK_DURATION_TAG, :INNER_CLOCK_DURATION_TOKEN, :INNER_DECIMAL_QUANTITY_TOKEN, :BRACKETED_RATIO_TAG, :NUMBERED_CHAPTER_NON_POSITION_FOLLOWERS, :SPLIT_MEDIUM_UNIT_WORDS, :QUANTITY_FIRST_MEDIA_LABEL,
+    :SPLIT_POSITION_RATIO, :BRACKETED_DATE_SPAN, :BRACKETED_HYPHENATED_ISBN, :BRACKETED_ANY_ISBN, :QUANTITY_RANGE_PRECEDER, :SPLIT_MEDIA_UNIT_LABEL, :TRAILING_BRACKET_YEAR_SEPARATORS, :SPLIT_UNIT_WORD_AT_END, :TRAILING_QUANTITY_OR_FILE_STRUCTURE, :LEADING_QUANTITY_MEDIA_UNIT_ONLY, :BRACKETED_YEAR_METADATA_TAIL, :BRACKETED_YEAR_LED_SEGMENT, :COMPACT_AUDIO_TECH_TOKEN, :AUDIOBOOK_CLOCK_DURATION_TAG, :INNER_CLOCK_DURATION_TOKEN, :INNER_DECIMAL_QUANTITY_TOKEN, :BRACKETED_RATIO_TAG, :NUMBERED_CHAPTER_NON_POSITION_FOLLOWERS, :SPLIT_MEDIUM_UNIT_WORDS, :QUANTITY_FIRST_MEDIA_LABEL,
     :AUDIO_BITRATE_DURATION_FOLLOWER,
     :SERIES_SEQUENCE_UNIT_WORDS, :SEQUENCE_TOKEN_PUNCTUATION,
     :BRACKETED_PUBLICATION_YEAR, :BRACKETED_FOUR_DIGIT_NUMBER,
@@ -1583,8 +1584,18 @@ class ReleaseScorer
     end
   end
 
+  def strip_bracketed_isbns(source)
+    return source unless BRACKETED_ANY_ISBN.match?(source)
+
+    gsub_outside_spans(source, BRACKETED_ANY_ISBN) do |match|
+      normalized = TitleKey.normalize_decimal_digits(match[:isbn]).gsub(/[^0-9Xx]/, "")
+      valid_isbn_digits?(normalized) ? " " : match[0]
+    end
+  end
+
   def strip_pre_series_metadata_tags(source, strip_hashes: true)
     cleaned = strip_hashes ? strip_bracketed_hex_hashes(source) : source
+    cleaned = strip_bracketed_isbns(cleaned)
     cleaned = strip_unbracketed_illustrator_credits(cleaned)
     cleaned = strip_ordinal_edition_notes(cleaned)
     cleaned = strip_matches_outside_spans(cleaned, BRACKETED_EDITION_NOTE)
