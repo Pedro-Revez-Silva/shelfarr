@@ -6470,6 +6470,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit English [Visual Novel 01] EPUB", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Role-Playing Game 01] EPUB", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Role Playing Game 01] EPUB", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [Roleplay Game 01] EPUB", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Instructor's Manual 01] EPUB", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Instructor’s Manual 01] EPUB", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Instructor\u02BCs Manual 01] EPUB", true ],
@@ -6508,6 +6509,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit English [Listening Practice] M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Role-Playing Game] M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Role Playing Game] M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [Roleplay Game] M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Read by Tori Spelling] M4B", false ],
       [ "J. R. R. Tolkien - The Hobbit English [JOhn SMith] M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit English [JohN SmitH] M4B", true ],
@@ -6646,6 +6648,66 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     forward_bracket_author_score = ReleaseScorer.score(forward_bracket_author_nzb, chaptered_author_request)
     assert_equal true, ReleaseScorer.extra_title_words?(forward_bracket_author_nzb, chaptered_author_request)
     assert_equal false, forward_bracket_author_score.breakdown[:auto_select_allowed]
+
+    middle_initial_author_nzb = SearchResult.new(
+      title: "J. R. Chaptered - The Hobbit English M4B",
+      download_url: "http://example.com/hobbit-jr-author.nzb",
+      seeders: nil
+    )
+    middle_initial_author_score = ReleaseScorer.score(middle_initial_author_nzb, chaptered_author_request)
+    assert_equal false, ReleaseScorer.extra_title_words?(middle_initial_author_nzb, chaptered_author_request)
+    assert_equal true, middle_initial_author_score.breakdown[:auto_select_allowed]
+
+    unrelated_paren_series_book = Book.create!(
+      title: "The Hobbit",
+      author: "John Chaptered",
+      series: "The Legend (Saga)",
+      series_position: "1",
+      book_type: :audiobook
+    )
+    unrelated_paren_series_request = Request.create!(book: unrelated_paren_series_book, user: @user, status: :pending, language: "en")
+    unrelated_paren_nzb = SearchResult.new(
+      title: "John [CHAPTERED] - The Hobbit English M4B",
+      download_url: "http://example.com/hobbit-unrelated-paren.nzb",
+      seeders: nil
+    )
+    unrelated_paren_score = ReleaseScorer.score(unrelated_paren_nzb, unrelated_paren_series_request)
+    assert_equal true, ReleaseScorer.extra_title_words?(unrelated_paren_nzb, unrelated_paren_series_request)
+    assert_equal false, unrelated_paren_score.breakdown[:auto_select_allowed]
+
+    mismatched_paren_series_book = Book.create!(
+      title: "The Hobbit",
+      author: "J. R. R. Tolkien",
+      series: "Tales Chaptered (Saga)",
+      series_position: "1",
+      book_type: :audiobook
+    )
+    mismatched_paren_series_request = Request.create!(book: mismatched_paren_series_book, user: @user, status: :pending, language: "en")
+    mismatched_paren_nzb = SearchResult.new(
+      title: "[Tales [CHAPTERED] Saga 01] J. R. R. Tolkien - The Hobbit English M4B",
+      download_url: "http://example.com/hobbit-mismatched-paren.nzb",
+      seeders: nil
+    )
+    mismatched_paren_score = ReleaseScorer.score(mismatched_paren_nzb, mismatched_paren_series_request)
+    assert_equal true, ReleaseScorer.extra_title_words?(mismatched_paren_nzb, mismatched_paren_series_request)
+    assert_equal false, mismatched_paren_score.breakdown[:auto_select_allowed]
+
+    spaced_paren_series_book = Book.create!(
+      title: "The Hobbit",
+      author: "J. R. R. Tolkien",
+      series: "Tales ( Chaptered )",
+      series_position: "1",
+      book_type: :audiobook
+    )
+    spaced_paren_series_request = Request.create!(book: spaced_paren_series_book, user: @user, status: :pending, language: "en")
+    spaced_paren_nzb = SearchResult.new(
+      title: "[Tales ( Chaptered ) 01] J. R. R. Tolkien - The Hobbit English M4B",
+      download_url: "http://example.com/hobbit-spaced-paren.nzb",
+      seeders: nil
+    )
+    spaced_paren_score = ReleaseScorer.score(spaced_paren_nzb, spaced_paren_series_request)
+    assert_equal false, ReleaseScorer.extra_title_words?(spaced_paren_nzb, spaced_paren_series_request)
+    assert_equal true, spaced_paren_score.breakdown[:auto_select_allowed]
 
     paren_series_book = Book.create!(
       title: "The Hobbit",

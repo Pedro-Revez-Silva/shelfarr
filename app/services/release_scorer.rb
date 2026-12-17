@@ -461,8 +461,25 @@ class ReleaseScorer
     %w[video game],
     %w[board game],
     %w[roleplaying game],
+    %w[roleplaying games],
     %w[role playing game],
+    %w[role playing games],
     %w[role playing],
+    %w[roleplay game],
+    %w[roleplay games],
+    %w[role play],
+    %w[role play game],
+    %w[role play games],
+    %w[tabletop game],
+    %w[tabletop games],
+    %w[card game],
+    %w[card games],
+    %w[trivia game],
+    %w[trivia games],
+    %w[quiz book],
+    %w[quiz books],
+    %w[puzzle book],
+    %w[puzzle books],
     %w[rpg module],
     %w[audio commentary],
     %w[director commentary],
@@ -552,7 +569,7 @@ class ReleaseScorer
     vocabulary builder builders training grammar phonics dictionary dictionaries thesaurus
     phrasebook phrasebooks coursebook coursebooks textbook textbooks masterclass masterclasses
     bootcamp bootcamps homeschool homeschooling selfstudy visualnovel visualnovels strategyguide gameguide
-    roleplaying tabletop rulebook rulebooks sourcebook sourcebooks boardgame boardgames cardgame cardgames videogame videogames
+    roleplaying roleplay roleplays roleplayer roleplayers tabletop rulebook rulebooks sourcebook sourcebooks boardgame boardgames cardgame cardgames videogame videogames
   ].freeze
   FULL_CAST_PHRASES = [ %w[full cast] ].to_set.freeze
   FULL_CAST_COMPACT_WORDS = %w[fullcast].to_set.freeze
@@ -688,7 +705,7 @@ class ReleaseScorer
     coaching tutoring mentoring selfstudy homeschool homeschooling literacy numeracy
     learner learners missing corrupt corrupted damaged truncated unfinished uncorrected
     unproofed galley pages practice listening speaking
-    roleplaying rpg tabletop rulebook rulebooks sourcebook sourcebooks
+    roleplaying roleplay roleplays roleplayer roleplayers rpg tabletop rulebook rulebooks sourcebook sourcebooks
     boardgame boardgames cardgame cardgames videogame videogames
   ].freeze
   SERIES_DISQUALIFYING_WORDS = (
@@ -4075,12 +4092,9 @@ class ReleaseScorer
   def unprotected_chaptered_token?(source)
     return false unless source.match?(/(?<![[:alnum:]])chaptered(?![[:alnum:]])/i)
 
-    title_spans = protected_title_spans(source)
-    allowed_brackets = [ @book.author, @book.series, @book.narrator ].compact_blank.any? { |text| text.match?(/[\(\[\)\]]/) }
-    non_title_spans = protected_non_title_metadata_spans(source, include_abbreviated_author: true).reject do |span|
-      span_crosses_bracket_boundary?(source, span, allowed_brackets: allowed_brackets)
-    end
-    protected_spans = merge_spans(title_spans + non_title_spans)
+    protected_spans = merge_spans(
+      protected_title_spans(source) + protected_chaptered_metadata_spans(source)
+    )
     span_index = 0
     found = false
     source.scan(/(?<![[:alnum:]])chaptered(?![[:alnum:]])/i) do
@@ -4095,32 +4109,102 @@ class ReleaseScorer
     found
   end
 
-  def span_crosses_bracket_boundary?(source, span, allowed_brackets:)
-    slice = source.byteslice(span)
-    return false unless slice.match?(/[\(\[\)\]]/)
-    return true unless allowed_brackets
+  def protected_chaptered_metadata_spans(source)
+    spans = []
+    if @book.author.present?
+      author_skeletons = field_bracket_skeletons(@book.author, include_article_strip: false)
+      author_spans = phrase_spans_for_phrases(source, (author_phrase_lists + abbreviated_author_phrase_lists).uniq)
+      spans.concat(filter_bracket_matched_spans(source, author_spans, author_skeletons))
+      spans.concat(initial_credit_byte_spans(source, @book.author))
+    end
+    if @book.series.present?
+      series_skeletons = field_bracket_skeletons(@book.series, include_article_strip: true)
+      series_spans = phrase_spans_for_phrases(source, series_phrase_lists.reject(&:empty?).uniq)
+      spans.concat(filter_bracket_matched_spans(source, series_spans, series_skeletons))
+    end
+    if @book.narrator.present?
+      narrator_skeletons = field_bracket_skeletons(@book.narrator, include_article_strip: false)
+      narrator_spans = phrase_spans_for_phrases(source, phrase_lists_for(@book.narrator).reject(&:empty?).uniq)
+      spans.concat(filter_bracket_matched_spans(source, narrator_spans, narrator_skeletons))
+    end
+    spans
+  end
 
+  def field_bracket_skeletons(text, include_article_strip:)
+    variants = SearchTitleVariantService.call(text).flat_map do |variant|
+      list = [ variant ]
+      if include_article_strip
+        stripped = variant.sub(LEADING_SERIES_ARTICLE, "")
+        list << stripped if stripped.present? && stripped != variant
+      end
+      list
+    end
+    variants.filter_map do |variant|
+      next unless variant.match?(/[\(\[\)\]]/)
+
+      bracket_skeleton(variant)
+    end.to_set
+  end
+
+  def filter_bracket_matched_spans(source, spans, allowed_skeletons)
+    spans.reject do |span|
+      slice = source.byteslice(span)
+      next false unless slice.match?(/[\(\[\)\]]/)
+      next true if allowed_skeletons.empty?
+
+      extended = extend_balanced_bracket_slice(source, span)
+      extended.nil? || !allowed_skeletons.include?(bracket_skeleton(extended))
+    end
+  end
+
+  def extend_balanced_bracket_slice(source, span)
+    slice = source.byteslice(span)
+    need_open_paren = 0
+    need_open_sq = 0
     depth_paren = 0
     depth_sq = 0
     slice.each_byte do |byte|
       if byte == 40
         depth_paren += 1
       elsif byte == 41
-        return true if depth_paren.zero?
-
-        depth_paren -= 1
+        if depth_paren.positive?
+          depth_paren -= 1
+        else
+          need_open_paren += 1
+        end
       elsif byte == 91
         depth_sq += 1
       elsif byte == 93
-        return true if depth_sq.zero?
-
-        depth_sq -= 1
+        if depth_sq.positive?
+          depth_sq -= 1
+        else
+          need_open_sq += 1
+        end
       end
     end
+    start_pos = span.begin
+    while (need_open_paren.positive? || need_open_sq.positive?) && start_pos.positive?
+      byte = source.getbyte(start_pos - 1)
+      if byte == 32 || byte == 9
+        start_pos -= 1
+      elsif byte == 40 && need_open_paren.positive?
+        need_open_paren -= 1
+        start_pos -= 1
+      elsif byte == 91 && need_open_sq.positive?
+        need_open_sq -= 1
+        start_pos -= 1
+      else
+        break
+      end
+    end
+    return nil if need_open_paren.nonzero? || need_open_sq.nonzero?
+
     pos = span.end
     while (depth_paren.positive? || depth_sq.positive?) && pos < source.bytesize
       byte = source.getbyte(pos)
-      if byte == 41 && depth_paren.positive?
+      if byte == 32 || byte == 9
+        pos += 1
+      elsif byte == 41 && depth_paren.positive?
         depth_paren -= 1
         pos += 1
       elsif byte == 93 && depth_sq.positive?
@@ -4130,7 +4214,17 @@ class ReleaseScorer
         break
       end
     end
-    depth_paren.nonzero? || depth_sq.nonzero?
+    return nil if depth_paren.nonzero? || depth_sq.nonzero?
+
+    source.byteslice(start_pos...pos)
+  end
+
+  def bracket_skeleton(text)
+    text.to_s
+      .gsub(/([\(\[\)\]])/, ' \1 ')
+      .downcase
+      .scan(/[\(\[\)\]]|[[:alnum:]]+/)
+      .join(" ")
   end
 
   def wrapper_prefix_audio_codec(peeled_head, audio_ext, sorted_spans:, first_title_end:, usenet_wrapped: false)

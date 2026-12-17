@@ -2642,6 +2642,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English [Visual Novel 01] EPUB",
       "J. R. R. Tolkien - The Hobbit English [Role-Playing Game 01] EPUB",
       "J. R. R. Tolkien - The Hobbit English [Role Playing Game 01] EPUB",
+      "J. R. R. Tolkien - The Hobbit English [Roleplay Game 01] EPUB",
       "J. R. R. Tolkien - The Hobbit English [Instructor's Manual 01] EPUB",
       "J. R. R. Tolkien - The Hobbit English [Instructor\u02BCs Manual 01] EPUB"
     ].each_with_index do |title, idx|
@@ -2712,6 +2713,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English [Listening Practice] M4B",
       "J. R. R. Tolkien - The Hobbit English [Role-Playing Game] M4B",
       "J. R. R. Tolkien - The Hobbit English [Role Playing Game] M4B",
+      "J. R. R. Tolkien - The Hobbit English [Roleplay Game] M4B",
       "J. R. R. Tolkien - The Hobbit English [JOhn SMith] M4B",
       "J. R. R. Tolkien - The Hobbit English [JohN SmitH] M4B"
     ].each_with_index do |title, idx|
@@ -2942,6 +2944,36 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       assert_equal spelling_ok, selection.search_result
     end
 
+    middle_initial_book = Book.create!(title: "The Hobbit", author: "John Chaptered", series: "The Legend (Saga)", series_position: "1", book_type: :audiobook)
+    middle_initial_request = Request.create!(book: middle_initial_book, user: @user, status: :searching, language: "en")
+    unrelated_paren_bad = middle_initial_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "John [CHAPTERED] - The Hobbit English M4B",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: nil,
+      download_url: "http://example.com/hobbit-unrelated-paren.nzb",
+      confidence_score: nil,
+      detected_language: nil
+    )
+    unrelated_paren_bad.calculate_score!
+    middle_initial_ok = middle_initial_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. Chaptered - The Hobbit English M4B",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: nil,
+      download_url: "http://example.com/hobbit-jr-author.nzb",
+      confidence_score: nil,
+      detected_language: nil
+    )
+    middle_initial_ok.calculate_score!
+    assert_enqueued_with(job: DownloadJob) do
+      selection = AutoSelectService.call(middle_initial_request)
+      assert selection.success?, selection.reason.to_s
+      assert_equal middle_initial_ok, selection.search_result
+    end
+
     chaptered_series_book = Book.create!(
       title: "The Hobbit",
       author: "J. R. R. Tolkien",
@@ -3084,6 +3116,27 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       }
     )
 
+    stale_roleplay = request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English [Roleplay Game 01] EPUB",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 27,
+      magnet_url: "magnet:?xt=urn:btih:staleroleplay",
+      confidence_score: 99,
+      detected_language: "en",
+      score_breakdown: {
+        "title" => 100,
+        "author" => 100,
+        "language" => 100,
+        "format" => 100,
+        "health" => 90,
+        "auto_select_allowed" => false,
+        "file_size_adjustment" => 0,
+        "file_size_status" => "unknown"
+      }
+    )
+
     stale_series = request.search_results.create!(
       guid: SecureRandom.uuid,
       title: "J. R. R. Tolkien - The Hobbit English [Middle Earth 01] EPUB",
@@ -3121,6 +3174,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     assert_equal false, stale_missing_pages.reload.score_breakdown["auto_select_allowed"]
     assert_equal false, stale_visual_novel.reload.score_breakdown["auto_select_allowed"]
     assert_equal false, stale_rpg.reload.score_breakdown["auto_select_allowed"]
+    assert_equal false, stale_roleplay.reload.score_breakdown["auto_select_allowed"]
   end
 
   def sized_ebook_result(size_bytes:, magnet_url:, download_url: nil, seeders: 20)
