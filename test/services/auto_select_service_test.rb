@@ -1512,6 +1512,50 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       assert_not candidate.reload.selected?, candidate.title
       assert_equal false, candidate.score_breakdown["auto_select_allowed"], candidate.title
     end
+
+    hobbit_105_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook, series: "Middle Earth", series_position: "1.05")
+    hobbit_105_request = Request.create!(book: hobbit_105_book, user: @user, status: :searching, language: "en")
+    unicode_wrong_candidates = [
+      "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth Book 01,05]",
+      "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth Book ٠١,٠٥]",
+      "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth Book ০১,০৫]",
+      "J. R. R. Tolkien - The Hobbit [Disc] [٠٢,٢٥ min] English M4B"
+    ].each_with_index.map do |title, idx|
+      sr = hobbit_105_request.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: title,
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 250 - idx,
+        magnet_url: "magnet:?xt=urn:btih:hobbitunicode105#{idx}",
+        confidence_score: nil,
+        detected_language: nil
+      )
+      sr.calculate_score!
+      sr
+    end
+    valid_hobbit_105 = hobbit_105_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth Book 1,05]",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 25,
+      magnet_url: "magnet:?xt=urn:btih:hobbitvalid105",
+      confidence_score: nil,
+      detected_language: nil
+    )
+    valid_hobbit_105.calculate_score!
+
+    assert_enqueued_with(job: DownloadJob) do
+      selection = AutoSelectService.call(hobbit_105_request)
+
+      assert selection.success?, selection.reason.to_s
+      assert_equal valid_hobbit_105, selection.search_result
+    end
+    unicode_wrong_candidates.each do |candidate|
+      assert_not candidate.reload.selected?, candidate.title
+      assert_equal false, candidate.score_breakdown["auto_select_allowed"], candidate.title
+    end
   end
 
   def sized_ebook_result(size_bytes:, magnet_url:, download_url: nil, seeders: 20)

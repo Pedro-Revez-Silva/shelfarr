@@ -4741,8 +4741,15 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth 01,25 min]", false ],
       [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth 01, 8,5 hrs]", false ],
       [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth] [8,5 hrs]", false ],
+      [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth] [8,0 hrs]", false ],
+      [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth] [١٢,٥ hrs]", false ],
       [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit [Disc 02,64kbps] English M4B", true ],
       [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit [Disc 02,25 min] English M4B", true ],
+      [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit [Disc] [02,25 min] English M4B", true ],
+      [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit [Disc] [٠٢,٢٥ min] English M4B", true ],
+      [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit [Disc] [০২,২৫ min] English M4B", true ],
+      [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit [Middle Earth Book ٠١,٠٠] English M4B", true ],
+      [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit [Middle Earth Book ০১,০০] English M4B", true ],
       [ hobbit_roman_one_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth II]", true ],
       [ hobbit_roman_one_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth 02]", true ],
       [ hobbit_roman_one_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth 01]", false ],
@@ -4775,12 +4782,20 @@ class ReleaseScorerTest < ActiveSupport::TestCase
 
     fr_hobbit = Book.create!(title: "Le Hobbit", author: "J. R. R. Tolkien", series: "Terre du Milieu", series_position: "1,5", book_type: :audiobook)
     fr_hobbit_request = Request.create!(book: fr_hobbit, user: @user, status: :pending, language: "fr")
+    hobbit_105 = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", series: "Middle Earth", series_position: "1.05", book_type: :audiobook)
+    hobbit_105_request = Request.create!(book: hobbit_105, user: @user, status: :pending, language: "en")
     dresden_book = Book.create!(title: "Storm Front", author: "Jim Butcher", series: "The Dresden Files", series_position: "01", book_type: :audiobook)
     dresden_request = Request.create!(book: dresden_book, user: @user, status: :pending, language: "en")
     [
       [ fr_hobbit_request, "J. R. R. Tolkien - Le Hobbit [Terre du Milieu Tome 1,5] French M4B", false ],
       [ fr_hobbit_request, "J. R. R. Tolkien - Le Hobbit [Terre du Milieu Tome 1.5] French M4B", false ],
       [ fr_hobbit_request, "J. R. R. Tolkien - Le Hobbit [Terre du Milieu Tome 1, 5] French M4B", true ],
+      [ hobbit_105_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth Book 01,05]", true ],
+      [ hobbit_105_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth Book ٠١,٠٥]", true ],
+      [ hobbit_105_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth Book ০১,০৫]", true ],
+      [ hobbit_105_request, "J. R. R. Tolkien - The Hobbit [Middle Earth Book ٠١,٠٥] English M4B", true ],
+      [ hobbit_105_request, "J. R. R. Tolkien - The Hobbit [Middle Earth Book 1,05] English M4B", false ],
+      [ hobbit_105_request, "J. R. R. Tolkien - The Hobbit [Middle Earth Book ١,٠٥] English M4B", false ],
       [ dresden_request, "Jim Butcher - Storm Front [The Dresden Files] [2024-08-03] English M4B", false ],
       [ dresden_request, "Jim Butcher - Storm Front English M4B-NODE-xpost.m4b [The Dresden Files] [2024-08-03]", false ],
       [ dresden_request, "Jim Butcher - Storm Front [The Dresden Files] [Disc] [2024-08-03] English M4B", true ]

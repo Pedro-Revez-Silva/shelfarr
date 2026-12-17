@@ -653,7 +653,7 @@ class ReleaseScorer
   STANDALONE_DURATION_OR_BITRATE = /
     (?<![[:alnum:]])
     (?:
-      (?:(?:[1-9]\p{Nd}{1,3}|\p{Nd}),\p{Nd}\p{Nd}?|\p{Nd}{1,4}(?:\.\p{Nd}\p{Nd}?)?)
+      (?:(?<comma_whole>\p{Nd}{1,4}),\p{Nd}\p{Nd}?|\p{Nd}{1,4}(?:\.\p{Nd}\p{Nd}?)?)
       [\s._\-\u2010-\u2015\u2212]*
       (?:hours?|hrs?|mins?|minutes?|k?hz)
       |
@@ -732,7 +732,7 @@ class ReleaseScorer
   RECORDED_POSITION_DECIMAL = /\A#{STORED_POSITION_PREFIX}?(?<sign>[+\-\u2212])?(?:(?<whole>\d+)(?:[.,](?<frac>\d+))?|[.,](?<lead_frac>\d+))\z/i
   RECORDED_POSITION_ROMAN_CANDIDATE = /\A#{STORED_POSITION_ROMAN_PREFIX}?(?<roman>[ivxlcdm]+)\z/i
   NEGATIVE_NUMBER_SIGN_PREFIX = /(?:[\s#\(\[:;,]-|(?<!\p{Nd})\u2212)\z/
-  ZERO_PADDED_COMMA_LIST = /(?<![\p{L}\p{N}])(0\p{Nd}+),(?=\p{Nd})/
+  ZERO_PADDED_COMMA_LIST = /(?<![\p{L}\p{N}])(\p{Nd}{2,}),(?=\p{Nd})/
   UNPARSEABLE_SERIES_POSITION = :unparseable
   SEGMENT_NUMBER_PATTERN = /
     (?<![\p{L}\p{N}])
@@ -1137,7 +1137,8 @@ class ReleaseScorer
         bracket_delimited = sep.include?("]") || sep.include?(")")
         raw_value = match[:value]
         if raw_value.match?(/\A\p{Nd}+\z/)
-          is_pub_year = TitleKey.normalize_decimal_digits(raw_value).match?(PUBLICATION_YEAR_TOKEN)
+          normalized_value = TitleKey.normalize_decimal_digits(raw_value)
+          is_pub_year = normalized_value.match?(PUBLICATION_YEAR_TOKEN)
           next if unit_down == "pt" && is_pub_year
           next if unit_down == "chapters" && bracket_delimited && is_pub_year
 
@@ -1152,7 +1153,7 @@ class ReleaseScorer
           if SPLIT_MEDIUM_UNIT_WORDS.include?(unit_down) || (unit_down == "chapters" && bracket_delimited)
             tail = unit_source.byteslice(span_end, 32).to_s.scrub
             next if tail.match?(AUDIO_BITRATE_DURATION_FOLLOWER)
-            next if bracket_delimited && !(raw_value.length > 1 && raw_value.start_with?("0")) && tail.match?(AUDIO_COMMA_DURATION_FOLLOWER)
+            next if bracket_delimited && !(normalized_value.length > 1 && normalized_value.start_with?("0")) && tail.match?(AUDIO_COMMA_DURATION_FOLLOWER)
           end
         elsif raw_value.length == 1 && raw_value.match?(/\A[A-Za-z]\z/)
           next if (unit_down == "pt" || unit_down == "chapters") && bracket_delimited
@@ -1257,7 +1258,12 @@ class ReleaseScorer
     span_index = 0
     cursor = 0
     source.scan(pattern) do
-      span_start, span_end = Regexp.last_match.byteoffset(0)
+      match = Regexp.last_match
+      if match.names.include?("comma_whole") && match[:comma_whole]
+        normalized_whole = TitleKey.normalize_decimal_digits(match[:comma_whole])
+        next if normalized_whole.length > 1 && normalized_whole.start_with?("0")
+      end
+      span_start, span_end = match.byteoffset(0)
       span = span_start...span_end
       span_index += 1 while span_index < protected_spans.length && protected_spans[span_index].end <= span.begin
       overlaps = span_index < protected_spans.length && spans_overlap?(span, protected_spans[span_index])
@@ -2285,7 +2291,9 @@ class ReleaseScorer
 
   def neutralize_for_position_check(source)
     prepared = if ZERO_PADDED_COMMA_LIST.match?(source)
-      gsub_outside_spans(source, ZERO_PADDED_COMMA_LIST) { |match| "#{match[1]}, " }
+      gsub_outside_spans(source, ZERO_PADDED_COMMA_LIST) do |match|
+        TitleKey.normalize_decimal_digits(match[1]).start_with?("0") ? "#{match[1]}, " : match[0]
+      end
     else
       source
     end
@@ -2445,7 +2453,7 @@ class ReleaseScorer
     return false unless match
     return false unless (open_bracket == "(" && match[:close] == ")") || (open_bracket == "[" && match[:close] == "]")
 
-    raw_inner = match[:inner]
+    raw_inner = TitleKey.normalize_decimal_digits(match[:inner])
     clock_count = 0
     raw_inner.scan(INNER_CLOCK_DURATION_TOKEN) do
       clock_count += 1
