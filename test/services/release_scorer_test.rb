@@ -4584,6 +4584,25 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       assert_equal expected_extra, ReleaseScorer.extra_title_words?(result, request), release_title
       assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
     end
+
+    sorceleur_ebook = Book.create!(title: "Le Dernier Vœu", author: "Andrzej Sapkowski", series: "Le Sorceleur", series_position: "1", book_type: :ebook)
+    sorceleur_ebook_request = Request.create!(book: sorceleur_ebook, user: @user, status: :pending, language: "fr")
+    sorceleur_audio = Book.create!(title: "Le Dernier Vœu", author: "Andrzej Sapkowski", series: "Le Sorceleur", series_position: "1", book_type: :audiobook)
+    sorceleur_audio_request = Request.create!(book: sorceleur_audio, user: @user, status: :pending, language: "fr")
+    hp_audio = Book.create!(title: "Harry Potter and the Sorcerer's Stone", author: "J. K. Rowling", series: "Harry Potter", series_position: "1", book_type: :audiobook)
+    hp_audio_request = Request.create!(book: hp_audio, user: @user, status: :pending, language: "en")
+    [
+      [ sorceleur_ebook_request, "Andrzej Sapkowski - Le Dernier Vœu [Le Sorceleur] [01] (3 files) French EPUB", false ],
+      [ sorceleur_audio_request, "Andrzej Sapkowski - Le Dernier Vœu Le Sorceleur 01, 8,5 hrs French M4B", false ],
+      [ hp_audio_request, "J. K. Rowling - Harry Potter and the Sorcerer's Stone [Harry Potter] [01] (3 files) English M4B", false ],
+      [ hp_audio_request, "J. K. Rowling - Harry Potter and the Sorcerer's Stone English M4B [Harry Potter] [02]", true ],
+      [ hp_audio_request, "J. K. Rowling - Harry Potter and the Sorcerer's Stone English M4B-NODE-xpost.m4b [Harry Potter] [02]", true ]
+    ].each do |request, release_title, expected_extra|
+      result = SearchResult.new(title: release_title, seeders: 25)
+      score = ReleaseScorer.score(result, request)
+      assert_equal expected_extra, ReleaseScorer.extra_title_words?(result, request), release_title
+      assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
+    end
   end
 
   def wind_score(size_bytes:)

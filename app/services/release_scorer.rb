@@ -675,7 +675,7 @@ class ReleaseScorer
   AUDIO_FORMAT_TOKEN = /(?<![[:alnum:]])(?<audio>m4b|m4a|mp3|flac)(?![[:alnum:]])/i
   AUDIO_FORMAT_FOLLOWER = /\A[\s._\-]*\b(?:m4b|m4a|mp3|flac)\b/i
   AUDIO_FORMAT_PRECEDER = /\b(?:m4b|m4a|mp3|flac)[\s._\-]*\z/i
-  FRACTIONAL_AUDIO_UNIT_FOLLOWER = /\A[\s._\-]*(?:kbps|kb\/s|k?hz|bits?|hours?|hrs?|mins?|minutes?)(?![[:alnum:]])/i
+  FRACTIONAL_AUDIO_UNIT_FOLLOWER = /\A(?:,\p{Nd}\p{Nd}?)?[\s._\-]*(?:kbps|kb\/s|k?hz|bits?|hours?|hrs?|mins?|minutes?)(?![[:alnum:]])/i
   DISCRETE_MEDIA_UNIT_FOLLOWER = /\A[\s._\-]*(?:cds?|discs?|disks?|files?|tracks?)(?![[:alnum:]])/i
   SCENE_GROUP_NAME_SUFFIX = /-[A-Za-z][A-Za-z0-9]{1,30}\z/
   ROMAN_SEGMENT_VALUES = {
@@ -2249,18 +2249,23 @@ class ReleaseScorer
     return false if entry[:explicit_sequence] || entry[:preceded_by_unit]
     return true if entry[:frac].nil? && valid_isbn_digits?(entry[:whole])
 
+    tail = neutralized.byteslice(entry[:span].end, 32).to_s.scrub
     range_head_start = [ entry[:span].begin - 24, 0 ].max
-    range_head = neutralized.byteslice(range_head_start...entry[:span].begin).to_s.scrub
+    range_head_start += 1 while range_head_start < entry[:span].begin && (neutralized.getbyte(range_head_start) & 0xC0) == 0x80
+    range_head = neutralized.byteslice(range_head_start...entry[:span].begin).to_s
     if (range_match = range_head.match(QUANTITY_RANGE_PRECEDER))
       range_start = TitleKey.normalize_decimal_digits(range_match[:range_start_b] || range_match[:range_start])
       start_end_rel = range_match.byteoffset(:range_start_b)&.last || range_match.byteoffset(:range_start).last
       range_start_end = range_head_start + start_end_rel
       sep_after_start = neutralized.byteslice(range_start_end...entry[:span].begin).to_s
       verified_series_start = series_position_ends.include?(range_start_end) && !sep_after_start.match?(QUANTITY_RANGE_SEPARATOR_ONLY)
-      return false unless range_start.match?(PUBLICATION_YEAR_TOKEN) || verified_series_start
+      decimal_comma_fraction = sep_after_start == "," &&
+        entry[:frac].nil? &&
+        entry[:whole].length <= 2 &&
+        tail.match?(FRACTIONAL_AUDIO_UNIT_FOLLOWER)
+      return false unless range_start.match?(PUBLICATION_YEAR_TOKEN) || verified_series_start || decimal_comma_fraction
     end
 
-    tail = neutralized.byteslice(entry[:span].end, 32).to_s.scrub
     return true if tail.match?(FRACTIONAL_AUDIO_UNIT_FOLLOWER)
     return true if entry[:frac].nil? && tail.match?(DISCRETE_MEDIA_UNIT_FOLLOWER)
 
@@ -2268,7 +2273,8 @@ class ReleaseScorer
       return true if tail.match?(AUDIO_FORMAT_FOLLOWER)
 
       head_start = [ entry[:span].begin - 16, 0 ].max
-      head = neutralized.byteslice(head_start...entry[:span].begin).to_s.scrub
+      head_start += 1 while head_start < entry[:span].begin && (neutralized.getbyte(head_start) & 0xC0) == 0x80
+      head = neutralized.byteslice(head_start...entry[:span].begin).to_s
       return true if head.match?(AUDIO_FORMAT_PRECEDER)
     end
 
@@ -3204,6 +3210,8 @@ class ReleaseScorer
   end
 
   def plausible_bare_narrator_name?(names)
+    return false if recorded_series_matches_segment?(names)
+
     plausible_person_name_tokens?(
       names.to_s.split,
       require_title_case: true,
@@ -3211,6 +3219,13 @@ class ReleaseScorer
       disallowed_words: active_non_bare_narrator_words,
       count_hyphen_parts: true
     )
+  end
+
+  def recorded_series_matches_segment?(segment)
+    return false if @book.series.blank?
+
+    tokens = TitleKey.new(segment).canonical.split
+    tokens.any? && expanded_recorded_series_phrases.include?(tokens)
   end
 
   def plausible_person_name_tokens?(raw_tokens, require_title_case:, max_content_words:, disallowed_words:, count_hyphen_parts: false, reject_languages: true)
