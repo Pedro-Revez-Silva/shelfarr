@@ -401,6 +401,7 @@ class ReleaseScorer
       sample complete bonus story fan fiction deleted
       text play cast review song track
       chapter chapters section sections episode episodes issue issues
+      ep eps ch chap chaps pt pts sec secs
       lesson lessons lecture lectures scene scenes act acts
       selected partial incomplete abbreviated only snippet snippets
       fragment fragments demo trial clip clips promo promos trailer trailers
@@ -425,6 +426,7 @@ class ReleaseScorer
       study bundle boxset sample bonus fan fiction deleted
       play cast song track cut cuts director directors
       chapter chapters section sections episode episodes issue issues
+      ep eps chap chaps pt pts sec secs
       selected partial incomplete abbreviated snippet snippets
       fragment fragments demo trial clip clips promo promos trailer trailers
       appendix appendices addendum addenda supplement supplements
@@ -592,6 +594,7 @@ class ReleaseScorer
   COMPACT_BITRATE_PREFIX = /\A(?:\d{4,6}hz|\d{2,3}k\d{1,2}(?:hz)?|\d{2,3}(?:kbps|khz|bit|k))/
   COMPACT_DIGITS_SUFFIX = /\d+\z/
   COMPACT_LIST_CONNECTORS = %w[through hasta thru and von bis und sur van tot del of to de di do et en y e a].freeze
+  COMPACT_ABBREV_SEQUENCE_TOKEN = /\A(?:s\d{1,3}e\d{1,4}(?:e\d{1,4})*|(?:eps?|ch(?:aps?)?|pts?|secs?)\d+(?:(?:through|hasta|thru|and|von|bis|und|sur|van|tot|del|of|to|de|di|do|et|en|y|e|a)\d+)*)\z/
   COMPACT_SINGLE_LARGE_ROMAN = %w[l c d m cd dc].to_set.freeze
   USENET_SUBJECT_FILE_INDEX = /\A\s*\[\s*\p{Nd}{1,3}\s*\/\s*\p{Nd}{1,3}\s*\]\s*[-\u2010-\u2015\u2212]\s*(?<quote>["“'‘])/
   USENET_CLOSING_QUOTES = { '"' => '"', "“" => "”", "'" => "'", "‘" => "’" }.freeze
@@ -607,7 +610,7 @@ class ReleaseScorer
   /ix
   SPLIT_MEDIA_UNIT_LABEL = /
     (?<![[:alnum:]])
-    (?<unit>(?:disc|disk|cd|file|track|part|book|vol|volume|tome|band|buch|chapter|section|episode|disque|disco|fichier|archivo|parte|teil|deel|capitulo|capítulo|partie)s?)
+    (?<unit>(?:disc|disk|cd|file|track|part|book|vol|volume|tome|band|buch|chapter|section|episode|ep|chap|pt|sec|disque|disco|fichier|archivo|parte|teil|deel|capitulo|capítulo|partie)s?)
     [\s._\-\u2010-\u2015\u2212:#\/\u2215\u2044\u2571\u29F8]+
     (?<value>\p{Nd}{1,6}|#{ENGLISH_CARDINAL_ALTERNATION}|[ivxlcdm]+)
     (?![[:alnum:]])
@@ -654,8 +657,8 @@ class ReleaseScorer
   /ix
   SINGLE_FILE_STRUCTURE_TAG = /\b(?:single|one|1)[\s\-_]?file\b/i
   MULTI_FILE_STRUCTURE_TAG = /\bmulti[\s\-_]?file\b/i
-  NARRATOR_CONJUNCTION = /\s+(?:and|und|et|en|og|och|oraz|y|e)\s+/i
-  ILLUSTRATOR_CONJUNCTION = /\s+(?:and|und|et|en|og|och|oraz|y|e|&)\s+|,\s*/i
+  NARRATOR_CONJUNCTION = /\s+(?:(?i:and|und|et|en|og|och|oraz)|(?-i:y|e))\s+/
+  ILLUSTRATOR_CONJUNCTION = /\s+(?:(?i:and|und|et|en|og|och|oraz|&)|(?-i:y|e))\s+|,\s*/
   LEADING_SERIES_ARTICLE = /\A(?:the|a|an)\s+/i
   private_constant :LEGACY_RELEASE_NOISE_WORDS, :RELEASE_NOISE_WORDS, :RELEASE_NOISE_WORDS_SET, :EXPLICIT_NARRATOR_NOISE_WORDS, :RELEASE_STOPWORDS,
     :TRAILING_SCENE_TRAILER, :SCENE_GROUP_RUN_PATTERN, :SCENE_GROUP_RUN_SEGMENT, :SCENE_GROUP_FORMAT_TOKENS,
@@ -686,7 +689,7 @@ class ReleaseScorer
     :COMPACT_SEQUENCE_PREFIXES, :LOCALIZED_SEQUENCE_PLURALS, :SEQUENCE_MARKER_WORDS_SET, :CARDINAL_ONES, :CARDINAL_TEENS, :CARDINAL_TENS, :ENGLISH_CARDINAL_WORDS, :ENGLISH_CARDINAL_ALTERNATION,
     :COMPACT_REVISION_SUFFIX, :COMPACT_REVISION_PREFIX, :COMPACT_BITRATE_UNIT, :COMPACT_HZ_UNIT,
     :COMPACT_DECIMAL_KHZ_3, :COMPACT_DECIMAL_KHZ_2, :COMPACT_BITRATE_PREFIX, :COMPACT_DIGITS_SUFFIX, :COMPACT_LIST_CONNECTORS,
-    :COMPACT_SINGLE_LARGE_ROMAN, :USENET_SUBJECT_FILE_INDEX, :USENET_CLOSING_QUOTES, :USENET_YENC_SUFFIX,
+    :COMPACT_ABBREV_SEQUENCE_TOKEN, :COMPACT_SINGLE_LARGE_ROMAN, :USENET_SUBJECT_FILE_INDEX, :USENET_CLOSING_QUOTES, :USENET_YENC_SUFFIX,
     :SPLIT_POSITION_RATIO, :SPLIT_MEDIA_UNIT_LABEL, :TRAILING_SPLIT_SEPARATORS, :SPLIT_UNIT_WORD_AT_END, :SPLIT_MEDIUM_UNIT_WORDS, :QUANTITY_FIRST_MEDIA_LABEL,
     :AUDIO_BITRATE_DURATION_FOLLOWER,
     :SERIES_SEQUENCE_UNIT_WORDS, :SEQUENCE_TOKEN_PUNCTUATION,
@@ -2542,6 +2545,8 @@ class ReleaseScorer
   end
 
   def matches_compact_sequence_prefix?(candidate)
+    return true if candidate.match?(COMPACT_ABBREV_SEQUENCE_TOKEN)
+
     COMPACT_SEQUENCE_PREFIXES.any? do |prefix|
       next false unless candidate.start_with?(prefix) && candidate.bytesize > prefix.bytesize
 
