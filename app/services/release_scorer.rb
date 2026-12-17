@@ -283,7 +283,7 @@ class ReleaseScorer
     prologue prologues companion companions summary summaries
     adaptacion adaptacao radiofonica radiofonico radionovela radioteatro
     dramatizacion dramatizacao horspiel hoerspiel radiodramma hoorspel
-    radiophonique
+    radiophonique reenactment reenactments
   ].freeze
   FULL_CAST_PHRASES = [ %w[full cast] ].to_set.freeze
   FULL_CAST_COMPACT_WORDS = %w[fullcast].to_set.freeze
@@ -307,6 +307,7 @@ class ReleaseScorer
     screenplay script stageplay teleplay transcript libretto
     musical opera documentary theatrical theatre theater cinematic broadway
     production recording broadcast performance drama radio podcast interview
+    reenactment reenactments reenacted enactment enactments
     movie film album concert symphony ost
     omnibus compendium anthology excerpt preview
     sheet music piano guitar violin cello orchestra orchestral
@@ -622,7 +623,13 @@ class ReleaseScorer
   SPLIT_UNIT_WORD_AT_END = /(?<![[:alnum:]])(?:disc|disk|cd|file|track|side|tape|cassette|reel|part|book|vol|volume|tome|band|buch|chapter|section|episode|ep|chap|pt|sec|disque|disco|fichier|archivo|parte|teil|deel|capitulo|capítulo|partie)s?\z/i
   TRAILING_QUANTITY_OR_FILE_STRUCTURE = /(?:(?<![[:alnum:]])\p{Nd}{1,3}[\s._\-\u2010-\u2015\u2212]+(?:cds?|discs?|disks?|files?|tracks?|disques?|discos?|fichiers?|archivos?)|\b(?:single|one|1|multi)[\s\-_]?file)\z/i
   LEADING_QUANTITY_MEDIA_UNIT_ONLY = /\A[\s._\-\u2010-\u2015\u2212]+(?:cds?|discs?|disks?|files?|tracks?|disques?|discos?|fichiers?|archivos?)\z/i
-  BRACKETED_YEAR_EDITION_TAIL = /\A[\s,;\-]+(?:(?:(?:collector['’]?s?|centenary|commemorative|definitive|pocket|kindle|uk|us|revised|updated|expanded|enhanced|restored|deluxe|special|illustrated|illus\.?|an+iversa?r?y|anniv\.?|new|retail|unabridged)\s+){0,3}(?:edition|ed\.?)|unabridged|retail)\s*[\)\]]/i
+  BRACKETED_YEAR_METADATA_TAIL = /\A(?<inner>[^\[\]\(\)]+)(?<close>[\)\]])/
+  NUMBERED_CHAPTER_NON_POSITION_FOLLOWERS = %w[
+    cd cds disc discs disk disks file files track tracks
+    disque disques disco discos fichier fichiers archivo archivos
+    kbps khz hz bit bits hour hours hr hrs min mins minute minutes
+    m4b m4a mp3 flac
+  ].to_set.freeze
   SPLIT_MEDIUM_UNIT_WORDS = %w[disc discs disk disks cd cds file files track tracks disque disques disco discos fichier fichiers archivo archivos].to_set.freeze
   QUANTITY_FIRST_MEDIA_LABEL = /
     (?<![[:alnum:]])
@@ -696,7 +703,7 @@ class ReleaseScorer
     :COMPACT_REVISION_SUFFIX, :COMPACT_REVISION_PREFIX, :COMPACT_BITRATE_UNIT, :COMPACT_HZ_UNIT,
     :COMPACT_DECIMAL_KHZ_3, :COMPACT_DECIMAL_KHZ_2, :COMPACT_BITRATE_PREFIX, :COMPACT_DIGITS_SUFFIX, :COMPACT_LIST_CONNECTORS,
     :COMPACT_ABBREV_SEQUENCE_TOKEN, :COMPACT_SINGLE_LARGE_ROMAN, :USENET_SUBJECT_FILE_INDEX, :USENET_CLOSING_QUOTES, :USENET_YENC_SUFFIX,
-    :SPLIT_POSITION_RATIO, :SPLIT_MEDIA_UNIT_LABEL, :TRAILING_BRACKET_YEAR_SEPARATORS, :SPLIT_UNIT_WORD_AT_END, :TRAILING_QUANTITY_OR_FILE_STRUCTURE, :LEADING_QUANTITY_MEDIA_UNIT_ONLY, :BRACKETED_YEAR_EDITION_TAIL, :SPLIT_MEDIUM_UNIT_WORDS, :QUANTITY_FIRST_MEDIA_LABEL,
+    :SPLIT_POSITION_RATIO, :SPLIT_MEDIA_UNIT_LABEL, :TRAILING_BRACKET_YEAR_SEPARATORS, :SPLIT_UNIT_WORD_AT_END, :TRAILING_QUANTITY_OR_FILE_STRUCTURE, :LEADING_QUANTITY_MEDIA_UNIT_ONLY, :BRACKETED_YEAR_METADATA_TAIL, :NUMBERED_CHAPTER_NON_POSITION_FOLLOWERS, :SPLIT_MEDIUM_UNIT_WORDS, :QUANTITY_FIRST_MEDIA_LABEL,
     :AUDIO_BITRATE_DURATION_FOLLOWER,
     :SERIES_SEQUENCE_UNIT_WORDS, :SEQUENCE_TOKEN_PUNCTUATION,
     :BRACKETED_PUBLICATION_YEAR, :BRACKETED_FOUR_DIGIT_NUMBER,
@@ -1052,10 +1059,12 @@ class ReleaseScorer
 
           if is_pub_year &&
               bracket_delimited &&
-              (sep.include?("(") || sep.include?("[")) &&
               !SERIES_SEQUENCE_UNIT_WORDS.include?(unit_down)
-            year_tail = unit_source.byteslice(span_end, 96).to_s.scrub
-            next if year_tail.match?(BRACKETED_YEAR_EDITION_TAIL)
+            open_bracket = sep.match(/([\(\[])[^\(\[]*\z/)&.[](1)
+            if open_bracket
+              year_tail = unit_source.byteslice(span_end, 96).to_s.scrub
+              next if bracketed_year_metadata_tail?(year_tail, open_bracket: open_bracket)
+            end
           end
 
           if SPLIT_MEDIUM_UNIT_WORDS.include?(unit_down)
@@ -1949,14 +1958,34 @@ class ReleaseScorer
     return false if unit_down == "pt" && year_token
     if year_token &&
         bracket_delimited &&
-        (trailing_sep.include?("(") || trailing_sep.include?("[")) &&
-        !SERIES_SEQUENCE_UNIT_WORDS.include?(unit_down) &&
-        year_tail.match?(BRACKETED_YEAR_EDITION_TAIL)
-      return false
+        !SERIES_SEQUENCE_UNIT_WORDS.include?(unit_down)
+      open_bracket = trailing_sep.match(/([\(\[])[^\(\[]*\z/)&.[](1)
+      return false if open_bracket && bracketed_year_metadata_tail?(year_tail, open_bracket: open_bracket)
     end
     return false if trimmed.match?(TRAILING_QUANTITY_OR_FILE_STRUCTURE)
 
     true
+  end
+
+  def bracketed_year_metadata_tail?(tail, open_bracket:)
+    match = tail.match(BRACKETED_YEAR_METADATA_TAIL)
+    return false unless match
+    return false unless (open_bracket == "(" && match[:close] == ")") || (open_bracket == "[" && match[:close] == "]")
+
+    tokens = TitleKey.new(SequenceMarker.neutralize(match[:inner])).canonical.split
+    return false if tokens.empty?
+
+    noise_tokens = ignorable_release_tokens
+    return false unless tokens.any? { |token| noise_tokens.include?(token) }
+
+    tokens.all? do |token|
+      token != "of" &&
+        token != "abridged" &&
+        token != "abr" &&
+        !SEQUENCE_MARKER_WORDS_SET.include?(token) &&
+        !SPLIT_MEDIUM_UNIT_WORDS.include?(token) &&
+        (noise_tokens.include?(token) || RELEASE_STOPWORDS.include?(token))
+    end
   end
 
   def filter_non_series_numbers(segment_numbers, series_spans, inline_series_offsets: EMPTY_SET, allow_publication_year: true, source: nil)
@@ -3281,10 +3310,15 @@ class ReleaseScorer
     return false unless tokens[index] == "chapters"
 
     next_token = tokens[index + 1]
-    next_token.present? &&
+    return false unless next_token.present? &&
       !covered[index + 1] &&
       next_token.match?(/\A\d+\z/) &&
       !next_token.match?(PUBLICATION_YEAR_TOKEN)
+
+    follower = tokens[index + 2]
+    return false if follower.present? && !covered[index + 2] && NUMBERED_CHAPTER_NON_POSITION_FOLLOWERS.include?(follower)
+
+    true
   end
 
   def non_comic_format_token?(tokens, covered, index)
