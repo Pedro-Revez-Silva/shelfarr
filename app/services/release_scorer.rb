@@ -798,6 +798,9 @@ class ReleaseScorer
     disque disques disco discos fichier fichiers archivo archivos
     kbps khz hz bit bits hour hours hr hrs min mins minute minutes
   ].to_set.freeze
+  SOURCE_QUALIFIER_WORDS = %w[audio audiobook mp3 retail unabridged unabr].to_set.freeze
+  SOURCE_MEDIUM_UNIT_WORDS = %w[cd cds disc discs disk disks].to_set.freeze
+  TRAILING_SOURCE_QUALIFIER_WORD = /(?<![[:alnum:]])(?<word>[[:alpha:]][[:alnum:]]*)[\s._\-\u2010-\u2015]+\z/
   SPLIT_MEDIUM_UNIT_WORDS = %w[disc discs disk disks cd cds file files track tracks disque disques disco discos fichier fichiers archivo archivos].to_set.freeze
   QUANTITY_FIRST_MEDIA_LABEL = /
     (?<![[:alnum:]:])
@@ -819,8 +822,8 @@ class ReleaseScorer
   BARE_AUDIO_BITRATE_SUFFIX = /(?<![\p{L}\p{N}])(?:32|48|56|64|80|96|112|128|160|192|224|256|320)[\s\)\]]*\z/
   AUDIO_EXTENSION_TOKEN = /\.(?<audio>m4b|m4a|mp3|flac)(?![[:alnum:]])/i
   AUDIO_FORMAT_TOKEN = /(?<![[:alnum:]])(?<audio>m4b|m4a|mp3|flac)(?![[:alnum:]])/i
-  AUDIO_FORMAT_FOLLOWER = /\A[\s._\-\u2010-\u2015\u2212\/\u2215\u2044\u2571\u29F8\)\]\(\[]*(?:m4b|m4a|mp3|flac|aac|ogg|opus|wma|wav|vbr)(?![[:alnum:]])/i
-  AUDIO_FORMAT_PRECEDER = /(?<![[:alnum:]])(?:m4b|m4a|mp3|flac|aac|ogg|opus|wma|wav|vbr)[\s._\-\u2010-\u2015\u2212\/\u2215\u2044\u2571\u29F8\)\]\(\[]*\z/i
+  AUDIO_FORMAT_FOLLOWER = /\A(?:[\s._\-\u2010-\u2015\u2212,:;\/\u2215\u2044\u2571\u29F8]*|[\s._\-\u2010-\u2015\u2212\/\u2215\u2044\u2571\u29F8\)\]\(\[]*)(?:m4b|m4a|mp3|flac|aac|ogg|opus|wma|wav|vbr)(?![[:alnum:]])/i
+  AUDIO_FORMAT_PRECEDER = /(?<![[:alnum:]])(?:m4b|m4a|mp3|flac|aac|ogg|opus|wma|wav|vbr)(?:[\s._\-\u2010-\u2015\u2212,:;\/\u2215\u2044\u2571\u29F8]*|[\s._\-\u2010-\u2015\u2212\/\u2215\u2044\u2571\u29F8\)\]\(\[]*)\z/i
   FRACTIONAL_AUDIO_UNIT_FOLLOWER = /\A[\s._\-\u2010-\u2015\u2212]*(?:kbps|kb\/s|k?hz|bits?|hours?|hrs?|mins?|minutes?)(?![[:alnum:]])/i
   DISCRETE_MEDIA_UNIT_FOLLOWER = /\A[\s._\-\u2010-\u2015\u2212]*(?:cds?|discs?|disks?|files?|tracks?|chapters|disques?|discos?|fichiers?|archivos?)(?![[:alnum:]])/i
   SCENE_GROUP_NAME_SUFFIX = /-[A-Za-z][A-Za-z0-9]{1,30}\z/
@@ -853,9 +856,9 @@ class ReleaseScorer
   YEAR_TAIL_BARE_BITRATE_WITH_CODEC = /
     (?<![\p{L}\p{N}])
     (?:
-      (?:m4b|m4a|mp3|flac|aac|ogg|opus|wma|wav|vbr)[\s._\-\u2010-\u2015\/\u2215\u2044\u2571\u29F8]+(?:32|48|56|64|80|96|112|128|160|192|224|256|320)
+      (?:m4b|m4a|mp3|flac|aac|ogg|opus|wma|wav|vbr)[\s._\-\u2010-\u2015,:;\/\u2215\u2044\u2571\u29F8]+(?:32|48|56|64|80|96|112|128|160|192|224|256|320)
       |
-      (?:32|48|56|64|80|96|112|128|160|192|224|256|320)[\s._\-\u2010-\u2015\/\u2215\u2044\u2571\u29F8]+(?:m4b|m4a|mp3|flac|aac|ogg|opus|wma|wav|vbr)
+      (?:32|48|56|64|80|96|112|128|160|192|224|256|320)[\s._\-\u2010-\u2015,:;\/\u2215\u2044\u2571\u29F8]+(?:m4b|m4a|mp3|flac|aac|ogg|opus|wma|wav|vbr)
     )
     (?![\p{L}\p{N}])
   /ix
@@ -904,7 +907,8 @@ class ReleaseScorer
     :AUDIO_FORMAT_TOKEN, :AUDIO_FORMAT_FOLLOWER, :AUDIO_FORMAT_PRECEDER, :FRACTIONAL_AUDIO_UNIT_FOLLOWER, :DISCRETE_MEDIA_UNIT_FOLLOWER,
     :SCENE_GROUP_NAME_SUFFIX, :ROMAN_SEGMENT_VALUES, :SEQUENCE_MARKER_SIGNED_WORDS, :STORED_POSITION_MARKER_WORDS, :STORED_POSITION_PREFIX, :STORED_POSITION_ROMAN_PREFIX, :SIGNED_SEQUENCE_MARKER, :RECORDED_POSITION_DECIMAL, :RECORDED_POSITION_ROMAN_CANDIDATE, :NEGATIVE_NUMBER_SIGN_PREFIX, :ZERO_PADDED_COMMA_LIST, :UNPARSEABLE_SERIES_POSITION, :SEGMENT_NUMBER_PATTERN,
     :SINGLE_FILE_STRUCTURE_TAG, :MULTI_FILE_STRUCTURE_TAG, :NARRATOR_CONJUNCTION, :ILLUSTRATOR_CONJUNCTION, :LEADING_SERIES_ARTICLE,
-    :SIGNED_NEGATIVE_NUMBER, :YEAR_TAIL_BARE_BITRATE_WITH_CODEC
+    :SIGNED_NEGATIVE_NUMBER, :YEAR_TAIL_BARE_BITRATE_WITH_CODEC, :SOURCE_QUALIFIER_WORDS, :SOURCE_MEDIUM_UNIT_WORDS,
+    :TRAILING_SOURCE_QUALIFIER_WORD
 
   Result = Data.define(:total, :breakdown, :detected_languages, :detected_format, :total_before_file_size) do
     def initialize(total:, breakdown:, detected_languages:, detected_format:, total_before_file_size: total)
@@ -1152,7 +1156,7 @@ class ReleaseScorer
 
     unless explicitly_abridged
       number_status = exposed_post_title_number_status(unwrap_non_year_four_digit_brackets(cleaned), raw_title: raw_title)
-      return true if number_status == :duplicate_bitrate
+      return true if number_status == :hard_conflict
       return true if number_status == :conflict && legacy_extra_title_words?(raw_title)
     end
 
@@ -1274,6 +1278,9 @@ class ReleaseScorer
               if source_open
                 year_tail = source.byteslice(span_end, 96).to_s.scrub
                 next if valid_source_qualified_year_tail?(year_tail, open_bracket: source_open)
+              elsif unbracketed_source_qualified_unit?(before_slice, before_slice.bytesize, unit_down)
+                after_year = ratio_continuation_window(unit_source, span_end, protected_spans)
+                next unless contradictory_ratio_continuation?(after_year, closed_ratio: true, initial_unit: :none)
               end
             end
           end
@@ -1384,7 +1391,7 @@ class ReleaseScorer
     rest = after_ratio
     closed = closed_ratio
     state = {
-      unit_counts: initial_unit ? { initial_unit => initial_count } : { disc: 1 },
+      unit_counts: initial_unit == :none ? {} : (initial_unit ? { initial_unit => initial_count } : { disc: 1 }),
       clocks: 0,
       bare_bitrate: initial_bare_bitrate,
       prev_codec: initial_prev_codec
@@ -2202,7 +2209,7 @@ class ReleaseScorer
         accepted_quantity_indices << entry[:index]
         if entry[:frac].nil? && BARE_AUDIO_BITRATES.include?(entry[:whole]) &&
             !entry_followed_by_media_unit?(neutralized, entry, all_numbers)
-          return :duplicate_bitrate if seen_bare_bitrate
+          return :hard_conflict if seen_bare_bitrate
 
           seen_bare_bitrate = true
         end
@@ -2214,6 +2221,8 @@ class ReleaseScorer
         pre_title_count += entry[:frac].present? ? 2 : 1
         has_conflict = true if pre_title_count >= 2
       else
+        return :hard_conflict if entry[:negative]
+
         has_conflict = true
       end
     end
@@ -3411,14 +3420,28 @@ class ReleaseScorer
     if year_token && !SERIES_SEQUENCE_UNIT_WORDS.include?(unit_down)
       open_bracket = trailing_sep.match(/([\(\[])[^\(\[]*\z/)&.[](1)
       return false if open_bracket && bracketed_year_metadata_tail?(year_tail, open_bracket: open_bracket)
-      if !bracket_delimited && (source_open = qualified_source_bracket_open(trimmed, match.byteoffset(0).first, unit_down))
-        return false if valid_source_qualified_year_tail?(year_tail, open_bracket: source_open)
+      if !bracket_delimited
+        if (source_open = qualified_source_bracket_open(trimmed, match.byteoffset(0).first, unit_down))
+          return false if valid_source_qualified_year_tail?(year_tail, open_bracket: source_open)
+        elsif unbracketed_source_qualified_unit?(trimmed, match.byteoffset(0).first, unit_down)
+          return false
+        end
       end
     end
     return false if trimmed.match?(TRAILING_QUANTITY_OR_FILE_STRUCTURE)
     return false if bracket_delimited && qualified_closed_media_source?(trimmed, match.byteoffset(0).first, unit_down)
 
     true
+  end
+
+  def unbracketed_source_qualified_unit?(trimmed, unit_match_start, unit_down)
+    return false unless SOURCE_MEDIUM_UNIT_WORDS.include?(unit_down)
+
+    win_start = [ unit_match_start - 32, 0 ].max
+    win_start += 1 while win_start < unit_match_start && (trimmed.getbyte(win_start) & 0xC0) == 0x80
+    before_unit = trimmed.byteslice(win_start...unit_match_start)
+    word_match = before_unit.match(TRAILING_SOURCE_QUALIFIER_WORD)
+    !word_match.nil? && SOURCE_QUALIFIER_WORDS.include?(word_match[:word].downcase)
   end
 
   def qualified_closed_media_source?(trimmed, unit_match_start, unit_down)
@@ -3444,15 +3467,23 @@ class ReleaseScorer
   end
 
   def valid_source_qualified_year_tail?(year_tail, open_bracket:)
-    if open_bracket == "("
-      return true if year_tail.match?(/\A\s*\)/)
+    close_match = if open_bracket == "("
+      year_tail.match(/\A\s*\)/)
     elsif open_bracket == "["
-      return true if year_tail.match?(/\A\s*\]/)
+      year_tail.match(/\A\s*\]/)
     else
       return false
     end
+    if close_match
+      after_close = year_tail.byteslice(close_match.byteoffset(0).last..)
+      return !contradictory_ratio_continuation?(after_close, closed_ratio: true, initial_unit: :none)
+    end
 
-    bracketed_year_metadata_tail?(year_tail, open_bracket: open_bracket)
+    return false unless bracketed_year_metadata_tail?(year_tail, open_bracket: open_bracket)
+
+    meta_match = year_tail.match(BRACKETED_YEAR_METADATA_TAIL)
+    after_close = year_tail.byteslice(meta_match.byteoffset(0).last..)
+    !contradictory_ratio_continuation?(after_close, closed_ratio: true, initial_unit: :none)
   end
 
   def bracketed_year_led_metadata_segment?(segment)
