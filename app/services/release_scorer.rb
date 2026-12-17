@@ -283,7 +283,8 @@ class ReleaseScorer
     prologue prologues companion companions summary summaries
     adaptacion adaptacao radiofonica radiofonico radionovela radioteatro
     dramatizacion dramatizacao horspiel hoerspiel radiodramma hoorspel
-    radiophonique reenactment reenactments
+    radiophonique reenactment reenactments rewritten rewrite rewrites
+    pastiche pastiches spoof spoofs mashup mashups
   ].freeze
   FULL_CAST_PHRASES = [ %w[full cast] ].to_set.freeze
   FULL_CAST_COMPACT_WORDS = %w[fullcast].to_set.freeze
@@ -308,6 +309,9 @@ class ReleaseScorer
     musical opera documentary theatrical theatre theater cinematic broadway
     production recording broadcast performance drama radio podcast interview
     reenactment reenactments reenacted enactment enactments
+    rewritten rewrite rewrites pastiche pastiches spoof spoofs
+    satire satirical lampoon lampoons mashup mashups remix remixes remixed
+    bootleg bootlegs
     movie film album concert symphony ost
     omnibus compendium anthology excerpt preview
     sheet music piano guitar violin cello orchestra orchestral
@@ -624,6 +628,7 @@ class ReleaseScorer
   TRAILING_QUANTITY_OR_FILE_STRUCTURE = /(?:(?<![[:alnum:]])\p{Nd}{1,3}[\s._\-\u2010-\u2015\u2212]+(?:cds?|discs?|disks?|files?|tracks?|disques?|discos?|fichiers?|archivos?)|\b(?:single|one|1|multi)[\s\-_]?file)\z/i
   LEADING_QUANTITY_MEDIA_UNIT_ONLY = /\A[\s._\-\u2010-\u2015\u2212]+(?:cds?|discs?|disks?|files?|tracks?|disques?|discos?|fichiers?|archivos?)\z/i
   BRACKETED_YEAR_METADATA_TAIL = /\A(?<inner>[^\[\]\(\)]+)(?<close>[\)\]])/
+  COMPACT_AUDIO_TECH_TOKEN = /\A\d+(?:kbps|khz|hz|bit)\z/
   NUMBERED_CHAPTER_NON_POSITION_FOLLOWERS = %w[
     cd cds disc discs disk disks file files track tracks
     disque disques disco discos fichier fichiers archivo archivos
@@ -703,7 +708,7 @@ class ReleaseScorer
     :COMPACT_REVISION_SUFFIX, :COMPACT_REVISION_PREFIX, :COMPACT_BITRATE_UNIT, :COMPACT_HZ_UNIT,
     :COMPACT_DECIMAL_KHZ_3, :COMPACT_DECIMAL_KHZ_2, :COMPACT_BITRATE_PREFIX, :COMPACT_DIGITS_SUFFIX, :COMPACT_LIST_CONNECTORS,
     :COMPACT_ABBREV_SEQUENCE_TOKEN, :COMPACT_SINGLE_LARGE_ROMAN, :USENET_SUBJECT_FILE_INDEX, :USENET_CLOSING_QUOTES, :USENET_YENC_SUFFIX,
-    :SPLIT_POSITION_RATIO, :SPLIT_MEDIA_UNIT_LABEL, :TRAILING_BRACKET_YEAR_SEPARATORS, :SPLIT_UNIT_WORD_AT_END, :TRAILING_QUANTITY_OR_FILE_STRUCTURE, :LEADING_QUANTITY_MEDIA_UNIT_ONLY, :BRACKETED_YEAR_METADATA_TAIL, :NUMBERED_CHAPTER_NON_POSITION_FOLLOWERS, :SPLIT_MEDIUM_UNIT_WORDS, :QUANTITY_FIRST_MEDIA_LABEL,
+    :SPLIT_POSITION_RATIO, :SPLIT_MEDIA_UNIT_LABEL, :TRAILING_BRACKET_YEAR_SEPARATORS, :SPLIT_UNIT_WORD_AT_END, :TRAILING_QUANTITY_OR_FILE_STRUCTURE, :LEADING_QUANTITY_MEDIA_UNIT_ONLY, :BRACKETED_YEAR_METADATA_TAIL, :COMPACT_AUDIO_TECH_TOKEN, :NUMBERED_CHAPTER_NON_POSITION_FOLLOWERS, :SPLIT_MEDIUM_UNIT_WORDS, :QUANTITY_FIRST_MEDIA_LABEL,
     :AUDIO_BITRATE_DURATION_FOLLOWER,
     :SERIES_SEQUENCE_UNIT_WORDS, :SEQUENCE_TOKEN_PUNCTUATION,
     :BRACKETED_PUBLICATION_YEAR, :BRACKETED_FOUR_DIGIT_NUMBER,
@@ -1067,7 +1072,7 @@ class ReleaseScorer
             end
           end
 
-          if SPLIT_MEDIUM_UNIT_WORDS.include?(unit_down)
+          if SPLIT_MEDIUM_UNIT_WORDS.include?(unit_down) || (unit_down == "chapters" && bracket_delimited)
             tail = unit_source.byteslice(span_end, 32).to_s.scrub
             next if tail.match?(AUDIO_BITRATE_DURATION_FOLLOWER)
           end
@@ -1976,7 +1981,7 @@ class ReleaseScorer
     return false if tokens.empty?
 
     noise_tokens = ignorable_release_tokens
-    return false unless tokens.any? { |token| noise_tokens.include?(token) }
+    return false unless tokens.any? { |token| noise_tokens.include?(token) || token.match?(COMPACT_AUDIO_TECH_TOKEN) }
 
     tokens.all? do |token|
       token != "of" &&
@@ -1984,7 +1989,7 @@ class ReleaseScorer
         token != "abr" &&
         !SEQUENCE_MARKER_WORDS_SET.include?(token) &&
         !SPLIT_MEDIUM_UNIT_WORDS.include?(token) &&
-        (noise_tokens.include?(token) || RELEASE_STOPWORDS.include?(token))
+        (noise_tokens.include?(token) || RELEASE_STOPWORDS.include?(token) || token.match?(COMPACT_AUDIO_TECH_TOKEN))
     end
   end
 
