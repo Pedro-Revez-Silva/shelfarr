@@ -852,7 +852,7 @@ class ReleaseScorer
   BITRATE_RANGE_FOLLOWER = /\A\s*(?<sep>[~\-\u2010-\u2015\u2212])\s*(?<upper>\p{Nd}+)\s*(?:kbps|kb\/s)(?![[:alnum:]])/i
   LOSSLESS_AUDIO_CODEC = /(?<![[:alnum:]])(?:flac|wav)(?![[:alnum:]])/i
   ALAC_AUDIO_CODEC = /(?<![[:alnum:]])alac(?![[:alnum:]])/i
-  SOURCE_CODEC_QUALIFIER = /(?<![[:alnum:]])(?:(?:from|via|source|src)[\s:]+(?:flac|wav|alac)|(?:flac|wav|alac)[\s\-_]+(?:source|src|rip|master|transcode|input|to[\s\-_]+(?:mp3|m4a|m4b|aac|ogg|opus))|(?:flac|wav|alac)\s*(?:->|→)\s*(?:mp3|m4a|m4b|aac|ogg|opus))(?![[:alnum:]])/i
+  SOURCE_CODEC_QUALIFIER = /(?<![[:alnum:]])(?:(?:from|via|source|src)[\s:._\-\u2010-\u2015\u2212\/]+(?:flac|wav|alac)|(?:flac|wav|alac)[\s:._\-\u2010-\u2015\u2212\/]+(?:source|src|rip|master|transcode|input|to[\s:._\-\u2010-\u2015\u2212\/]+(?:mp3|m4a|m4b|aac|ogg|opus))|(?:flac|wav|alac)[\s._]*(?:->|→)[\s._]*(?:mp3|m4a|m4b|aac|ogg|opus))(?![[:alnum:]])/i
   LOSSY_AUDIO_CODEC = /(?<![[:alnum:]])(?:mp3|m4b|m4a|aac|ogg|opus|wma)(?![[:alnum:]])/i
   NON_M4A_LOSSY_AUDIO_CODEC = /(?<![[:alnum:]])(?:mp3|m4b|aac|ogg|opus|wma)(?![[:alnum:]])/i
   DISCRETE_MEDIA_UNIT_FOLLOWER = /\A[\s._\-\u2010-\u2015\u2212]*(?:cds?|discs?|disks?|files?|tracks?|chapters|disques?|discos?|fichiers?|archivos?)(?![[:alnum:]])/i
