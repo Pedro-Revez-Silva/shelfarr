@@ -1964,7 +1964,15 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English M4B [MP3\u2212128kbps]",
       "J. R. R. Tolkien - The Hobbit English M4B [MP3 \u2212.5 hours]",
       "J. R. R. Tolkien - The Hobbit English M4B [MP3 | 128]",
-      "J. R. R. Tolkien - The Hobbit English M4B [M4B] | [64]"
+      "J. R. R. Tolkien - The Hobbit English M4B [M4B] | [64]",
+      "J. R. R. Tolkien - The Hobbit English [MP3 | 128].m4b",
+      "J. R. R. Tolkien - The Hobbit English [M4B] | [64].m4b",
+      "J. R. R. Tolkien - The Hobbit | [Peter Pan] English M4B",
+      "J. R. R. Tolkien - The Hobbit English M4B-xpost.m4b | [Silmarillion 01]",
+      "J. R. R. Tolkien - The Hobbit English M4B [AABBCCDD] | [Peter Pan]",
+      "J. R. R. Tolkien - The Hobbit English M4B [Audio CD 2024] [64] [CBR] [128 VBR]",
+      "J. R. R. Tolkien - The Hobbit English M4B [14 tracks] [64] [CBR] [128 VBR]",
+      "J. R. R. Tolkien - The Hobbit English M4B [2 CDs] [64] [CBR] [128 VBR]"
     ].each_with_index.map do |bad_title, idx|
       sr = bitrate_request.search_results.create!(
         guid: SecureRandom.uuid,
@@ -2018,6 +2026,11 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English M4B Audio CD (2024-01-02) [2 CDs]",
       "J. R. R. Tolkien - The Hobbit English M4B Audio CD (2024-01-02) [128 VBR]",
       "J. R. R. Tolkien - The Hobbit English M4B [Audio CD 2024] [64 CBR]",
+      "J. R. R. Tolkien - The Hobbit English M4B [Audio CD 2024] [64] [CBR]",
+      "J. R. R. Tolkien - The Hobbit English M4B [Audio CD 2024] [CBR] [64]",
+      "J. R. R. Tolkien - The Hobbit English M4B [2 CDs] [64] [CBR].m4b",
+      "J. R. R. Tolkien - The Hobbit English M4B [14 tracks] [64] [CBR]",
+      "J. R. R. Tolkien - The Hobbit English [MP3 | 128 kbps].m4b",
       "J. R. R. Tolkien - The Hobbit English M4B [Audio CD 2024] [MP3 \u0661\u0662\u0668]",
       "J. R. R. Tolkien - The Hobbit English M4B [Audio CD 2024] [MP3 \u0967\u0968\u096e]"
     ].each_with_index do |valid_title, idx|
@@ -2072,6 +2085,43 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
         assert selection.success?, "#{valid_title}: #{selection.reason}"
         assert_equal ok_candidate, selection.search_result, valid_title
       end
+    end
+
+    neg_series_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook, series: "Middle Earth", series_position: "-1")
+    neg_series_request = Request.create!(book: neg_series_book, user: @user, status: :searching, language: "en")
+    [
+      "J. R. R. Tolkien - The Hobbit English M4B [Middle Earth -01] [MP3\u2212128kbps]",
+      "J. R. R. Tolkien - The Hobbit English M4B [Middle Earth -01] [MP3 \u2212.5 hours]",
+      "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth -01] [MP3\u2212128kbps]"
+    ].each_with_index do |bad_title, idx|
+      sr = neg_series_request.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: bad_title,
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 200 - idx,
+        magnet_url: "magnet:?xt=urn:btih:negseriesbad#{idx}",
+        confidence_score: nil,
+        detected_language: nil
+      )
+      sr.calculate_score!
+    end
+    neg_series_ok = neg_series_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth -01] [128kbps]",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 25,
+      magnet_url: "magnet:?xt=urn:btih:negseriesok",
+      confidence_score: nil,
+      detected_language: nil
+    )
+    neg_series_ok.calculate_score!
+    assert_enqueued_with(job: DownloadJob) do
+      selection = AutoSelectService.call(neg_series_request)
+
+      assert selection.success?, selection.reason.to_s
+      assert_equal neg_series_ok, selection.search_result
     end
   end
 

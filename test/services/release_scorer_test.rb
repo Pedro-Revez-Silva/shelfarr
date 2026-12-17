@@ -5381,6 +5381,66 @@ class ReleaseScorerTest < ActiveSupport::TestCase
         Request.create!(book: Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :ebook), user: @user, status: :pending, language: "hi"),
         "J. R. R. Tolkien - The Hobbit Hindi EPUB + [\u092e\u0927\u094d\u092f \u092a\u0943\u0925\u094d\u0935\u0940 01]",
         true
+      ],
+      [
+        Request.create!(book: Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :ebook), user: @user, status: :pending, language: "en"),
+        "J. R. R. Tolkien - The Hobbit | [Silmarillion 01] English EPUB",
+        true
+      ],
+      [
+        Request.create!(book: Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :ebook), user: @user, status: :pending, language: "en"),
+        "J. R. R. Tolkien - The Hobbit English EPUB [Chapters 64 CBR]",
+        true
+      ],
+      [
+        Request.create!(book: Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :ebook), user: @user, status: :pending, language: "en"),
+        "J. R. R. Tolkien - The Hobbit English EPUB-NODE-xpost.epub [CBR 64]",
+        true
+      ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English [MP3 | 128].m4b", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English [M4B] | [64].m4b", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English [MP3 | 128 kbps].m4b", false ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit | [Peter Pan] English M4B", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-xpost.m4b | [Silmarillion 01]", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B [AABBCCDD] | [Peter Pan]", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B [Audio CD 2024] [64] [CBR]", false ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B [Audio CD 2024] [CBR] [64]", false ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B [2 CDs] [64] [CBR]", false ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B [2 CDs] [64] [CBR].m4b", false ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B [14 tracks] [64] [CBR]", false ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B [14 tracks] [CBR] [64]", false ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B [Audio CD 2024] [64] [CBR] [128 VBR]", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B [14 tracks] [64] [CBR] [128 VBR]", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B [2 CDs] [64] [CBR] [128 VBR]", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B (1/1) [64] [CBR]", false ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B (1/1) [64] [CBR] [128 VBR]", true ],
+      [ hobbit_pos_two_request, "J. R. R. Tolkien - The Hobbit English M4B [Middle Earth 02] | [02]", true ],
+      [ hobbit_pos_two_request, "J. R. R. Tolkien - The Hobbit English [Middle Earth 02] [MP3 | 128].m4b", true ],
+      [ hobbit_pos_two_request, "J. R. R. Tolkien - The Hobbit English [Middle Earth 02] [MP3 | 128 kbps].m4b", false ],
+      [
+        Request.create!(book: Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", series: "Middle Earth", series_position: "-1", book_type: :audiobook), user: @user, status: :pending, language: "en"),
+        "J. R. R. Tolkien - The Hobbit English M4B [Middle Earth -01] [MP3\u2212128kbps]",
+        true
+      ],
+      [
+        Request.create!(book: Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", series: "Middle Earth", series_position: "-1", book_type: :audiobook), user: @user, status: :pending, language: "en"),
+        "J. R. R. Tolkien - The Hobbit English M4B [Middle Earth -01] [MP3 \u2212.5 hours]",
+        true
+      ],
+      [
+        Request.create!(book: Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", series: "Middle Earth", series_position: "-1", book_type: :audiobook), user: @user, status: :pending, language: "en"),
+        "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth -01] [MP3\u2212128kbps]",
+        true
+      ],
+      [
+        Request.create!(book: Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", series: "Middle Earth", series_position: "-1", book_type: :audiobook), user: @user, status: :pending, language: "en"),
+        "J. R. R. Tolkien - The Hobbit English M4B [Middle Earth -01] [128kbps]",
+        false
+      ],
+      [
+        Request.create!(book: Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", series: "Middle Earth", series_position: "-1", book_type: :audiobook), user: @user, status: :pending, language: "en"),
+        "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth -01] [128kbps]",
+        false
       ]
     ].each do |request, release_title, expected_extra|
       result = SearchResult.new(title: release_title, seeders: 25)
