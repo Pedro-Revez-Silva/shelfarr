@@ -631,10 +631,6 @@ class ReleaseScorer
   BRACKETED_YEAR_LED_SEGMENT = /\A(?<open>[\(\[])\s*(?<digits>\p{Nd}{4})(?<tail>[^\r\n]*)\z/
   COMPACT_AUDIO_TECH_TOKEN = /\A\d+(?:kbps|khz|hz|bit)\z/
   AUDIOBOOK_CLOCK_DURATION_TAG = /[\(\[]\s*\p{Nd}{1,3}:\p{Nd}\p{Nd}(?::\p{Nd}\p{Nd})?\s*[\)\]]|(?<![[:alnum:]:])\p{Nd}{1,3}:\p{Nd}\p{Nd}(?::\p{Nd}\p{Nd})?(?![[:alnum:]:])/
-  CLOCK_RANGE_CONNECTOR = /(?:[\s._\)\]\(\[\-\u2010-\u2015\u2212\/~>=,:;]+|[\s._\)\]]*(?<![[:alnum:]])(?:to|through|thru|bis|hasta|and|und|et|a)(?![[:alnum:]])[\s._\(\[]*)/i
-  CLOCK_RANGE_FOLLOWER = /\A#{CLOCK_RANGE_CONNECTOR}\p{Nd}{1,3}:\p{Nd}\p{Nd}/i
-  CLOCK_RANGE_PRECEDER = /\p{Nd}{1,3}:\p{Nd}\p{Nd}#{CLOCK_RANGE_CONNECTOR}\z/i
-  CLOCK_DURATION_RANGE = /\p{Nd}{1,3}:\p{Nd}\p{Nd}(?::\p{Nd}\p{Nd})?#{CLOCK_RANGE_CONNECTOR}\p{Nd}{1,3}:\p{Nd}\p{Nd}/i
   INNER_CLOCK_DURATION_TOKEN = /(?<![[:alnum:]:])\p{Nd}{1,3}:\p{Nd}\p{Nd}(?::\p{Nd}\p{Nd})?(?![[:alnum:]:])/
   INNER_DECIMAL_QUANTITY_TOKEN = /(?<![[:alnum:]])\p{Nd}{1,4}[.,]\p{Nd}{1,2}[\s._\-]*(?:hours?|hrs?|mins?|minutes?|kbps|kb\/s|k?hz|bits?|cds?|discs?|disks?|files?|tracks?)(?![[:alnum:]])/i
   BRACKETED_RATIO_TAG = /
@@ -725,7 +721,7 @@ class ReleaseScorer
     :COMPACT_REVISION_SUFFIX, :COMPACT_REVISION_PREFIX, :COMPACT_BITRATE_UNIT, :COMPACT_HZ_UNIT,
     :COMPACT_DECIMAL_KHZ_3, :COMPACT_DECIMAL_KHZ_2, :COMPACT_BITRATE_PREFIX, :COMPACT_DIGITS_SUFFIX, :COMPACT_LIST_CONNECTORS,
     :COMPACT_ABBREV_SEQUENCE_TOKEN, :COMPACT_SINGLE_LARGE_ROMAN, :USENET_SUBJECT_FILE_INDEX, :USENET_CLOSING_QUOTES, :USENET_YENC_SUFFIX,
-    :SPLIT_POSITION_RATIO, :SPLIT_MEDIA_UNIT_LABEL, :TRAILING_BRACKET_YEAR_SEPARATORS, :SPLIT_UNIT_WORD_AT_END, :TRAILING_QUANTITY_OR_FILE_STRUCTURE, :LEADING_QUANTITY_MEDIA_UNIT_ONLY, :BRACKETED_YEAR_METADATA_TAIL, :BRACKETED_YEAR_LED_SEGMENT, :COMPACT_AUDIO_TECH_TOKEN, :AUDIOBOOK_CLOCK_DURATION_TAG, :CLOCK_RANGE_CONNECTOR, :CLOCK_RANGE_FOLLOWER, :CLOCK_RANGE_PRECEDER, :CLOCK_DURATION_RANGE, :INNER_CLOCK_DURATION_TOKEN, :INNER_DECIMAL_QUANTITY_TOKEN, :BRACKETED_RATIO_TAG, :NUMBERED_CHAPTER_NON_POSITION_FOLLOWERS, :SPLIT_MEDIUM_UNIT_WORDS, :QUANTITY_FIRST_MEDIA_LABEL,
+    :SPLIT_POSITION_RATIO, :SPLIT_MEDIA_UNIT_LABEL, :TRAILING_BRACKET_YEAR_SEPARATORS, :SPLIT_UNIT_WORD_AT_END, :TRAILING_QUANTITY_OR_FILE_STRUCTURE, :LEADING_QUANTITY_MEDIA_UNIT_ONLY, :BRACKETED_YEAR_METADATA_TAIL, :BRACKETED_YEAR_LED_SEGMENT, :COMPACT_AUDIO_TECH_TOKEN, :AUDIOBOOK_CLOCK_DURATION_TAG, :INNER_CLOCK_DURATION_TOKEN, :INNER_DECIMAL_QUANTITY_TOKEN, :BRACKETED_RATIO_TAG, :NUMBERED_CHAPTER_NON_POSITION_FOLLOWERS, :SPLIT_MEDIUM_UNIT_WORDS, :QUANTITY_FIRST_MEDIA_LABEL,
     :AUDIO_BITRATE_DURATION_FOLLOWER,
     :SERIES_SEQUENCE_UNIT_WORDS, :SEQUENCE_TOKEN_PUNCTUATION,
     :BRACKETED_PUBLICATION_YEAR, :BRACKETED_FOUR_DIGIT_NUMBER,
@@ -1477,15 +1473,13 @@ class ReleaseScorer
     if @parsed[:format] == :audiobook || @book.audiobook?
       cleaned = strip_standalone_file_structure_tags(cleaned, SINGLE_FILE_STRUCTURE_TAG)
       cleaned = strip_matches_outside_spans(cleaned, MULTI_FILE_STRUCTURE_TAG)
-      cleaned = strip_standalone_file_structure_tags(
-        cleaned,
-        AUDIOBOOK_CLOCK_DURATION_TAG,
-        replacement: ->(m) { m[0].start_with?("(", "[") ? " " : " chaptered " },
-        allow_closed_media_unit: true
-      ) do |source_text, span_start, span_end|
-        before = source_text.byteslice([ span_start - 24, 0 ].max...span_start).to_s.scrub
-        after = source_text.byteslice(span_end, 24).to_s.scrub
-        !before.match?(CLOCK_RANGE_PRECEDER) && !after.match?(CLOCK_RANGE_FOLLOWER)
+      unless multiple_unprotected_clocks?(cleaned)
+        cleaned = strip_standalone_file_structure_tags(
+          cleaned,
+          AUDIOBOOK_CLOCK_DURATION_TAG,
+          replacement: ->(m) { m[0].start_with?("(", "[") ? " " : " chaptered " },
+          allow_closed_media_unit: true
+        )
       end
       cleaned = strip_standalone_file_structure_tags(cleaned, BRACKETED_RATIO_TAG) do |_, _, _, match|
         part = TitleKey.normalize_decimal_digits(match[:part] || match[:slash_part]).to_i
@@ -1500,6 +1494,24 @@ class ReleaseScorer
     return source unless @parsed[:format] == :audiobook
 
     strip_standalone_file_structure_tags(source, ReleaseParserService::ONE_FILE_COUNT_PATTERN)
+  end
+
+  def multiple_unprotected_clocks?(source, sorted_spans = nil)
+    return false unless AUDIOBOOK_CLOCK_DURATION_TAG.match?(source)
+
+    sorted_spans ||= merge_spans(protected_title_spans(source))
+    span_index = 0
+    count = 0
+    source.scan(AUDIOBOOK_CLOCK_DURATION_TAG) do
+      span_start, span_end = Regexp.last_match.byteoffset(0)
+      span = span_start...span_end
+      span_index += 1 while span_index < sorted_spans.length && sorted_spans[span_index].end <= span.begin
+      next if span_index < sorted_spans.length && spans_overlap?(span, sorted_spans[span_index])
+
+      count += 1
+      return true if count > 1
+    end
+    false
   end
 
   def strip_standalone_file_structure_tags(source, pattern, replacement: " ", allow_closed_media_unit: false)
@@ -1575,6 +1587,7 @@ class ReleaseScorer
     audio_ext = nil
     metadata_tags = []
     unconfirmed_word_checkpoint = nil
+    multiple_clocks = multiple_unprotected_clocks?(source, sorted_spans)
 
     while cursor > first_title_end
       win_start = [ cursor - 96, first_title_end ].max
@@ -1606,11 +1619,8 @@ class ReleaseScorer
         break if span_start < first_title_end || (span_idx >= 0 && spans_overlap?(span_start...span_end, sorted_spans[span_idx]))
 
         tag = source.byteslice(span_start...span_end)
-        if tag.match?(AUDIOBOOK_CLOCK_DURATION_TAG)
-          before_tag = source.byteslice([ span_start - 32, first_title_end ].max...span_start).to_s.scrub
-          after_tag = source.byteslice(span_end, 32).to_s.scrub
-          break if before_tag.match?(CLOCK_RANGE_PRECEDER) || after_tag.match?(CLOCK_RANGE_FOLLOWER)
-        end
+        break if multiple_clocks && tag.match?(AUDIOBOOK_CLOCK_DURATION_TAG)
+
         hash_match = tag.match(EXACT_BRACKETED_HEX_HASH)
         if hash_match && bracketed_hex_hash_token?(hash_match[:hash])
           peeled_wrapper = true
@@ -1635,8 +1645,7 @@ class ReleaseScorer
       end
       if !match && (@parsed[:format] == :audiobook || @book.audiobook?) &&
           (struct_match = trimmed_window.match(UNBRACKETED_AUDIO_STRUCTURE_TAIL))
-        before_struct = trimmed_window.byteslice(0...struct_match.byteoffset(0).first)
-        unless struct_match[:meta].include?(":") && before_struct.match?(CLOCK_RANGE_PRECEDER)
+        unless struct_match[:meta].include?(":") && multiple_clocks
           match = struct_match
           kind = :meta
         end
@@ -2031,9 +2040,13 @@ class ReleaseScorer
     return false unless (open_bracket == "(" && match[:close] == ")") || (open_bracket == "[" && match[:close] == "]")
 
     raw_inner = match[:inner]
-    return false if raw_inner.match?(CLOCK_DURATION_RANGE)
+    clock_count = 0
+    raw_inner.scan(INNER_CLOCK_DURATION_TOKEN) do
+      clock_count += 1
+      return false if clock_count > 1
+    end
 
-    had_structured_meta = raw_inner.match?(INNER_CLOCK_DURATION_TOKEN) || raw_inner.match?(INNER_DECIMAL_QUANTITY_TOKEN)
+    had_structured_meta = clock_count == 1 || raw_inner.match?(INNER_DECIMAL_QUANTITY_TOKEN)
     cleaned_inner = raw_inner.gsub(INNER_CLOCK_DURATION_TOKEN, " ").gsub(INNER_DECIMAL_QUANTITY_TOKEN, " ")
     tokens = TitleKey.new(SequenceMarker.neutralize(cleaned_inner)).canonical.split
     return had_structured_meta if tokens.empty?
