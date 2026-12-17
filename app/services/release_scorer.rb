@@ -867,18 +867,19 @@ class ReleaseScorer
   /ix
   SOURCE_CODEC_CONVERSION_TARGET = /(?:[\s:._\-\u2010-\u2015\u2212\/]+to[\s:._\-\u2010-\u2015\u2212\/]+|[\s._]*(?:->|→)[\s._]*)[\(\[]?\s*(?<target>mp3|m4a|m4b|aac|ogg|opus|wma|flac|wav|alac)(?![[:alnum:]])/i
   SOURCE_CODEC_BARE_WORD = /(?:flac|wav|alac|mp3|m4b|m4a|aac|ogg|opus|wma|aax|cd)/i
-  SOURCE_CODEC_INNER_LIST = /#{SOURCE_CODEC_BARE_WORD}(?:(?:[\s._\-]*[,;&+\/][\s._\-]*|[\s._\-]+(?:and|or)[\s._\-]+|[\s._\-]+)#{SOURCE_CODEC_BARE_WORD})*/i
-  SOURCE_CODEC_BRACKETED_ITEM = /(?:\(\s*(?:retail[\s._\-]+)?#{SOURCE_CODEC_INNER_LIST}\s*\)|\[\s*(?:retail[\s._\-]+)?#{SOURCE_CODEC_INNER_LIST}\s*\])/i
+  SOURCE_CODEC_INNER_LIST = /#{SOURCE_CODEC_BARE_WORD}(?:(?:[\s._\-]*[,;&+\/|][\s._\-]*|[\s._\-]+(?:and|or)[\s._\-]+|[\s._\-]+)#{SOURCE_CODEC_BARE_WORD})*/i
+  SOURCE_CODEC_BRACKETED_ITEM = /(?:\(\s*#{SOURCE_CODEC_INNER_LIST}\s*\)|\[\s*#{SOURCE_CODEC_INNER_LIST}\s*\])/i
+  SOURCE_CODEC_FROM_ITEM = /(?:\([^()]*\)|\[[^\[\]]*\]|#{SOURCE_CODEC_BARE_WORD})/i
   SOURCE_CODEC_ITEM = /(?:#{SOURCE_CODEC_BRACKETED_ITEM}|#{SOURCE_CODEC_BARE_WORD})/i
   SOURCE_CODEC_QUALIFIER = /
     (?<![[:alnum:]])
     (?:
       (?:from|via|source|src)
       [\s:._\-\u2010-\u2015\u2212\/]+
-      #{SOURCE_CODEC_ITEM}
+      #{SOURCE_CODEC_FROM_ITEM}
       (?:
-        (?:[\s._\-]*[,;&+\/][\s._\-]*|[\s._\-]+(?:and|or)[\s._\-]+)
-        #{SOURCE_CODEC_ITEM}
+        (?:[\s._\-]*[,;&+\/|][\s._\-]*|[\s._\-]+(?:and|or)[\s._\-]+)
+        #{SOURCE_CODEC_FROM_ITEM}
       |
         (?<![\)\]])[\s._\-]+
         #{SOURCE_CODEC_BARE_WORD}
@@ -886,7 +887,7 @@ class ReleaseScorer
     |
       #{SOURCE_CODEC_ITEM}
       (?:
-        (?:[\s._\-]*[,;&+\/][\s._\-]*|[\s._\-]+(?:and|or)[\s._\-]+|[.\s_\-]+)
+        (?:[\s._\-]*[,;&+\/|][\s._\-]*|[\s._\-]+(?:and|or)[\s._\-]+|[.\s_\-]+)
         #{SOURCE_CODEC_ITEM}
       )*
       (?:
@@ -997,7 +998,7 @@ class ReleaseScorer
     :BRACKETED_ISBN_CANDIDATE,
     :SPACED_BITRATE, :BITRATE_KBS_UNIT, :VBR_TOKEN,
     :PUBLICATION_YEAR_TOKEN, :BARE_AUDIO_BITRATES, :BARE_AUDIO_BITRATE_SUFFIX, :AUDIO_EXTENSION_TOKEN,
-    :AUDIO_FORMAT_TOKEN, :AUDIO_FORMAT_FOLLOWER, :AUDIO_FORMAT_PRECEDER, :FRACTIONAL_AUDIO_UNIT_FOLLOWER, :VBR_BITRATE_RANGE, :BITRATE_RANGE_FOLLOWER, :LOSSLESS_AUDIO_CODEC, :ALAC_AUDIO_CODEC, :BRACKETED_SOURCE_CODEC_CLAUSE, :SOURCE_CODEC_CONVERSION_TARGET, :SOURCE_CODEC_BARE_WORD, :SOURCE_CODEC_INNER_LIST, :SOURCE_CODEC_BRACKETED_ITEM, :SOURCE_CODEC_ITEM, :SOURCE_CODEC_QUALIFIER, :LOSSY_AUDIO_CODEC, :NON_M4A_LOSSY_AUDIO_CODEC, :DISCRETE_MEDIA_UNIT_FOLLOWER,
+    :AUDIO_FORMAT_TOKEN, :AUDIO_FORMAT_FOLLOWER, :AUDIO_FORMAT_PRECEDER, :FRACTIONAL_AUDIO_UNIT_FOLLOWER, :VBR_BITRATE_RANGE, :BITRATE_RANGE_FOLLOWER, :LOSSLESS_AUDIO_CODEC, :ALAC_AUDIO_CODEC, :BRACKETED_SOURCE_CODEC_CLAUSE, :SOURCE_CODEC_CONVERSION_TARGET, :SOURCE_CODEC_BARE_WORD, :SOURCE_CODEC_INNER_LIST, :SOURCE_CODEC_BRACKETED_ITEM, :SOURCE_CODEC_FROM_ITEM, :SOURCE_CODEC_ITEM, :SOURCE_CODEC_QUALIFIER, :LOSSY_AUDIO_CODEC, :NON_M4A_LOSSY_AUDIO_CODEC, :DISCRETE_MEDIA_UNIT_FOLLOWER,
     :SCENE_GROUP_NAME_SUFFIX, :ROMAN_SEGMENT_VALUES, :SEQUENCE_MARKER_SIGNED_WORDS, :STORED_POSITION_MARKER_WORDS, :STORED_POSITION_PREFIX, :STORED_POSITION_ROMAN_PREFIX, :SIGNED_SEQUENCE_MARKER, :RECORDED_POSITION_DECIMAL, :RECORDED_POSITION_ROMAN_CANDIDATE, :NEGATIVE_NUMBER_SIGN_PREFIX, :ZERO_PADDED_COMMA_LIST, :UNPARSEABLE_SERIES_POSITION, :SEGMENT_NUMBER_PATTERN,
     :SINGLE_FILE_STRUCTURE_TAG, :MULTI_FILE_STRUCTURE_TAG, :NARRATOR_CONJUNCTION, :ILLUSTRATOR_CONJUNCTION, :LEADING_SERIES_ARTICLE,
     :SIGNED_NEGATIVE_NUMBER, :YEAR_TAIL_BARE_BITRATE_WITH_CODEC, :AUDIOBOOK_BARE_BITRATE_WITH_CODEC, :AUDIOBOOK_FORMAT_FOLLOWER,
@@ -4208,8 +4209,8 @@ class ReleaseScorer
       conv = Regexp.last_match[:inner].to_s.match(SOURCE_CODEC_CONVERSION_TARGET)
       conv ? " #{conv[:target]} " : " "
     end
-    stripped.gsub(SOURCE_CODEC_QUALIFIER) do
-      target = Regexp.last_match[:target]
+    stripped.gsub(SOURCE_CODEC_QUALIFIER) do |matched|
+      target = Regexp.last_match[:target] || matched.match(SOURCE_CODEC_CONVERSION_TARGET)&.[](:target)
       target ? " #{target} " : " "
     end
   end
