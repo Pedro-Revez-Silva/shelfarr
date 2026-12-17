@@ -877,7 +877,7 @@ class ReleaseScorer
   SOURCE_CODEC_UNBRACKETED_LIST_SEP = /(?:[\s._\-]*[,;&+\/][\s._\-]*|[\s._\-]+(?:and|or)[\s._\-]+)/i
   SOURCE_CODEC_STEP_BARE_LIST = /#{SOURCE_CODEC_BARE_WORD}(?:#{SOURCE_CODEC_UNBRACKETED_LIST_SEP}#{SOURCE_CODEC_BARE_WORD})*/i
   SOURCE_CODEC_TARGET_ITEM = /(?:#{SOURCE_CODEC_PAIRED_ITEM}|#{SOURCE_CODEC_STEP_BARE_LIST}(?![[:alnum:]]))/i
-  SOURCE_CODEC_ARROW_DELIMITER = /(?:->|→)/
+  SOURCE_CODEC_ARROW_DELIMITER = /(?:->|=>|→|⇒)/
   SOURCE_CODEC_CONVERSION_STEP = /(?:[\s:._\-\u2010-\u2015\u2212\/]+to[\s:._\-\u2010-\u2015\u2212\/]+#{SOURCE_CODEC_TARGET_ITEM}|[\s._]*#{SOURCE_CODEC_ARROW_DELIMITER}[\s._]*#{SOURCE_CODEC_TARGET_ITEM})/i
   SOURCE_CODEC_TRAILING_DANGLING_ARROW = /(?:[\s._]*#{SOURCE_CODEC_ARROW_DELIMITER})?/
   SOURCE_CODEC_TERMINAL_STEP = /
@@ -1766,12 +1766,22 @@ class ReleaseScorer
       adj_word = rest.match(RATIO_ADJACENT_WORD_SEGMENT)
       return false unless adj_word
 
-      word_down = TitleKey.new(adj_word[:word_meta]).canonical
-      return false unless !word_down.empty? &&
-        (ignorable_release_tokens.include?(word_down) || word_down.match?(COMPACT_AUDIO_TECH_TOKEN))
+      consumed_word = false
+      while adj_word
+        word_down = TitleKey.new(adj_word[:word_meta]).canonical
+        break unless !word_down.empty? &&
+          (ignorable_release_tokens.include?(word_down) || word_down.match?(COMPACT_AUDIO_TECH_TOKEN))
 
-      state[:prev_codec] = active_audio_bitrate_context_words.include?(word_down)
-      rest = rest.byteslice(adj_word.byteoffset(0).last..)
+        state[:prev_codec] = false if adj_word[:adj_sep].match?(/[,;&+|~→⇒×\u2715\u2716\u2A2F\u2795]|->|=>/)
+        state[:prev_codec] = true if active_audio_bitrate_context_words.include?(word_down)
+        rest = rest.byteslice(adj_word.byteoffset(0).last..)
+        consumed_word = true
+        break if rest.empty?
+
+        adj_word = rest.match(RATIO_ADJACENT_WORD_SEGMENT)
+      end
+      return false unless consumed_word
+
       closed = true
     end
     true
@@ -4300,16 +4310,18 @@ class ReleaseScorer
     return nil unless last_tail_start
 
     tail = slice_until_unmatched_closer(text, last_tail_start).strip
-    return nil if tail.empty? || !tail.match?(/\A[\(\[]?\s*[[:alnum:]]/)
+    extract_terminal_target_codecs(tail)
+  end
+
+  def extract_terminal_target_codecs(tail)
+    return nil if tail.empty?
 
     if (split = split_leading_paired_wrapper(tail))
       inner, rest = split
-      pair_codecs = if inner.match?(SOURCE_CODEC_TERMINAL_STEP)
-        terminal_conversion_target(inner)
-      else
-        tokens = inner.scan(SOURCE_CODEC_BARE_TOKEN)
-        tokens.any? && tokens.all? { |codec| codec.match?(SOURCE_CODEC_TARGET_WORD_EXACT) } ? tokens.join(" ") : nil
-      end
+      inner = inner.strip
+      return terminal_conversion_target(tail) if !rest.empty? && rest.match?(SOURCE_CODEC_TERMINAL_STEP)
+
+      pair_codecs = extract_terminal_target_codecs(inner)
       return nil unless pair_codecs
       return pair_codecs if rest.empty?
 
@@ -4318,6 +4330,9 @@ class ReleaseScorer
 
       return ([ pair_codecs ] + rest_codecs).join(" ")
     end
+
+    return terminal_conversion_target(tail) if tail.match?(SOURCE_CODEC_TERMINAL_STEP)
+    return nil unless tail.match?(/\A[[:alnum:]]/)
 
     codecs = tail.scan(SOURCE_CODEC_BARE_TOKEN)
     codecs.any? && codecs.all? { |codec| codec.match?(SOURCE_CODEC_TARGET_WORD_EXACT) } ? codecs.join(" ") : nil
