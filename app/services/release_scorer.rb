@@ -874,34 +874,17 @@ class ReleaseScorer
   SOURCE_CODEC_PAIRED_ITEM = /(?:\([^()]*?(?<![[:alnum:]])#{SOURCE_CODEC_BARE_WORD}(?![[:alnum:]])[^()]*\)|\[[^\[\]]*?(?<![[:alnum:]])#{SOURCE_CODEC_BARE_WORD}(?![[:alnum:]])[^\[\]]*\])/i
   SOURCE_CODEC_ITEM = /(?:#{SOURCE_CODEC_PAIRED_ITEM}|#{SOURCE_CODEC_BARE_WORD})/i
   SOURCE_CODEC_UNBRACKETED_LIST_SEP = /(?:[\s._\-]*[,;&+\/][\s._\-]*|[\s._\-]+(?:and|or)[\s._\-]+)/i
-  SOURCE_CODEC_BRACKETED_LIST_SEP = /(?:[\s._\-]*[,;&+\/|][\s._\-]*|[\s._\-]+(?:and|or)[\s._\-]+)/i
   SOURCE_CODEC_STEP_BARE_LIST = /#{SOURCE_CODEC_BARE_WORD}(?:#{SOURCE_CODEC_UNBRACKETED_LIST_SEP}#{SOURCE_CODEC_BARE_WORD})*/i
   SOURCE_CODEC_TARGET_ITEM = /(?:#{SOURCE_CODEC_PAIRED_ITEM}|#{SOURCE_CODEC_STEP_BARE_LIST}(?![[:alnum:]]))/i
   SOURCE_CODEC_ARROW_DELIMITER = /(?:->|→)/
   SOURCE_CODEC_CONVERSION_STEP = /(?:[\s:._\-\u2010-\u2015\u2212\/]+to[\s:._\-\u2010-\u2015\u2212\/]+#{SOURCE_CODEC_TARGET_ITEM}|[\s._]*#{SOURCE_CODEC_ARROW_DELIMITER}[\s._]*#{SOURCE_CODEC_TARGET_ITEM})/i
   SOURCE_CODEC_TRAILING_DANGLING_ARROW = /(?:[\s._]*#{SOURCE_CODEC_ARROW_DELIMITER})?/
-  SOURCE_CODEC_TERMINAL_TARGET_LIST = /#{SOURCE_CODEC_TARGET_WORD}(?:#{SOURCE_CODEC_BRACKETED_LIST_SEP}#{SOURCE_CODEC_TARGET_WORD})*/i
-  SOURCE_CODEC_TERMINAL_TARGET_EXACT = /\A#{SOURCE_CODEC_TERMINAL_TARGET_LIST}\z/i
-  SOURCE_CODEC_TERMINAL_STEP_LIST = /#{SOURCE_CODEC_BARE_WORD}(?:#{SOURCE_CODEC_BRACKETED_LIST_SEP}#{SOURCE_CODEC_BARE_WORD})*/i
   SOURCE_CODEC_TERMINAL_STEP = /
     (?:
       [\s:._\-\u2010-\u2015\u2212\/]+to[\s:._\-\u2010-\u2015\u2212\/]+
-      (?:
-        (?<paired_target>#{SOURCE_CODEC_PAIRED_ITEM})
-      |
-        (?<target>#{SOURCE_CODEC_TERMINAL_STEP_LIST})(?![[:alnum:]])
-      |
-        (?<malformed_arrow>(?![[:alnum:]]))
-      )
+      (?<to_body>#{SOURCE_CODEC_PAIRED_ITEM}|#{SOURCE_CODEC_BARE_WORD}(?![[:alnum:]])|(?![[:alnum:]]))
     |
-      [\s._]*#{SOURCE_CODEC_ARROW_DELIMITER}[\s._]*
-      (?:
-        (?<paired_target>#{SOURCE_CODEC_PAIRED_ITEM})
-      |
-        (?<arrow_target>#{SOURCE_CODEC_TERMINAL_STEP_LIST}(?![[:alnum:]])|[[:alnum:]]+)
-      |
-        (?<malformed_arrow>)
-      )
+      (?<arrow_delim>[\s._]*#{SOURCE_CODEC_ARROW_DELIMITER}[\s._]*)
     )
   /ix
   SOURCE_CODEC_PAIRED_PREFIX_QUALIFIER = /
@@ -955,6 +938,8 @@ class ReleaseScorer
         [\s:._\-\u2010-\u2015\u2212\/]+(?:source|src|rip|master|transcode|input)(?![[:alnum:]])
       |
         (?:#{SOURCE_CODEC_CONVERSION_STEP})+(?![[:alnum:]])#{SOURCE_CODEC_TRAILING_DANGLING_ARROW}
+      |
+        [\s._]*#{SOURCE_CODEC_ARROW_DELIMITER}
       )
     )
   /ix
@@ -1082,7 +1067,7 @@ class ReleaseScorer
     :BRACKETED_ISBN_CANDIDATE,
     :SPACED_BITRATE, :BITRATE_KBS_UNIT, :VBR_TOKEN,
     :PUBLICATION_YEAR_TOKEN, :BARE_AUDIO_BITRATES, :BARE_AUDIO_BITRATE_SUFFIX, :AUDIO_EXTENSION_TOKEN,
-    :AUDIO_FORMAT_TOKEN, :AUDIO_FORMAT_FOLLOWER, :AUDIO_FORMAT_PRECEDER, :FRACTIONAL_AUDIO_UNIT_FOLLOWER, :VBR_BITRATE_RANGE, :BITRATE_RANGE_FOLLOWER, :LOSSLESS_AUDIO_CODEC, :ALAC_AUDIO_CODEC, :BRACKETED_SOURCE_CODEC_CLAUSE, :SOURCE_CODEC_BARE_WORD, :SOURCE_CODEC_TARGET_WORD, :SOURCE_CODEC_TARGET_WORD_EXACT, :SOURCE_CODEC_BARE_TOKEN, :SOURCE_CODEC_PAIRED_ITEM, :SOURCE_CODEC_ITEM, :SOURCE_CODEC_UNBRACKETED_LIST_SEP, :SOURCE_CODEC_BRACKETED_LIST_SEP, :SOURCE_CODEC_STEP_BARE_LIST, :SOURCE_CODEC_TARGET_ITEM, :SOURCE_CODEC_ARROW_DELIMITER, :SOURCE_CODEC_CONVERSION_STEP, :SOURCE_CODEC_TRAILING_DANGLING_ARROW, :SOURCE_CODEC_TERMINAL_TARGET_LIST, :SOURCE_CODEC_TERMINAL_TARGET_EXACT, :SOURCE_CODEC_TERMINAL_STEP_LIST, :SOURCE_CODEC_TERMINAL_STEP, :SOURCE_CODEC_PAIRED_PREFIX_QUALIFIER, :SOURCE_CODEC_QUALIFIER, :LOSSY_AUDIO_CODEC, :NON_M4A_LOSSY_AUDIO_CODEC, :DISCRETE_MEDIA_UNIT_FOLLOWER,
+    :AUDIO_FORMAT_TOKEN, :AUDIO_FORMAT_FOLLOWER, :AUDIO_FORMAT_PRECEDER, :FRACTIONAL_AUDIO_UNIT_FOLLOWER, :VBR_BITRATE_RANGE, :BITRATE_RANGE_FOLLOWER, :LOSSLESS_AUDIO_CODEC, :ALAC_AUDIO_CODEC, :BRACKETED_SOURCE_CODEC_CLAUSE, :SOURCE_CODEC_BARE_WORD, :SOURCE_CODEC_TARGET_WORD, :SOURCE_CODEC_TARGET_WORD_EXACT, :SOURCE_CODEC_BARE_TOKEN, :SOURCE_CODEC_PAIRED_ITEM, :SOURCE_CODEC_ITEM, :SOURCE_CODEC_UNBRACKETED_LIST_SEP, :SOURCE_CODEC_STEP_BARE_LIST, :SOURCE_CODEC_TARGET_ITEM, :SOURCE_CODEC_ARROW_DELIMITER, :SOURCE_CODEC_CONVERSION_STEP, :SOURCE_CODEC_TRAILING_DANGLING_ARROW, :SOURCE_CODEC_TERMINAL_STEP, :SOURCE_CODEC_PAIRED_PREFIX_QUALIFIER, :SOURCE_CODEC_QUALIFIER, :LOSSY_AUDIO_CODEC, :NON_M4A_LOSSY_AUDIO_CODEC, :DISCRETE_MEDIA_UNIT_FOLLOWER,
     :SCENE_GROUP_NAME_SUFFIX, :ROMAN_SEGMENT_VALUES, :SEQUENCE_MARKER_SIGNED_WORDS, :STORED_POSITION_MARKER_WORDS, :STORED_POSITION_PREFIX, :STORED_POSITION_ROMAN_PREFIX, :SIGNED_SEQUENCE_MARKER, :RECORDED_POSITION_DECIMAL, :RECORDED_POSITION_ROMAN_CANDIDATE, :NEGATIVE_NUMBER_SIGN_PREFIX, :ZERO_PADDED_COMMA_LIST, :UNPARSEABLE_SERIES_POSITION, :SEGMENT_NUMBER_PATTERN,
     :SINGLE_FILE_STRUCTURE_TAG, :MULTI_FILE_STRUCTURE_TAG, :NARRATOR_CONJUNCTION, :ILLUSTRATOR_CONJUNCTION, :LEADING_SERIES_ARTICLE,
     :SIGNED_NEGATIVE_NUMBER, :YEAR_TAIL_BARE_BITRATE_WITH_CODEC, :AUDIOBOOK_BARE_BITRATE_WITH_CODEC, :AUDIOBOOK_FORMAT_FOLLOWER,
@@ -4289,24 +4274,48 @@ class ReleaseScorer
   end
 
   def terminal_conversion_target(fragment)
-    target = nil
-    fragment.to_s.scan(SOURCE_CODEC_TERMINAL_STEP) do
+    text = fragment.to_s
+    last_tail_start = nil
+    text.scan(SOURCE_CODEC_TERMINAL_STEP) do
       match = Regexp.last_match
-      if match[:malformed_arrow]
-        target = nil
-      elsif (paired = match[:paired_target])
-        inner = paired[1...-1]
-        if inner.match?(SOURCE_CODEC_TERMINAL_STEP)
-          target = terminal_conversion_target(inner)
-        else
-          codecs = inner.scan(SOURCE_CODEC_BARE_TOKEN)
-          target = codecs.any? && codecs.all? { |codec| codec.match?(SOURCE_CODEC_TARGET_WORD_EXACT) } ? codecs.join(" ") : nil
-        end
-      elsif (raw_target = match[:target] || match[:arrow_target])
-        target = raw_target.match?(SOURCE_CODEC_TERMINAL_TARGET_EXACT) ? raw_target : nil
+      last_tail_start = if match[:arrow_delim]
+        match.byteoffset(0).last
+      else
+        match.byteoffset(:to_body).first
       end
     end
-    target
+    return nil unless last_tail_start
+
+    tail = slice_until_unmatched_closer(text, last_tail_start).strip
+    return nil if tail.empty? || !tail.match?(/\A[\(\[]?\s*[[:alnum:]]/)
+
+    codecs = tail.scan(SOURCE_CODEC_BARE_TOKEN)
+    codecs.any? && codecs.all? { |codec| codec.match?(SOURCE_CODEC_TARGET_WORD_EXACT) } ? codecs.join(" ") : nil
+  end
+
+  def slice_until_unmatched_closer(text, start_byte)
+    paren_depth = 0
+    bracket_depth = 0
+    index = start_byte
+    limit = text.bytesize
+    while index < limit
+      case text.getbyte(index)
+      when 40
+        paren_depth += 1
+      when 41
+        break if paren_depth.zero?
+
+        paren_depth -= 1
+      when 91
+        bracket_depth += 1
+      when 93
+        break if bracket_depth.zero?
+
+        bracket_depth -= 1
+      end
+      index += 1
+    end
+    text.byteslice(start_byte...index)
   end
 
   def strip_source_codec_qualifiers(text)
