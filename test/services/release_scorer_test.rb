@@ -4543,6 +4543,26 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       assert_equal expected_extra, ReleaseScorer.extra_title_words?(result, request), release_title
       assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
     end
+
+    discworld_ebook = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", series: "Discworld", series_position: "1", book_type: :ebook)
+    discworld_ebook_request = Request.create!(book: discworld_ebook, user: @user, status: :pending, language: "en")
+    discworld_audio = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", series: "Discworld", series_position: "1", book_type: :audiobook)
+    discworld_audio_request = Request.create!(book: discworld_audio, user: @user, status: :pending, language: "en")
+    [
+      [ discworld_audio_request, "Terry Pratchett - [01-03 files] The Colour of Magic English M4B-NODE-xpost.m4b", true ],
+      [ discworld_audio_request, "Terry Pratchett - [01]-[03 files] The Colour of Magic English M4B-NODE-xpost.m4b", true ],
+      [ discworld_audio_request, "Terry Pratchett - [3 files] The Colour of Magic English M4B-NODE-xpost.m4b", false ],
+      [ discworld_audio_request, "Terry Pratchett - [Discworld 01], [03 files] The Colour of Magic English M4B-NODE-xpost.m4b", false ],
+      [ discworld_ebook_request, "Terry Pratchett - [01-03 files] The Colour of Magic English EPUB-NODE-xpost.epub", true ],
+      [ discworld_ebook_request, "Terry Pratchett - [01]-[03 files] The Colour of Magic English EPUB-NODE-xpost.epub", true ],
+      [ discworld_ebook_request, "Terry Pratchett - [3 files] The Colour of Magic English EPUB-NODE-xpost.epub", false ],
+      [ discworld_ebook_request, "Terry Pratchett - [Discworld 01], [03 files] The Colour of Magic English EPUB-NODE-xpost.epub", false ]
+    ].each do |request, release_title, expected_extra|
+      result = SearchResult.new(title: release_title, seeders: 25)
+      score = ReleaseScorer.score(result, request)
+      assert_equal expected_extra, ReleaseScorer.extra_title_words?(result, request), release_title
+      assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
+    end
   end
 
   def wind_score(size_bytes:)

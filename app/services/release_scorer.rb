@@ -2226,12 +2226,7 @@ class ReleaseScorer
     range_head = neutralized.byteslice([ entry[:span].begin - 24, 0 ].max...entry[:span].begin).to_s.scrub
     if (range_match = range_head.match(QUANTITY_RANGE_PRECEDER))
       range_start = TitleKey.normalize_decimal_digits(range_match[:range_start_b] || range_match[:range_start])
-      recorded_pos = recorded_series_position_tuple
-      matches_recorded_series = @book.series.present? &&
-        recorded_pos.present? &&
-        recorded_pos.length == 1 &&
-        range_start.to_i == recorded_pos.first
-      return false unless range_start.match?(PUBLICATION_YEAR_TOKEN) || matches_recorded_series
+      return false unless range_start.match?(PUBLICATION_YEAR_TOKEN)
     end
 
     tail = neutralized.byteslice(entry[:span].end, 32).to_s.scrub
