@@ -336,8 +336,21 @@ class ReleaseScorer
     horespill radioteater sammendrag sammanfattning bearbetning
     sluchowisko streszczenie adaptacja scenariusz
   ].freeze
+  LOCALIZED_PARTIAL_CONTENT_WORDS = %w[
+    prologo prologos epilogo epilogos prefacio prefacios apendice apendices
+    introduccion introducciones interludio interludios indice indices
+    capitulo capitulos contenido contenidos prolog epilog kapitel anhang anhange anhaenge
+    vorwort vorworte nachwort nachworte einleitung einleitungen inhalt inhaltsverzeichnis
+    auszug auszuge auszuege leseprobe leseproben kapittel forord etterord inledning bilaga bilagor
+    chapitre chapitres annexe annexes avantpropos postface sommaire extrait extraits
+    appendice appendici prefazione postfazione introduzione estratto estratti
+    hoofdstuk hoofdstukken voorwoord nawoord bijlage bijlagen inleiding inhoud inhoudsopgave fragmenten
+    rozdzial rozdzialy przedmowa poslowie wstep dodatek dodatki fragmenty spis
+    глава главы пролог эпилог предисловие послесловие приложение приложения
+    введение отрывок отрывки фрагмент фрагменты содержание оглавление
+  ].freeze
   EXPLICIT_NARRATOR_DISQUALIFYING_WORDS = (
-    NON_NARRATOR_CREDIT_WORDS.to_a + COMPACT_DISQUALIFYING_PHRASES + ADAPTATION_DISQUALIFYING_WORDS + %w[
+    NON_NARRATOR_CREDIT_WORDS.to_a + COMPACT_DISQUALIFYING_PHRASES + ADAPTATION_DISQUALIFYING_WORDS + LOCALIZED_PARTIAL_CONTENT_WORDS + %w[
       graphicnovel abridged abr abbreviated incomplete partial selected deleted
       snippet snippets fragment fragments demo trial bonus
       clip clips promo promos trailer trailers
@@ -354,7 +367,7 @@ class ReleaseScorer
     ]
   ).to_set.freeze
   SERIES_DISQUALIFYING_WORDS = (
-    NON_NARRATOR_CREDIT_WORDS.to_a + COMPACT_DISQUALIFYING_PHRASES + ADAPTATION_DISQUALIFYING_WORDS + %w[
+    NON_NARRATOR_CREDIT_WORDS.to_a + COMPACT_DISQUALIFYING_PHRASES + ADAPTATION_DISQUALIFYING_WORDS + LOCALIZED_PARTIAL_CONTENT_WORDS + %w[
       study note history bundle boxset box set
       pack book volume collection trilogy duology tetralogy quartet
       sample complete bonus story fan fiction deleted
@@ -380,7 +393,7 @@ class ReleaseScorer
     ]
   ).to_set.freeze
   SCENE_GROUP_DISQUALIFYING_WORDS = (
-    NON_NARRATOR_CREDIT_WORDS.to_a + COMPACT_DISQUALIFYING_PHRASES + ADAPTATION_DISQUALIFYING_WORDS + %w[
+    NON_NARRATOR_CREDIT_WORDS.to_a + COMPACT_DISQUALIFYING_PHRASES + ADAPTATION_DISQUALIFYING_WORDS + LOCALIZED_PARTIAL_CONTENT_WORDS + %w[
       study bundle boxset sample bonus fan fiction deleted
       play cast song track cut cuts director directors
       chapter chapters section sections episode episodes issue issues
@@ -621,7 +634,7 @@ class ReleaseScorer
     :CONTINUATION_SYMBOLS, :CONTINUATION_SYMBOLS_PATTERN, :CONTINUATION_SYMBOL_TOKENS, :SERIES_GAP_TOKEN_PATTERN,
     :COLLECTION_HEAD_WORDS, :COLLECTION_TAIL_WORDS, :COLLECTION_DISQUALIFYING_PHRASES, :DISQUALIFYING_PHRASES, :COMPACT_TECHNICAL_QUALIFIERS, :COMPOUND_DERIVATIVE_PREFIXES, :COMPACT_TECHNICAL_SUFFIXES, :COMPOUND_DERIVATIVE_SUFFIXES, :UNAMBIGUOUS_COMPOUND_DERIVATIVE_SUFFIXES,
     :FULL_CAST_PHRASES, :FULL_CAST_COMPACT_WORDS, :EMPTY_SET,
-    :COMPACT_DISQUALIFYING_PHRASES, :ADAPTATION_DISQUALIFYING_WORDS, :EXPLICIT_NARRATOR_DISQUALIFYING_WORDS,
+    :COMPACT_DISQUALIFYING_PHRASES, :ADAPTATION_DISQUALIFYING_WORDS, :LOCALIZED_PARTIAL_CONTENT_WORDS, :EXPLICIT_NARRATOR_DISQUALIFYING_WORDS,
     :SERIES_DISQUALIFYING_WORDS,
     :SCENE_GROUP_DISQUALIFYING_WORDS,
     :NON_COMIC_DISQUALIFYING_WORDS,
@@ -936,15 +949,21 @@ class ReleaseScorer
   end
 
   def exposed_split_position_label?(source, raw_title: source)
-    neutralized = SequenceMarker.neutralize(source)
     has_ratio = SPLIT_POSITION_RATIO.match?(source)
     has_unit = SPLIT_MEDIA_UNIT_LABEL.match?(source)
+    has_qty = QUANTITY_FIRST_MEDIA_LABEL.match?(source)
+    protected_spans = nil
+    unit_source = source
+    if has_unit || has_qty
+      protected_spans = merge_spans(protected_metadata_spans(source))
+      quantity_spans = has_qty ? quantity_first_media_spans(source, protected_spans) : []
+      unit_source = mask_spans_preserving_bytes(source, quantity_spans)
+    end
+    neutralized = SequenceMarker.neutralize(unit_source)
     has_explicit_seq = neutralized.include?("#{SequenceMarker::NEUTRAL_MARKER} ")
     return false unless has_ratio || has_unit || has_explicit_seq
 
-    if has_ratio || has_unit
-      protected_spans = merge_spans(protected_metadata_spans(source))
-    end
+    protected_spans ||= merge_spans(protected_metadata_spans(source)) if has_ratio
     if has_ratio
       usenet_span = usenet_subject_file_index_span(source, raw_title)
       ratio_exempt = usenet_span ? merge_spans(protected_spans + [ usenet_span ]) : protected_spans
@@ -968,8 +987,6 @@ class ReleaseScorer
     end
 
     if has_unit
-      quantity_spans = quantity_first_media_spans(source)
-      unit_source = mask_spans_preserving_bytes(source, quantity_spans)
       series_offsets = recorded_series_position_offsets(unit_source)
       span_index = 0
       matched_unit = false
@@ -1074,7 +1091,7 @@ class ReleaseScorer
     0...usenet_match.byteoffset(0).last
   end
 
-  def quantity_first_media_spans(source)
+  def quantity_first_media_spans(source, protected_spans = [])
     return [] unless QUANTITY_FIRST_MEDIA_LABEL.match?(source)
 
     spans = []
@@ -1083,7 +1100,7 @@ class ReleaseScorer
     source.scan(QUANTITY_FIRST_MEDIA_LABEL) do
       span_start, span_end = Regexp.last_match.byteoffset(0)
       if span_start > cursor
-        gap = source.byteslice(cursor...span_start)
+        gap = mask_spans_in_slice(source.byteslice(cursor...span_start), protected_spans, offset: cursor)
         trimmed = gap.sub(TRAILING_SPLIT_SEPARATORS, "")
         last_token_was_bare_unit = trimmed.match?(SPLIT_UNIT_WORD_AT_END) unless trimmed.empty?
       end
@@ -1379,7 +1396,7 @@ class ReleaseScorer
       span_start, span_end = match.byteoffset(0)
       span = span_start...span_end
       if span_start > cursor
-        gap = source.byteslice(cursor...span_start)
+        gap = mask_spans_in_slice(source.byteslice(cursor...span_start), sorted_spans, offset: cursor)
         trimmed = gap.sub(TRAILING_SPLIT_SEPARATORS, "")
         last_token_was_bare_unit = trimmed.match?(SPLIT_UNIT_WORD_AT_END) unless trimmed.empty?
       end
@@ -2921,23 +2938,16 @@ class ReleaseScorer
 
     cache = {}
     stripped_cache = {}
-    spans = match_phrase_byte_spans(
-      neutralize_span_tokens(byte_folded_source_tokens(source, SOURCE_SPAN_TOKEN, cache), source),
-      wanted_phrases
-    )
-    spans.concat(
-      match_phrase_byte_spans(
-        neutralize_span_tokens(byte_folded_source_tokens(source, SOURCE_SPAN_STRIPPED_TOKEN, stripped_cache, stripped: true), source),
-        wanted_phrases
-      )
-    )
+    source_tokens = byte_folded_source_tokens(source, SOURCE_SPAN_TOKEN, cache)
+    spans = match_phrase_byte_spans(neutralize_span_tokens(source_tokens, source), wanted_phrases)
+    spans.concat(match_phrase_byte_spans(source_tokens, wanted_phrases))
+    stripped_tokens = byte_folded_source_tokens(source, SOURCE_SPAN_STRIPPED_TOKEN, stripped_cache, stripped: true)
+    spans.concat(match_phrase_byte_spans(neutralize_span_tokens(stripped_tokens, source), wanted_phrases))
+    spans.concat(match_phrase_byte_spans(stripped_tokens, wanted_phrases))
     if source.match?(/[#{SOURCE_SPAN_APOSTROPHES}]/)
-      spans.concat(
-        match_phrase_byte_spans(
-          neutralize_span_tokens(byte_folded_source_tokens(source, SOURCE_SPAN_SPLIT_TOKEN, cache), source),
-          wanted_phrases
-        )
-      )
+      split_tokens = byte_folded_source_tokens(source, SOURCE_SPAN_SPLIT_TOKEN, cache)
+      spans.concat(match_phrase_byte_spans(neutralize_span_tokens(split_tokens, source), wanted_phrases))
+      spans.concat(match_phrase_byte_spans(split_tokens, wanted_phrases))
     end
     spans
   end

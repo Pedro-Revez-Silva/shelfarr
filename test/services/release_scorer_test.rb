@@ -4286,6 +4286,48 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       assert_equal expected_extra, ReleaseScorer.extra_title_words?(result, worlds_request), release_title
       assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
     end
+
+    spanish_book = Book.create!(title: "El hobbit", author: "J. R. R. Tolkien", book_type: :ebook)
+    spanish_request = Request.create!(book: spanish_book, user: @user, status: :pending, language: "es")
+    [
+      [ "J. R. R. Tolkien - El hobbit [Prólogo 01] Spanish EPUB", true ],
+      [ "J. R. R. Tolkien - El hobbit Spanish EPUB-NODE-xpost.epub [Prólogo 01]", true ],
+      [ "J. R. R. Tolkien - El hobbit [El Señor de los Anillos 01] Spanish EPUB", false ]
+    ].each do |release_title, expected_extra|
+      result = SearchResult.new(title: release_title, seeders: 25)
+      score = ReleaseScorer.score(result, spanish_request)
+      assert_equal expected_extra, ReleaseScorer.extra_title_words?(result, spanish_request), release_title
+      assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
+    end
+
+    german_book = Book.create!(title: "Der Hobbit", author: "J. R. R. Tolkien", book_type: :ebook)
+    german_request = Request.create!(book: german_book, user: @user, status: :pending, language: "de")
+    [
+      [ "J. R. R. Tolkien - Der Hobbit [Kapitel 01] German EPUB", true ],
+      [ "J. R. R. Tolkien - Der Hobbit German EPUB-NODE-xpost.epub [Kapitel 01]", true ],
+      [ "J. R. R. Tolkien - Der Hobbit [Der Herr der Ringe 01] German EPUB", false ]
+    ].each do |release_title, expected_extra|
+      result = SearchResult.new(title: release_title, seeders: 25)
+      score = ReleaseScorer.score(result, german_request)
+      assert_equal expected_extra, ReleaseScorer.extra_title_words?(result, german_request), release_title
+      assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
+    end
+
+    jungle_book = Book.create!(title: "The Jungle Book", author: "Rudyard Kipling", book_type: :audiobook)
+    jungle_request = Request.create!(book: jungle_book, user: @user, status: :pending, language: "en")
+    [
+      [ "Rudyard Kipling - The Jungle Book 1 file English M4B", false ],
+      [ "Rudyard Kipling - The Jungle Book 1 file.m4b", false ],
+      [ "Rudyard Kipling - The Jungle Book 2 CDs 2024 English M4B", false ],
+      [ "Rudyard Kipling - [Part 1] The Jungle Book English M4B-NODE-xpost.m4b", true ]
+    ].each do |release_title, expected_extra|
+      result = SearchResult.new(title: release_title, seeders: 25)
+      score = ReleaseScorer.score(result, jungle_request)
+      assert_equal expected_extra, ReleaseScorer.extra_title_words?(result, jungle_request), release_title
+      assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
+    end
+    jungle_part = SearchResult.new(title: "Rudyard Kipling - The Jungle Book Part 1 English M4B", seeders: 25)
+    assert_equal false, ReleaseScorer.score(jungle_part, jungle_request).breakdown[:auto_select_allowed]
   end
 
   def wind_score(size_bytes:)
