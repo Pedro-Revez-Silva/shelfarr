@@ -3458,7 +3458,14 @@ class ReleaseScorer
         accepted_quantity_indices << entry[:index] if is_qty
         is_qty
       end
-      return :contradictory if position_numbers.any? { |entry| strict_bitrate_range_start?(neutralized, entry, adjacent_vbr: adjacent_vbr) }
+      return :contradictory if position_numbers.any? do |entry|
+        strict_bitrate_range_start?(
+          neutralized,
+          entry,
+          adjacent_vbr: adjacent_vbr,
+          allow_spaced_dash: !adjacent_offsets.include?(entry[:match_start])
+        )
+      end
 
       allowed_quantity_tokens = quantity_numbers.each_with_object(Set.new) do |entry, set|
         if entry[:frac].nil? &&
@@ -4085,9 +4092,24 @@ class ReleaseScorer
     range_tail = after_span.byteslice(range_match.byteoffset(0).last..).to_s
     return false unless range_tail.match?(/\A[\s\)\]]*[\(\[]?\s*vbr\b/i)
 
-    preceded_by_field_dash = before_span.match?(/\s[\-\u2010-\u2015\u2212]\s*\z/) &&
-      !before_span.match?(/(?:\.(?:m4b|m4a|mp3|flac|zip|epub)|[\)\]])\s*[\-\u2010-\u2015\u2212]\s*\z/i)
-    !preceded_by_field_dash
+    dash_win_start = [ entry[:span].begin - 96, 0 ].max
+    dash_win_start += 1 while dash_win_start < entry[:span].begin && (source.getbyte(dash_win_start) & 0xC0) == 0x80
+    dash_win = source.byteslice(dash_win_start...entry[:span].begin)
+    dash_match = dash_win.match(/\s[\-\u2010-\u2015\u2212]\s*\z/)
+    return true unless dash_match
+
+    before_dash = dash_win.byteslice(0...dash_match.byteoffset(0).first)
+    return true if before_dash.match?(SINGLE_TRAILING_BOOK_EXTENSION) || before_dash.match?(SINGLE_TRAILING_USENET_SUFFIX)
+
+    if (hash_match = before_dash.match(/[\(\[]\s*(?<hash>[0-9a-f]{6,40})\s*[\)\]]\z/i)) &&
+        bracketed_hex_hash_token?(hash_match[:hash])
+      return true
+    end
+    if (scene_match = before_dash.match(TRAILING_SCENE_GROUP)) && scene_match[:trailer].strip.empty?
+      return true
+    end
+
+    false
   end
 
   def series_position_end_offsets(entries, adjacent_offsets)
@@ -4119,8 +4141,11 @@ class ReleaseScorer
       if bracketed_prev || between.match?(QUANTITY_RANGE_BETWEEN)
         same_standalone_bracket = before_prev.match?(SERIES_STANDALONE_BRACKET_OPEN) && !between.match?(/[\)\]]/)
         verified_series_start = series_position_ends.include?(prev_entry[:span].end) &&
-          !between.match?(QUANTITY_RANGE_SEPARATOR_ONLY) &&
-          !same_standalone_bracket
+          !same_standalone_bracket &&
+          (!between.match?(QUANTITY_RANGE_SEPARATOR_ONLY) ||
+            (!entry[:negative] && entry[:frac].nil? &&
+              between.match?(/\A\s+[\-\u2010-\u2015\u2212]\s+\z/) &&
+              tail.match?(/\A[\s._\-\u2010-\u2015\u2212]*(?:kbps|kb\/s)(?![[:alnum:]])/i)))
         prev_accepted_quantity = bracketed_prev &&
           accepted_quantity_indices&.include?(prev_entry[:index]) &&
           (!between.match?(QUANTITY_RANGE_SEPARATOR_ONLY) ||
