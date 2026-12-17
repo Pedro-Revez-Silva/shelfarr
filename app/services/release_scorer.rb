@@ -385,7 +385,27 @@ class ReleaseScorer
     %w[pocket guide],
     %w[pocket guides],
     %w[quick guide],
-    %w[quick guides]
+    %w[quick guides],
+    %w[classroom activity],
+    %w[classroom activities],
+    %w[teacher resource],
+    %w[teacher resources],
+    %w[teachers resource],
+    %w[teachers resources],
+    %w[educator guide],
+    %w[educator guides],
+    %w[student guide],
+    %w[student guides],
+    %w[student edition],
+    %w[student workbook],
+    %w[discussion prompt],
+    %w[discussion prompts],
+    %w[writing prompt],
+    %w[writing prompts],
+    %w[reading comprehension],
+    %w[study pack],
+    %w[activity sheet],
+    %w[activity sheets]
   ]).to_set.freeze
   COMPACT_TECHNICAL_QUALIFIERS = %w[
     audiobooks audiobook ebooks ebook epub mobi azw3 azw fb2 cbz cbr pdf
@@ -451,6 +471,8 @@ class ReleaseScorer
     answerkey answerkeys solutionmanual solutionmanuals solutionsmanual
     testbank testbanks cheatsheet cheatsheets coloringbook colouringbook activitybook
     questions supplemental supplementary exercises curriculum syllabus homework coursework walkthrough walkthroughs
+    classroom activities tutorial tutorials rubric rubrics manuals manual solutions answers
+    toolkit toolkits assessment assessments testprep examprep reproducibles
   ].freeze
   FULL_CAST_PHRASES = [ %w[full cast] ].to_set.freeze
   FULL_CAST_COMPACT_WORDS = %w[fullcast].to_set.freeze
@@ -493,6 +515,12 @@ class ReleaseScorer
     supplemental supplementary material materials exercise exercises
     curriculum curricula syllabus syllabi assignment assignments homework coursework
     walkthrough walkthroughs slideshow slides
+    classroom classrooms activity activities educator educators tutorial tutorials
+    rubric rubrics manual manuals resource resources solution solutions answer answers
+    toolkit toolkits practicum drills prompt prompts discussion discussions comprehension
+    pedagogy pedagogical instructional reproducible reproducibles enrichment
+    assessment assessments evaluation evaluations testprep examprep
+    studycard studycards notecard notecards cheat cheats
     extract extracts selection selections sampler samplers teaser teasers
     sneak peek highlight highlights outtake outtakes extras
     adaptacion adaptaciones adaptacao adaptacoes radiofonica radiofonico
@@ -2759,13 +2787,18 @@ class ReleaseScorer
       !explicit_narrator_stripped &&
       !explicitly_abridged &&
       @book.narrator.blank?
+    raw_after_author = strip_author_credit(
+      stripped,
+      author: @book.author,
+      protected_title: @book.title
+    )
     wrapper_stripped = false
     wrapper_vetoed = false
     wrapper_usenet = false
     unless explicitly_abridged
       cleaned = gsub_outside_spans(cleaned, BITRATE_KBS_UNIT) { |m| "#{m[:rate]}#{m[:sep]}kbps" }
       cleaned = normalize_vbr_bitrate_ranges(cleaned)
-      cleaned, wrapper_stripped, wrapper_vetoed, wrapper_usenet = strip_trailing_wrappers(" #{cleaned}", allow_bare_narrator_trailer: allow_bare_narrator, raw_source: stripped)
+      cleaned, wrapper_stripped, wrapper_vetoed, wrapper_usenet = strip_trailing_wrappers(" #{cleaned}", allow_bare_narrator_trailer: allow_bare_narrator, raw_source: raw_after_author)
     end
     cleaned = strip_matches_outside_spans(cleaned, TRAILING_ZIP_EXTENSION)
     usenet_context = wrapper_usenet || usenet_release?
@@ -2776,7 +2809,7 @@ class ReleaseScorer
       usenet_wrapped: usenet_context
     )
     return false if wrapper_vetoed || scene_group_vetoed ||
-      (usenet_context && unprotected_chaptered_token?(stripped)) ||
+      (usenet_context && unprotected_chaptered_token?(raw_after_author)) ||
       vetoed_trailing_scene_group?(cleaned, usenet_wrapped: usenet_context)
 
     cleaned = gsub_outside_spans(cleaned, SPACED_BITRATE) { |m| "#{TitleKey.normalize_decimal_digits(m[:rate])}kbps" }
@@ -3147,6 +3180,7 @@ class ReleaseScorer
       author: @book.author,
       protected_title: @book.title
     )
+    raw_after_author = cleaned
     ratio_vetoed = (@parsed[:format] == :audiobook || @book.audiobook?) &&
       (contradictory_complete_ratio?(cleaned) ||
         conflicting_audiobook_media_counts?(cleaned) ||
@@ -3172,11 +3206,11 @@ class ReleaseScorer
     unless explicitly_abridged
       cleaned = gsub_outside_spans(cleaned, BITRATE_KBS_UNIT) { |m| "#{m[:rate]}#{m[:sep]}kbps" }
       cleaned = normalize_vbr_bitrate_ranges(cleaned)
-      cleaned, wrapper_stripped, wrapper_vetoed, wrapper_usenet = strip_trailing_wrappers(cleaned, allow_bare_narrator_trailer: allow_bare_narrator_trailer, raw_source: raw_title)
+      cleaned, wrapper_stripped, wrapper_vetoed, wrapper_usenet = strip_trailing_wrappers(cleaned, allow_bare_narrator_trailer: allow_bare_narrator_trailer, raw_source: raw_after_author)
     end
     cleaned = strip_matches_outside_spans(cleaned, TRAILING_ZIP_EXTENSION)
     usenet_context = wrapper_usenet || usenet_release?
-    wrapper_vetoed ||= usenet_context && unprotected_chaptered_token?(raw_title)
+    wrapper_vetoed ||= usenet_context && unprotected_chaptered_token?(raw_after_author)
     cleaned, scene_group_vetoed = strip_trailing_scene_group(
       cleaned,
       allow_bracketed_trailer: !explicitly_abridged && wrapper_stripped,
@@ -3956,15 +3990,11 @@ class ReleaseScorer
   def unprotected_chaptered_token?(source)
     return false unless source.match?(/(?<![[:alnum:]])chaptered(?![[:alnum:]])/i)
 
-    title_spans = merge_spans(protected_title_spans(source))
-    first_title_end = title_spans.first&.end || 0
     protected_spans = merge_spans(protected_metadata_spans(source))
     span_index = 0
     found = false
     source.scan(/(?<![[:alnum:]])chaptered(?![[:alnum:]])/i) do
       span_start, span_end = Regexp.last_match.byteoffset(0)
-      next if span_start < first_title_end
-
       span = span_start...span_end
       span_index += 1 while span_index < protected_spans.length && protected_spans[span_index].end <= span.begin
       next if span_index < protected_spans.length && spans_overlap?(span, protected_spans[span_index])
