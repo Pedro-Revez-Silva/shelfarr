@@ -874,18 +874,13 @@ class ReleaseScorer
     (?:
       (?:from|via|source|src)
       [\s:._\-\u2010-\u2015\u2212\/]+
-      (?:
-        #{SOURCE_CODEC_BARE_WORD}
-        (?:
-          (?:[\s._\-]*[,;&+\/][\s._\-]*|[\s._\-]+(?:and|or)[\s._\-]+|[\s._\-]+)
-          #{SOURCE_CODEC_BARE_WORD}
-        )*
-      |
-        #{SOURCE_CODEC_BRACKETED_ITEM}
-      )
+      #{SOURCE_CODEC_ITEM}
       (?:
         (?:[\s._\-]*[,;&+\/][\s._\-]*|[\s._\-]+(?:and|or)[\s._\-]+)
         #{SOURCE_CODEC_ITEM}
+      |
+        (?<![\)\]])[\s._\-]+
+        #{SOURCE_CODEC_BARE_WORD}
       )*
     |
       #{SOURCE_CODEC_ITEM}

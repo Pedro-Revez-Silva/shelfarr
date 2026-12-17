@@ -5682,6 +5682,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English Audiobook M4A from FLAC ALAC 640-960kbps VBR.m4a", true ],
       [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English Audiobook M4A from_FLAC_ALAC 640-960kbps VBR.m4a", true ],
       [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English Audiobook M4A from-FLAC-ALAC 640-960kbps VBR.m4a", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English Audiobook M4A from [FLAC] and WAV ALAC 640-960kbps VBR.m4a", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English Audiobook from [M4B] ALAC 640-960kbps VBR.m4a", false ],
       [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English Audiobook from M4B [ALAC] 640-960kbps VBR.m4a", false ],
       [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English Audiobook ALAC.FLAC.to.M4A 640-960kbps VBR.m4a", true ],
       [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English Audiobook (from M4B to ALAC) 640-960kbps VBR.m4a", false ],
