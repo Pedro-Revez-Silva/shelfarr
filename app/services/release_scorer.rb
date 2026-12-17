@@ -704,6 +704,50 @@ class ReleaseScorer
     %w[game book],
     %w[game books],
     %w[game rules],
+    %w[core rules],
+    %w[basic rules],
+    %w[advanced rules],
+    %w[starter rules],
+    %w[quick rules],
+    %w[house rules],
+    %w[optional rules],
+    %w[expanded rules],
+    %w[official rules],
+    %w[quick start],
+    %w[rule set],
+    %w[rule sets],
+    %w[player handbook],
+    %w[players handbook],
+    %w[player guide],
+    %w[players guide],
+    %w[gamemaster guide],
+    %w[gamemasters guide],
+    %w[loremaster guide],
+    %w[loremasters guide],
+    %w[loremaster screen],
+    %w[gm screen],
+    %w[dm screen],
+    %w[referee screen],
+    %w[keeper screen],
+    %w[starter box],
+    %w[boxed set],
+    %w[campaign book],
+    %w[campaign books],
+    %w[adventure book],
+    %w[adventure books],
+    %w[scenario book],
+    %w[scenario books],
+    %w[monster manual],
+    %w[monster manuals],
+    %w[creature codex],
+    %w[setting book],
+    %w[setting guide],
+    %w[world book],
+    %w[character folio],
+    %w[character pack],
+    %w[dice set],
+    %w[map pack],
+    %w[map folio],
     %w[game manual],
     %w[game manuals],
     %w[game master],
@@ -894,6 +938,7 @@ class ReleaseScorer
     bingo mahjong solitaire scrabble charades pictionary hangman chess checkers domino dominoes checklist checklists logbook logbooks doodle doodles doodling cutout cutouts postcard postcards stationery keepsake keepsakes souvenir souvenirs collectible collectibles figurine figurines plushie plushies cosplay merchandise merch
     click clicker dlc dlcs ova ovas oad oads sfx bgm rom roms apk apks mod mods modpack modpacks addon addons plugin plugins patch patches hotfix hotfixes faq faqs diy ccg tcg lcg fps rts mmo pnp npc npcs sdk wip dvd dvds vhs bluray camrip webrip
     tile tiles matching match matches gameplay minigame minigames playset playsets ruleset rulesets splatbook splatbooks decklist decklists meeple meeples cardstock foldable foldables gacha shooter shooters brawler brawlers metroidvania soulsborne soulslike speedrunner cheatcode cheatcodes expansion expansions
+    rules quickstart quickstarts loremaster gmscreen dmscreen corerules basicrules starterrules
   ].freeze
   FULL_CAST_PHRASES = [ %w[full cast] ].to_set.freeze
   FULL_CAST_COMPACT_WORDS = %w[fullcast].to_set.freeze
@@ -1041,6 +1086,7 @@ class ReleaseScorer
     bingo mahjong solitaire scrabble charades pictionary hangman chess checkers domino dominoes checklist checklists logbook logbooks doodle doodles doodling cutout cutouts postcard postcards stationery keepsake keepsakes souvenir souvenirs collectible collectibles figurine figurines plushie plushies cosplay merchandise merch
     click clicker dlc dlcs ova ovas oad oads sfx bgm rom roms apk apks mod mods modpack modpacks addon addons plugin plugins patch patches hotfix hotfixes faq faqs diy ccg tcg lcg fps rts mmo pnp npc npcs sdk wip dvd dvds vhs bluray camrip webrip
     tile tiles matching match matches gameplay minigame minigames playset playsets ruleset rulesets splatbook splatbooks decklist decklists meeple meeples cardstock foldable foldables gacha shooter shooters brawler brawlers metroidvania soulsborne soulslike speedrunner cheatcode cheatcodes expansion expansions
+    rules quickstart quickstarts loremaster gmscreen dmscreen corerules basicrules starterrules
   ].freeze
   SERIES_DISQUALIFYING_WORDS = (
     NON_NARRATOR_CREDIT_WORDS.to_a + COMPACT_DISQUALIFYING_PHRASES + ADAPTATION_DISQUALIFYING_WORDS + UNLABELED_SUPPLEMENT_DISQUALIFYING_WORDS + LOCALIZED_PARTIAL_CONTENT_WORDS + %w[
@@ -1363,6 +1409,7 @@ class ReleaseScorer
     (?:(?<pre_open>[\(\[])\s*(?<pre_unit>files?|cds?|discs?|disks?|tracks?|disques?|discos?|fichiers?|archivos?)\s*(?<pre_close>[\)\]])[\s._\-\u2010-\u2015\u2212,:;\/\u2215\u2044\u2571\u29F8]*)?
     (?<open>[\(\[])\s*
     (?:(?<lead_unit>files?|cds?|discs?|disks?|tracks?|disques?|discos?|fichiers?|archivos?)[\s._\-\u2010-\u2015\u2212,:;#]+)?
+    (?:(?<range_start>\p{Nd}+)(?:\s*[\-\u2010-\u2015\u2212~]\s*|\s+(?:to|through|thru|bis|hasta)\s+))?
     (?:
       (?<part>\p{Nd}{1,6})[\s._\-\u2010-\u2015\u2212]+(?:of|de|van|von|sur|di)[\s._\-\u2010-\u2015\u2212]+(?<total>\p{Nd}{1,6})
       |
@@ -1375,6 +1422,7 @@ class ReleaseScorer
     (?<![[:alnum:]])
     (?<lead_unit>files?|cds?|discs?|disks?|tracks?|disques?|discos?|fichiers?|archivos?)
     [\s._\-\u2010-\u2015\u2212,:;#]+
+    (?:(?<range_start>\p{Nd}+)(?:\s*[\-\u2010-\u2015\u2212~]\s*|\s+(?:to|through|thru|bis|hasta)\s+))?
     (?:
       (?<part>\p{Nd}{1,6})[\s._\-\u2010-\u2015\u2212]+(?:of|de|van|von|sur|di)[\s._\-\u2010-\u2015\u2212]+(?<total>\p{Nd}{1,6})
       |
@@ -2471,6 +2519,21 @@ class ReleaseScorer
     match.names.include?("pre_unit") ? ratio_unit_family(match[:pre_unit]) : nil
   end
 
+  def complete_ratio_match_count(match)
+    part = TitleKey.normalize_decimal_digits(match[:part] || match[:slash_part]).to_i
+    total = TitleKey.normalize_decimal_digits(match[:total] || match[:slash_total]).to_i
+    if match[:range_start]
+      start = TitleKey.normalize_decimal_digits(match[:range_start]).to_i
+      family = complete_ratio_unit_family(match)
+      return nil if family.nil? || family == :conflict
+      return total if start == 1 && part == total && total >= 1
+
+      nil
+    elsif part == 1 && total == 1
+      1
+    end
+  end
+
   def contradictory_ratio_continuation?(after_ratio, closed_ratio: false, initial_unit: nil, initial_count: 1, initial_bare_bitrate: false, initial_prev_codec: false)
     return true if initial_unit == :conflict
 
@@ -2762,16 +2825,15 @@ class ReleaseScorer
         match = Regexp.last_match
         next match[0] unless matching_ratio_brackets?(match)
 
-        part = TitleKey.normalize_decimal_digits(match[:part] || match[:slash_part]).to_i
-        total = TitleKey.normalize_decimal_digits(match[:total] || match[:slash_total]).to_i
-        next match[0] unless part == 1 && total == 1
+        count = complete_ratio_match_count(match)
+        next match[0] unless count
 
         family = complete_ratio_unit_family(match) || :disc
-        if family == :conflict || (state[:unit_counts].key?(family) && state[:unit_counts][family] != 1)
+        if family == :conflict || (state[:unit_counts].key?(family) && state[:unit_counts][family] != count)
           conflict = true
           match[0]
         else
-          state[:unit_counts][family] = 1
+          state[:unit_counts][family] = count
           " "
         end
       end
@@ -2894,14 +2956,13 @@ class ReleaseScorer
           next unless matching_ratio_brackets?(match)
         end
 
-        part = TitleKey.normalize_decimal_digits(match[:part] || match[:slash_part]).to_i
-        total = TitleKey.normalize_decimal_digits(match[:total] || match[:slash_total]).to_i
-        next unless part == 1 && total == 1
+        count = complete_ratio_match_count(match)
+        next unless count
 
         initial_unit = complete_ratio_unit_family(match)
         after_ratio = ratio_continuation_window(source, span_end, sorted_spans)
         prev_codec = preceding_codec_context?(source, span_start, sorted_spans)
-        if contradictory_ratio_continuation?(after_ratio, closed_ratio: bracketed, initial_unit: initial_unit, initial_prev_codec: prev_codec)
+        if contradictory_ratio_continuation?(after_ratio, closed_ratio: bracketed, initial_unit: initial_unit, initial_count: count, initial_prev_codec: prev_codec)
           found = true
           break
         end
@@ -2989,14 +3050,13 @@ class ReleaseScorer
           next if preceded_by_yenc_prefix?(source, span_start)
         end
 
-        part = TitleKey.normalize_decimal_digits(match[:part] || match[:slash_part]).to_i
-        total = TitleKey.normalize_decimal_digits(match[:total] || match[:slash_total]).to_i
-        next unless part == 1 && total == 1
+        count = complete_ratio_match_count(match)
+        next unless count
 
         family = complete_ratio_unit_family(match)
         return true if family == :conflict
         next unless family
-        return true if record_count.call(family, 1)
+        return true if record_count.call(family, count)
       end
     end
 
@@ -3781,20 +3841,18 @@ class ReleaseScorer
     end
     cleaned = strip_standalone_file_structure_tags(cleaned, BRACKETED_RATIO_TAG, allow_closed_media_unit: true) do |src, span_start, span_end, match, sorted_spans|
       matching_brackets = matching_ratio_brackets?(match)
-      part = TitleKey.normalize_decimal_digits(match[:part] || match[:slash_part]).to_i
-      total = TitleKey.normalize_decimal_digits(match[:total] || match[:slash_total]).to_i
+      count = complete_ratio_match_count(match)
       initial_unit = complete_ratio_unit_family(match)
       after_ratio = ratio_continuation_window(src, span_end, sorted_spans)
       prev_codec = preceding_codec_context?(src, span_start, sorted_spans)
-      matching_brackets && part == 1 && total == 1 && !contradictory_ratio_continuation?(after_ratio, closed_ratio: true, initial_unit: initial_unit, initial_prev_codec: prev_codec)
+      matching_brackets && count && !contradictory_ratio_continuation?(after_ratio, closed_ratio: true, initial_unit: initial_unit, initial_count: count, initial_prev_codec: prev_codec)
     end
     cleaned = strip_standalone_file_structure_tags(cleaned, UNBRACKETED_MEDIA_RATIO_TAG) do |src, span_start, span_end, match, sorted_spans|
-      part = TitleKey.normalize_decimal_digits(match[:part] || match[:slash_part]).to_i
-      total = TitleKey.normalize_decimal_digits(match[:total] || match[:slash_total]).to_i
+      count = complete_ratio_match_count(match)
       initial_unit = complete_ratio_unit_family(match)
       after_ratio = ratio_continuation_window(src, span_end, sorted_spans)
       prev_codec = preceding_codec_context?(src, span_start, sorted_spans)
-      part == 1 && total == 1 && !contradictory_ratio_continuation?(after_ratio, initial_unit: initial_unit, initial_prev_codec: prev_codec)
+      count && !contradictory_ratio_continuation?(after_ratio, initial_unit: initial_unit, initial_count: count, initial_prev_codec: prev_codec)
     end
     strip_consistent_audiobook_track_counts(cleaned)
   end

@@ -2649,6 +2649,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English [Point and Click Games 01] EPUB",
       "J. R. R. Tolkien - The Hobbit English [Matching Tiles 01] EPUB",
       "J. R. R. Tolkien - The Hobbit English [DLC 01] EPUB",
+      "J. R. R. Tolkien - The Hobbit English [Core Rules 01] EPUB",
       "J. R. R. Tolkien - The Hobbit English [Memory Match 01] EPUB",
       "J. R. R. Tolkien - The Hobbit English [Word Search 01] EPUB",
       "J. R. R. Tolkien - The Hobbit English [Instructor's Manual 01] EPUB",
@@ -2726,6 +2727,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English [Party Game] M4B",
       "J. R. R. Tolkien - The Hobbit English [Memory Match] M4B",
       "J. R. R. Tolkien - The Hobbit English [Computer Game] M4B",
+      "J. R. R. Tolkien - The Hobbit English [Unabridged] [CDs 2-9 of 9] MP3",
       "J. R. R. Tolkien - The Hobbit English [JOhn SMith] M4B",
       "J. R. R. Tolkien - The Hobbit English [JohN SmitH] M4B"
     ].each_with_index do |title, idx|
@@ -3308,6 +3310,27 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       }
     )
 
+    stale_core_rules = request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English [Core Rules 01] EPUB",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 26,
+      magnet_url: "magnet:?xt=urn:btih:stalecorerules",
+      confidence_score: 99,
+      detected_language: "en",
+      score_breakdown: {
+        "title" => 100,
+        "author" => 100,
+        "language" => 100,
+        "format" => 100,
+        "health" => 90,
+        "auto_select_allowed" => false,
+        "file_size_adjustment" => 0,
+        "file_size_status" => "unknown"
+      }
+    )
+
     stale_series = request.search_results.create!(
       guid: SecureRandom.uuid,
       title: "J. R. R. Tolkien - The Hobbit English [Middle Earth 01] EPUB",
@@ -3351,6 +3374,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     assert_equal false, stale_point_and_click.reload.score_breakdown["auto_select_allowed"]
     assert_equal false, stale_matching_tiles.reload.score_breakdown["auto_select_allowed"]
     assert_not stale_dlc.reload.selected?
+    assert_equal false, stale_core_rules.reload.score_breakdown["auto_select_allowed"]
 
     SettingsService.set(:audiobook_approved_formats, [])
     SettingsService.set(:audiobook_rejected_formats, [])
@@ -3433,6 +3457,55 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     assert_equal 3, stale_audio_narrator.score_breakdown["search_penalty"]
     assert_equal false, stale_word_search.reload.score_breakdown["auto_select_allowed"]
     assert_equal false, stale_memory_match.reload.score_breakdown["auto_select_allowed"]
+
+    cd_set_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", series: nil, narrator: nil, book_type: :audiobook)
+    cd_set_request = Request.create!(book: cd_set_book, user: @user, status: :searching, language: "en")
+    cd_set_incomplete = cd_set_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English [Unabridged] [CDs 2-9 of 9] MP3",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 30,
+      magnet_url: "magnet:?xt=urn:btih:cdsetincomplete",
+      confidence_score: 99,
+      detected_language: "en",
+      score_breakdown: {
+        "title" => 100,
+        "author" => 100,
+        "language" => 100,
+        "format" => 100,
+        "health" => 90,
+        "auto_select_allowed" => true,
+        "file_size_adjustment" => 0,
+        "file_size_status" => "unknown"
+      }
+    )
+    cd_set_complete = cd_set_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English [Unabridged] [CDs 1-9 of 9] MP3",
+      indexer: "TestIndexer",
+      status: :rejected,
+      seeders: 25,
+      magnet_url: "magnet:?xt=urn:btih:cdsetcomplete",
+      confidence_score: 99,
+      detected_language: "en",
+      score_breakdown: {
+        "title" => 100,
+        "author" => 100,
+        "language" => 100,
+        "format" => 100,
+        "health" => 90,
+        "auto_select_allowed" => true,
+        "file_size_adjustment" => 0,
+        "file_size_status" => "unknown"
+      }
+    )
+    assert_enqueued_with(job: DownloadJob) do
+      outcome = cd_set_request.send(:attempt_next_candidate!, failure_reason: "tracker error")
+      assert_equal :selected_next, outcome
+    end
+    assert cd_set_complete.reload.selected?
+    assert_not cd_set_incomplete.reload.selected?
   end
 
   def sized_ebook_result(size_bytes:, magnet_url:, download_url: nil, seeders: 20)
