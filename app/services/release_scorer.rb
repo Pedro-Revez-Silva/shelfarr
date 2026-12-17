@@ -628,7 +628,10 @@ class ReleaseScorer
   TRAILING_QUANTITY_OR_FILE_STRUCTURE = /(?:(?<![[:alnum:]])\p{Nd}{1,3}[\s._\-\u2010-\u2015\u2212]+(?:cds?|discs?|disks?|files?|tracks?|disques?|discos?|fichiers?|archivos?)|\b(?:single|one|1|multi)[\s\-_]?file)\z/i
   LEADING_QUANTITY_MEDIA_UNIT_ONLY = /\A[\s._\-\u2010-\u2015\u2212]+(?:cds?|discs?|disks?|files?|tracks?|disques?|discos?|fichiers?|archivos?)\z/i
   BRACKETED_YEAR_METADATA_TAIL = /\A(?<inner>[^\[\]\(\)]+)(?<close>[\)\]])/
+  BRACKETED_YEAR_LED_SEGMENT = /\A(?<open>[\(\[])\s*(?<digits>\p{Nd}{4})(?<tail>[^\r\n]*)\z/
   COMPACT_AUDIO_TECH_TOKEN = /\A\d+(?:kbps|khz|hz|bit)\z/
+  AUDIOBOOK_CLOCK_DURATION_TAG = /[\(\[]\s*\p{Nd}{1,3}:\p{Nd}{2}(?::\p{Nd}{2})?\s*[\)\]]|(?<![[:alnum:]:])\p{Nd}{1,3}:\p{Nd}{2}:\p{Nd}{2}(?![[:alnum:]:])/
+  SINGLE_PART_RATIO_TAG = /[\(\[]\s*0*1\s*[\/\u2215\u2044\u2571\u29F8]\s*0*1\s*[\)\]]/
   NUMBERED_CHAPTER_NON_POSITION_FOLLOWERS = %w[
     cd cds disc discs disk disks file files track tracks
     disque disques disco discos fichier fichiers archivo archivos
@@ -708,7 +711,7 @@ class ReleaseScorer
     :COMPACT_REVISION_SUFFIX, :COMPACT_REVISION_PREFIX, :COMPACT_BITRATE_UNIT, :COMPACT_HZ_UNIT,
     :COMPACT_DECIMAL_KHZ_3, :COMPACT_DECIMAL_KHZ_2, :COMPACT_BITRATE_PREFIX, :COMPACT_DIGITS_SUFFIX, :COMPACT_LIST_CONNECTORS,
     :COMPACT_ABBREV_SEQUENCE_TOKEN, :COMPACT_SINGLE_LARGE_ROMAN, :USENET_SUBJECT_FILE_INDEX, :USENET_CLOSING_QUOTES, :USENET_YENC_SUFFIX,
-    :SPLIT_POSITION_RATIO, :SPLIT_MEDIA_UNIT_LABEL, :TRAILING_BRACKET_YEAR_SEPARATORS, :SPLIT_UNIT_WORD_AT_END, :TRAILING_QUANTITY_OR_FILE_STRUCTURE, :LEADING_QUANTITY_MEDIA_UNIT_ONLY, :BRACKETED_YEAR_METADATA_TAIL, :COMPACT_AUDIO_TECH_TOKEN, :NUMBERED_CHAPTER_NON_POSITION_FOLLOWERS, :SPLIT_MEDIUM_UNIT_WORDS, :QUANTITY_FIRST_MEDIA_LABEL,
+    :SPLIT_POSITION_RATIO, :SPLIT_MEDIA_UNIT_LABEL, :TRAILING_BRACKET_YEAR_SEPARATORS, :SPLIT_UNIT_WORD_AT_END, :TRAILING_QUANTITY_OR_FILE_STRUCTURE, :LEADING_QUANTITY_MEDIA_UNIT_ONLY, :BRACKETED_YEAR_METADATA_TAIL, :BRACKETED_YEAR_LED_SEGMENT, :COMPACT_AUDIO_TECH_TOKEN, :AUDIOBOOK_CLOCK_DURATION_TAG, :SINGLE_PART_RATIO_TAG, :NUMBERED_CHAPTER_NON_POSITION_FOLLOWERS, :SPLIT_MEDIUM_UNIT_WORDS, :QUANTITY_FIRST_MEDIA_LABEL,
     :AUDIO_BITRATE_DURATION_FOLLOWER,
     :SERIES_SEQUENCE_UNIT_WORDS, :SEQUENCE_TOKEN_PUNCTUATION,
     :BRACKETED_PUBLICATION_YEAR, :BRACKETED_FOUR_DIGIT_NUMBER,
@@ -1062,9 +1065,7 @@ class ReleaseScorer
           next if unit_down == "pt" && is_pub_year
           next if unit_down == "chapters" && bracket_delimited && is_pub_year
 
-          if is_pub_year &&
-              bracket_delimited &&
-              !SERIES_SEQUENCE_UNIT_WORDS.include?(unit_down)
+          if is_pub_year && !SERIES_SEQUENCE_UNIT_WORDS.include?(unit_down)
             open_bracket = sep.match(/([\(\[])[^\(\[]*\z/)&.[](1)
             if open_bracket
               year_tail = unit_source.byteslice(span_end, 96).to_s.scrub
@@ -1462,6 +1463,8 @@ class ReleaseScorer
     if @parsed[:format] == :audiobook || @book.audiobook?
       cleaned = strip_standalone_file_structure_tags(cleaned, SINGLE_FILE_STRUCTURE_TAG)
       cleaned = strip_matches_outside_spans(cleaned, MULTI_FILE_STRUCTURE_TAG)
+      cleaned = strip_standalone_file_structure_tags(cleaned, AUDIOBOOK_CLOCK_DURATION_TAG)
+      cleaned = strip_standalone_file_structure_tags(cleaned, SINGLE_PART_RATIO_TAG)
     end
     cleaned
   end
@@ -1821,13 +1824,13 @@ class ReleaseScorer
     remainder = cleaned_trailer.gsub(/[\(\[][^\(\[\)\]]+[\)\]]/, "")
     segments << remainder unless remainder.match?(/\A[\s"']*\z/)
     inherited_series = false
-    dangling_sequence_marker = false
+    dangling_marker_token = nil
     segments.all? do |segment|
       neutralized = SequenceMarker.neutralize(segment)
       segment_forms = TitleKey.new(neutralized).phrase_forms
       if segment_forms.empty?
         inherited_series = false
-        dangling_sequence_marker = false
+        dangling_marker_token = nil
         next true
       end
       next false if any_form_has_numbered_partial_chapter?(segment_forms, metadata_phrases: sorted_metadata_phrases, trailer: true)
@@ -1836,15 +1839,18 @@ class ReleaseScorer
       series_spans = series_span_texts.any? ? merge_spans(phrase_spans_for_texts(neutralized, series_span_texts)) : []
       metadata_spans = metadata_span_texts.any? ? merge_spans(phrase_spans_for_texts(neutralized, metadata_span_texts)) : []
       inline_offsets = inline_series_number_offsets(neutralized, series_spans)
+      year_led_metadata_segment = dangling_marker_token.present? &&
+        !SERIES_SEQUENCE_UNIT_WORDS.include?(dangling_marker_token) &&
+        bracketed_year_led_metadata_segment?(segment)
       non_series_numbers = filter_non_series_numbers(
         segment_numbers,
         metadata_spans,
         inline_series_offsets: inline_offsets,
-        allow_publication_year: !dangling_sequence_marker,
+        allow_publication_year: dangling_marker_token.nil? || year_led_metadata_segment,
         source: neutralized
       )
       quantity_numbers, position_numbers = non_series_numbers.partition do |entry|
-        !dangling_sequence_marker && non_series_quantity_number?(neutralized, entry)
+        dangling_marker_token.nil? && non_series_quantity_number?(neutralized, entry)
       end
       allowed_quantity_tokens = quantity_numbers.each_with_object(Set.new) do |entry, set|
         set << entry[:whole]
@@ -1875,10 +1881,13 @@ class ReleaseScorer
         false
       end
       trimmed_segment = segment.sub(TRAILING_BRACKET_YEAR_SEPARATORS, "")
-      dangling_sequence_marker = canonical_tokens.last.present? &&
-        canonical_tokens.last != "chapters" &&
-        SEQUENCE_MARKER_WORDS_SET.include?(canonical_tokens.last) &&
-        !trimmed_segment.match?(TRAILING_QUANTITY_OR_FILE_STRUCTURE)
+      last_token = canonical_tokens.last
+      dangling_marker_token = if last_token.present? &&
+          last_token != "chapters" &&
+          SEQUENCE_MARKER_WORDS_SET.include?(last_token) &&
+          !trimmed_segment.match?(TRAILING_QUANTITY_OR_FILE_STRUCTURE)
+        last_token
+      end
       valid
     end
   end
@@ -1961,15 +1970,21 @@ class ReleaseScorer
     bracket_delimited = trailing_sep.include?("]") || trailing_sep.include?(")")
     return false if unit_down == "chapters" && bracket_delimited
     return false if unit_down == "pt" && year_token
-    if year_token &&
-        bracket_delimited &&
-        !SERIES_SEQUENCE_UNIT_WORDS.include?(unit_down)
+    if year_token && !SERIES_SEQUENCE_UNIT_WORDS.include?(unit_down)
       open_bracket = trailing_sep.match(/([\(\[])[^\(\[]*\z/)&.[](1)
       return false if open_bracket && bracketed_year_metadata_tail?(year_tail, open_bracket: open_bracket)
     end
     return false if trimmed.match?(TRAILING_QUANTITY_OR_FILE_STRUCTURE)
 
     true
+  end
+
+  def bracketed_year_led_metadata_segment?(segment)
+    match = segment.match(BRACKETED_YEAR_LED_SEGMENT)
+    return false unless match
+    return false unless TitleKey.normalize_decimal_digits(match[:digits]).match?(PUBLICATION_YEAR_TOKEN)
+
+    bracketed_year_metadata_tail?(match[:tail], open_bracket: match[:open])
   end
 
   def bracketed_year_metadata_tail?(tail, open_bracket:)
