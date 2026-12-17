@@ -98,7 +98,9 @@ class ReleaseScorer
     companion guide sequel annotated reimagining spinoff fanfic remix
   ].to_set.freeze
   SERIES_LEADING_CONTINUATION_WORDS = %w[and or with for by from of to in on at as].to_set.freeze
-  CONTINUATION_SYMBOLS = "&+|~→⇒/×\u21A6\u2215\u2044\u2571\u2715\u2716\u2794\u2795\u279C\u279D\u279E\u279F\u27A0\u27A1\u27A2\u27A4\u27A5\u27F6\u27F9\u29F8\u2A2F"
+  CONTINUATION_ARROW_CHARS = "→⇒\u21A6\u2794\u279C\u279D\u279E\u279F\u27A0\u27A1\u27A2\u27A4\u27A5\u27F6\u27F9"
+  CONTINUATION_SYMBOL_CHARS_NO_SLASH = "&+|~×\u2715\u2716\u2795\u2A2F#{CONTINUATION_ARROW_CHARS}"
+  CONTINUATION_SYMBOLS = "#{CONTINUATION_SYMBOL_CHARS_NO_SLASH}/\u2215\u2044\u2571\u29F8"
   CONTINUATION_SYMBOLS_PATTERN = /(?:->|=>|[#{Regexp.escape(CONTINUATION_SYMBOLS)}])/
   CONTINUATION_SYMBOL_TOKENS = (CONTINUATION_SYMBOLS.chars + %w[-> => ;]).to_set.freeze
   SERIES_GAP_TOKEN_PATTERN = /[[:alnum:]]+|;|#{CONTINUATION_SYMBOLS_PATTERN}/
@@ -146,6 +148,14 @@ class ReleaseScorer
     %w[live readings],
     %w[radio reading],
     %w[radio readings],
+    %w[abridged reading],
+    %w[abridged readings],
+    %w[shortened reading],
+    %w[shortened readings],
+    %w[simplified reading],
+    %w[simplified readings],
+    %w[condensed reading],
+    %w[condensed readings],
     %w[shortened text],
     %w[shortened version],
     %w[shortened edition],
@@ -296,7 +306,7 @@ class ReleaseScorer
   COMPACT_TECHNICAL_SUFFIXES = COMPACT_TECHNICAL_QUALIFIERS
   COMPOUND_DERIVATIVE_SUFFIXES = %w[
     audiobooks audiobook collections collection productions production
-    recordings recording unabridged editions edition versions version
+    recordings recording readings reading unabridged editions edition versions version
     summaries summary synopses synopsis highlights highlight excerpts excerpt
     samples sample specials special abridged theatre theater chapters chapter
     episodes episode sections section lectures lecture previews preview
@@ -529,11 +539,11 @@ class ReleaseScorer
   UNBRACKETED_TRAILER_META_TAIL = /(?<=[\s._])(?<meta>(?:(?<range_low>\p{Nd}{2,4})-(?<range_high>\p{Nd}{2,4})|\p{Nd}{2,4})\s*kbps|tri-audio|quad[\s.]audio|\d{1,3}(?:[.,]\d\d?)?[\s._\-\u2010-\u2015\u2212]+(?:cds?|discs?|hours?|hrs?|mins?|minutes?|files?)|1[4-9]\d{2}|20\d{2})\z/i
   UNBRACKETED_AUDIO_STRUCTURE_TAIL = /(?<=[\s._])(?<meta>(?:single|one|multi)[\s\-_]?file|\p{Nd}{1,3}:\p{Nd}\p{Nd}(?::\p{Nd}\p{Nd})?)\z/i
   UNBRACKETED_CODEC_BITRATE_TAIL = /
-    (?<=[\s_])
+    (?<=[\s_]|[\)\]]\.)
     (?<meta>
-      (?:m4b|m4a|mp3|flac|aac|ogg|opus|wma|wav|alac|vbr|cbr)[\s._\-\u2010-\u2015]+(?:32|48|56|64|80|96|112|128|160|192|224|256|320)
+      (?:m4b|m4a|mp3|flac|aac|ogg|opus|wma|wav|alac|vbr|cbr)[\s._\-\u2010-\u2015]+(?<rate_b>\p{Nd}{2,3})
       |
-      (?:32|48|56|64|80|96|112|128|160|192|224|256|320)[\s._\-\u2010-\u2015]+(?:m4b|m4a|mp3|flac|aac|ogg|opus|wma|wav|alac|vbr|cbr)
+      (?<rate_a>\p{Nd}{2,3})[\s._\-\u2010-\u2015]+(?:m4b|m4a|mp3|flac|aac|ogg|opus|wma|wav|alac|vbr|cbr)
     )
     \z
   /ix
@@ -634,7 +644,7 @@ class ReleaseScorer
   SERIES_POSITION_SEPARATOR = /[\s._\-\u2010-\u2015\u2212,:#\(\[\)\]]*/
   SERIES_GAP_INTER_SEPARATOR = /[\s._\-\u2010-\u2015\u2212,:#\)\]]*/
   SERIES_GAP_BRACKET_SEGMENT = /\([^()]{1,64}\)|\[[^\[\]]{1,64}\]/
-  SERIES_GAP_FORBIDDEN_SEP = /(?:->|=>|[;&+|~\/\u21A6\u2215\u2044\u2571\u2715\u2716\u2794\u2795\u279C\u279D\u279E\u279F\u27A0\u27A1\u27A2\u27A4\u27A5\u27F6\u27F9\u29F8\u2A2F→⇒×])/
+  SERIES_GAP_FORBIDDEN_SEP = /(?:->|=>|[;\/#{Regexp.escape(CONTINUATION_SYMBOL_CHARS_NO_SLASH)}\u2215\u2044\u2571\u29F8])/
   SERIES_GAP_METADATA_WORD = /[\p{L}\p{N}][\p{L}\p{M}\p{N}]*/
   INLINE_SERIES_NUMBER_SEPARATOR = /[\s._\-\u2010-\u2015\u2212,:;#]*/
   LOCALIZED_SEQUENCE_PLURALS = %w[
@@ -747,7 +757,7 @@ class ReleaseScorer
     (?<value>\p{Nd}{1,6}|#{ENGLISH_CARDINAL_ALTERNATION}|[ivxlcdm]+|[A-Za-z])
     (?![[:alnum:]])
   /ix
-  RECORDED_SERIES_POSITION_SYMBOL_CONT = /\A(?:[\s._\-\u2010-\u2015\u2212,:;~&+|\/\u2215\u2044\u2571\u29F8→⇒×\u2715\u2716\u2A2F\u2795\)\]]*(?<sep>[\-\u2010-\u2015\u2212,:;~&+|\/\u2215\u2044\u2571\u29F8→⇒×\u2715\u2716\u2A2F\u2795]|->|=>)[\s._\-\u2010-\u2015\u2212,:;#\(\[]*|(?<sep>\s+))(?<val>\p{Nd}+|(?:xv|xiv|xiii|xii|xi|ix|x|viii|vii|vi|iv|v|iii|ii|i|#{ENGLISH_CARDINAL_ALTERNATION})(?![[:alnum:]]))/i
+  RECORDED_SERIES_POSITION_SYMBOL_CONT = /\A(?:[\s._\-\u2010-\u2015\u2212,:;\/\u2215\u2044\u2571\u29F8\)\]#{Regexp.escape(CONTINUATION_SYMBOL_CHARS_NO_SLASH)}]*(?<sep>[\-\u2010-\u2015\u2212,:;\/\u2215\u2044\u2571\u29F8#{Regexp.escape(CONTINUATION_SYMBOL_CHARS_NO_SLASH)}]|->|=>)[\s._\-\u2010-\u2015\u2212,:;#\(\[]*|(?<sep>\s+))(?<val>\p{Nd}+|(?:xv|xiv|xiii|xii|xi|ix|x|viii|vii|vi|iv|v|iii|ii|i|#{ENGLISH_CARDINAL_ALTERNATION})(?![[:alnum:]]))/i
   RECORDED_SERIES_POSITION_WORD_CONT = /\A[\s._\-\u2010-\u2015\u2212,:;\)\]]+(?<sep>\p{L}[\p{L}\p{M}]*)[\s._\-\u2010-\u2015\u2212,:;#\(\[]+(?<val>\p{Nd}+|(?:xv|xiv|xiii|xii|xi|ix|x|viii|vii|vi|iv|v|iii|ii|i|#{ENGLISH_CARDINAL_ALTERNATION})(?![[:alnum:]]))/i
   RECORDED_SERIES_RANGE_CONNECTORS = %w[
     and or to thru through of de von van sur di bis hasta und et en y e a tot del do ou oder o og och oraz til till ate al au aux
@@ -787,10 +797,10 @@ class ReleaseScorer
     (?![[:alnum:]])
   /ix
   COMPLETE_RATIO_FOLLOWER = /\A(?:[\s._\-\u2010-\u2015\u2212]+(?:of|de|van|von|sur|di)[\s._\-\u2010-\u2015\u2212]+|\s*[\/\u2215\u2044\u2571\u29F8]\s*)(?<total>\p{Nd}{1,6})(?![\p{L}\p{N}])/i
-  RATIO_ADJ_SEP_CHAR = /(?:->|=>|[\s._\-\u2010-\u2015\u2212,:;\)\]&+|~→⇒×\u2715\u2716\u2A2F\u2795])/
-  RATIO_CONTINUATION_NEXT_SEP = /(?:->|=>|[\s._\-\u2010-\u2015\u2212,:;&+|~→⇒×\u2715\u2716\u2A2F\u2795])/
-  RATIO_CODEC_RESET_SEP = /(?:->|=>|[,;&+|~→⇒×\u2715\u2716\u2A2F\u2795])/
-  PRECEDING_CODEC_RESET_SEP = /(?:->|=>|[,;&+|~\/\u2215\u2044\u2571\u29F8→⇒×\u2715\u2716\u2A2F\u2795])/
+  RATIO_ADJ_SEP_CHAR = /(?:->|=>|[\s._\-\u2010-\u2015\u2212,:;\)\]#{Regexp.escape(CONTINUATION_SYMBOL_CHARS_NO_SLASH)}])/
+  RATIO_CONTINUATION_NEXT_SEP = /(?:->|=>|[\s._\-\u2010-\u2015\u2212,:;#{Regexp.escape(CONTINUATION_SYMBOL_CHARS_NO_SLASH)}])/
+  RATIO_CODEC_RESET_SEP = /(?:->|=>|[,;#{Regexp.escape(CONTINUATION_SYMBOL_CHARS_NO_SLASH)}])/
+  PRECEDING_CODEC_RESET_SEP = /(?:->|=>|[,;\/\u2215\u2044\u2571\u29F8#{Regexp.escape(CONTINUATION_SYMBOL_CHARS_NO_SLASH)}])/
   RATIO_CONTINUATION_FOLLOWER = /
     \A(?:
       (?:[\s._\-\u2010-\u2015\u2212]+(?:files?|cds?|discs?|disks?|tracks?|disques?|discos?|fichiers?|archivos?))?
@@ -934,7 +944,7 @@ class ReleaseScorer
   SOURCE_CODEC_UNBRACKETED_LIST_SEP = /(?:[\s._\-]*[,;&+\/][\s._\-]*|[\s._\-]+(?:and|or)[\s._\-]+)/i
   SOURCE_CODEC_STEP_BARE_LIST = /#{SOURCE_CODEC_BARE_QUALIFIER}#{SOURCE_CODEC_BARE_WORD}(?:#{SOURCE_CODEC_UNBRACKETED_LIST_SEP}#{SOURCE_CODEC_BARE_QUALIFIER}#{SOURCE_CODEC_BARE_WORD})*/i
   SOURCE_CODEC_TARGET_ITEM = /(?:#{SOURCE_CODEC_PAIRED_ITEM}|#{SOURCE_CODEC_STEP_BARE_LIST}(?![[:alnum:]]))/i
-  SOURCE_CODEC_ARROW_DELIMITER = /(?:->|=>|→|⇒)/
+  SOURCE_CODEC_ARROW_DELIMITER = /(?:->|=>|[#{Regexp.escape(CONTINUATION_ARROW_CHARS)}])/
   SOURCE_CODEC_CONVERSION_STEP = /(?:[\s:._\-\u2010-\u2015\u2212\/]+to[\s:._\-\u2010-\u2015\u2212\/]+#{SOURCE_CODEC_TARGET_ITEM}|[\s._]*#{SOURCE_CODEC_ARROW_DELIMITER}[\s._]*#{SOURCE_CODEC_TARGET_ITEM})/i
   SOURCE_CODEC_UNRESOLVED_STEP = /(?:[\s._]*#{SOURCE_CODEC_ARROW_DELIMITER}[\s._]*|[\s:._\-\u2010-\u2015\u2212\/]+to[\s:._\-\u2010-\u2015\u2212\/]+(?:\([^()]*\)|\[[^\[\]]*\]|(?![[:alpha:]])))/i
   SOURCE_CODEC_TRAILING_UNRESOLVED_STEP = /(?:#{SOURCE_CODEC_UNRESOLVED_STEP})?/i
@@ -1006,12 +1016,12 @@ class ReleaseScorer
   LOSSY_AUDIO_CODEC = /(?<![[:alnum:]])(?:mp3|m4b|m4a|aac|ogg|opus|wma)(?![[:alnum:]])/i
   NON_M4A_LOSSY_AUDIO_CODEC = /(?<![[:alnum:]])(?:mp3|m4b|aac|ogg|opus|wma)(?![[:alnum:]])/i
   DISCRETE_MEDIA_UNIT_FOLLOWER = /\A[\s._\-\u2010-\u2015\u2212]*(?:cds?|discs?|disks?|files?|tracks?|chapters|disques?|discos?|fichiers?|archivos?)(?![[:alnum:]])/i
-  LEADING_CONTINUATION_SEPARATOR = /(?:->|=>|[&+|~→⇒×\u2715\u2716\u2A2F\u2795])[\s._\-\u2010-\u2015\u2212,:;\/\u2215\u2044\u2571\u29F8\(\[]*\z/
-  INTRA_TAG_LEADING_CONTINUATION = /(?:->|=>|[&+|~→⇒×\u2715\u2716\u2A2F\u2795])[\s._\-\u2010-\u2015\u2212,:;]*\z/
-  INTRA_TAG_TRAILING_CONTINUATION = /\A[\s._\-\u2010-\u2015\u2212,:;]*(?:->|=>|[&+|~→⇒×\u2715\u2716\u2A2F\u2795])/
+  LEADING_CONTINUATION_SEPARATOR = /(?:->|=>|[#{Regexp.escape(CONTINUATION_SYMBOL_CHARS_NO_SLASH)}])[\s._\-\u2010-\u2015\u2212,:;\/\u2215\u2044\u2571\u29F8\(\[]*\z/
+  INTRA_TAG_LEADING_CONTINUATION = /(?:->|=>|[#{Regexp.escape(CONTINUATION_SYMBOL_CHARS_NO_SLASH)}])[\s._\-\u2010-\u2015\u2212,:;]*\z/
+  INTRA_TAG_TRAILING_CONTINUATION = /\A[\s._\-\u2010-\u2015\u2212,:;]*(?:->|=>|[#{Regexp.escape(CONTINUATION_SYMBOL_CHARS_NO_SLASH)}])/
   INTRA_TAG_LEADING_PIPE = /\|[\s._\-\u2010-\u2015\u2212,:;]*\z/
   INTRA_TAG_TRAILING_PIPE = /\A[\s._\-\u2010-\u2015\u2212,:;]*\|/
-  TRAILING_CONTINUATION_SEPARATOR = /\A[\s._\-\u2010-\u2015\u2212,:;\/\u2215\u2044\u2571\u29F8\)\]]*(?:->|=>|[&+|~→⇒×\u2715\u2716\u2A2F\u2795])/
+  TRAILING_CONTINUATION_SEPARATOR = /\A[\s._\-\u2010-\u2015\u2212,:;\/\u2215\u2044\u2571\u29F8\)\]]*(?:->|=>|[#{Regexp.escape(CONTINUATION_SYMBOL_CHARS_NO_SLASH)}])/
   CROSS_BRACKET_LIST_SEPARATOR = /[\)\]][\s._\-\u2010-\u2015\u2212]*[,;][\s._\-\u2010-\u2015\u2212]*[\(\[]\s*\z/
   TRAILING_CROSS_BRACKET_LIST_SEPARATOR = /\A[\s._\-\u2010-\u2015\u2212]*[\)\]][\s._\-\u2010-\u2015\u2212]*[,;][\s._\-\u2010-\u2015\u2212]*[\(\[]/
   SCENE_GROUP_NAME_SUFFIX = /-[A-Za-z][A-Za-z0-9]{1,30}\z/
@@ -1094,7 +1104,7 @@ class ReleaseScorer
     :BRACKETED_ARCHIVE_TAG, :TRAILING_ZIP_EXTENSION, :NARRATOR_NAME_WORD,
     :LEGACY_BRACKETED_NARRATOR_CREDIT, :BRACKETED_NARRATOR_CREDIT, :NON_NARRATOR_CREDIT_WORDS,
     :SERIES_LEADING_CONTINUATION_WORDS,
-    :CONTINUATION_SYMBOLS, :CONTINUATION_SYMBOLS_PATTERN, :CONTINUATION_SYMBOL_TOKENS, :SERIES_GAP_TOKEN_PATTERN,
+    :CONTINUATION_ARROW_CHARS, :CONTINUATION_SYMBOL_CHARS_NO_SLASH, :CONTINUATION_SYMBOLS, :CONTINUATION_SYMBOLS_PATTERN, :CONTINUATION_SYMBOL_TOKENS, :SERIES_GAP_TOKEN_PATTERN,
     :COLLECTION_HEAD_WORDS, :COLLECTION_TAIL_WORDS, :COLLECTION_DISQUALIFYING_PHRASES, :DISQUALIFYING_PHRASES, :COMPACT_TECHNICAL_QUALIFIERS, :COMPOUND_DERIVATIVE_PREFIXES, :COMPACT_TECHNICAL_SUFFIXES, :COMPOUND_DERIVATIVE_SUFFIXES, :UNAMBIGUOUS_COMPOUND_DERIVATIVE_SUFFIXES,
     :FULL_CAST_PHRASES, :FULL_CAST_COMPACT_WORDS, :EMPTY_SET,
     :COMPACT_DISQUALIFYING_PHRASES, :ADAPTATION_DISQUALIFYING_WORDS, :LOCALIZED_PARTIAL_CONTENT_WORDS, :EXPLICIT_NARRATOR_DISQUALIFYING_WORDS,
@@ -1727,11 +1737,11 @@ class ReleaseScorer
     return false if tail.empty?
 
     word_cont = tail.match(RECORDED_SERIES_POSITION_WORD_CONT)
-    if word_cont && RECORDED_SERIES_RANGE_CONNECTORS.include?(TitleKey.new(word_cont[:sep]).canonical)
-      return true
+    cont = if word_cont && RECORDED_SERIES_RANGE_CONNECTORS.include?(TitleKey.new(word_cont[:sep]).canonical)
+      word_cont
+    else
+      tail.match(RECORDED_SERIES_POSITION_SYMBOL_CONT)
     end
-
-    cont = tail.match(RECORDED_SERIES_POSITION_SYMBOL_CONT)
     return false unless cont
 
     next_val = cont[:val]
@@ -3658,8 +3668,11 @@ class ReleaseScorer
       end
       if !match && (@parsed[:format] == :audiobook || @book.audiobook?) &&
           (codec_rate_match = trimmed_window.match(UNBRACKETED_CODEC_BITRATE_TAIL))
-        match = codec_rate_match
-        kind = :meta
+        raw_rate = codec_rate_match[:rate_a] || codec_rate_match[:rate_b]
+        if BARE_AUDIO_BITRATES.include?(TitleKey.normalize_decimal_digits(raw_rate))
+          match = codec_rate_match
+          kind = :meta
+        end
       end
       if !match && (word_match = trimmed_window.match(UNBRACKETED_TRAILER_WORD_TAIL))
         word = word_match[:word]
@@ -3986,7 +3999,8 @@ class ReleaseScorer
         gap_after.match?(TRAILING_CONTINUATION_SEPARATOR) ||
         list_before ||
         list_after
-      adjacent_codec_before = !awaiting_series_position && !continuation_adjacent && (
+      slash_before_bracket = gap_before.match?(/[\/\u2215\u2044\u2571\u29F8]/) && seg[:text].match?(/\A[\(\[]/)
+      adjacent_codec_before = !awaiting_series_position && !continuation_adjacent && !slash_before_bracket && (
         (prev_seg && (prev_seg[:text] + gap_before).match?(active_audio_format_preceder)) ||
         (leading_codec && seg_idx.zero? && trailer.lstrip.start_with?(seg[:text]))
       )
@@ -4080,6 +4094,7 @@ class ReleaseScorer
       has_series = sorted_series_phrases.any? && segment_forms.any? { |form| trailer_covered_positions(form, sorted_series_phrases).any? }
       canonical_tokens = TitleKey.new(neutralized).canonical.split
       pure_position_segment = segment.match?(/\A[\(\[]/) &&
+        !segment.match?(SERIES_GAP_FORBIDDEN_SEP) &&
         position_numbers.any? &&
         canonical_tokens.any? &&
         canonical_tokens.all? { |t| t == "volume" || t.match?(/\A\d+\z/) }
@@ -4302,7 +4317,7 @@ class ReleaseScorer
         trimmed = frac&.sub(/0+\z/, "")
         split_comma_list = !match[:cfrac].nil? &&
           ((whole.length > 1 && whole.start_with?("0")) ||
-            (trimmed.empty? && !neutralized.byteslice(match.byteoffset(:cfrac).last, 24).to_s.scrub.match?(FRACTIONAL_AUDIO_UNIT_FOLLOWER)))
+            (trimmed.empty? && frac.length > 1 && !neutralized.byteslice(match.byteoffset(:cfrac).last, 24).to_s.scrub.match?(FRACTIONAL_AUDIO_UNIT_FOLLOWER)))
         negative = !match[:seq_neg].nil?
         if !negative && match[:seq].nil? && span_start.positive?
           sign_start = [ span_start - 8, 0 ].max
@@ -5073,9 +5088,14 @@ class ReleaseScorer
         verified_series_start = series_position_ends.include?(prev_entry[:span].end) &&
           !same_standalone_bracket &&
           (!between.match?(QUANTITY_RANGE_SEPARATOR_ONLY) ||
-            (!entry[:negative] && entry[:frac].nil? &&
-              between.match?(/\A\s+[\-\u2010-\u2015\u2212]\s+\z/) &&
-              tail.match?(/\A[\s._\-\u2010-\u2015\u2212]*(?:kbps|kb\/s)(?![[:alnum:]])/i)))
+            (!entry[:negative] &&
+              ((between.match?(/\A\s+[\-\u2010-\u2015\u2212]\s+\z/) &&
+                entry[:frac].nil? &&
+                tail.match?(/\A[\s._\-\u2010-\u2015\u2212]*(?:kbps|kb\/s)(?![[:alnum:]])/i)) ||
+                (between.match?(/\A\s+and\s+\z/i) &&
+                  (tail.match?(FRACTIONAL_AUDIO_UNIT_FOLLOWER) ||
+                    (entry[:frac].nil? && BARE_AUDIO_BITRATES.include?(entry[:whole]) &&
+                      (fmt = tail.match(active_audio_format_follower)) && !fmt[0].match?(/[\(\[\)\]]/)))))))
         prev_accepted_quantity = bracketed_prev &&
           accepted_quantity_indices&.include?(prev_entry[:index]) &&
           (!between.match?(QUANTITY_RANGE_SEPARATOR_ONLY) ||
@@ -5144,7 +5164,8 @@ class ReleaseScorer
       return false if tail.match?(TRAILING_CONTINUATION_SEPARATOR)
       return false if head.match?(CROSS_BRACKET_LIST_SEPARATOR)
       return false if tail.match?(TRAILING_CROSS_BRACKET_LIST_SEPARATOR)
-      return true if fmt_match || prec_match
+      prec_slash_bracket = prec_match && prec_match[0].match?(/[\/\u2215\u2044\u2571\u29F8][\s._\-\u2010-\u2015\u2212]*[\(\[]/)
+      return true if fmt_match || (prec_match && !prec_slash_bracket)
       codec_head_start = prev_end
       if protected_spans&.any?
         span_idx = protected_spans.bsearch_index { |span| span.end > entry[:span].begin }

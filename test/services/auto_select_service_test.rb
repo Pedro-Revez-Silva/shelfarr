@@ -2340,9 +2340,13 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit [Stage Reading] English M4B",
       "J. R. R. Tolkien - The Hobbit English M4B-ShortenedText-xpost.m4b [retail]",
       "J. R. R. Tolkien - The Hobbit English M4B-SimplifiedText-xpost.m4b [retail]",
+      "J. R. R. Tolkien - The Hobbit English M4B-abridgedreading-xpost.m4b [retail]",
+      "J. R. R. Tolkien - The Hobbit English M4B-shortenedreading-xpost.m4b [retail]",
       "J. R. R. Tolkien - The Hobbit English M4B-Condensation-xpost.m4b [retail]",
       "J. R. R. Tolkien - The Hobbit \u279c [Vampire Hunters] English M4B",
       "J. R. R. Tolkien - The Hobbit ; [Vampire Hunters] English M4B",
+      "J. R. R. Tolkien - The Hobbit English MP3 [2024] / [128] [deadbeef]",
+      "J. R. R. Tolkien - The Hobbit English MP3 [1 file] [2024] \u279c [128] [deadbeef]",
       "J. R. R. Tolkien - The Hobbit English MP3 | [1 file] [128]",
       "J. R. R. Tolkien - The Hobbit English MP3 [1 file] | [128]",
       "J. R. R. Tolkien - The Hobbit English MP3 [1/1] | [128]",
@@ -2490,6 +2494,9 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Fellowship of the Ring English [The Lord of the Rings] [Unabridged] [Book 1 / 1] M4B",
       "J. R. R. Tolkien - The Fellowship of the Ring English [The Lord of the Rings] [Tome 1 \u00e0 1] M4B [deadbeef]",
       "J. R. R. Tolkien - The Fellowship of the Ring English M4B-NODE-xpost.m4b [The Lord of the Rings 1 \u00e0 1] [deadbeef]",
+      "J. R. R. Tolkien - The Fellowship of the Ring English M4B-NODE-xpost.m4b [The Lord of the Rings 1 \u279c 1] [deadbeef]",
+      "J. R. R. Tolkien - The Fellowship of the Ring English M4B-NODE-xpost.m4b [The Lord of the Rings] [Unabridged] [; 1] [deadbeef]",
+      "J. R. R. Tolkien - The Fellowship of the Ring English M4B-NODE-xpost.m4b [The Lord of the Rings] [Unabridged] [\u279c 1] [deadbeef]",
       "J. R. R. Tolkien - The Fellowship of the Ring English M4B-NODE-xpost.m4b [The Lord of the Rings 1 and 1] [deadbeef]",
       "J. R. R. Tolkien - The Fellowship of the Ring English M4B-NODE-xpost.m4b [The Lord of the Rings 1 - 1] [deadbeef]",
       "J. R. R. Tolkien - The Fellowship of the Ring English M4B-NODE-xpost.m4b [The Lord of the Rings] ; retail [Book 1] [deadbeef]",
@@ -2539,7 +2546,9 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Fellowship of the Ring English M4B-NODE-xpost.m4b [The Lord of the Rings] [MP3] [128] [Book 1] [deadbeef]",
       "J. R. R. Tolkien - The Fellowship of the Ring English M4B-NODE-xpost.m4b [The Lord of the Rings] [Unabridged] [Book 1] [deadbeef]",
       "J. R. R. Tolkien - The Fellowship of the Ring English M4B-NODE-xpost.m4b [The Lord of the Rings] 128 MP3 [Book 1] [deadbeef]",
-      "J. R. R. Tolkien - The Fellowship of the Ring English M4B-NODE-xpost.m4b [The Lord of the Rings] MP3 128 [Book 1] [deadbeef]"
+      "J. R. R. Tolkien - The Fellowship of the Ring English M4B-NODE-xpost.m4b [The Lord of the Rings] MP3 128 [Book 1] [deadbeef]",
+      "J. R. R. Tolkien - The Fellowship of the Ring English [The Lord of the Rings 1 and 8.5 hrs] M4B",
+      "J. R. R. Tolkien - The Fellowship of the Ring English [The Lord of the Rings 1,0] M4B"
     ].each_with_index do |valid_title, idx|
       lotr_codec_gap_book = Book.create!(
         title: "The Fellowship of the Ring",
