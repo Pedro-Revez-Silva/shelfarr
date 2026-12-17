@@ -1954,7 +1954,17 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English [M4B], [64]",
       "J. R. R. Tolkien - The Hobbit English M4B [Audio CD 2024] [M4B], [64]",
       "J. R. R. Tolkien - The Hobbit English M4B [Audio CD 2024] [MP3 + 128]",
-      "J. R. R. Tolkien - The Hobbit English M4B [MP3 + 128]"
+      "J. R. R. Tolkien - The Hobbit English M4B [MP3 + 128]",
+      "J. R. R. Tolkien - The Hobbit English M4B Audio CD (2024-01-02) [02]",
+      "J. R. R. Tolkien - The Hobbit English M4B [-2 tracks]",
+      "J. R. R. Tolkien - The Hobbit English M4B [\u22122 tracks]",
+      "J. R. R. Tolkien - The Hobbit English M4B [-1 file]",
+      "J. R. R. Tolkien - The Hobbit English M4B [\u22121 file]",
+      "J. R. R. Tolkien - The Hobbit English M4B [Audio CD 2024] [-2 Tracks] [Middle Earth 01]",
+      "J. R. R. Tolkien - The Hobbit English M4B [MP3\u2212128kbps]",
+      "J. R. R. Tolkien - The Hobbit English M4B [MP3 \u2212.5 hours]",
+      "J. R. R. Tolkien - The Hobbit English M4B [MP3 | 128]",
+      "J. R. R. Tolkien - The Hobbit English M4B [M4B] | [64]"
     ].each_with_index.map do |bad_title, idx|
       sr = bitrate_request.search_results.create!(
         guid: SecureRandom.uuid,
@@ -2004,7 +2014,12 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English M4B Audio CD (2024) [2 CDs]",
       "J. R. R. Tolkien - The Hobbit English M4B Audio CD [2024] [128 VBR]",
       "J. R. R. Tolkien - The Hobbit English M4B Audio CD (2024) [2 CDs].m4b",
-      "J. R. R. Tolkien - The Hobbit English M4B Audio CD [2024] [128 VBR] [AABBCCDD]"
+      "J. R. R. Tolkien - The Hobbit English M4B Audio CD [2024] [128 VBR] [AABBCCDD]",
+      "J. R. R. Tolkien - The Hobbit English M4B Audio CD (2024-01-02) [2 CDs]",
+      "J. R. R. Tolkien - The Hobbit English M4B Audio CD (2024-01-02) [128 VBR]",
+      "J. R. R. Tolkien - The Hobbit English M4B [Audio CD 2024] [64 CBR]",
+      "J. R. R. Tolkien - The Hobbit English M4B [Audio CD 2024] [MP3 \u0661\u0662\u0668]",
+      "J. R. R. Tolkien - The Hobbit English M4B [Audio CD 2024] [MP3 \u0967\u0968\u096e]"
     ].each_with_index do |valid_title, idx|
       ok_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook)
       ok_request = Request.create!(book: ok_book, user: @user, status: :searching, language: "en")
