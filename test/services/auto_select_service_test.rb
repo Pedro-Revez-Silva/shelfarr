@@ -2323,6 +2323,17 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English Audiobook from FLAC to (ALAC) to [VBR ALAC 640-960kbps VBR.m4a",
       "J. R. R. Tolkien - The Hobbit English Audiobook from FLAC to (ALAC) to [(ALAC) 640-960kbps VBR.m4a",
       "J. R. R. Tolkien - The Hobbit English Audiobook ALAC from M4B to [VBR MP3 640-960kbps VBR.m4a",
+      "J. R. R. Tolkien - The Hobbit English Audiobook ALAC (from M4B to [VBR MP3) 640-960kbps VBR.m4a",
+      "J. R. R. Tolkien - The Hobbit English Audiobook ALAC from M4B to (VBR MP3 [ALAC) 640-960kbps VBR.m4a",
+      "J. R. R. Tolkien - The Hobbit English Audiobook ALAC from M4B to (?? (MP3)) 640-960kbps VBR.m4a",
+      "J. R. R. Tolkien - The Hobbit English Audiobook (from MP3 to VBR [ALAC) 640-960kbps VBR.m4a",
+      "J. R. R. Tolkien - The Hobbit English MP3 | [1 file] [128]",
+      "J. R. R. Tolkien - The Hobbit English MP3 [1 file] | [128]",
+      "J. R. R. Tolkien - The Hobbit English MP3 [1/1] | [128]",
+      "J. R. R. Tolkien - The Hobbit English MP3 [1 file] [128] [64]",
+      "J. R. R. Tolkien - The Hobbit English MP3 [128] [1 file] [64]",
+      "J. R. R. Tolkien - The Hobbit English MP3 [1 file] [02]",
+      "J. R. R. Tolkien - The Hobbit English MP3 [1/1] [02]",
       "J. R. R. Tolkien - The Hobbit English Audiobook from [FLAC to (ALAC) to [?]] 640-960kbps VBR.m4a",
       "J. R. R. Tolkien - The Hobbit English [File 1/1] [MP3 | retail 1,5 hours] [128]",
       "J. R. R. Tolkien - The Hobbit English [File 1/1] MP3 [retail |] [128]",
@@ -2412,6 +2423,10 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English [File 1/1] [retail | MP3 1,5 hours] [128]",
       "J. R. R. Tolkien - The Hobbit English Audiobook from FLAC to (ALAC) to (?? (ALAC)) [ALAC] 640-960kbps VBR.m4a",
       "J. R. R. Tolkien - The Hobbit English Audiobook from [FLAC to (ALAC) to [?]] [ALAC] 640-960kbps VBR.m4a",
+      "J. R. R. Tolkien - The Hobbit English MP3 [1 file] [128]",
+      "J. R. R. Tolkien - The Hobbit English MP3 [128] [1 file]",
+      "J. R. R. Tolkien - The Hobbit English MP3 [1/1] [128]",
+      "J. R. R. Tolkien - The Hobbit English MP3 [128] [1/1]",
       "J. R. R. Tolkien - The Hobbit - [Andy Serkis] English M4B"
     ].each_with_index do |valid_title, idx|
       ok_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook)
@@ -2433,6 +2448,49 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
         assert selection.success?, "#{valid_title}: #{selection.reason}"
         assert_equal ok_candidate, selection.search_result, valid_title
       end
+    end
+
+    lotr_book = Book.create!(
+      title: "The Fellowship of the Ring",
+      author: "J. R. R. Tolkien",
+      series: "The Lord of the Rings",
+      series_position: "1",
+      book_type: :audiobook
+    )
+    lotr_request = Request.create!(book: lotr_book, user: @user, status: :searching, language: "en")
+    [
+      "J. R. R. Tolkien - The Fellowship of the Ring English [The Lord of the Rings] [Unabridged] [Book 2] M4B",
+      "J. R. R. Tolkien - The Fellowship of the Ring English [The Lord of the Rings] + [Book 1] M4B",
+      "J. R. R. Tolkien - The Fellowship of the Ring English [The Lord of the Rings] [Bonus] [Book 1] M4B"
+    ].each_with_index do |bad_title, idx|
+      sr = lotr_request.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: bad_title,
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 100 - idx,
+        magnet_url: "magnet:?xt=urn:btih:lotrbad#{idx}",
+        confidence_score: nil,
+        detected_language: nil
+      )
+      sr.calculate_score!
+    end
+    lotr_ok = lotr_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Fellowship of the Ring English [The Lord of the Rings] [Unabridged] [Book 1] M4B",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 25,
+      magnet_url: "magnet:?xt=urn:btih:lotrok1",
+      confidence_score: nil,
+      detected_language: nil
+    )
+    lotr_ok.calculate_score!
+    assert_enqueued_with(job: DownloadJob) do
+      selection = AutoSelectService.call(lotr_request)
+
+      assert selection.success?, selection.reason.to_s
+      assert_equal lotr_ok, selection.search_result
     end
   end
 

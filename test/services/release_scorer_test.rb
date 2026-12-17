@@ -6051,6 +6051,14 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "from FLAC to (ALAC) to [VBR ALAC", true ],
       [ "from FLAC to (ALAC) to [(ALAC)", true ],
       [ "ALAC from M4B to [VBR MP3", true ],
+      [ "ALAC (from M4B to [VBR MP3)", true ],
+      [ "ALAC [from M4B to (VBR MP3]", true ],
+      [ "ALAC from M4B to (VBR MP3 [ALAC)", true ],
+      [ "ALAC from M4B to [VBR MP3 (ALAC]", true ],
+      [ "ALAC from M4B to (?? (MP3))", true ],
+      [ "(from MP3 to VBR [ALAC)", true ],
+      [ "ALAC (from M4B to [VBR ALAC])", false ],
+      [ "ALAC (from M4B to [VBR MP3])", true ],
       [ "from [FLAC to (ALAC) to [?]]", true ],
       [ "from [FLAC to (ALAC) to [?]] [ALAC]", false ],
       [ "ALAC to (?)", true ],
@@ -6140,6 +6148,127 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       result = SearchResult.new(title: title, seeders: 25)
       score = ReleaseScorer.score(result, audio_request)
       assert_equal expected_extra, ReleaseScorer.extra_title_words?(result, audio_request), title
+      assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{title} #{score.breakdown.inspect}"
+    end
+  end
+
+  test "carries confirmed codec context across standalone file tags and complete ratios while preserving resets" do
+    SettingsService.set(:audiobook_approved_formats, [])
+    SettingsService.set(:audiobook_rejected_formats, [])
+    SettingsService.set(:audiobook_preferred_formats, [])
+    book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook)
+    request = Request.create!(book: book, user: @user, status: :pending, language: "en")
+
+    [
+      [ "J. R. R. Tolkien - The Hobbit English MP3 [1 file] [128]", false ],
+      [ "J. R. R. Tolkien - The Hobbit English MP3 [128] [1 file]", false ],
+      [ "J. R. R. Tolkien - The Hobbit English MP3 [1/1] [128]", false ],
+      [ "J. R. R. Tolkien - The Hobbit English MP3 [128] [1/1]", false ],
+      [ "J. R. R. Tolkien - The Hobbit English MP3 [1 track] [128]", false ],
+      [ "J. R. R. Tolkien - The Hobbit English MP3 [12 tracks] [128]", false ],
+      [ "J. R. R. Tolkien - The Hobbit English MP3 [Unabridged] [1 file] [128]", false ],
+      [ "J. R. R. Tolkien - The Hobbit English MP3 | [1 file] [128]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English MP3 [1 file] | [128]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English MP3 | [1/1] [128]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English MP3 [1/1] | [128]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English MP3 [1 file] [128] [64]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English MP3 [128] [1 file] [64]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English MP3 [1/1] [128] [64]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English MP3 [1 file] [02]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English MP3 [1/1] [02]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English MP3 [1 file -> 128]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [1 file] [128]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [1/1] [128]", true ]
+    ].each do |title, expected_extra|
+      result = SearchResult.new(title: title, seeders: 25)
+      score = ReleaseScorer.score(result, request)
+      assert_equal expected_extra, ReleaseScorer.extra_title_words?(result, request), title
+      assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{title} #{score.breakdown.inspect}"
+    end
+
+    codec_titled_book = Book.create!(title: "Learning MP3", author: "Jane Doe", book_type: :audiobook)
+    codec_titled_request = Request.create!(book: codec_titled_book, user: @user, status: :pending, language: "en")
+    [
+      "Jane Doe - Learning MP3 English Audiobook [1 file] [128]",
+      "Jane Doe - Learning MP3 English Audiobook [1/1] [128]"
+    ].each do |title|
+      result = SearchResult.new(title: title, seeders: 25)
+      score = ReleaseScorer.score(result, codec_titled_request)
+      assert_equal true, ReleaseScorer.extra_title_words?(result, codec_titled_request), title
+      assert_equal false, score.breakdown[:auto_select_allowed], "#{title} #{score.breakdown.inspect}"
+    end
+  end
+
+  test "recognizes matching recorded series positions across validated metadata-only gaps" do
+    SettingsService.set(:audiobook_approved_formats, [])
+    SettingsService.set(:audiobook_rejected_formats, [])
+    SettingsService.set(:audiobook_preferred_formats, [])
+
+    fellowship = Book.create!(
+      title: "The Fellowship of the Ring",
+      author: "J. R. R. Tolkien",
+      series: "The Lord of the Rings",
+      series_position: "1",
+      book_type: :audiobook
+    )
+    fellowship_request = Request.create!(book: fellowship, user: @user, status: :pending, language: "en")
+    [
+      [ "J. R. R. Tolkien - The Fellowship of the Ring English [The Lord of the Rings] [Unabridged] [Book 1] M4B", false ],
+      [ "J. R. R. Tolkien - The Fellowship of the Ring English [The Lord of the Rings] [English] [Book 1] M4B", false ],
+      [ "J. R. R. Tolkien - The Fellowship of the Ring English [The Lord of the Rings] [English] [Unabridged] [Book 1] M4B", false ],
+      [ "J. R. R. Tolkien - The Fellowship of the Ring English [The Lord of the Rings] [Unabridged] [Book I] M4B", false ],
+      [ "J. R. R. Tolkien - The Fellowship of the Ring English [The Lord of the Rings] [1] MP3 [1 file] [128]", false ],
+      [ "J. R. R. Tolkien - The Fellowship of the Ring English [The Lord of the Rings] [1] MP3 [1/1] [128]", false ],
+      [ "J. R. R. Tolkien - The Fellowship of the Ring English [The Lord of the Rings] [Unabridged] [Book 2] M4B", true ],
+      [ "J. R. R. Tolkien - The Fellowship of the Ring English [The Lord of the Rings] [Unabridged] [Book 1-2] M4B", true ],
+      [ "J. R. R. Tolkien - The Fellowship of the Ring English [The Lord of the Rings] [Unabridged] [Book 1.5] M4B", true ],
+      [ "J. R. R. Tolkien - The Fellowship of the Ring English [The Lord of the Rings] + [Book 1] M4B", true ],
+      [ "J. R. R. Tolkien - The Fellowship of the Ring English [The Lord of the Rings] | [Book 1] M4B", true ],
+      [ "J. R. R. Tolkien - The Fellowship of the Ring English [The Lord of the Rings] [Unabridged] + [Book 1] M4B", true ],
+      [ "J. R. R. Tolkien - The Fellowship of the Ring English [The Lord of the Rings] and [Book 1] M4B", true ],
+      [ "J. R. R. Tolkien - The Fellowship of the Ring English [The Lord of the Rings] [Bonus] [Book 1] M4B", true ],
+      [ "J. R. R. Tolkien - The Fellowship of the Ring English [The Lord of the Rings] [Unabridged] [CD 1] M4B", true ],
+      [ "J. R. R. Tolkien - The Fellowship of the Ring English [The Lord of the Rings] [Book 1] [Part 1] M4B", true ]
+    ].each do |title, expected_extra|
+      result = SearchResult.new(title: title, seeders: 25)
+      score = ReleaseScorer.score(result, fellowship_request)
+      assert_equal expected_extra, ReleaseScorer.extra_title_words?(result, fellowship_request), title
+      assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{title} #{score.breakdown.inspect}"
+    end
+
+    two_towers = Book.create!(
+      title: "The Two Towers",
+      author: "J. R. R. Tolkien",
+      series: "The Lord of the Rings",
+      series_position: "2",
+      book_type: :audiobook
+    )
+    two_towers_request = Request.create!(book: two_towers, user: @user, status: :pending, language: "en")
+    [
+      [ "J. R. R. Tolkien - The Two Towers English [The Lord of the Rings] [Unabridged] [Book 2] M4B", false ],
+      [ "J. R. R. Tolkien - The Two Towers English [The Lord of the Rings] [Unabridged] [Book 1] M4B", true ]
+    ].each do |title, expected_extra|
+      result = SearchResult.new(title: title, seeders: 25)
+      score = ReleaseScorer.score(result, two_towers_request)
+      assert_equal expected_extra, ReleaseScorer.extra_title_words?(result, two_towers_request), title
+      assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{title} #{score.breakdown.inspect}"
+    end
+
+    return_king = Book.create!(
+      title: "The Return of the King",
+      author: "J. R. R. Tolkien",
+      series: "The Lord of the Rings",
+      series_position: "3",
+      book_type: :audiobook
+    )
+    return_king_request = Request.create!(book: return_king, user: @user, status: :pending, language: "en")
+    [
+      [ "J. R. R. Tolkien - The Return of the King English [The Lord of the Rings] [Unabridged] [Book 3] M4B", false ],
+      [ "J. R. R. Tolkien - The Return of the King English [The Lord of the Rings] [Unabridged] [Book 2] M4B", true ]
+    ].each do |title, expected_extra|
+      result = SearchResult.new(title: title, seeders: 25)
+      score = ReleaseScorer.score(result, return_king_request)
+      assert_equal expected_extra, ReleaseScorer.extra_title_words?(result, return_king_request), title
       assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{title} #{score.breakdown.inspect}"
     end
   end
