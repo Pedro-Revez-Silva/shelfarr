@@ -6409,6 +6409,99 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     end
   end
 
+  test "rejects checksum-hidden forbidden series separators, long-gap position lists, metadata-like scene groups, companion maps, alternate finales, mixed-case bare narrators, and over-cap author illustrator credits" do
+    SettingsService.set(:ebook_approved_formats, [])
+    SettingsService.set(:ebook_rejected_formats, [])
+    SettingsService.set(:ebook_preferred_formats, [])
+    SettingsService.set(:audiobook_approved_formats, [])
+    SettingsService.set(:audiobook_rejected_formats, [])
+    SettingsService.set(:audiobook_preferred_formats, [])
+
+    series_audio = Book.create!(
+      title: "The Hobbit",
+      author: "J. R. R. Tolkien",
+      series: "Middle Earth",
+      series_position: "1",
+      book_type: :audiobook
+    )
+    series_audio_request = Request.create!(book: series_audio, user: @user, status: :pending, language: "en")
+    [
+      [ "J. R. R. Tolkien - The Hobbit English M4B [Middle Earth] [Unabridged] [; 1] [deadbeef]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [Middle Earth 1] [/ 1] [deadbeef]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [Middle Earth] [Unabridged] [; Book 1] [deadbeef]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [Middle Earth 1 ;] [deadbeef]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [Middle Earth 1] / [1] [deadbeef]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth 1 and#{' ' * 49}1] [deadbeef]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth 1 -#{' ' * 49}1] [deadbeef]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B [Middle Earth] [Unabridged] [Book 1] [deadbeef]", false ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth 1 and#{' ' * 49}8.5 hrs] [deadbeef]", false ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth 1 and#{' ' * 49}128 MP3] [deadbeef]", false ]
+    ].each do |title, expected_extra|
+      result = SearchResult.new(title: title, seeders: 25)
+      score = ReleaseScorer.score(result, series_audio_request)
+      assert_equal expected_extra, ReleaseScorer.extra_title_words?(result, series_audio_request), title
+      assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{title} #{score.breakdown.inspect}"
+    end
+
+    ebook = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", series: nil, book_type: :ebook)
+    ebook_request = Request.create!(book: ebook, user: @user, status: :pending, language: "en")
+    [
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-ILLUSTRATED (retail)", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-RETAIL (retail)", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-CHAPTERED-xpost.epub [retail]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB-CHAPTERED", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [Printable Maps 01] EPUB", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [Middle Earth Maps 01] EPUB", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [Middle Earth 01] EPUB", false ],
+      [ "J. R. R. Tolkien - The Hobbit English [Illustrated by Alan Lee and J. R. R. Tolkien, Retail] EPUB", false ]
+    ].each do |title, expected_extra|
+      result = SearchResult.new(title: title, seeders: 25)
+      score = ReleaseScorer.score(result, ebook_request)
+      assert_equal expected_extra, ReleaseScorer.extra_title_words?(result, ebook_request), title
+      assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{title} #{score.breakdown.inspect}"
+    end
+
+    audiobook = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", series: nil, narrator: nil, book_type: :audiobook)
+    audio_request = Request.create!(book: audiobook, user: @user, status: :pending, language: "en")
+    [
+      [ "J. R. R. Tolkien - The Hobbit English M4B-CHAPTERED-xpost.m4b [retail]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-CHAPTERED (retail)", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [Alternate Finale] M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [Alternative Finale] M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [JOhn SMith] M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [JohN SmitH] M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [John vAn Smith] M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [John McDONALD] M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [John O'BRIEN] M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-CHAPTERED", false ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-CHAPTERED.zip", false ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B-CHAPTERED [ABCDEF12]", false ],
+      [ "J. R. R. Tolkien - The Hobbit English [Ian McDonald] M4B", false ],
+      [ "J. R. R. Tolkien - The Hobbit English [Richard O’Brien] M4B", false ],
+      [ "J. R. R. Tolkien - The Hobbit English [John van Smith] M4B", false ]
+    ].each do |title, expected_extra|
+      result = SearchResult.new(title: title, seeders: 25)
+      score = ReleaseScorer.score(result, audio_request)
+      assert_equal expected_extra, ReleaseScorer.extra_title_words?(result, audio_request), title
+      assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{title} #{score.breakdown.inspect}"
+    end
+
+    starborn = Book.create!(title: "Starborn", author: "John Martin Smith", series: nil, book_type: :ebook)
+    starborn_request = Request.create!(book: starborn, user: @user, status: :pending, language: "en")
+    [
+      "John Martin Smith - Starborn English [Illustrated by Alan Lee and John Martin Smith, Retail] EPUB",
+      "John Martin Smith - Starborn English [Illustrated by Alan Lee, John Martin Smith, Retail] EPUB",
+      "John Martin Smith - Starborn English [Illustrated by John Martin Smith] EPUB",
+      "John Martin Smith - Starborn English Illustrated by John Martin Smith EPUB",
+      "John Martin Smith - Starborn English [Illustrated by John Martin Jones] EPUB"
+    ].each do |title|
+      result = SearchResult.new(title: title, seeders: 25)
+      score = ReleaseScorer.score(result, starborn_request)
+      assert_equal true, ReleaseScorer.extra_title_words?(result, starborn_request), title
+      assert_equal false, score.breakdown[:auto_select_allowed], "#{title} #{score.breakdown.inspect}"
+    end
+  end
+
   def wind_score(size_bytes:)
     ReleaseScorer.score(
       SearchResult.new(
