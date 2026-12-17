@@ -2625,13 +2625,15 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English EPUB-ILLUSTRATED (retail)",
       "J. R. R. Tolkien - The Hobbit English EPUB-CHAPTERED-xpost.epub [retail]",
       "J. R. R. Tolkien - The Hobbit English EPUB.CHAPTERED.epub [retail]",
+      "J. R. R. Tolkien - The Hobbit English EPUB CHAPTERED.epub [retail]",
       "J. R. R. Tolkien - The Hobbit English [Printable Maps 01] EPUB",
       "J. R. R. Tolkien - The Hobbit English [Middle Earth Maps 01] EPUB",
       "J. R. R. Tolkien - The Hobbit English [middleearthmaps 01] EPUB",
       "J. R. R. Tolkien - The Hobbit English EPUB-middleearthmaps-xpost.epub [retail]",
       "J. R. R. Tolkien - The Hobbit English [Answer Key 01] EPUB",
       "J. R. R. Tolkien - The Hobbit English [Solution Manual 01] EPUB",
-      "J. R. R. Tolkien - The Hobbit English [Instructor's Manual 01] EPUB"
+      "J. R. R. Tolkien - The Hobbit English [Instructor's Manual 01] EPUB",
+      "J. R. R. Tolkien - The Hobbit English [Instructor\u02BCs Manual 01] EPUB"
     ].each_with_index do |title, idx|
       sr = ebook_request.search_results.create!(
         guid: SecureRandom.uuid,
@@ -2687,6 +2689,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English M4B_CHAPTERED-xpost.m4b [retail]",
       "J. R. R. Tolkien - The Hobbit English M4B.CHAPTERED-xpost.m4b [retail]",
       "J. R. R. Tolkien - The Hobbit English M4B CHAPTERED-xpost.m4b [retail]",
+      "J. R. R. Tolkien - The Hobbit [English] M4B [CHAPTERED]-xpost.m4b [retail]",
       "J. R. R. Tolkien - The Hobbit English [Alternate Finale] M4B",
       "J. R. R. Tolkien - The Hobbit English M4B [Answer Key]",
       "J. R. R. Tolkien - The Hobbit English M4B [Solution Manual]",
@@ -2729,6 +2732,9 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "John Martin Smith - Starborn English [Illustrated by Alan Lee, John Martin Smith (Retail)] EPUB",
       "John Martin Smith - Starborn English Illustrated by Alan Lee, John Martin Smith (Retail) EPUB",
       "John Martin Smith - Starborn English Illustrated by Alan Lee, John Martin Smith EPUB",
+      "John Martin Smith - Starborn English Illustrated by Alan Lee, John#{' ' * 100}Martin Smith EPUB",
+      "John Martin Smith - Starborn [English] [Illustrated by Alan Lee, John.Martin.Smith] EPUB",
+      "John Martin Smith - Starborn [English] [Illustrated by Alan Lee, John_Martin_Smith] EPUB",
       "John Martin Smith - Starborn English [Illustrated by Alan Lee, John Martin Smith EPUB]",
       "John Martin Smith - Starborn English [Illustrated by John Martin Smith] EPUB"
     ].each_with_index do |title, idx|
