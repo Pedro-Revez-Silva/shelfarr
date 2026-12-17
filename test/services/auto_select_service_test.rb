@@ -1306,7 +1306,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     )
     valid_one_file = pos2_request.search_results.create!(
       guid: SecureRandom.uuid,
-      title: "J. R. R. Tolkien - The Hobbit [Middle Earth 02] [1/1 file] English M4B",
+      title: "J. R. R. Tolkien - The Hobbit [Middle Earth 02] [1/1 – file] English M4B",
       indexer: "TestIndexer",
       status: :pending,
       seeders: 25,
@@ -1326,6 +1326,70 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
 
       assert selection.success?, selection.reason.to_s
       assert_equal valid_one_file, selection.search_result
+    end
+
+    roman_one_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook, series: "Middle Earth", series_position: "I")
+    roman_one_request = Request.create!(book: roman_one_book, user: @user, status: :searching, language: "en")
+    wrong_roman_two = roman_one_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth II]",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 250,
+      magnet_url: "magnet:?xt=urn:btih:hobbitwrongromantwo",
+      confidence_score: nil,
+      detected_language: nil
+    )
+    valid_roman_one = roman_one_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth I]",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 25,
+      magnet_url: "magnet:?xt=urn:btih:hobbitvalidromanone",
+      confidence_score: nil,
+      detected_language: nil
+    )
+    wrong_roman_two.calculate_score!
+    valid_roman_one.calculate_score!
+
+    assert_enqueued_with(job: DownloadJob) do
+      selection = AutoSelectService.call(roman_one_request)
+
+      assert selection.success?, selection.reason.to_s
+      assert_equal valid_roman_one, selection.search_result
+    end
+
+    comma_dec_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook, series: "Middle Earth", series_position: "1,5")
+    comma_dec_request = Request.create!(book: comma_dec_book, user: @user, status: :searching, language: "en")
+    wrong_pos_one = comma_dec_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth 01]",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 250,
+      magnet_url: "magnet:?xt=urn:btih:hobbitwrongposone",
+      confidence_score: nil,
+      detected_language: nil
+    )
+    valid_one_half = comma_dec_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth 1.5]",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 25,
+      magnet_url: "magnet:?xt=urn:btih:hobbitvalidonehalf",
+      confidence_score: nil,
+      detected_language: nil
+    )
+    wrong_pos_one.calculate_score!
+    valid_one_half.calculate_score!
+
+    assert_enqueued_with(job: DownloadJob) do
+      selection = AutoSelectService.call(comma_dec_request)
+
+      assert selection.success?, selection.reason.to_s
+      assert_equal valid_one_half, selection.search_result
     end
   end
 

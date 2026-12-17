@@ -470,7 +470,7 @@ class ReleaseScorer
   WRAPPER_BOUNDARY_SEPARATORS = /[\s"'“”‘’._\-\u2010-\u2015\u2212]+\z/
   WRAPPER_TRAILER_SEPARATORS = /[\s"'“”‘’._\-\u2010-\u2015\u2212,;]+\z/
   UNBRACKETED_TRAILER_WORD_TAIL = /(?<=[\s._])(?<word>[[:alpha:]][[:alnum:]]*)\z/
-  UNBRACKETED_TRAILER_META_TAIL = /(?<=[\s._])(?<meta>\d{2,3}kbps|tri-audio|quad[\s.]audio|\d{1,3}(?:[.,]\d\d?)?[\s._\-]+(?:cds?|discs?|hours?|hrs?|mins?|minutes?|files?)|1[4-9]\d{2}|20\d{2})\z/i
+  UNBRACKETED_TRAILER_META_TAIL = /(?<=[\s._])(?<meta>\d{2,3}kbps|tri-audio|quad[\s.]audio|\d{1,3}(?:[.,]\d\d?)?[\s._\-\u2010-\u2015\u2212]+(?:cds?|discs?|hours?|hrs?|mins?|minutes?|files?)|1[4-9]\d{2}|20\d{2})\z/i
   UNBRACKETED_AUDIO_STRUCTURE_TAIL = /(?<=[\s._])(?<meta>(?:single|one|multi)[\s\-_]?file|\p{Nd}{1,3}:\p{Nd}\p{Nd}(?::\p{Nd}\p{Nd})?)\z/i
   UNBRACKETED_TRAILER_WORDS = (
     ReleaseParserService.language_tokens + %w[
@@ -621,26 +621,26 @@ class ReleaseScorer
   BRACKETED_HYPHENATED_ISBN = /[\(\[]\s*\p{Nd}+(?:-\p{Nd}+){1,3}-(?:\p{Nd}+|[Xx])\s*[\)\]]/
   BRACKETED_ANY_ISBN = /[\(\[]\s*(?<isbn>(?:\p{Nd}{13}|\p{Nd}{9}(?:\p{Nd}|[Xx])|\p{Nd}+(?:-\p{Nd}+){1,3}-(?:\p{Nd}+|[Xx])))\s*[\)\]]/
   QUANTITY_BRACKETED_BETWEEN = /\A[\s._\-–—,:;#]*[\)\]][\s._\-\u2010-\u2015\u2212~→|&+,;]*(?:(?<![[:alnum:]])(?:to|through|thru|bis|hasta|and|und|et|en|y|e|a)(?![[:alnum:]])[\s._\-\u2010-\u2015\u2212~→|&+,;]*)?(?:[\(\[][\s._\-–—,:;#]*)?\z/i
-  QUANTITY_RANGE_BETWEEN = /\A(?:[\s._]*[\-\u2010-\u2015\u2212~→|&+,;][\s._\-\u2010-\u2015\u2212~→|&+,;\(\[]*|[\s._,;:]*(?<![[:alnum:]])(?:to|through|thru|bis|hasta|and|und|et|en|y|e|a)(?![[:alnum:]])[\s._\-\u2010-\u2015\u2212~→|&+,;\(\[]*)\z/i
+  QUANTITY_RANGE_BETWEEN = /\A(?:[\s._]*[\-\u2010-\u2015\u2212~→|&+,;][\s._\-\u2010-\u2015\u2212~→|&+,;\(\[]*|[\s._,;:\-\u2010-\u2015\u2212]*(?<![[:alnum:]])(?:to|through|thru|bis|hasta|and|und|et|en|y|e|a)(?![[:alnum:]])[\s._\-\u2010-\u2015\u2212~→|&+,;\(\[]*)\z/i
   QUANTITY_RANGE_SEPARATOR_ONLY = /[\-\u2010-\u2015\u2212~→|&+]|(?<![[:alnum:]])(?:to|through|thru|bis|hasta|and|und|et|en|y|e|a)(?![[:alnum:]])/i
   SERIES_STANDALONE_BRACKET_OPEN = /[\(\[][\s._\-–—,:;#]*(?:volume[\s._\-–—,:;#]+)?\z/i
   BRACKETED_NUMBER_OPEN = /[\(\[][\s._\-–—,:;#]*\z/
   NUMBER_RANGE_OR_LIST_BEFORE_TAG = /
     (?:
-      [\(\[][\s._\-–—,:;#]*(?:(?<num_b>\p{Nd}+)|(?<roman_b>xv|xiv|xiii|xii|xi|ix|x|viii|vii|vi|iv|v|iii|ii))[\s._\-–—,:;#]*[\)\]]
+      [\(\[][\s._\-–—,:;#]*(?:(?<num_b>\p{Nd}+)|(?<roman_b>xv|xiv|xiii|xii|xi|ix|x|viii|vii|vi|iv|v|iii|ii|i))[\s._\-–—,:;#]*[\)\]]
       [\s._,;:]*
       (?:[\-\u2010-\u2015\u2212~→|&+\/\u2215\u2044\u2571\u29F8]+|(?<![[:alnum:]])(?:to|through|thru|bis|hasta|and|und|et|en|y|e|a|of)(?![[:alnum:]]))
       [\s._,;:\-\u2010-\u2015\u2212~→|&+\/\u2215\u2044\u2571\u29F8\(\[]*
       |
-      (?<![[:alnum:]])(?:(?<num>\p{Nd}+)|(?<roman>xv|xiv|xiii|xii|xi|ix|x|viii|vii|vi|iv|v|iii|ii))
+      (?<![[:alnum:]])(?:(?<num>\p{Nd}+)|(?<roman>xv|xiv|xiii|xii|xi|ix|x|viii|vii|vi|iv|v|iii|ii|i))
       (?:
         [\s._]*[\-\u2010-\u2015\u2212~→|&+,;\/\u2215\u2044\u2571\u29F8][\s._,;:~\-\u2010-\u2015\u2212→|&+\/\u2215\u2044\u2571\u29F8\(\[]*
         |
-        [\s._,;:]+(?:to|through|thru|bis|hasta|and|und|et|en|y|e|a|of)[\s._\(\[]+
+        [\s._,;:\-\u2010-\u2015\u2212]+(?:to|through|thru|bis|hasta|and|und|et|en|y|e|a|of)[\s._\(\[]+
       )
     )\z
   /ix
-  STANDALONE_DURATION_OR_BITRATE = /(?<![[:alnum:]])\p{Nd}{1,4}(?:[.,]\p{Nd}\p{Nd}?)?[\s._\-]*(?:hours?|hrs?|mins?|minutes?|kbps|kb\/s|k?hz|bits?)(?![[:alnum:]])/i
+  STANDALONE_DURATION_OR_BITRATE = /(?<![[:alnum:]])\p{Nd}{1,4}(?:[.,]\p{Nd}\p{Nd}?)?[\s._\-\u2010-\u2015\u2212]*(?:hours?|hrs?|mins?|minutes?|kbps|kb\/s|k?hz|bits?)(?![[:alnum:]])/i
   SPLIT_MEDIA_UNIT_LABEL = /
     (?<![[:alnum:]])
     (?<unit>(?:disc|disk|cd|file|track|side|tape|cassette|reel|part|book|vol|volume|tome|band|buch|chapter|section|episode|ep|chap|pt|sec|disque|disco|fichier|archivo|parte|teil|deel|capitulo|capítulo|partie)s?)
@@ -657,7 +657,7 @@ class ReleaseScorer
   COMPACT_AUDIO_TECH_TOKEN = /\A\d+(?:kbps|khz|hz|bit)\z/
   AUDIOBOOK_CLOCK_DURATION_TAG = /[\(\[]\s*\p{Nd}{1,3}:\p{Nd}\p{Nd}(?::\p{Nd}\p{Nd})?\s*[\)\]]|(?<![[:alnum:]:])\p{Nd}{1,3}:\p{Nd}\p{Nd}(?::\p{Nd}\p{Nd})?(?![[:alnum:]:])/
   INNER_CLOCK_DURATION_TOKEN = /(?<![[:alnum:]:])\p{Nd}{1,3}:\p{Nd}\p{Nd}(?::\p{Nd}\p{Nd})?(?![[:alnum:]:])/
-  INNER_DECIMAL_QUANTITY_TOKEN = /(?<![[:alnum:]])\p{Nd}{1,4}[.,]\p{Nd}{1,2}[\s._\-]*(?:hours?|hrs?|mins?|minutes?|kbps|kb\/s|k?hz|bits?|cds?|discs?|disks?|files?|tracks?)(?![[:alnum:]])/i
+  INNER_DECIMAL_QUANTITY_TOKEN = /(?<![[:alnum:]])\p{Nd}{1,4}[.,]\p{Nd}{1,2}[\s._\-\u2010-\u2015\u2212]*(?:hours?|hrs?|mins?|minutes?|kbps|kb\/s|k?hz|bits?|cds?|discs?|disks?|files?|tracks?)(?![[:alnum:]])/i
   BRACKETED_RATIO_TAG = /
     [\(\[]\s*
     (?:
@@ -665,7 +665,7 @@ class ReleaseScorer
       |
       (?<slash_part>\p{Nd}{1,3})\s*[\/\u2215\u2044\u2571\u29F8]\s*(?<slash_total>\p{Nd}{1,3})
     )
-    (?:[\s._\-]+(?:files?|cds?|discs?|disks?|tracks?|disques?|discos?|fichiers?|archivos?))?
+    (?:[\s._\-\u2010-\u2015\u2212]+(?:files?|cds?|discs?|disks?|tracks?|disques?|discos?|fichiers?|archivos?))?
     \s*[\)\]]
   /ix
   NUMBERED_CHAPTER_NON_POSITION_FOLLOWERS = %w[
@@ -681,7 +681,7 @@ class ReleaseScorer
     (?:cds?|discs?|disks?|files?|tracks?|disques?|discos?|fichiers?|archivos?)
     (?![[:alnum:]])
   /ix
-  AUDIO_BITRATE_DURATION_FOLLOWER = /\A(?:[.,]\p{Nd}\p{Nd}?)?[\s._\-]*(?:kbps|kb\/s|k?hz|bits?|hours?|hrs?|mins?|minutes?)(?![[:alnum:]])/i
+  AUDIO_BITRATE_DURATION_FOLLOWER = /\A(?:[.,]\p{Nd}\p{Nd}?)?[\s._\-\u2010-\u2015\u2212]*(?:kbps|kb\/s|k?hz|bits?|hours?|hrs?|mins?|minutes?)(?![[:alnum:]])/i
   SERIES_SEQUENCE_UNIT_WORDS = %w[part parts book books vol vols volume volumes tome tomes band bands buch parte partes partie parties teil teile deel delen].to_set.freeze
   SEQUENCE_TOKEN_PUNCTUATION = /[-.'’‘\u200D]+/
   BRACKETED_PUBLICATION_YEAR = /[\(\[]\s*(?<digits>\p{Nd}{4})\s*[\)\]]/
@@ -693,16 +693,19 @@ class ReleaseScorer
   BARE_AUDIO_BITRATE_SUFFIX = /(?<![\p{L}\p{N}])(?:32|48|56|64|80|96|112|128|160|192|224|256|320)[\s\)\]]*\z/
   AUDIO_EXTENSION_TOKEN = /\.(?<audio>m4b|m4a|mp3|flac)(?![[:alnum:]])/i
   AUDIO_FORMAT_TOKEN = /(?<![[:alnum:]])(?<audio>m4b|m4a|mp3|flac)(?![[:alnum:]])/i
-  AUDIO_FORMAT_FOLLOWER = /\A[\s._\-\)\]\(\[]*(?:m4b|m4a|mp3|flac)(?![[:alnum:]])/i
-  AUDIO_FORMAT_PRECEDER = /(?<![[:alnum:]])(?:m4b|m4a|mp3|flac)[\s._\-\)\]\(\[]*\z/i
-  FRACTIONAL_AUDIO_UNIT_FOLLOWER = /\A(?:,\p{Nd}\p{Nd}?)?[\s._\-]*(?:kbps|kb\/s|k?hz|bits?|hours?|hrs?|mins?|minutes?)(?![[:alnum:]])/i
-  DISCRETE_MEDIA_UNIT_FOLLOWER = /\A[\s._\-]*(?:cds?|discs?|disks?|files?|tracks?)(?![[:alnum:]])/i
+  AUDIO_FORMAT_FOLLOWER = /\A[\s._\-\u2010-\u2015\u2212\)\]\(\[]*(?:m4b|m4a|mp3|flac)(?![[:alnum:]])/i
+  AUDIO_FORMAT_PRECEDER = /(?<![[:alnum:]])(?:m4b|m4a|mp3|flac)[\s._\-\u2010-\u2015\u2212\)\]\(\[]*\z/i
+  FRACTIONAL_AUDIO_UNIT_FOLLOWER = /\A(?:,\p{Nd}\p{Nd}?)?[\s._\-\u2010-\u2015\u2212]*(?:kbps|kb\/s|k?hz|bits?|hours?|hrs?|mins?|minutes?)(?![[:alnum:]])/i
+  DISCRETE_MEDIA_UNIT_FOLLOWER = /\A[\s._\-\u2010-\u2015\u2212]*(?:cds?|discs?|disks?|files?|tracks?)(?![[:alnum:]])/i
   SCENE_GROUP_NAME_SUFFIX = /-[A-Za-z][A-Za-z0-9]{1,30}\z/
   ROMAN_SEGMENT_VALUES = {
     "ii" => 2, "iii" => 3, "iv" => 4, "v" => 5, "vi" => 6, "vii" => 7,
     "viii" => 8, "ix" => 9, "x" => 10, "xi" => 11, "xii" => 12, "xiii" => 13,
     "xiv" => 14, "xv" => 15
   }.freeze
+  RECORDED_POSITION_DECIMAL = /\A(?:volume\s+|#\s*)?(?<sign>[+\-\u2212])?(?:(?<whole>\d+)(?:[.,](?<frac>\d+))?|[.,](?<lead_frac>\d+))\z/i
+  RECORDED_POSITION_ROMAN = /\A(?:volume\s+|#\s*)?(?<roman>xv|xiv|xiii|xii|xi|ix|x|viii|vii|vi|iv|v|iii|ii|i)\z/i
+  UNPARSEABLE_SERIES_POSITION = :unparseable
   SEGMENT_NUMBER_PATTERN = /
     (?<![\p{L}\p{N}])
     (?:(?<seq>volume)\s+)?
@@ -756,7 +759,7 @@ class ReleaseScorer
     :SPACED_BITRATE,
     :PUBLICATION_YEAR_TOKEN, :BARE_AUDIO_BITRATES, :BARE_AUDIO_BITRATE_SUFFIX, :AUDIO_EXTENSION_TOKEN,
     :AUDIO_FORMAT_TOKEN, :AUDIO_FORMAT_FOLLOWER, :AUDIO_FORMAT_PRECEDER, :FRACTIONAL_AUDIO_UNIT_FOLLOWER, :DISCRETE_MEDIA_UNIT_FOLLOWER,
-    :SCENE_GROUP_NAME_SUFFIX, :ROMAN_SEGMENT_VALUES, :SEGMENT_NUMBER_PATTERN,
+    :SCENE_GROUP_NAME_SUFFIX, :ROMAN_SEGMENT_VALUES, :RECORDED_POSITION_DECIMAL, :RECORDED_POSITION_ROMAN, :UNPARSEABLE_SERIES_POSITION, :SEGMENT_NUMBER_PATTERN,
     :SINGLE_FILE_STRUCTURE_TAG, :MULTI_FILE_STRUCTURE_TAG, :NARRATOR_CONJUNCTION, :ILLUSTRATOR_CONJUNCTION, :LEADING_SERIES_ARTICLE
 
   Result = Data.define(:total, :breakdown, :detected_languages, :detected_format, :total_before_file_size) do
@@ -1509,6 +1512,7 @@ class ReleaseScorer
         @book.narrator.blank?
       cleaned = strip_bare_audiobook_narrator_tag(cleaned)
     end
+    cleaned = normalize_recorded_series_roman_one(cleaned)
     [ cleaned, scene_group_vetoed ]
   end
 
@@ -1989,7 +1993,7 @@ class ReleaseScorer
     awaiting_series_position = false
     dangling_marker_token = nil
     segments.each_with_index.all? do |seg, seg_idx|
-      segment = seg[:text]
+      segment = normalize_recorded_series_roman_one(seg[:text], inherited_series: inherited_series)
       neutralized = SequenceMarker.neutralize(segment)
       segment_forms = TitleKey.new(neutralized).phrase_forms
       if segment_forms.empty?
@@ -2059,7 +2063,7 @@ class ReleaseScorer
       awaiting_series_position = has_series && position_numbers.empty? && inline_offsets.empty?
       inherited_series = if has_series
         true
-      elsif inherited_series && pure_position_segment && expected_series_position.present?
+      elsif inherited_series && pure_position_segment && expected_series_position.is_a?(Array)
         true
       else
         false
@@ -2096,19 +2100,81 @@ class ReleaseScorer
     segments
   end
 
+  def normalize_recorded_series_roman_one(source, inherited_series: false)
+    return source if @book.series.blank? || !source.match?(/[Ii]/)
+
+    title_spans = merge_spans(protected_title_spans(source))
+    series_spans = merge_spans(phrase_spans_for_texts(source, recorded_series_span_texts))
+    first_title = title_spans.first
+    active_series_spans = first_title ? series_spans.reject { |span| spans_overlap?(span, first_title) } : series_spans
+    offsets = active_series_spans.any? ? adjacent_series_position_offsets(source, active_series_spans) : Set.new
+    if inherited_series && (lead = source.match(/\A[\(\[][\s._\-\u2010-\u2015\u2212,:;#]*/))
+      offsets << lead.byteoffset(0).last
+    end
+    return source if offsets.empty?
+
+    sorted_offsets = offsets.to_a.sort
+    replacements = []
+    span_index = 0
+    sorted_offsets.each do |pos|
+      next if pos >= source.bytesize
+      next unless source.getbyte(pos) == 73 || source.getbyte(pos) == 105
+
+      if pos.positive?
+        prev_start = [ pos - 4, 0 ].max
+        prev_start += 1 while prev_start < pos && (source.getbyte(prev_start) & 0xC0) == 0x80
+        next if source.byteslice(prev_start...pos).match?(/[\p{L}\p{N}]\z/)
+      end
+
+      after_pos = pos + 1
+      if after_pos < source.bytesize
+        after_end = [ after_pos + 4, source.bytesize ].min
+        after_end -= 1 while after_end < source.bytesize && after_end > after_pos && (source.getbyte(after_end) & 0xC0) == 0x80
+        next if source.byteslice(after_pos...after_end).match?(/\A[\p{L}\p{N}'’]/)
+      end
+
+      span_index += 1 while span_index < title_spans.length && title_spans[span_index].end <= pos
+      next if span_index < title_spans.length && spans_overlap?(pos...after_pos, title_spans[span_index])
+
+      replacements << pos
+    end
+    return source if replacements.empty?
+
+    rebuilt = +""
+    cursor = 0
+    replacements.each do |pos|
+      next if pos < cursor
+
+      rebuilt << source.byteslice(cursor...pos) if pos > cursor
+      rebuilt << "1"
+      cursor = pos + 1
+    end
+    rebuilt << source.byteslice(cursor..) if cursor < source.bytesize
+    rebuilt
+  end
+
   def recorded_series_position_tuple
     return nil if @book.series_position.blank?
 
-    raw = SequenceMarker.neutralize(TitleKey.normalize_decimal_digits(@book.series_position.to_s.scrub))
-    match = raw.match(/(?<!\d)(\d+)(?:\.(\d+))?(?!\d)/)
-    if match
-      whole = match[1].to_i
-      frac = match[2]&.sub(/0+\z/, "")
+    raw = SequenceMarker.neutralize(TitleKey.normalize_decimal_digits(@book.series_position.to_s.scrub)).strip
+    if (match = raw.match(RECORDED_POSITION_DECIMAL))
+      negative = match[:sign] == "-" || match[:sign] == "\u2212"
+      whole = match[:whole] ? match[:whole].to_i : 0
+      frac = (match[:frac] || match[:lead_frac])&.sub(/0+\z/, "")
+      return [ :negative, whole, frac.to_s ] if negative
+
       return frac.present? ? [ whole, frac ] : [ whole ]
     end
 
-    roman_value = ROMAN_SEGMENT_VALUES[raw.strip.downcase]
-    roman_value ? [ roman_value ] : nil
+    if (roman_match = raw.match(RECORDED_POSITION_ROMAN))
+      token = roman_match[:roman].downcase
+      return [ 1 ] if token == "i"
+
+      roman_value = ROMAN_SEGMENT_VALUES[token]
+      return [ roman_value ] if roman_value
+    end
+
+    UNPARSEABLE_SERIES_POSITION
   end
 
   def extract_segment_numbers(neutralized)
