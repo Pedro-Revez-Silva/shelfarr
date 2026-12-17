@@ -869,19 +869,35 @@ class ReleaseScorer
   /ix
   SOURCE_CODEC_BARE_WORD = /(?:flac|wav|alac|mp3|m4b|m4a|aac|ogg|opus|wma|aax|cd)/i
   SOURCE_CODEC_TARGET_WORD = /(?:mp3|m4a|m4b|aac|ogg|opus|wma|flac|wav|alac)/i
-  SOURCE_CODEC_TERMINAL_TARGET_LIST = /#{SOURCE_CODEC_TARGET_WORD}(?:[\s._\-]*[,;&+\/|][\s._\-]*#{SOURCE_CODEC_TARGET_WORD})*/i
-  SOURCE_CODEC_TERMINAL_TARGET_EXACT = /\A#{SOURCE_CODEC_TERMINAL_TARGET_LIST}\z/i
-  SOURCE_CODEC_TERMINAL_STEP = /
-    (?:
-      [\s:._\-\u2010-\u2015\u2212\/]+to[\s:._\-\u2010-\u2015\u2212\/]+[\(\[]?\s*(?<target>#{SOURCE_CODEC_TERMINAL_TARGET_LIST})(?![[:alnum:]])
-    |
-      [\s._]*(?:->|→)[\s._]*[\(\[]?\s*(?<arrow_target>#{SOURCE_CODEC_TERMINAL_TARGET_LIST}(?![[:alnum:]])|[[:alnum:]]+)
-    )
-  /ix
+  SOURCE_CODEC_TARGET_WORD_EXACT = /\A#{SOURCE_CODEC_TARGET_WORD}\z/i
+  SOURCE_CODEC_BARE_TOKEN = /(?<![[:alnum:]])#{SOURCE_CODEC_BARE_WORD}(?![[:alnum:]])/i
   SOURCE_CODEC_PAIRED_ITEM = /(?:\([^()]*?(?<![[:alnum:]])#{SOURCE_CODEC_BARE_WORD}(?![[:alnum:]])[^()]*\)|\[[^\[\]]*?(?<![[:alnum:]])#{SOURCE_CODEC_BARE_WORD}(?![[:alnum:]])[^\[\]]*\])/i
   SOURCE_CODEC_ITEM = /(?:#{SOURCE_CODEC_PAIRED_ITEM}|#{SOURCE_CODEC_BARE_WORD})/i
-  SOURCE_CODEC_TARGET_ITEM = /(?:\(\s*#{SOURCE_CODEC_TARGET_WORD}\s*\)|\[\s*#{SOURCE_CODEC_TARGET_WORD}\s*\]|#{SOURCE_CODEC_TARGET_WORD}(?![[:alnum:]]))/i
+  SOURCE_CODEC_UNBRACKETED_LIST_SEP = /(?:[\s._\-]*[,;&+\/][\s._\-]*|[\s._\-]+(?:and|or)[\s._\-]+)/i
+  SOURCE_CODEC_BRACKETED_LIST_SEP = /(?:[\s._\-]*[,;&+\/|][\s._\-]*|[\s._\-]+(?:and|or)[\s._\-]+)/i
+  SOURCE_CODEC_STEP_BARE_LIST = /#{SOURCE_CODEC_BARE_WORD}(?:#{SOURCE_CODEC_UNBRACKETED_LIST_SEP}#{SOURCE_CODEC_BARE_WORD})*/i
+  SOURCE_CODEC_TARGET_ITEM = /(?:#{SOURCE_CODEC_PAIRED_ITEM}|#{SOURCE_CODEC_STEP_BARE_LIST}(?![[:alnum:]]))/i
   SOURCE_CODEC_CONVERSION_STEP = /(?:[\s:._\-\u2010-\u2015\u2212\/]+to[\s:._\-\u2010-\u2015\u2212\/]+#{SOURCE_CODEC_TARGET_ITEM}|[\s._]*(?:->|→)[\s._]*#{SOURCE_CODEC_TARGET_ITEM})/i
+  SOURCE_CODEC_TERMINAL_TARGET_LIST = /#{SOURCE_CODEC_TARGET_WORD}(?:#{SOURCE_CODEC_BRACKETED_LIST_SEP}#{SOURCE_CODEC_TARGET_WORD})*/i
+  SOURCE_CODEC_TERMINAL_TARGET_EXACT = /\A#{SOURCE_CODEC_TERMINAL_TARGET_LIST}\z/i
+  SOURCE_CODEC_TERMINAL_STEP_LIST = /#{SOURCE_CODEC_BARE_WORD}(?:#{SOURCE_CODEC_BRACKETED_LIST_SEP}#{SOURCE_CODEC_BARE_WORD})*/i
+  SOURCE_CODEC_TERMINAL_STEP = /
+    (?:
+      [\s:._\-\u2010-\u2015\u2212\/]+to[\s:._\-\u2010-\u2015\u2212\/]+
+      (?:
+        (?<paired_target>#{SOURCE_CODEC_PAIRED_ITEM})
+      |
+        (?<target>#{SOURCE_CODEC_TERMINAL_STEP_LIST})(?![[:alnum:]])
+      )
+    |
+      [\s._]*(?:->|→)[\s._]*
+      (?:
+        (?<paired_target>#{SOURCE_CODEC_PAIRED_ITEM})
+      |
+        (?<arrow_target>#{SOURCE_CODEC_TERMINAL_STEP_LIST}(?![[:alnum:]])|[[:alnum:]]+)
+      )
+    )
+  /ix
   SOURCE_CODEC_PAIRED_PREFIX_QUALIFIER = /
     (?<![[:alnum:]])
     (?:
@@ -894,7 +910,7 @@ class ReleaseScorer
       #{SOURCE_CODEC_ITEM}
     )
     (?:
-      (?:[\s._\-]*[,;&+\/][\s._\-]*|[\s._\-]+(?:and|or)[\s._\-]+)
+      #{SOURCE_CODEC_UNBRACKETED_LIST_SEP}
       #{SOURCE_CODEC_ITEM}
     |
       (?<![\)\]])[\s._\-]+
@@ -910,7 +926,7 @@ class ReleaseScorer
       [\s:._\-\u2010-\u2015\u2212\/]+
       #{SOURCE_CODEC_ITEM}
       (?:
-        (?:[\s._\-]*[,;&+\/][\s._\-]*|[\s._\-]+(?:and|or)[\s._\-]+)
+        #{SOURCE_CODEC_UNBRACKETED_LIST_SEP}
         #{SOURCE_CODEC_ITEM}
       |
         (?<![\)\]])[\s._\-]+
@@ -920,7 +936,7 @@ class ReleaseScorer
     |
       #{SOURCE_CODEC_ITEM}
       (?:
-        (?:[\s._\-]*[,;&+\/][\s._\-]*|[\s._\-]+(?:and|or)[\s._\-]+)
+        #{SOURCE_CODEC_UNBRACKETED_LIST_SEP}
         #{SOURCE_CODEC_ITEM}
       |
         (?<![\)\]])[\s._\-]+
@@ -952,6 +968,29 @@ class ReleaseScorer
     "xiv" => 14, "xv" => 15
   }.freeze
   SEQUENCE_MARKER_SIGNED_WORDS = (SequenceMarker::MARKER_WORDS + %w[t]).uniq.sort_by { |w| -w.length }.join("|").freeze
+  AUTHOR_CREDIT_MARKER_WORDS = SequenceMarker::MARKER_WORDS.to_set.freeze
+  AUTHOR_CREDIT_ROMAN_GLYPHS = {
+    1000 => "m", 900 => "cm", 500 => "d", 400 => "cd",
+    100 => "c", 90 => "xc", 50 => "l", 40 => "xl", 10 => "x", 9 => "ix", 5 => "v", 4 => "iv", 1 => "i"
+  }.freeze
+  AUTHOR_CREDIT_AMBIGUOUS_ROMAN = %w[di dix mi mix].to_set.freeze
+  AUTHOR_CREDIT_ROMAN_VALUES = (1..3999).each_with_object({}) { |number, table|
+    remaining = number
+    roman = +""
+    AUTHOR_CREDIT_ROMAN_GLYPHS.each do |value, glyph|
+      while remaining >= value
+        roman << glyph
+        remaining -= value
+      end
+    end
+    table[roman] = number.to_s unless AUTHOR_CREDIT_AMBIGUOUS_ROMAN.include?(roman)
+  }.freeze
+  AUTHOR_CREDIT_FOLLOWER_WORDS = (
+    SequenceMarker::MARKER_WORDS +
+    ReleaseParserService.language_tokens +
+    %w[epub pdf mobi azw azw3 fb2 ebook audiobook cbr cbz retail multi m4a m4b mp3 flac]
+  ).to_set.freeze
+  AUTHOR_CREDIT_GLUED_VOLUME = /\A(?:#{SEQUENCE_MARKER_SIGNED_WORDS})(0*\d+)\z/
   STORED_POSITION_MARKER_WORDS = (SequenceMarker::MARKER_WORDS + %w[t no number num]).uniq.sort_by { |w| -w.length }.join("|").freeze
   STORED_POSITION_PREFIX = /(?:(?:#{STORED_POSITION_MARKER_WORDS})(?:[\s._\-]*#[\s._]*|\.?[\s_]+|\.(?=[+\u2212\d]))|#\s*)/i
   STORED_POSITION_ROMAN_PREFIX = /(?:(?:#{STORED_POSITION_MARKER_WORDS})[\s._#]+|#\s*)/i
@@ -1018,6 +1057,8 @@ class ReleaseScorer
     :ILLUSTRATOR_BOUNDARY_CI_WORDS, :ILLUSTRATOR_BOUNDARY_CS_WORDS,
     :ILLUSTRATOR_BOUNDARY, :UNBRACKETED_ILLUSTRATOR_CREDIT, :SOURCE_SPAN_APOSTROPHES,
     :AUTHOR_CREDIT_APOSTROPHE_CHARS, :AUTHOR_CREDIT_LETTER_OR_DIGIT,
+    :AUTHOR_CREDIT_MARKER_WORDS, :AUTHOR_CREDIT_ROMAN_GLYPHS, :AUTHOR_CREDIT_AMBIGUOUS_ROMAN,
+    :AUTHOR_CREDIT_ROMAN_VALUES, :AUTHOR_CREDIT_FOLLOWER_WORDS, :AUTHOR_CREDIT_GLUED_VOLUME,
     :SOURCE_SPAN_JOINERS, :SOURCE_SPAN_TOKEN,
     :SOURCE_SPAN_STRIPPED_TOKEN, :SOURCE_SPAN_SPLIT_TOKEN, :SERIES_TAG_WORD,
     :BRACKETED_SERIES_TAG, :BARE_BRACKETED_NARRATOR_TAG,
@@ -1033,7 +1074,7 @@ class ReleaseScorer
     :BRACKETED_ISBN_CANDIDATE,
     :SPACED_BITRATE, :BITRATE_KBS_UNIT, :VBR_TOKEN,
     :PUBLICATION_YEAR_TOKEN, :BARE_AUDIO_BITRATES, :BARE_AUDIO_BITRATE_SUFFIX, :AUDIO_EXTENSION_TOKEN,
-    :AUDIO_FORMAT_TOKEN, :AUDIO_FORMAT_FOLLOWER, :AUDIO_FORMAT_PRECEDER, :FRACTIONAL_AUDIO_UNIT_FOLLOWER, :VBR_BITRATE_RANGE, :BITRATE_RANGE_FOLLOWER, :LOSSLESS_AUDIO_CODEC, :ALAC_AUDIO_CODEC, :BRACKETED_SOURCE_CODEC_CLAUSE, :SOURCE_CODEC_BARE_WORD, :SOURCE_CODEC_TARGET_WORD, :SOURCE_CODEC_TERMINAL_TARGET_LIST, :SOURCE_CODEC_TERMINAL_TARGET_EXACT, :SOURCE_CODEC_TERMINAL_STEP, :SOURCE_CODEC_PAIRED_ITEM, :SOURCE_CODEC_ITEM, :SOURCE_CODEC_TARGET_ITEM, :SOURCE_CODEC_CONVERSION_STEP, :SOURCE_CODEC_PAIRED_PREFIX_QUALIFIER, :SOURCE_CODEC_QUALIFIER, :LOSSY_AUDIO_CODEC, :NON_M4A_LOSSY_AUDIO_CODEC, :DISCRETE_MEDIA_UNIT_FOLLOWER,
+    :AUDIO_FORMAT_TOKEN, :AUDIO_FORMAT_FOLLOWER, :AUDIO_FORMAT_PRECEDER, :FRACTIONAL_AUDIO_UNIT_FOLLOWER, :VBR_BITRATE_RANGE, :BITRATE_RANGE_FOLLOWER, :LOSSLESS_AUDIO_CODEC, :ALAC_AUDIO_CODEC, :BRACKETED_SOURCE_CODEC_CLAUSE, :SOURCE_CODEC_BARE_WORD, :SOURCE_CODEC_TARGET_WORD, :SOURCE_CODEC_TARGET_WORD_EXACT, :SOURCE_CODEC_BARE_TOKEN, :SOURCE_CODEC_PAIRED_ITEM, :SOURCE_CODEC_ITEM, :SOURCE_CODEC_UNBRACKETED_LIST_SEP, :SOURCE_CODEC_BRACKETED_LIST_SEP, :SOURCE_CODEC_STEP_BARE_LIST, :SOURCE_CODEC_TARGET_ITEM, :SOURCE_CODEC_CONVERSION_STEP, :SOURCE_CODEC_TERMINAL_TARGET_LIST, :SOURCE_CODEC_TERMINAL_TARGET_EXACT, :SOURCE_CODEC_TERMINAL_STEP_LIST, :SOURCE_CODEC_TERMINAL_STEP, :SOURCE_CODEC_PAIRED_PREFIX_QUALIFIER, :SOURCE_CODEC_QUALIFIER, :LOSSY_AUDIO_CODEC, :NON_M4A_LOSSY_AUDIO_CODEC, :DISCRETE_MEDIA_UNIT_FOLLOWER,
     :SCENE_GROUP_NAME_SUFFIX, :ROMAN_SEGMENT_VALUES, :SEQUENCE_MARKER_SIGNED_WORDS, :STORED_POSITION_MARKER_WORDS, :STORED_POSITION_PREFIX, :STORED_POSITION_ROMAN_PREFIX, :SIGNED_SEQUENCE_MARKER, :RECORDED_POSITION_DECIMAL, :RECORDED_POSITION_ROMAN_CANDIDATE, :NEGATIVE_NUMBER_SIGN_PREFIX, :ZERO_PADDED_COMMA_LIST, :UNPARSEABLE_SERIES_POSITION, :SEGMENT_NUMBER_PATTERN,
     :SINGLE_FILE_STRUCTURE_TAG, :MULTI_FILE_STRUCTURE_TAG, :NARRATOR_CONJUNCTION, :ILLUSTRATOR_CONJUNCTION, :LEADING_SERIES_ARTICLE,
     :SIGNED_NEGATIVE_NUMBER, :YEAR_TAIL_BARE_BITRATE_WITH_CODEC, :AUDIOBOOK_BARE_BITRATE_WITH_CODEC, :AUDIOBOOK_FORMAT_FOLLOWER,
@@ -4243,11 +4284,16 @@ class ReleaseScorer
     target = nil
     fragment.to_s.scan(SOURCE_CODEC_TERMINAL_STEP) do
       match = Regexp.last_match
-      if match[:target]
-        target = match[:target]
-      else
-        arrow_target = match[:arrow_target]
-        target = arrow_target.match?(SOURCE_CODEC_TERMINAL_TARGET_EXACT) ? arrow_target : nil
+      if (paired = match[:paired_target])
+        inner = paired[1...-1]
+        if inner.match?(SOURCE_CODEC_TERMINAL_STEP)
+          target = terminal_conversion_target(inner)
+        else
+          codecs = inner.scan(SOURCE_CODEC_BARE_TOKEN)
+          target = codecs.any? && codecs.all? { |codec| codec.match?(SOURCE_CODEC_TARGET_WORD_EXACT) } ? codecs.join(" ") : nil
+        end
+      elsif (raw_target = match[:target] || match[:arrow_target])
+        target = raw_target.match?(SOURCE_CODEC_TERMINAL_TARGET_EXACT) ? raw_target : nil
       end
     end
     target
@@ -4711,7 +4757,7 @@ class ReleaseScorer
       non_initial_parts += explicit_name_part_count(token)
       plausible_explicit_name_part?(token, disallowed: disallowed)
     end
-    valid && non_initial_count.between?(1, 4) && !(leading_article && non_initial_parts >= 2)
+    valid && non_initial_count.between?(1, max_tokens) && !(leading_article && non_initial_parts >= 2)
   end
 
   def explicit_name_part_count(token)
@@ -5700,16 +5746,18 @@ class ReleaseScorer
     return @last_author_credit_result if @last_author_credit_key == cache_key
 
     safe_source = source.valid_encoding? ? source : source.scrub
-    tokens = author_credit_byte_tokens(safe_source)
-    neutralized_tokens = neutralize_span_tokens(tokens, safe_source)
+    tokens = normalize_author_credit_marker_tokens(author_credit_byte_tokens(safe_source))
 
-    protected_spans = merge_spans(
-      match_phrase_byte_spans(neutralized_tokens, author_credit_phrase_forms(protected_title))
+    protected_spans = merge_already_sorted_spans(
+      match_sorted_phrase_byte_spans(tokens, author_credit_phrase_forms(protected_title))
     )
-    candidate_author_spans = match_phrase_byte_spans(neutralized_tokens, author_credit_phrase_forms(author))
-    candidate_author_spans.concat(initial_credit_byte_spans(safe_source, author))
+    phrase_author_spans = match_sorted_phrase_byte_spans(tokens, author_credit_phrase_forms(author))
+    initial_author_spans = initial_credit_byte_spans(safe_source, author)
+    candidate_author_spans = merge_sorted_span_lists(phrase_author_spans, initial_author_spans)
 
-    author_spans = merge_spans(reject_overlapping_spans(candidate_author_spans, protected_spans))
+    author_spans = merge_already_sorted_spans(
+      reject_overlapping_sorted_spans(candidate_author_spans, protected_spans)
+    )
     result = author_spans.empty? ? source : mask_byte_spans_with_space(safe_source, author_spans)
 
     @last_author_credit_key = cache_key
@@ -5721,8 +5769,93 @@ class ReleaseScorer
 
     @author_credit_phrase_forms ||= {}
     @author_credit_phrase_forms[phrase] ||= TitleKey.new(phrase.to_s).forms.filter_map do |form|
-      TitleKey.new(SequenceMarker.neutralize(form)).canonical.split.presence
+      normalize_author_credit_marker_tokens(form.split).presence
     end.uniq
+  end
+
+  def normalize_author_credit_marker_tokens(tokens)
+    result = []
+    index = 0
+    while index < tokens.length
+      current = tokens[index]
+      nxt = tokens[index + 1]
+      following = tokens[index + 2]
+      if nxt && author_credit_volume_token_pair?(current, nxt, following)
+        result << author_credit_token_with_text(SequenceMarker::NEUTRAL_MARKER, current)
+        result << author_credit_token_with_text(normalize_author_credit_number(author_credit_token_raw(nxt)), nxt)
+        index += 2
+      elsif (number = author_credit_glued_volume_number(author_credit_token_raw(current)))
+        result << author_credit_token_with_text(SequenceMarker::NEUTRAL_MARKER, current)
+        result << author_credit_token_with_text(number, current)
+        index += 1
+      else
+        result << author_credit_token_with_text(author_credit_token_compare(current), current)
+        index += 1
+      end
+    end
+    result
+  end
+
+  def author_credit_volume_token_pair?(word_token, number_token, following_token)
+    word = author_credit_token_raw(word_token)
+    number = author_credit_token_raw(number_token)
+    return false unless author_credit_volume_number_token?(number)
+
+    if word == "t"
+      return false unless author_credit_roman_or_digit?(number)
+      return false if author_credit_single_roman_letter?(number) && author_credit_initial_follower?(author_credit_token_raw(following_token))
+    else
+      return false unless AUTHOR_CREDIT_MARKER_WORDS.include?(word)
+      return false if author_credit_single_roman_letter?(number) && author_credit_initial_continuation?(following_token)
+    end
+
+    true
+  end
+
+  def author_credit_volume_number_token?(token)
+    author_credit_roman_or_digit?(token) || SequenceMarker::NUMBER_WORDS.key?(token)
+  end
+
+  def author_credit_roman_or_digit?(token)
+    token.match?(/\A\d+\z/) || AUTHOR_CREDIT_ROMAN_VALUES.key?(token)
+  end
+
+  def author_credit_single_roman_letter?(token)
+    token.length == 1 && AUTHOR_CREDIT_ROMAN_VALUES.key?(token)
+  end
+
+  def author_credit_initial_continuation?(following_token)
+    following_token.is_a?(Array) && following_token[4] && following_token[3].match?(/\A[a-z]\z/)
+  end
+
+  def author_credit_initial_follower?(following)
+    following.to_s.match?(/\A[a-z]\z/) ||
+      (following.present? && following.match?(/\A[a-z]/) && !AUTHOR_CREDIT_FOLLOWER_WORDS.include?(following))
+  end
+
+  def author_credit_glued_volume_number(token)
+    match = token.match(AUTHOR_CREDIT_GLUED_VOLUME)
+    normalize_author_credit_number(match[1]) if match
+  end
+
+  def normalize_author_credit_number(value)
+    token = value.to_s.downcase
+    return token.to_i.to_s if token.match?(/\A\d+\z/)
+    return SequenceMarker::NUMBER_WORDS.fetch(token) if SequenceMarker::NUMBER_WORDS.key?(token)
+
+    AUTHOR_CREDIT_ROMAN_VALUES.fetch(token)
+  end
+
+  def author_credit_token_raw(token)
+    token.is_a?(Array) ? token[3] : token
+  end
+
+  def author_credit_token_compare(token)
+    token.is_a?(Array) ? token[0] : token
+  end
+
+  def author_credit_token_with_text(text, token)
+    token.is_a?(Array) ? [ text, token[1], token[2] ] : text
   end
 
   def author_credit_byte_tokens(source)
@@ -5752,7 +5885,7 @@ class ReleaseScorer
       b_start, b_end = match.byteoffset(0)
       raw = match[0]
       norm = canonical_cache[raw] ||= TitleKey.new(raw).canonical
-      tokens << [ norm, starts.fetch(b_start), ends.fetch(b_end - 1), raw ]
+      tokens << [ norm, starts.fetch(b_start), ends.fetch(b_end - 1), raw, folded.getbyte(b_end) == 46 ]
     end
     tokens
   end
@@ -5791,8 +5924,8 @@ class ReleaseScorer
       if accepted.empty?
         accepted = new_spans
       else
-        non_overlapping = reject_overlapping_spans(new_spans, accepted)
-        accepted = (accepted + non_overlapping).sort_by(&:begin) unless non_overlapping.empty?
+        non_overlapping = reject_overlapping_sorted_spans(new_spans, accepted)
+        accepted = merge_sorted_span_lists(accepted, non_overlapping) unless non_overlapping.empty?
       end
     end
     accepted
@@ -5817,10 +5950,67 @@ class ReleaseScorer
     false
   end
 
-  def reject_overlapping_spans(candidates, sorted_protected)
-    return candidates if candidates.empty? || sorted_protected.empty?
+  def match_sorted_phrase_byte_spans(tokens, wanted_phrases)
+    return [] if tokens.empty? || wanted_phrases.empty?
 
-    sorted_candidates = candidates.sort_by(&:begin)
+    merged = []
+    wanted_phrases.each do |wanted|
+      next if wanted.length > tokens.length
+
+      lps = kmp_prefix_table(wanted)
+      matched = 0
+      spans = []
+      tokens.each_with_index do |token, index|
+        word = token[0]
+        matched = lps[matched - 1] while matched.positive? && word != wanted[matched]
+        matched += 1 if word == wanted[matched]
+        next unless matched == wanted.length
+
+        start_index = index - wanted.length + 1
+        spans << (tokens[start_index][1]...tokens[index][2])
+        matched = lps[matched - 1]
+      end
+      next if spans.empty?
+
+      merged = merged.empty? ? spans : merge_sorted_span_lists(merged, spans)
+    end
+    merged
+  end
+
+  def merge_sorted_span_lists(left, right)
+    return right if left.empty?
+    return left if right.empty?
+
+    merged = []
+    i = 0
+    j = 0
+    while i < left.length && j < right.length
+      if left[i].begin <= right[j].begin
+        merged << left[i]
+        i += 1
+      else
+        merged << right[j]
+        j += 1
+      end
+    end
+    merged.concat(left[i..]) if i < left.length
+    merged.concat(right[j..]) if j < right.length
+    merged
+  end
+
+  def merge_already_sorted_spans(spans)
+    spans.each_with_object([]) do |span, merged|
+      if merged.last && spans_overlap?(merged.last, span)
+        merged[-1] = merged.last.begin...[ merged.last.end, span.end ].max
+      else
+        merged << span
+      end
+    end
+  end
+
+  def reject_overlapping_sorted_spans(sorted_candidates, sorted_protected)
+    return sorted_candidates if sorted_candidates.empty? || sorted_protected.empty?
+
     kept = []
     p_idx = 0
     p_len = sorted_protected.length
