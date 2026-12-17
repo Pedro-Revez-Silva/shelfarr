@@ -1016,6 +1016,8 @@ class ReleaseScorer
   end
 
   def exposed_split_position_label?(source, raw_title: source)
+    return true if (@parsed[:format] == :audiobook || @book.audiobook?) && multiple_unprotected_clocks?(source)
+
     has_ratio = SPLIT_POSITION_RATIO.match?(source)
     has_unit = SPLIT_MEDIA_UNIT_LABEL.match?(source)
     has_qty = QUANTITY_FIRST_MEDIA_LABEL.match?(source)
