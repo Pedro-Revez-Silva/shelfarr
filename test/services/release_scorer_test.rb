@@ -3886,6 +3886,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - [01–03 & 05–08] The Hobbit English EPUB-NODE-xpost.epub", true ],
       [ "J. R. R. Tolkien - [01–03 files] The Hobbit English EPUB-NODE-xpost.epub", true ],
       [ "J. R. R. Tolkien - [01, 03 files] The Hobbit English EPUB-NODE-xpost.epub", true ],
+      [ "J. R. R. Tolkien - [01], [03 files] The Hobbit English EPUB-NODE-xpost.epub", true ],
+      [ "J. R. R. Tolkien - [01.03.files] The Hobbit English EPUB-NODE-xpost.epub", true ],
       [ "J. R. R. Tolkien - [01 & 03 files] The Hobbit English EPUB-NODE-xpost.epub", true ],
       [ "J. R. R. Tolkien - [2024 - 3 files] The Hobbit English EPUB-NODE-xpost.epub", false ],
       [ "J. R. R. Tolkien - [3 files] The Hobbit English EPUB-NODE-xpost.epub", false ],
@@ -4233,6 +4235,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - [01–03 & 05–08] The Hobbit English M4B-NODE-xpost.m4b", true ],
       [ "J. R. R. Tolkien - [01–03 files] The Hobbit English M4B-NODE-xpost.m4b", true ],
       [ "J. R. R. Tolkien - [01, 03 files] The Hobbit English M4B-NODE-xpost.m4b", true ],
+      [ "J. R. R. Tolkien - [01], [03 files] The Hobbit English M4B-NODE-xpost.m4b", true ],
+      [ "J. R. R. Tolkien - [01.03.files] The Hobbit English M4B-NODE-xpost.m4b", true ],
       [ "J. R. R. Tolkien - [01 & 03 files] The Hobbit English M4B-NODE-xpost.m4b", true ],
       [ "J. R. R. Tolkien - [2024 - 3 files] The Hobbit English M4B-NODE-xpost.m4b", false ],
       [ "J. R. R. Tolkien - [3 files] The Hobbit English M4B-NODE-xpost.m4b", false ],
@@ -4519,6 +4523,24 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       result = SearchResult.new(title: release_title, seeders: 25)
       score = ReleaseScorer.score(result, pt_request)
       assert_equal expected_extra, ReleaseScorer.extra_title_words?(result, pt_request), release_title
+      assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
+    end
+
+    carry_on_ebook = Book.create!(title: "Carry On", author: "Rainbow Rowell", book_type: :ebook)
+    carry_on_ebook_request = Request.create!(book: carry_on_ebook, user: @user, status: :pending, language: "en")
+    carry_on_audio = Book.create!(title: "Carry On", author: "Rainbow Rowell", book_type: :audiobook)
+    carry_on_audio_request = Request.create!(book: carry_on_audio, user: @user, status: :pending, language: "en")
+    [
+      [ carry_on_ebook_request, "Rainbow Rowell - Carry On [Simon Snow 01] English EPUB", false ],
+      [ carry_on_ebook_request, "Rainbow Rowell - Carry On English EPUB-NODE-xpost.epub [Simon Snow 01]", false ],
+      [ carry_on_ebook_request, "Rainbow Rowell - Carry On and [Simon Snow 01] English EPUB", true ],
+      [ carry_on_ebook_request, "Rainbow Rowell - Carry On and English EPUB-NODE-xpost.epub [Simon Snow 01]", true ],
+      [ carry_on_audio_request, "Rainbow Rowell - Carry On [Simon Snow 01] English M4B", false ],
+      [ carry_on_audio_request, "Rainbow Rowell - Carry On English M4B-NODE-xpost.m4b [Simon Snow 01]", false ]
+    ].each do |request, release_title, expected_extra|
+      result = SearchResult.new(title: release_title, seeders: 25)
+      score = ReleaseScorer.score(result, request)
+      assert_equal expected_extra, ReleaseScorer.extra_title_words?(result, request), release_title
       assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
     end
   end

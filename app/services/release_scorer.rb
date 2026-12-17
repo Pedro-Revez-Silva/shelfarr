@@ -619,7 +619,7 @@ class ReleaseScorer
   BRACKETED_DATE_SPAN = /[\(\[]\s*(?:(?<y1>\p{Nd}{4})[\-.\/]\p{Nd}{1,2}(?:[\-.\/]\p{Nd}\p{Nd}?)?|\p{Nd}{1,2}[\-.\/]\p{Nd}{1,2}[\-.\/](?<y2>\p{Nd}{4})|\p{Nd}{1,2}[\-.\/](?<y3>\p{Nd}{4}))\s*[\)\]]/
   BRACKETED_HYPHENATED_ISBN = /[\(\[]\s*\p{Nd}+(?:-\p{Nd}+){1,3}-(?:\p{Nd}+|[Xx])\s*[\)\]]/
   BRACKETED_ANY_ISBN = /[\(\[]\s*(?<isbn>(?:\p{Nd}{13}|\p{Nd}{9}(?:\p{Nd}|[Xx])|\p{Nd}+(?:-\p{Nd}+){1,3}-(?:\p{Nd}+|[Xx])))\s*[\)\]]/
-  QUANTITY_RANGE_PRECEDER = /(?<range_start>\p{Nd}+)(?:[\s._\)\]]*[\-\u2010-\u2015\u2212~→|&+]+[\s._\(\[]*|[\s._]*[,;]+[\s._]*|[\s._\)\]]*(?<![[:alnum:]])(?:to|through|thru|bis|hasta|and|und|et|en|y|e|a)(?![[:alnum:]])[\s._\(\[]*)\z/i
+  QUANTITY_RANGE_PRECEDER = /(?:[\(\[]\s*(?<range_start_b>\p{Nd}+)\s*[\)\]][\s._\-\u2010-\u2015\u2212~→|&+,;]*[\(\[]?|(?<range_start>\p{Nd}+)(?:[\s._\)\]]*[\-\u2010-\u2015\u2212~→|&+]+[\s._\(\[]*|[\s._]*[,;]+[\s._]*|[\s._\)\]]*(?<![[:alnum:]])(?:to|through|thru|bis|hasta|and|und|et|en|y|e|a)(?![[:alnum:]])[\s._\(\[]*))\z/i
   SPLIT_MEDIA_UNIT_LABEL = /
     (?<![[:alnum:]])
     (?<unit>(?:disc|disk|cd|file|track|side|tape|cassette|reel|part|book|vol|volume|tome|band|buch|chapter|section|episode|ep|chap|pt|sec|disque|disco|fichier|archivo|parte|teil|deel|capitulo|capítulo|partie)s?)
@@ -673,7 +673,8 @@ class ReleaseScorer
   AUDIO_FORMAT_TOKEN = /(?<![[:alnum:]])(?<audio>m4b|m4a|mp3|flac)(?![[:alnum:]])/i
   AUDIO_FORMAT_FOLLOWER = /\A[\s._\-]*\b(?:m4b|m4a|mp3|flac)\b/i
   AUDIO_FORMAT_PRECEDER = /\b(?:m4b|m4a|mp3|flac)[\s._\-]*\z/i
-  NON_AUDIO_UNIT_FOLLOWER = /\A[\s._\-]*(?:kbps|kb\/s|k?hz|bits?|cds?|discs?|hours?|hrs?|mins?|minutes?|files?)(?![[:alnum:]])/i
+  FRACTIONAL_AUDIO_UNIT_FOLLOWER = /\A[\s._\-]*(?:kbps|kb\/s|k?hz|bits?|hours?|hrs?|mins?|minutes?)(?![[:alnum:]])/i
+  DISCRETE_MEDIA_UNIT_FOLLOWER = /\A[\s._\-]*(?:cds?|discs?|disks?|files?|tracks?)(?![[:alnum:]])/i
   SCENE_GROUP_NAME_SUFFIX = /-[A-Za-z][A-Za-z0-9]{1,30}\z/
   ROMAN_SEGMENT_VALUES = {
     "ii" => 2, "iii" => 3, "iv" => 4, "v" => 5, "vi" => 6, "vii" => 7,
@@ -732,7 +733,7 @@ class ReleaseScorer
     :BRACKETED_ISBN_CANDIDATE,
     :SPACED_BITRATE,
     :PUBLICATION_YEAR_TOKEN, :BARE_AUDIO_BITRATES, :BARE_AUDIO_BITRATE_SUFFIX, :AUDIO_EXTENSION_TOKEN,
-    :AUDIO_FORMAT_TOKEN, :AUDIO_FORMAT_FOLLOWER, :AUDIO_FORMAT_PRECEDER, :NON_AUDIO_UNIT_FOLLOWER,
+    :AUDIO_FORMAT_TOKEN, :AUDIO_FORMAT_FOLLOWER, :AUDIO_FORMAT_PRECEDER, :FRACTIONAL_AUDIO_UNIT_FOLLOWER, :DISCRETE_MEDIA_UNIT_FOLLOWER,
     :SCENE_GROUP_NAME_SUFFIX, :ROMAN_SEGMENT_VALUES, :SEGMENT_NUMBER_PATTERN,
     :SINGLE_FILE_STRUCTURE_TAG, :MULTI_FILE_STRUCTURE_TAG, :NARRATOR_CONJUNCTION, :ILLUSTRATOR_CONJUNCTION, :LEADING_SERIES_ARTICLE
 
@@ -1345,7 +1346,7 @@ class ReleaseScorer
       next false if adjacent_offsets.include?(entry[:match_start])
 
       if entry[:span].begin < first_title_span.end
-        pre_title_count += 1
+        pre_title_count += entry[:frac].present? ? 2 : 1
         pre_title_count >= 2
       else
         true
@@ -2223,13 +2224,19 @@ class ReleaseScorer
     return true if entry[:frac].nil? && valid_isbn_digits?(entry[:whole])
 
     range_head = neutralized.byteslice([ entry[:span].begin - 24, 0 ].max...entry[:span].begin).to_s.scrub
-    if (range_match = range_head.match(QUANTITY_RANGE_PRECEDER)) &&
-        !TitleKey.normalize_decimal_digits(range_match[:range_start]).match?(PUBLICATION_YEAR_TOKEN)
-      return false
+    if (range_match = range_head.match(QUANTITY_RANGE_PRECEDER))
+      range_start = TitleKey.normalize_decimal_digits(range_match[:range_start_b] || range_match[:range_start])
+      recorded_pos = recorded_series_position_tuple
+      matches_recorded_series = @book.series.present? &&
+        recorded_pos.present? &&
+        recorded_pos.length == 1 &&
+        range_start.to_i == recorded_pos.first
+      return false unless range_start.match?(PUBLICATION_YEAR_TOKEN) || matches_recorded_series
     end
 
     tail = neutralized.byteslice(entry[:span].end, 32).to_s.scrub
-    return true if tail.match?(NON_AUDIO_UNIT_FOLLOWER)
+    return true if tail.match?(FRACTIONAL_AUDIO_UNIT_FOLLOWER)
+    return true if entry[:frac].nil? && tail.match?(DISCRETE_MEDIA_UNIT_FOLLOWER)
 
     if entry[:frac].nil? && BARE_AUDIO_BITRATES.include?(entry[:whole])
       return true if tail.match?(AUDIO_FORMAT_FOLLOWER)
@@ -2676,23 +2683,46 @@ class ReleaseScorer
     tokens.any? && author_phrase_lists.include?(tokens)
   end
 
+  def mask_series_gap_slice(slice, sorted_spans, boundary_span:, offset:)
+    return mask_spans_in_slice(slice, sorted_spans, offset: offset) unless boundary_span
+
+    slice_end = offset + slice.bytesize
+    return mask_spans_in_slice(slice, sorted_spans, offset: offset) unless spans_overlap?(offset...slice_end, boundary_span)
+
+    spans = (sorted_spans + [ boundary_span ]).sort_by(&:begin)
+    masked = +""
+    cursor = offset
+    spans.each do |span|
+      next if span.end <= cursor
+      break if span.begin >= slice_end
+
+      clamped_start = [ span.begin, cursor ].max
+      clamped_end = [ span.end, slice_end ].min
+      masked << slice.byteslice((cursor - offset)...(clamped_start - offset)) if clamped_start > cursor
+      masked << (span == boundary_span ? " titleboundary " : (" " * (clamped_end - clamped_start)))
+      cursor = clamped_end
+    end
+    masked << slice.byteslice((cursor - offset)..) if cursor < slice_end
+    masked
+  end
+
   def mask_non_content_spans_for_series_scan(source, keep_first_title: true)
     return source if source.empty?
 
     title_spans = merge_spans(protected_title_spans(source))
+    first_title = keep_first_title ? title_spans.first : nil
     spans_to_mask = keep_first_title ? title_spans.drop(1) : title_spans.dup
     if @book.narrator.present?
       narrator_spans = merge_spans(phrase_spans_for_texts(source, [ @book.narrator ]))
-      first_title = keep_first_title ? title_spans.first : nil
       narrator_spans.each do |span|
         next if first_title && spans_overlap?(span, first_title)
 
         spans_to_mask << span
       end
     end
-    return source if spans_to_mask.empty?
+    return source if spans_to_mask.empty? && first_title.nil?
 
-    mask_spans_in_slice(source, merge_spans(spans_to_mask), offset: 0)
+    mask_series_gap_slice(source, merge_spans(spans_to_mask), boundary_span: first_title, offset: 0)
   end
 
   def scan_last_series_token(slice, current_last_token = nil)
@@ -2733,7 +2763,7 @@ class ReleaseScorer
       next if span_index < title_spans.length && spans_overlap?(span, title_spans[span_index])
 
       if span_start > scan_pos
-        gap = mask_spans_in_slice(source.byteslice(scan_pos...span_start), masked_spans, offset: scan_pos)
+        gap = mask_series_gap_slice(source.byteslice(scan_pos...span_start), masked_spans, boundary_span: first_title, offset: scan_pos)
         last_token = scan_last_series_token(gap, last_token)
       end
       scan_pos = span_end
