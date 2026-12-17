@@ -823,7 +823,7 @@ class ReleaseScorer
   AUDIO_FORMAT_FOLLOWER = /\A[\s._\-\u2010-\u2015\u2212\/\u2215\u2044\u2571\u29F8\)\]\(\[]*(?:m4b|m4a|mp3|flac|aac|ogg|opus|wma|wav|vbr)(?![[:alnum:]])/i
   AUDIO_FORMAT_PRECEDER = /(?<![[:alnum:]])(?:m4b|m4a|mp3|flac|aac|ogg|opus|wma|wav|vbr)[\s._\-\u2010-\u2015\u2212\/\u2215\u2044\u2571\u29F8\)\]\(\[]*\z/i
   FRACTIONAL_AUDIO_UNIT_FOLLOWER = /\A[\s._\-\u2010-\u2015\u2212]*(?:kbps|kb\/s|k?hz|bits?|hours?|hrs?|mins?|minutes?)(?![[:alnum:]])/i
-  DISCRETE_MEDIA_UNIT_FOLLOWER = /\A[\s._\-\u2010-\u2015\u2212]*(?:cds?|discs?|disks?|files?|tracks?)(?![[:alnum:]])/i
+  DISCRETE_MEDIA_UNIT_FOLLOWER = /\A[\s._\-\u2010-\u2015\u2212]*(?:cds?|discs?|disks?|files?|tracks?|chapters|disques?|discos?|fichiers?|archivos?)(?![[:alnum:]])/i
   SCENE_GROUP_NAME_SUFFIX = /-[A-Za-z][A-Za-z0-9]{1,30}\z/
   ROMAN_SEGMENT_VALUES = {
     "ii" => 2, "iii" => 3, "iv" => 4, "v" => 5, "vi" => 6, "vii" => 7,
@@ -1140,10 +1140,10 @@ class ReleaseScorer
     noise_tokens = explicitly_abridged ? legacy_ignorable_release_tokens : ignorable_release_tokens
     return true if phrase_forms.all? { |form| leftover_title_tokens(form, noise_tokens: noise_tokens).any? }
 
-    if !explicitly_abridged &&
-        exposed_post_title_number_conflict?(unwrap_non_year_four_digit_brackets(cleaned), raw_title: raw_title) &&
-        legacy_extra_title_words?(raw_title)
-      return true
+    unless explicitly_abridged
+      number_status = exposed_post_title_number_status(unwrap_non_year_four_digit_brackets(cleaned), raw_title: raw_title)
+      return true if number_status == :duplicate_bitrate
+      return true if number_status == :conflict && legacy_extra_title_words?(raw_title)
     end
 
     false
@@ -1465,25 +1465,6 @@ class ReleaseScorer
           next
         end
 
-        if BARE_AUDIO_BITRATES.include?(next_num)
-          fmt_match = after_next.match(AUDIO_FORMAT_FOLLOWER)
-          if fmt_match || state[:prev_codec]
-            return true if state[:bare_bitrate]
-            return true if cont[:slash_num] && !(has_space || has_closed_boundary || bracketed_target)
-
-            state[:bare_bitrate] = true
-            if fmt_match && !fmt_match[0].match?(/[\(\[\)\]]/)
-              rest = after_next.byteslice(fmt_match.byteoffset(0).last..)
-              state[:prev_codec] = true
-            else
-              rest = after_next
-              state[:prev_codec] = false
-            end
-            closed = true
-            next
-          end
-        end
-
         if (media_match = after_next.match(FILE_OR_TRACK_UNIT_FOLLOWER))
           return true if cont[:slash_num] && !(has_space || has_closed_boundary || bracketed_target)
 
@@ -1501,6 +1482,25 @@ class ReleaseScorer
           closed = true
           state[:prev_codec] = false
           next
+        end
+
+        if BARE_AUDIO_BITRATES.include?(next_num)
+          fmt_match = after_next.match(AUDIO_FORMAT_FOLLOWER)
+          if fmt_match || state[:prev_codec]
+            return true if state[:bare_bitrate]
+            return true if cont[:slash_num] && !(has_space || has_closed_boundary || bracketed_target)
+
+            state[:bare_bitrate] = true
+            if fmt_match && !fmt_match[0].match?(/[\(\[\)\]]/)
+              rest = after_next.byteslice(fmt_match.byteoffset(0).last..)
+              state[:prev_codec] = true
+            else
+              rest = after_next
+              state[:prev_codec] = false
+            end
+            closed = true
+            next
+          end
         end
 
         if next_num.match?(PUBLICATION_YEAR_TOKEN)
@@ -2108,23 +2108,24 @@ class ReleaseScorer
     end
   end
 
-  def exposed_post_title_number_conflict?(source, raw_title: nil)
+  def exposed_post_title_number_status(source, raw_title: nil)
     neutralized = neutralize_for_position_check(source)
     title_spans = merge_spans(protected_title_spans(neutralized))
     first_title_span = title_spans.first
-    return false unless first_title_span
+    return nil unless first_title_span
 
     series_span_texts = recorded_series_span_texts
     active_series_spans = []
     if series_span_texts.any?
       series_spans = merge_spans(phrase_spans_for_texts(neutralized, series_span_texts))
       active_series_spans = series_spans.reject { |s| spans_overlap?(s, first_title_span) }
-      return false if active_series_spans.any? && recorded_series_position_tuple.present?
+      return nil if active_series_spans.any? && recorded_series_position_tuple.present?
     end
 
+    has_conflict = false
     if active_series_spans.any? && raw_title
       raw_checked = without_audiobook_file_count(unwrap_non_year_four_digit_brackets(raw_title))
-      return true if non_adjacent_series_number_conflict?(raw_checked, series_span_texts)
+      has_conflict = true if non_adjacent_series_number_conflict?(raw_checked, series_span_texts)
     end
 
     extra_exempt_texts = [ @book.narrator, @book.author ].compact_blank
@@ -2135,7 +2136,7 @@ class ReleaseScorer
     exempt_spans = merge_spans(title_spans + active_series_spans + extra_exempt_spans + pre_title_exempt)
     all_numbers = extract_segment_numbers(neutralized)
     non_exempt_numbers = filter_non_series_numbers(all_numbers, exempt_spans, source: neutralized)
-    return false if non_exempt_numbers.empty?
+    return has_conflict ? :conflict : nil if non_exempt_numbers.empty?
 
     non_exempt_indices = non_exempt_numbers.each_with_object(Set.new) { |entry, set| set << entry[:index] }
     inline_offsets = active_series_spans.any? ? inline_series_number_offsets(neutralized, active_series_spans) : EMPTY_SET
@@ -2143,25 +2144,26 @@ class ReleaseScorer
     series_position_ends = series_position_end_offsets(non_exempt_numbers, adjacent_offsets)
     pre_title_count = 0
     seen_bare_bitrate = false
-    non_exempt_numbers.any? do |entry|
+    non_exempt_numbers.each do |entry|
       if non_series_quantity_number?(neutralized, entry, all_entries: all_numbers, non_exempt_indices: non_exempt_indices, series_position_ends: series_position_ends, inline_series_offsets: inline_offsets)
         if entry[:frac].nil? && BARE_AUDIO_BITRATES.include?(entry[:whole]) &&
             !entry_followed_by_media_unit?(neutralized, entry, all_numbers)
-          next true if seen_bare_bitrate
+          return :duplicate_bitrate if seen_bare_bitrate
 
           seen_bare_bitrate = true
         end
-        next false
+        next
       end
-      next false if adjacent_offsets.include?(entry[:match_start])
+      next if adjacent_offsets.include?(entry[:match_start])
 
       if entry[:span].begin < first_title_span.end
         pre_title_count += entry[:frac].present? ? 2 : 1
-        pre_title_count >= 2
+        has_conflict = true if pre_title_count >= 2
       else
-        true
+        has_conflict = true
       end
     end
+    has_conflict ? :conflict : nil
   end
 
   def pre_title_date_and_isbn_spans(source, limit)

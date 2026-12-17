@@ -1896,13 +1896,25 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       assert_not candidate.reload.selected?, candidate.title
       assert_equal false, candidate.score_breakdown["auto_select_allowed"], candidate.title
     end
+  end
 
-    SettingsService.set(:audiobook_preferred_formats, [ "m4b" ])
+  test "enforces single bare bitrate limit and explicit media unit precedence" do
+    SettingsService.set(:auto_select_enabled, true)
     SettingsService.set(:auto_select_confidence_threshold, 90)
+    SettingsService.set(:auto_select_min_seeders, 1)
+    SettingsService.set(:audiobook_approved_formats, [])
+    SettingsService.set(:audiobook_rejected_formats, [])
+    SettingsService.set(:audiobook_preferred_formats, [])
+
     bitrate_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook)
     bitrate_request = Request.create!(book: bitrate_book, user: @user, status: :searching, language: "en")
     conflicting_bitrate_candidates = [
       "J. R. R. Tolkien - The Hobbit English M4B [128 VBR].zip [64 VBR] [AABBCCDD]",
+      "J. R. R. Tolkien - The Hobbit English MP3 [128 VBR] [64 VBR]",
+      "J. R. R. Tolkien - The Hobbit English MP3 [128 VBR] MP3.zip [64 VBR]",
+      "J. R. R. Tolkien - The Hobbit English MP3 [Disc 1/1] 128 VBR 64",
+      "J. R. R. Tolkien - The Hobbit English MP3 [Disc 1/1] 128 VBR 64 VBR",
+      "J. R. R. Tolkien - The Hobbit English MP3 [Disc 1/1] 128 VBR 64 files 32 VBR",
       "J. R. R. Tolkien - The Hobbit English M4B [128 VBR] MP3-NODE [64 VBR] [AABBCCDD]",
       "J. R. R. Tolkien - The Hobbit English M4B [14 tracks 128 VBR 64 VBR]",
       "J. R. R. Tolkien - The Hobbit English M4B [14 tracks 128 VBR] [64 VBR]",
@@ -1932,6 +1944,35 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       assert_equal false, candidate.score_breakdown["auto_select_allowed"], candidate.title
     end
 
+    [
+      "J. R. R. Tolkien - The Hobbit English MP3 [128 VBR]",
+      "J. R. R. Tolkien - The Hobbit English MP3 [128 VBR] MP3.zip",
+      "J. R. R. Tolkien - The Hobbit English MP3 [Disc 1/1] 128 VBR 64 files",
+      "J. R. R. Tolkien - The Hobbit English MP3 [Disc 1/1] [M4B] 64 files [128 VBR]"
+    ].each_with_index do |valid_title, idx|
+      ok_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook)
+      ok_request = Request.create!(book: ok_book, user: @user, status: :searching, language: "en")
+      ok_candidate = ok_request.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: valid_title,
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 50,
+        magnet_url: "magnet:?xt=urn:btih:bitratemp3ok#{idx}",
+        confidence_score: nil,
+        detected_language: nil
+      )
+      ok_candidate.calculate_score!
+
+      assert_enqueued_with(job: DownloadJob) do
+        selection = AutoSelectService.call(ok_request)
+
+        assert selection.success?, "#{valid_title}: #{selection.reason}"
+        assert_equal ok_candidate, selection.search_result, valid_title
+      end
+    end
+
+    SettingsService.set(:audiobook_preferred_formats, [ "m4b" ])
     [
       "J. R. R. Tolkien - The Hobbit English M4B [File 1/1] [M4B] 128",
       "J. R. R. Tolkien - The Hobbit English M4B [File 1/1] [128] / [M4B]",
