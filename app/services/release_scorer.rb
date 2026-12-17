@@ -670,8 +670,8 @@ class ReleaseScorer
   /ix
   TRAILING_BRACKET_YEAR_SEPARATORS = /[\s._\-\u2010-\u2015\u2212,:;#\/\u2215\u2044\u2571\u29F8\(\[\)\]]+\z/
   SPLIT_UNIT_WORD_AT_END = /(?<![[:alnum:]])(?:disc|disk|cd|file|track|side|tape|cassette|reel|part|book|vol|volume|tome|band|buch|chapter|section|episode|ep|chap|pt|sec|disque|disco|fichier|archivo|parte|teil|deel|capitulo|capítulo|partie)s?\z/i
-  TRAILING_QUANTITY_OR_FILE_STRUCTURE = /(?:(?<![[:alnum:]:])\p{Nd}+[\s._\-\u2010-\u2015\u2212]*(?:cds?|discs?|disks?|files?|tracks?|disques?|discos?|fichiers?|archivos?)|\b(?:single|one|1|multi)[\s\-_]?file)\z/i
-  LEADING_QUANTITY_MEDIA_UNIT_ONLY = /\A[\s._\-\u2010-\u2015\u2212]+(?:cds?|discs?|disks?|files?|tracks?|disques?|discos?|fichiers?|archivos?)\z/i
+  TRAILING_QUANTITY_OR_FILE_STRUCTURE = /(?:(?<![[:alnum:]:])\p{Nd}+[\s._\-\u2010-\u2015\u2212]*(?:cds?|discs?|disks?|files?|tracks?|chapters|disques?|discos?|fichiers?|archivos?)|\b(?:single|one|1|multi)[\s\-_]?file)\z/i
+  LEADING_QUANTITY_MEDIA_UNIT_ONLY = /\A[\s._\-\u2010-\u2015\u2212]+(?:cds?|discs?|disks?|files?|tracks?|chapters|disques?|discos?|fichiers?|archivos?)\z/i
   BRACKETED_YEAR_METADATA_TAIL = /\A(?<inner>[^\[\]\(\)]+)(?<close>[\)\]])/
   BRACKETED_YEAR_LED_SEGMENT = /\A(?<open>[\(\[])\s*(?<digits>\p{Nd}{4})(?<tail>[^\r\n]*)\z/
   COMPACT_AUDIO_TECH_TOKEN = /\A\d+(?:kbps|khz|hz|bit)\z/
@@ -797,13 +797,12 @@ class ReleaseScorer
     cd cds disc discs disk disks file files track tracks
     disque disques disco discos fichier fichiers archivo archivos
     kbps khz hz bit bits hour hours hr hrs min mins minute minutes
-    m4b m4a mp3 flac
   ].to_set.freeze
   SPLIT_MEDIUM_UNIT_WORDS = %w[disc discs disk disks cd cds file files track tracks disque disques disco discos fichier fichiers archivo archivos].to_set.freeze
   QUANTITY_FIRST_MEDIA_LABEL = /
     (?<![[:alnum:]:])
     (?<count>\p{Nd}+)[\s._\-\u2010-\u2015\u2212]*
-    (?<unit>cds?|discs?|disks?|files?|tracks?|disques?|discos?|fichiers?|archivos?)
+    (?<unit>cds?|discs?|disks?|files?|tracks?|chapters|disques?|discos?|fichiers?|archivos?)
     (?![[:alnum:]])
   /ix
   EXPLICIT_MEDIA_UNIT_FOLLOWER = /\A[\s._\-\u2010-\u2015\u2212]*(?:cds?|discs?|disks?|files?|tracks?|disques?|discos?|fichiers?|archivos?)(?![[:alnum:]])/i
@@ -1263,6 +1262,7 @@ class ReleaseScorer
             tail = unit_source.byteslice(span_end, 32).to_s.scrub
             next if tail.match?(AUDIO_BITRATE_DURATION_FOLLOWER)
             next if bracket_delimited && !(normalized_value.length > 1 && normalized_value.start_with?("0")) && tail.match?(AUDIO_COMMA_DURATION_FOLLOWER)
+            next if bracket_delimited && BARE_AUDIO_BITRATES.include?(normalized_value) && tail.match?(AUDIO_FORMAT_FOLLOWER)
             if SPLIT_MEDIUM_UNIT_WORDS.include?(unit_down) && normalized_value.to_i == 1 && (ratio_tail = tail.match(COMPLETE_RATIO_FOLLOWER))
               if TitleKey.normalize_decimal_digits(ratio_tail[:total]).to_i == 1
                 after_ratio = ratio_continuation_window(unit_source, span_end + ratio_tail.byteoffset(0).last, protected_spans)
@@ -1612,7 +1612,7 @@ class ReleaseScorer
       working = working.gsub(AUDIOBOOK_MEDIA_COUNT_TAG) do
         match = Regexp.last_match
         span_start = match.byteoffset(0).first
-        if span_start > 0 && working.byteslice(0...span_start).match?(/\p{Nd}[.,]\z/)
+        if preceded_by_decimal_prefix?(working, span_start)
           match[0]
         else
           count_digits = TitleKey.normalize_decimal_digits(match[:count])
@@ -1785,7 +1785,7 @@ class ReleaseScorer
         if bracketed
           next unless matching_ratio_brackets?(match)
           next if usenet_span && spans_overlap?(span, usenet_span)
-          next if span_start > 0 && source.byteslice(0...span_start).match?(USENET_YENC_PREFIX)
+          next if preceded_by_yenc_prefix?(source, span_start)
         end
 
         part = TitleKey.normalize_decimal_digits(match[:part] || match[:slash_part]).to_i
@@ -1807,7 +1807,7 @@ class ReleaseScorer
         span = span_start...span_end
         span_index += 1 while span_index < excluded_media_spans.length && excluded_media_spans[span_index].end <= span.begin
         next if span_index < excluded_media_spans.length && spans_overlap?(span, excluded_media_spans[span_index])
-        next if span_start > 0 && source.byteslice(0...span_start).match?(/\p{Nd}[.,]\z/)
+        next if preceded_by_decimal_prefix?(source, span_start)
 
         count_digits = TitleKey.normalize_decimal_digits(match[:count])
         unit_down = match[:unit].downcase
@@ -1821,6 +1821,32 @@ class ReleaseScorer
     end
 
     false
+  end
+
+  def preceded_by_decimal_prefix?(source, byte_offset)
+    return false if byte_offset < 2
+
+    sep_byte = source.getbyte(byte_offset - 1)
+    return false unless sep_byte == 46 || sep_byte == 44
+
+    win_start = [ byte_offset - 6, 0 ].max
+    win_start += 1 while win_start < byte_offset - 1 && (source.getbyte(win_start) & 0xC0) == 0x80
+    source.byteslice(win_start...(byte_offset - 1)).match?(/\p{Nd}\z/)
+  end
+
+  def preceded_by_yenc_prefix?(source, byte_offset)
+    return false if byte_offset < 4
+
+    pos = byte_offset
+    while pos > 0
+      b = source.getbyte(pos - 1)
+      break unless b == 32 || (b >= 9 && b <= 13)
+
+      pos -= 1
+    end
+    win_start = [ pos - 16, 0 ].max
+    win_start += 1 while win_start < pos && (source.getbyte(win_start) & 0xC0) == 0x80
+    source.byteslice(win_start...pos).match?(USENET_YENC_PREFIX)
   end
 
   def ignorable_slash_metadata_segment?(text, allow_year: false)
@@ -2144,8 +2170,10 @@ class ReleaseScorer
     series_position_ends = series_position_end_offsets(non_exempt_numbers, adjacent_offsets)
     pre_title_count = 0
     seen_bare_bitrate = false
+    accepted_quantity_indices = Set.new
     non_exempt_numbers.each do |entry|
-      if non_series_quantity_number?(neutralized, entry, all_entries: all_numbers, non_exempt_indices: non_exempt_indices, series_position_ends: series_position_ends, inline_series_offsets: inline_offsets)
+      if non_series_quantity_number?(neutralized, entry, all_entries: all_numbers, non_exempt_indices: non_exempt_indices, accepted_quantity_indices: accepted_quantity_indices, series_position_ends: series_position_ends, inline_series_offsets: inline_offsets)
+        accepted_quantity_indices << entry[:index]
         if entry[:frac].nil? && BARE_AUDIO_BITRATES.include?(entry[:whole]) &&
             !entry_followed_by_media_unit?(neutralized, entry, all_numbers)
           return :duplicate_bitrate if seen_bare_bitrate
@@ -3013,18 +3041,22 @@ class ReleaseScorer
       else
         false
       end
+      accepted_quantity_indices = Set.new
       quantity_numbers, position_numbers = non_series_numbers.partition do |entry|
-        (dangling_marker_token.nil? || year_led_metadata_segment || allow_after_closed_media) &&
+        is_qty = (dangling_marker_token.nil? || year_led_metadata_segment || allow_after_closed_media) &&
           non_series_quantity_number?(
             neutralized,
             entry,
             all_entries: segment_numbers,
             non_exempt_indices: non_exempt_indices,
+            accepted_quantity_indices: accepted_quantity_indices,
             series_position_ends: series_position_ends,
             inline_series_offsets: inline_offsets,
             adjacent_codec_before: adjacent_codec_before,
             adjacent_codec_after: adjacent_codec_after
           )
+        accepted_quantity_indices << entry[:index] if is_qty
+        is_qty
       end
       allowed_quantity_tokens = quantity_numbers.each_with_object(Set.new) do |entry, set|
         if entry[:frac].nil? && BARE_AUDIO_BITRATES.include?(entry[:whole]) &&
@@ -3493,8 +3525,10 @@ class ReleaseScorer
     series_position_ends = series_position_end_offsets(non_exempt_numbers, adjacent_offsets)
     observed = expected
     seen_bare_bitrate = false
+    accepted_quantity_indices = Set.new
     non_exempt_numbers.any? do |entry|
-      if non_series_quantity_number?(neutralized, entry, all_entries: all_numbers, non_exempt_indices: non_exempt_indices, series_position_ends: series_position_ends, inline_series_offsets: inline_offsets)
+      if non_series_quantity_number?(neutralized, entry, all_entries: all_numbers, non_exempt_indices: non_exempt_indices, accepted_quantity_indices: accepted_quantity_indices, series_position_ends: series_position_ends, inline_series_offsets: inline_offsets)
+        accepted_quantity_indices << entry[:index]
         if entry[:frac].nil? && BARE_AUDIO_BITRATES.include?(entry[:whole]) &&
             !entry_followed_by_media_unit?(neutralized, entry, all_numbers)
           next true if seen_bare_bitrate
@@ -3531,7 +3565,7 @@ class ReleaseScorer
     ends
   end
 
-  def non_series_quantity_number?(neutralized, entry, all_entries:, non_exempt_indices: nil, series_position_ends: EMPTY_SET, inline_series_offsets: EMPTY_SET, adjacent_codec_before: false, adjacent_codec_after: false)
+  def non_series_quantity_number?(neutralized, entry, all_entries:, non_exempt_indices: nil, accepted_quantity_indices: nil, series_position_ends: EMPTY_SET, inline_series_offsets: EMPTY_SET, adjacent_codec_before: false, adjacent_codec_after: false)
     return false if entry[:explicit_sequence] || entry[:preceded_by_unit]
     return false if entry[:comma_frac] && inline_series_offsets.include?(entry[:match_start])
     return true if entry[:frac].nil? && valid_isbn_digits?(entry[:whole])
@@ -3552,7 +3586,13 @@ class ReleaseScorer
         verified_series_start = series_position_ends.include?(prev_entry[:span].end) &&
           !between.match?(QUANTITY_RANGE_SEPARATOR_ONLY) &&
           !same_standalone_bracket
+        prev_accepted_quantity = bracketed_prev &&
+          accepted_quantity_indices&.include?(prev_entry[:index]) &&
+          (!between.match?(QUANTITY_RANGE_SEPARATOR_ONLY) ||
+            (entry[:frac].nil? && BARE_AUDIO_BITRATES.include?(entry[:whole]) &&
+              !series_position_ends.include?(entry[:span].end) && tail.match?(AUDIO_FORMAT_FOLLOWER)))
         is_exempt_prev = (non_exempt_indices && !non_exempt_indices.include?(prev_entry[:index])) ||
+          prev_accepted_quantity ||
           (prev_entry[:decimal] && prev_entry[:frac].nil? &&
             (prev_entry[:whole].match?(PUBLICATION_YEAR_TOKEN) || valid_isbn_digits?(prev_entry[:whole])))
         return false unless is_exempt_prev || verified_series_start
@@ -4879,7 +4919,10 @@ class ReleaseScorer
       !next_token.match?(PUBLICATION_YEAR_TOKEN)
 
     follower = tokens[index + 2]
-    return false if follower.present? && !covered[index + 2] && NUMBERED_CHAPTER_NON_POSITION_FOLLOWERS.include?(follower)
+    return false if follower.present? && !covered[index + 2] && (
+      NUMBERED_CHAPTER_NON_POSITION_FOLLOWERS.include?(follower) ||
+        (BARE_AUDIO_BITRATES.include?(next_token) && AUDIO_BITRATE_CONTEXT_WORDS.include?(follower))
+    )
     if follower.present? && !covered[index + 2] && follower.match?(/\A\d+\z/)
       next_follower = tokens[index + 3]
       return false if next_follower.present? && !covered[index + 3] && NUMBERED_CHAPTER_NON_POSITION_FOLLOWERS.include?(next_follower)

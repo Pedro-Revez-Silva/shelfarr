@@ -1920,7 +1920,12 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English M4B [14 tracks 128 VBR] [64 VBR]",
       "J. R. R. Tolkien - The Hobbit English M4B [File 1/1] [M4B] 128 [02]",
       "J. R. R. Tolkien - The Hobbit English M4B [File 1/1] [128] / [M4B] [02]",
-      "J. R. R. Tolkien - The Hobbit English M4B [File 1/1] 128 [M4B Retail 02]"
+      "J. R. R. Tolkien - The Hobbit English M4B [File 1/1] 128 [M4B Retail 02]",
+      "J. R. R. Tolkien - The Hobbit English Audiobook MP3 [Chapters 5] [128 VBR]",
+      "J. R. R. Tolkien - The Hobbit English Audiobook MP3 Chapters 5 [2025]",
+      "J. R. R. Tolkien - The Hobbit English Audiobook MP3 [128] [64 VBR]",
+      "J. R. R. Tolkien - The Hobbit English Audiobook MP3 [128] [64] [VBR]",
+      "J. R. R. Tolkien - The Hobbit English Audiobook MP3 [\u0661\u0662\u0668] [\u0666\u0664 VBR]"
     ].each_with_index.map do |bad_title, idx|
       sr = bitrate_request.search_results.create!(
         guid: SecureRandom.uuid,
@@ -1948,7 +1953,10 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English MP3 [128 VBR]",
       "J. R. R. Tolkien - The Hobbit English MP3 [128 VBR] MP3.zip",
       "J. R. R. Tolkien - The Hobbit English MP3 [Disc 1/1] 128 VBR 64 files",
-      "J. R. R. Tolkien - The Hobbit English MP3 [Disc 1/1] [M4B] 64 files [128 VBR]"
+      "J. R. R. Tolkien - The Hobbit English MP3 [Disc 1/1] [M4B] 64 files [128 VBR]",
+      "J. R. R. Tolkien - The Hobbit English Audiobook MP3 [Chapters] [128 VBR]",
+      "J. R. R. Tolkien - The Hobbit English Audiobook MP3 [Disc 1/1] [128 VBR] 64 chapters [2025]",
+      "J. R. R. Tolkien - The Hobbit English Audiobook MP3 [128] [64 files]"
     ].each_with_index do |valid_title, idx|
       ok_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook)
       ok_request = Request.create!(book: ok_book, user: @user, status: :searching, language: "en")
