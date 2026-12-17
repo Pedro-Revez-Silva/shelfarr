@@ -2285,6 +2285,79 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       assert selection.success?, selection.reason.to_s
       assert_equal neg_series_ok, selection.search_result
     end
+
+    SettingsService.set(:audiobook_approved_formats, [])
+    SettingsService.set(:audiobook_rejected_formats, [])
+    SettingsService.set(:audiobook_preferred_formats, [])
+
+    codec_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook)
+    codec_request = Request.create!(book: codec_book, user: @user, status: :searching, language: "en")
+    [
+      "J. R. R. Tolkien - The Hobbit English Audiobook ALAC from [M4B] | [MP3] 640-960kbps VBR.m4a",
+      "J. R. R. Tolkien - The Hobbit English Audiobook M4A [retail ALAC] to M4A 640-960kbps VBR.m4a",
+      "J. R. R. Tolkien - The Hobbit English Audiobook M4A (retail ALAC) to M4A 640-960kbps VBR.m4a",
+      "J. R. R. Tolkien - The Hobbit English Audiobook from [FLAC -> ALAC -> MP3] 640-960kbps VBR.zip",
+      "J. R. R. Tolkien - The Hobbit English Audiobook [from FLAC -> ALAC -> MP3] 640-960kbps VBR.zip",
+      "J. R. R. Tolkien - The Hobbit English Audiobook M4A-source [FLAC/ALAC, retail] 640-960kbps VBR.m4a",
+      "J. R. R. Tolkien - The Hobbit English Audiobook M4A-src [FLAC | ALAC] 640-960kbps VBR.m4a",
+      "J. R. R. Tolkien - The Hobbit English Audiobook ALAC-source 640-960kbps VBR.m4a"
+    ].each_with_index do |bad_title, idx|
+      sr = codec_request.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: bad_title,
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 200 - idx,
+        magnet_url: "magnet:?xt=urn:btih:codecbad#{idx}",
+        confidence_score: nil,
+        detected_language: nil
+      )
+      sr.calculate_score!
+    end
+    codec_ok = codec_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English Audiobook from [M4B] | [ALAC] 640-960kbps VBR.m4a",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 25,
+      magnet_url: "magnet:?xt=urn:btih:codecokpipe",
+      confidence_score: nil,
+      detected_language: nil
+    )
+    codec_ok.calculate_score!
+    assert_enqueued_with(job: DownloadJob) do
+      selection = AutoSelectService.call(codec_request)
+
+      assert selection.success?, selection.reason.to_s
+      assert_equal codec_ok, selection.search_result
+    end
+
+    [
+      "J. R. R. Tolkien - The Hobbit English Audiobook from [FLAC -> M4A -> ALAC] 640-960kbps VBR.m4a",
+      "J. R. R. Tolkien - The Hobbit English Audiobook [from FLAC -> M4A -> ALAC] 640-960kbps VBR.m4a",
+      "J. R. R. Tolkien - The Hobbit English Audiobook ALAC-source [M4B] 640-960kbps VBR.m4a",
+      "J. R. R. Tolkien - The Hobbit English Audiobook M4A-source 64-128kbps VBR.m4a"
+    ].each_with_index do |valid_title, idx|
+      ok_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook)
+      ok_request = Request.create!(book: ok_book, user: @user, status: :searching, language: "en")
+      ok_candidate = ok_request.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: valid_title,
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 25,
+        magnet_url: "magnet:?xt=urn:btih:codecvalid#{idx}",
+        confidence_score: nil,
+        detected_language: nil
+      )
+      ok_candidate.calculate_score!
+      assert_enqueued_with(job: DownloadJob) do
+        selection = AutoSelectService.call(ok_request)
+
+        assert selection.success?, "#{valid_title}: #{selection.reason}"
+        assert_equal ok_candidate, selection.search_result, valid_title
+      end
+    end
   end
 
   def sized_ebook_result(size_bytes:, magnet_url:, download_url: nil, seeders: 20)

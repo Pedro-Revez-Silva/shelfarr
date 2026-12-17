@@ -5686,6 +5686,27 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English Audiobook M4A from [FLAC/ALAC] 640-960kbps VBR.m4a", true ],
       [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English Audiobook M4A from [FLAC/ALAC, retail] 640-960kbps VBR.m4a", true ],
       [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English Audiobook M4A from [FLAC | ALAC] 640-960kbps VBR.m4a", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English Audiobook from [M4B] | [ALAC] 640-960kbps VBR.m4a", false ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English Audiobook ALAC from [M4B] | [MP3] 640-960kbps VBR.m4a", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English Audiobook from [M4B] and [ALAC] 640-960kbps VBR.m4a", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English Audiobook M4A [retail ALAC] to M4A 640-960kbps VBR.m4a", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English Audiobook M4A (retail ALAC) to M4A 640-960kbps VBR.m4a", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English Audiobook M4A [ALAC, retail] to M4A 640-960kbps VBR.m4a", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English Audiobook M4A [retail FLAC/ALAC] source 640-960kbps VBR.m4a", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English Audiobook from [FLAC -> ALAC -> MP3] 640-960kbps VBR.zip", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English Audiobook from [FLAC -> M4A -> ALAC] 640-960kbps VBR.m4a", false ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English Audiobook [from FLAC -> ALAC -> MP3] 640-960kbps VBR.zip", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English Audiobook [from FLAC -> M4A -> ALAC] 640-960kbps VBR.m4a", false ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English Audiobook from [FLAC -> ALAC -> Unknown] 640-960kbps VBR.zip", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English Audiobook from [FLAC -> ALAC/MP3] 640-960kbps VBR.zip", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English Audiobook from [FLAC -> M4A/ALAC] 640-960kbps VBR.m4a", false ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English Audiobook M4A-source [FLAC/ALAC, retail] 640-960kbps VBR.m4a", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English Audiobook M4A-src [FLAC | ALAC] 640-960kbps VBR.m4a", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English Audiobook ALAC-source [M4B] 640-960kbps VBR.m4a", false ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English Audiobook ALAC-source 640-960kbps VBR.m4a", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English Audiobook M4A ALAC-source [English] 640-960kbps VBR.m4a", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English Audiobook M4A-source 64-128kbps VBR.m4a", false ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English Audiobook M4A-source [FLAC/ALAC, retail] 64-128kbps VBR.m4a", false ],
       [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English Audiobook from [M4B, retail] [ALAC] 640-960kbps VBR.m4a", false ],
       [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English Audiobook M4A from (FLAC / ALAC) 640-960kbps VBR.m4a", true ],
       [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English Audiobook from [M4B/MP3] [ALAC] 640-960kbps VBR.m4a", false ],
@@ -5886,6 +5907,27 @@ class ReleaseScorerTest < ActiveSupport::TestCase
 
     assert_empty non_linear_consts
     assert_empty non_linear_literals
+  end
+
+  test "linear author credit stripping matches SequenceMarker.without_author_credit" do
+    [
+      [ "J. R. R. Tolkien - The Hobbit [Thé Hôbbit] J. R. R. Tolkien", "J. R. R. Tolkien", "The Hobbit" ],
+      [ "The Red Book C. G. Jung", "Carl Gustav Jung", "The Red Book" ],
+      [ "Book C. G. Jung", "Carl Gustav Jung", "Book C" ],
+      [ "Patrick O'Brien - Master and Commander", "Patrick O'Brien", "Master and Commander" ],
+      [ "O'J. Tolkien - The Hobbit", "J. R. R. Tolkien", "The Hobbit" ],
+      [ "The Hobbit: Vol. I by J. R. R. Tolkien", "J. R. R. Tolkien", "The Hobbit: Book 1" ],
+      [ "T. C. Boyle - Water Music", "T. C. Boyle", "Water Music" ],
+      [ "Shakespeare's Sonnets - William Shakespeare", "William Shakespeare", "Shakespeare's Sonnets" ],
+      [ "J. R. R. Tolkien - J. Tolkien - J. X. Tolkien - The Hobbit", "J. R. R. Tolkien", "The Hobbit" ]
+    ].each do |release_title, author, book_title|
+      book = Book.new(title: book_title, author: author, book_type: :ebook)
+      req = Request.new(book: book, language: "en")
+      scorer = ReleaseScorer.new(SearchResult.new(title: release_title, request: req), req)
+      expected = SequenceMarker.without_author_credit(release_title, author: author, protected_title: book_title)
+      actual = scorer.send(:strip_author_credit, release_title, author: author, protected_title: book_title)
+      assert_equal expected, actual, release_title
+    end
   end
 
   def wind_score(size_bytes:)
