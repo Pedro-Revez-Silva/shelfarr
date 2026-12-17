@@ -463,7 +463,7 @@ class ReleaseScorer
       installment installments instalment instalments segment segments portion portions
       passage passages featurette featurettes intro intros outro outros
       cover covers blurb blurbs backcover frontcover
-      abridged abr dub
+      abridged abr dub chaptered
     ]
   ).to_set.freeze
   NON_COMIC_DISQUALIFYING_WORDS = %w[comic manga graphic graphicnovel].to_set.freeze
@@ -2123,6 +2123,7 @@ class ReleaseScorer
     wrapper_stripped = false
     wrapper_vetoed = false
     unless explicitly_abridged
+      cleaned = normalize_vbr_tilde_bitrate_ranges(cleaned)
       cleaned, wrapper_stripped, wrapper_vetoed = strip_trailing_wrappers(" #{cleaned}", allow_bare_narrator_trailer: allow_bare_narrator)
     end
     cleaned = strip_matches_outside_spans(cleaned, TRAILING_ZIP_EXTENSION)
@@ -2508,6 +2509,7 @@ class ReleaseScorer
     wrapper_stripped = false
     wrapper_vetoed = false
     unless explicitly_abridged
+      cleaned = normalize_vbr_tilde_bitrate_ranges(cleaned)
       cleaned, wrapper_stripped, wrapper_vetoed = strip_trailing_wrappers(cleaned, allow_bare_narrator_trailer: allow_bare_narrator_trailer)
     end
     cleaned = strip_matches_outside_spans(cleaned, TRAILING_ZIP_EXTENSION)
@@ -2517,7 +2519,6 @@ class ReleaseScorer
       allow_bare_narrator_trailer: allow_bare_narrator_trailer
     )
     cleaned = gsub_outside_spans(cleaned, SPACED_BITRATE) { |m| "#{TitleKey.normalize_decimal_digits(m[:rate])}kbps" }
-    cleaned = normalize_vbr_tilde_bitrate_ranges(cleaned) unless explicitly_abridged
     if explicitly_abridged
       cleaned = strip_legacy_metadata_tags(cleaned)
     else
@@ -2548,7 +2549,7 @@ class ReleaseScorer
         win_end -= 1 while win_end < source.bytesize && win_end > span_end && (source.getbyte(win_end) & 0xC0) == 0x80
         if source.byteslice(win_start...span_start).match?(/\bvbr\b/i) ||
             source.byteslice(span_end...win_end).match?(/\bvbr\b/i)
-          "#{lower}-#{upper}#{match[:unit]}"
+          "#{lower}-#{upper}kbps"
         else
           match[0]
         end
