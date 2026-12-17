@@ -6065,6 +6065,9 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "ALAC from M4B to (VBR MP3) to (?? (ALAC))", true ],
       [ "ALAC (from M4B to VBR ALAC)", false ],
       [ "ALAC from M4B to VBR MP3 to (?? (ALAC))", true ],
+      [ "ALAC from M4B to VBR 128 kbps MP3 to (?? (ALAC))", true ],
+      [ "ALAC from M4B to VBR 128kb/s MP3 to (?? (ALAC))", true ],
+      [ "ALAC from M4B to VBR 128 kb/s MP3 to (?? (ALAC))", true ],
       [ "ALAC [from M4B to (VBR MP3) to [ALAC]", true ],
       [ "ALAC (from M4B to (VBR MP3) to (ALAC)", true ],
       [ "ALAC [from M4B to [VBR ALAC]]", false ],
@@ -6138,6 +6141,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit -> [Middle Earth 01] English EPUB", true ],
       [ "J. R. R. Tolkien - The Hobbit => [Middle Earth 01] English EPUB", true ],
       [ "J. R. R. Tolkien - The Hobbit → [Middle Earth 01] English EPUB", true ],
+      [ "J. R. R. Tolkien - The Hobbit \u279c [Zombies 01] English EPUB", true ],
+      [ "J. R. R. Tolkien - The Hobbit ; [Zombies 01] English EPUB", true ],
       [ "J. R. R. Tolkien - The Hobbit - [Middle Earth 01] English EPUB", false ]
     ].each do |title, expected_extra|
       result = SearchResult.new(title: title, seeders: 25)
@@ -6152,6 +6157,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit -> [Peter Pan] English M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit => [Peter Pan] English M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit → [Peter Pan] English M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit \u279c [Vampire Hunters] English M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit ; [Vampire Hunters] English M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit - [Andy Serkis] English M4B", false ]
     ].each do |title, expected_extra|
       result = SearchResult.new(title: title, seeders: 25)
@@ -6176,6 +6183,12 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit English MP3 [1 track] [128]", false ],
       [ "J. R. R. Tolkien - The Hobbit English MP3 [12 tracks] [128]", false ],
       [ "J. R. R. Tolkien - The Hobbit English MP3 [Unabridged] [1 file] [128]", false ],
+      [ "J. R. R. Tolkien - The Hobbit English MP3 [2 CDs] [2024] [128]", false ],
+      [ "J. R. R. Tolkien - The Hobbit English MP3 [1 file] [2024] [128]", false ],
+      [ "J. R. R. Tolkien - The Hobbit English MP3 [2024] [2 CDs] [128]", false ],
+      [ "J. R. R. Tolkien - The Hobbit English MP3 [2 CDs] / [2024] [128]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English MP3 [2 CDs] [2024] / [128]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English MP3 [2 CDs] | [2024] [128]", true ],
       [ "J. R. R. Tolkien - The Hobbit English MP3 | [1 file] [128]", true ],
       [ "J. R. R. Tolkien - The Hobbit English MP3 [1 file] | [128]", true ],
       [ "J. R. R. Tolkien - The Hobbit English MP3 | [1/1] [128]", true ],
@@ -6248,8 +6261,17 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Fellowship of the Ring English M4B-NODE-xpost.m4b [The Lord of the Rings] [128 MP3] [Book 1] [deadbeef]", false ],
       [ "J. R. R. Tolkien - The Fellowship of the Ring English M4B-NODE-xpost.m4b [The Lord of the Rings] [MP3] [128] [Book 1] [deadbeef]", false ],
       [ "J. R. R. Tolkien - The Fellowship of the Ring English M4B-NODE-xpost.m4b [The Lord of the Rings] [Unabridged] [Book 1] [deadbeef]", false ],
+      [ "J. R. R. Tolkien - The Fellowship of the Ring English M4B-NODE-xpost.m4b [The Lord of the Rings] 128 MP3 [Book 1] [deadbeef]", false ],
+      [ "J. R. R. Tolkien - The Fellowship of the Ring English M4B-NODE-xpost.m4b [The Lord of the Rings] MP3 128 [Book 1] [deadbeef]", false ],
+      [ "J. R. R. Tolkien - The Fellowship of the Ring English M4B-NODE-xpost.m4b [The Lord of the Rings 1] [deadbeef]", false ],
       [ "J. R. R. Tolkien - The Fellowship of the Ring English [The Lord of the Rings] [1] MP3 [1 file] [128]", false ],
       [ "J. R. R. Tolkien - The Fellowship of the Ring English [The Lord of the Rings] [1] MP3 [1/1] [128]", false ],
+      [ "J. R. R. Tolkien - The Fellowship of the Ring English M4B-NODE-xpost.m4b [The Lord of the Rings 1 \u00e0 1] [deadbeef]", true ],
+      [ "J. R. R. Tolkien - The Fellowship of the Ring English M4B-NODE-xpost.m4b [The Lord of the Rings 1 and 1] [deadbeef]", true ],
+      [ "J. R. R. Tolkien - The Fellowship of the Ring English M4B-NODE-xpost.m4b [The Lord of the Rings 1 - 1] [deadbeef]", true ],
+      [ "J. R. R. Tolkien - The Fellowship of the Ring English M4B-NODE-xpost.m4b [The Lord of the Rings] ; retail [Book 1] [deadbeef]", true ],
+      [ "J. R. R. Tolkien - The Fellowship of the Ring English M4B [The Lord of the Rings] [Unabridged] ; [Book 1] [deadbeef]", true ],
+      [ "J. R. R. Tolkien - The Fellowship of the Ring English M4B-NODE-xpost.m4b [The Lord of the Rings] 128 [Book 1] [deadbeef]", true ],
       [ "J. R. R. Tolkien - The Fellowship of the Ring English [The Lord of the Rings] [Unabridged] [Book 1-1] M4B", true ],
       [ "J. R. R. Tolkien - The Fellowship of the Ring English [The Lord of the Rings] [Unabridged] [Book 1 and 1] M4B", true ],
       [ "J. R. R. Tolkien - The Fellowship of the Ring English [The Lord of the Rings] [Unabridged] [Book 1 / 1] M4B", true ],
@@ -6342,6 +6364,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     ebook_request = Request.create!(book: ebook, user: @user, status: :pending, language: "en")
     [
       "J. R. R. Tolkien - The Hobbit [Condensation 01] English EPUB",
+      "J. R. R. Tolkien - The Hobbit [Stage Reading 01] English EPUB",
       "J. R. R. Tolkien - The Hobbit English EPUB-Condensation-xpost.epub [retail]"
     ].each do |title|
       result = SearchResult.new(title: title, seeders: 25)
@@ -6355,6 +6378,9 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     [
       "J. R. R. Tolkien - The Hobbit [Discussion Questions] English M4B",
       "J. R. R. Tolkien - The Hobbit [Easy Reader] English M4B",
+      "J. R. R. Tolkien - The Hobbit [Stage Reading] English M4B",
+      "J. R. R. Tolkien - The Hobbit English M4B-ShortenedText-xpost.m4b [retail]",
+      "J. R. R. Tolkien - The Hobbit English M4B-SimplifiedText-xpost.m4b [retail]",
       "J. R. R. Tolkien - The Hobbit English M4B-EasyReader-xpost.m4b [retail]",
       "J. R. R. Tolkien - The Hobbit English M4B-DiscussionQuestions-xpost.m4b [retail]"
     ].each do |title|
