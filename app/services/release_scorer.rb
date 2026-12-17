@@ -846,8 +846,8 @@ class ReleaseScorer
   AUDIOBOOK_FORMAT_FOLLOWER = /\A(?:[\s._\-\u2010-\u2015\u2212,:;\/\u2215\u2044\u2571\u29F8]*|[\s._\-\u2010-\u2015\u2212\/\u2215\u2044\u2571\u29F8\)\]\(\[]*)(?:m4b|m4a|mp3|flac|aac|ogg|opus|wma|wav|vbr|cbr)(?![[:alnum:]])/i
   AUDIOBOOK_FORMAT_PRECEDER = /(?<![[:alnum:]])(?:m4b|m4a|mp3|flac|aac|ogg|opus|wma|wav|vbr|cbr)(?:[\s._\-\u2010-\u2015\u2212,:;\/\u2215\u2044\u2571\u29F8]*|[\s._\-\u2010-\u2015\u2212\/\u2215\u2044\u2571\u29F8\)\]\(\[]*)\z/i
   FRACTIONAL_AUDIO_UNIT_FOLLOWER = /\A[\s._\-\u2010-\u2015\u2212]*(?:kbps|kb\/s|k?hz|bits?|hours?|hrs?|mins?|minutes?)(?![[:alnum:]])/i
-  VBR_TILDE_BITRATE_RANGE = /(?<![\p{L}\p{N}\-\u2212])(?<lower>\p{Nd}{2,3})\s*~\s*(?<upper>\p{Nd}{2,3})\s*(?<unit>kbps|kb\/s)(?![[:alnum:]])/i
-  VBR_TILDE_BITRATE_RANGE_FOLLOWER = /\A\s*~\s*(?<upper>\p{Nd}{2,3})\s*(?:kbps|kb\/s)(?![[:alnum:]])/i
+  VBR_BITRATE_RANGE = /(?<![\p{L}\p{N}\-\u2212])(?<lower>\p{Nd}{2,3})\s*(?<sep>[~\-\u2010-\u2015\u2212])\s*(?<upper>\p{Nd}{2,3})\s*(?<unit>kbps|kb\/s)(?![[:alnum:]])/i
+  BITRATE_RANGE_FOLLOWER = /\A\s*(?<sep>[~\-\u2010-\u2015\u2212])\s*(?<upper>\p{Nd}+)\s*(?:kbps|kb\/s)(?![[:alnum:]])/i
   DISCRETE_MEDIA_UNIT_FOLLOWER = /\A[\s._\-\u2010-\u2015\u2212]*(?:cds?|discs?|disks?|files?|tracks?|chapters|disques?|discos?|fichiers?|archivos?)(?![[:alnum:]])/i
   LEADING_CONTINUATION_SEPARATOR = /[&+|~→×\u2715\u2716\u2A2F\u2795][\s._\-\u2010-\u2015\u2212,:;\/\u2215\u2044\u2571\u29F8\(\[]*\z/
   INTRA_TAG_LEADING_CONTINUATION = /[&+|~→×\u2715\u2716\u2A2F\u2795][\s._\-\u2010-\u2015\u2212,:;]*\z/
@@ -944,7 +944,7 @@ class ReleaseScorer
     :BRACKETED_ISBN_CANDIDATE,
     :SPACED_BITRATE,
     :PUBLICATION_YEAR_TOKEN, :BARE_AUDIO_BITRATES, :BARE_AUDIO_BITRATE_SUFFIX, :AUDIO_EXTENSION_TOKEN,
-    :AUDIO_FORMAT_TOKEN, :AUDIO_FORMAT_FOLLOWER, :AUDIO_FORMAT_PRECEDER, :FRACTIONAL_AUDIO_UNIT_FOLLOWER, :VBR_TILDE_BITRATE_RANGE, :VBR_TILDE_BITRATE_RANGE_FOLLOWER, :DISCRETE_MEDIA_UNIT_FOLLOWER,
+    :AUDIO_FORMAT_TOKEN, :AUDIO_FORMAT_FOLLOWER, :AUDIO_FORMAT_PRECEDER, :FRACTIONAL_AUDIO_UNIT_FOLLOWER, :VBR_BITRATE_RANGE, :BITRATE_RANGE_FOLLOWER, :DISCRETE_MEDIA_UNIT_FOLLOWER,
     :SCENE_GROUP_NAME_SUFFIX, :ROMAN_SEGMENT_VALUES, :SEQUENCE_MARKER_SIGNED_WORDS, :STORED_POSITION_MARKER_WORDS, :STORED_POSITION_PREFIX, :STORED_POSITION_ROMAN_PREFIX, :SIGNED_SEQUENCE_MARKER, :RECORDED_POSITION_DECIMAL, :RECORDED_POSITION_ROMAN_CANDIDATE, :NEGATIVE_NUMBER_SIGN_PREFIX, :ZERO_PADDED_COMMA_LIST, :UNPARSEABLE_SERIES_POSITION, :SEGMENT_NUMBER_PATTERN,
     :SINGLE_FILE_STRUCTURE_TAG, :MULTI_FILE_STRUCTURE_TAG, :NARRATOR_CONJUNCTION, :ILLUSTRATOR_CONJUNCTION, :LEADING_SERIES_ARTICLE,
     :SIGNED_NEGATIVE_NUMBER, :YEAR_TAIL_BARE_BITRATE_WITH_CODEC, :AUDIOBOOK_BARE_BITRATE_WITH_CODEC, :AUDIOBOOK_FORMAT_FOLLOWER,
@@ -2123,7 +2123,7 @@ class ReleaseScorer
     wrapper_stripped = false
     wrapper_vetoed = false
     unless explicitly_abridged
-      cleaned = normalize_vbr_tilde_bitrate_ranges(cleaned)
+      cleaned = normalize_vbr_bitrate_ranges(cleaned)
       cleaned, wrapper_stripped, wrapper_vetoed = strip_trailing_wrappers(" #{cleaned}", allow_bare_narrator_trailer: allow_bare_narrator)
     end
     cleaned = strip_matches_outside_spans(cleaned, TRAILING_ZIP_EXTENSION)
@@ -2357,8 +2357,9 @@ class ReleaseScorer
     non_exempt_numbers.each do |entry|
       if non_series_quantity_number?(neutralized, entry, all_entries: all_numbers, non_exempt_indices: non_exempt_indices, accepted_quantity_indices: accepted_quantity_indices, series_position_ends: series_position_ends, inline_series_offsets: inline_offsets)
         accepted_quantity_indices << entry[:index]
-        if entry[:frac].nil? && BARE_AUDIO_BITRATES.include?(entry[:whole]) &&
-            !entry_followed_by_media_unit?(neutralized, entry, all_numbers)
+        if entry[:frac].nil? &&
+            ((BARE_AUDIO_BITRATES.include?(entry[:whole]) && !entry_followed_by_media_unit?(neutralized, entry, all_numbers)) ||
+              entry_followed_by_bitrate_range?(neutralized, entry, all_numbers))
           return :hard_conflict if seen_bare_bitrate
 
           seen_bare_bitrate = true
@@ -2382,6 +2383,7 @@ class ReleaseScorer
         return :hard_conflict if tail.match?(TRAILING_CONTINUATION_SEPARATOR) || tail.match?(/\A[^\(\[\)\]]*[&+|~→×\u2715\u2716\u2A2F\u2795]/)
         return :hard_conflict if head.match?(CROSS_BRACKET_LIST_SEPARATOR)
         return :hard_conflict if tail.match?(TRAILING_CROSS_BRACKET_LIST_SEPARATOR)
+        return :hard_conflict if entry_followed_by_bitrate_range?(neutralized, entry, all_numbers)
 
         has_conflict = true
       end
@@ -2509,7 +2511,7 @@ class ReleaseScorer
     wrapper_stripped = false
     wrapper_vetoed = false
     unless explicitly_abridged
-      cleaned = normalize_vbr_tilde_bitrate_ranges(cleaned)
+      cleaned = normalize_vbr_bitrate_ranges(cleaned)
       cleaned, wrapper_stripped, wrapper_vetoed = strip_trailing_wrappers(cleaned, allow_bare_narrator_trailer: allow_bare_narrator_trailer)
     end
     cleaned = strip_matches_outside_spans(cleaned, TRAILING_ZIP_EXTENSION)
@@ -2535,10 +2537,10 @@ class ReleaseScorer
     [ cleaned, scene_group_vetoed || ratio_vetoed || wrapper_vetoed ]
   end
 
-  def normalize_vbr_tilde_bitrate_ranges(source)
-    return source unless source.include?("~") && source.match?(/\bvbr\b/i)
+  def normalize_vbr_bitrate_ranges(source)
+    return source unless source.match?(/\bvbr\b/i) && source.match?(/kb(?:ps|\/s)/i)
 
-    gsub_outside_spans(source, VBR_TILDE_BITRATE_RANGE) do |match|
+    gsub_outside_spans(source, VBR_BITRATE_RANGE) do |match|
       lower = TitleKey.normalize_decimal_digits(match[:lower]).to_i
       upper = TitleKey.normalize_decimal_digits(match[:upper]).to_i
       if lower.between?(16, 512) && upper.between?(16, 512) && lower < upper
@@ -3426,8 +3428,9 @@ class ReleaseScorer
         is_qty
       end
       allowed_quantity_tokens = quantity_numbers.each_with_object(Set.new) do |entry, set|
-        if entry[:frac].nil? && BARE_AUDIO_BITRATES.include?(entry[:whole]) &&
-            !entry_followed_by_media_unit?(neutralized, entry, segment_numbers)
+        if entry[:frac].nil? &&
+            ((BARE_AUDIO_BITRATES.include?(entry[:whole]) && !entry_followed_by_media_unit?(neutralized, entry, segment_numbers)) ||
+              entry_followed_by_bitrate_range?(neutralized, entry, segment_numbers))
           return :contradictory if seen_bare_bitrate
 
           seen_bare_bitrate = true
@@ -3971,8 +3974,9 @@ class ReleaseScorer
     non_exempt_numbers.any? do |entry|
       if non_series_quantity_number?(neutralized, entry, all_entries: all_numbers, non_exempt_indices: non_exempt_indices, accepted_quantity_indices: accepted_quantity_indices, series_position_ends: series_position_ends, inline_series_offsets: inline_offsets)
         accepted_quantity_indices << entry[:index]
-        if entry[:frac].nil? && BARE_AUDIO_BITRATES.include?(entry[:whole]) &&
-            !entry_followed_by_media_unit?(neutralized, entry, all_numbers)
+        if entry[:frac].nil? &&
+            ((BARE_AUDIO_BITRATES.include?(entry[:whole]) && !entry_followed_by_media_unit?(neutralized, entry, all_numbers)) ||
+              entry_followed_by_bitrate_range?(neutralized, entry, all_numbers))
           next true if seen_bare_bitrate
 
           seen_bare_bitrate = true
@@ -4019,6 +4023,13 @@ class ReleaseScorer
     tail_end = next_next_entry ? next_next_entry[:span].begin : neutralized.bytesize
     tail = neutralized.byteslice(entry[:span].end...tail_end).to_s
     tail.match?(FRACTIONAL_AUDIO_UNIT_FOLLOWER) || tail.match?(DISCRETE_MEDIA_UNIT_FOLLOWER)
+  end
+
+  def entry_followed_by_bitrate_range?(neutralized, entry, all_entries)
+    next_next_entry = all_entries[entry[:index] + 2]
+    tail_end = next_next_entry ? next_next_entry[:span].begin : neutralized.bytesize
+    tail = neutralized.byteslice(entry[:span].end...tail_end).to_s
+    tail.match?(BITRATE_RANGE_FOLLOWER)
   end
 
   def series_position_end_offsets(entries, adjacent_offsets)
@@ -4078,13 +4089,17 @@ class ReleaseScorer
     return true if entry[:frac].nil? && tail.match?(DISCRETE_MEDIA_UNIT_FOLLOWER)
 
     if !entry[:negative] && entry[:frac].nil? && !series_position_ends.include?(entry[:span].end) &&
-        (range_match = tail.match(VBR_TILDE_BITRATE_RANGE_FOLLOWER))
+        (range_match = tail.match(BITRATE_RANGE_FOLLOWER))
       lower = entry[:whole].to_i
       upper = TitleKey.normalize_decimal_digits(range_match[:upper]).to_i
-      if lower.between?(16, 512) && upper.between?(16, 512) && lower < upper
+      return false unless lower.between?(16, 512) && upper.between?(16, 512) && lower < upper
+
+      if range_match[:sep] == "~"
         prev_end = prev_entry ? prev_entry[:span].end : 0
         head = neutralized.byteslice(prev_end...entry[:span].begin).to_s
-        return true if adjacent_vbr || head.match?(/\bvbr\b/i) || tail.match?(/\bvbr\b/i)
+        return adjacent_vbr || head.match?(/\bvbr\b/i) || tail.match?(/\bvbr\b/i)
+      else
+        return true
       end
     end
 
