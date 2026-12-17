@@ -746,6 +746,7 @@ class ReleaseScorer
   /ix
   FILE_OR_TRACK_UNIT_FOLLOWER = /\A[\s._\-\u2010-\u2015\u2212]+(?<unit>files?|tracks?|chapters|cds?|discs?|disks?|disques?|discos?|fichiers?|archivos?)(?![[:alnum:]])/i
   RATIO_ADJACENT_META_SEGMENT = /\A(?<adj_sep>[\s._\-\u2010-\u2015\u2212,:;\)\]&+|~→×\u2715\u2716\u2A2F\u2795]*)(?<bracket_meta>[\(\[][^\(\[\)\]]{1,80}[\)\]])/
+  RATIO_ADJACENT_WORD_SEGMENT = /\A(?<adj_sep>[\s._\-\u2010-\u2015\u2212,:;\)\]&+|~→×\u2715\u2716\u2A2F\u2795]*)(?<word_meta>[\p{L}][\p{L}\p{N}\p{M}'’‘]*)(?![\p{L}\p{N}\p{M}])/
   RATIO_SLASH_BRACKET_SEGMENT = /
     \A
     (?:[\s._\-\u2010-\u2015\u2212]+(?:files?|cds?|discs?|disks?|tracks?|disques?|discos?|fichiers?|archivos?))?
@@ -1060,7 +1061,7 @@ class ReleaseScorer
     :COMPACT_REVISION_SUFFIX, :COMPACT_REVISION_PREFIX, :COMPACT_BITRATE_UNIT, :COMPACT_HZ_UNIT,
     :COMPACT_DECIMAL_KHZ_3, :COMPACT_DECIMAL_KHZ_2, :COMPACT_BITRATE_PREFIX, :COMPACT_DIGITS_SUFFIX, :COMPACT_LIST_CONNECTORS,
     :COMPACT_ABBREV_SEQUENCE_TOKEN, :COMPACT_SINGLE_LARGE_ROMAN, :USENET_SUBJECT_FILE_INDEX, :USENET_CLOSING_QUOTES, :USENET_YENC_SUFFIX,
-    :SPLIT_POSITION_RATIO, :BRACKETED_DATE_SPAN, :BRACKETED_HYPHENATED_ISBN, :BRACKETED_ANY_ISBN, :QUANTITY_BRACKETED_BETWEEN, :QUANTITY_RANGE_BETWEEN, :QUANTITY_RANGE_SEPARATOR_ONLY, :SERIES_STANDALONE_BRACKET_OPEN, :BRACKETED_NUMBER_OPEN, :NUMBER_RANGE_OR_LIST_BEFORE_TAG, :STANDALONE_DURATION_OR_BITRATE, :SPLIT_MEDIA_UNIT_LABEL, :TRAILING_BRACKET_YEAR_SEPARATORS, :SPLIT_UNIT_WORD_AT_END, :TRAILING_QUANTITY_OR_FILE_STRUCTURE, :LEADING_QUANTITY_MEDIA_UNIT_ONLY, :BRACKETED_YEAR_METADATA_TAIL, :BRACKETED_YEAR_LED_SEGMENT, :COMPACT_AUDIO_TECH_TOKEN, :AUDIOBOOK_CLOCK_DURATION_TAG, :INNER_CLOCK_DURATION_TOKEN, :EXACT_CLOCK_DURATION_TOKEN, :INNER_DECIMAL_QUANTITY_TOKEN, :BRACKETED_RATIO_TAG, :UNBRACKETED_MEDIA_RATIO_TAG, :COMPLETE_RATIO_FOLLOWER, :RATIO_CONTINUATION_FOLLOWER, :FILE_OR_TRACK_UNIT_FOLLOWER, :RATIO_ADJACENT_META_SEGMENT, :RATIO_SLASH_BRACKET_SEGMENT, :AUDIOBOOK_TRACK_COUNT_TAG, :AUDIOBOOK_MEDIA_COUNT_TAG, :INLINE_DATE_TOKEN, :SINGULAR_DISC_UNIT_WORDS, :TRACK_COUNT_ATTACHED_NUMBER_TAIL, :TRACK_COUNT_ATTACHED_CLOCK_TAIL, :TRACK_COUNT_ATTACHED_WORD_TAIL, :TRACK_COUNT_ATTACHED_BRACKET_TAIL, :TRACK_COUNT_ROMAN_TOKEN, :TRACK_COUNT_TAIL_CLOSER, :SAME_BRACKET_REMAINDER, :AUDIO_BITRATE_CONTEXT_WORDS, :AUDIOBOOK_BITRATE_CONTEXT_WORDS, :EMPTY_BRACKET_SEGMENT, :USENET_YENC_PREFIX, :READ_BY_AUTHOR_SEGMENT, :ISO_DATE_TAIL_AFTER_YEAR, :RATIO_SLASH_CLOCK_SEGMENT, :RATIO_SLASH_DATE_SEGMENT, :RATIO_SLASH_META_SEGMENT, :NUMBERED_CHAPTER_NON_POSITION_FOLLOWERS, :SPLIT_MEDIUM_UNIT_WORDS, :QUANTITY_FIRST_MEDIA_LABEL, :EXPLICIT_MEDIA_UNIT_FOLLOWER,
+    :SPLIT_POSITION_RATIO, :BRACKETED_DATE_SPAN, :BRACKETED_HYPHENATED_ISBN, :BRACKETED_ANY_ISBN, :QUANTITY_BRACKETED_BETWEEN, :QUANTITY_RANGE_BETWEEN, :QUANTITY_RANGE_SEPARATOR_ONLY, :SERIES_STANDALONE_BRACKET_OPEN, :BRACKETED_NUMBER_OPEN, :NUMBER_RANGE_OR_LIST_BEFORE_TAG, :STANDALONE_DURATION_OR_BITRATE, :SPLIT_MEDIA_UNIT_LABEL, :TRAILING_BRACKET_YEAR_SEPARATORS, :SPLIT_UNIT_WORD_AT_END, :TRAILING_QUANTITY_OR_FILE_STRUCTURE, :LEADING_QUANTITY_MEDIA_UNIT_ONLY, :BRACKETED_YEAR_METADATA_TAIL, :BRACKETED_YEAR_LED_SEGMENT, :COMPACT_AUDIO_TECH_TOKEN, :AUDIOBOOK_CLOCK_DURATION_TAG, :INNER_CLOCK_DURATION_TOKEN, :EXACT_CLOCK_DURATION_TOKEN, :INNER_DECIMAL_QUANTITY_TOKEN, :BRACKETED_RATIO_TAG, :UNBRACKETED_MEDIA_RATIO_TAG, :COMPLETE_RATIO_FOLLOWER, :RATIO_CONTINUATION_FOLLOWER, :FILE_OR_TRACK_UNIT_FOLLOWER, :RATIO_ADJACENT_META_SEGMENT, :RATIO_ADJACENT_WORD_SEGMENT, :RATIO_SLASH_BRACKET_SEGMENT, :AUDIOBOOK_TRACK_COUNT_TAG, :AUDIOBOOK_MEDIA_COUNT_TAG, :INLINE_DATE_TOKEN, :SINGULAR_DISC_UNIT_WORDS, :TRACK_COUNT_ATTACHED_NUMBER_TAIL, :TRACK_COUNT_ATTACHED_CLOCK_TAIL, :TRACK_COUNT_ATTACHED_WORD_TAIL, :TRACK_COUNT_ATTACHED_BRACKET_TAIL, :TRACK_COUNT_ROMAN_TOKEN, :TRACK_COUNT_TAIL_CLOSER, :SAME_BRACKET_REMAINDER, :AUDIO_BITRATE_CONTEXT_WORDS, :AUDIOBOOK_BITRATE_CONTEXT_WORDS, :EMPTY_BRACKET_SEGMENT, :USENET_YENC_PREFIX, :READ_BY_AUTHOR_SEGMENT, :ISO_DATE_TAIL_AFTER_YEAR, :RATIO_SLASH_CLOCK_SEGMENT, :RATIO_SLASH_DATE_SEGMENT, :RATIO_SLASH_META_SEGMENT, :NUMBERED_CHAPTER_NON_POSITION_FOLLOWERS, :SPLIT_MEDIUM_UNIT_WORDS, :QUANTITY_FIRST_MEDIA_LABEL, :EXPLICIT_MEDIA_UNIT_FOLLOWER,
     :AUDIO_BITRATE_DURATION_FOLLOWER, :AUDIO_COMMA_DURATION_FOLLOWER,
     :SERIES_SEQUENCE_UNIT_WORDS, :SEQUENCE_TOKEN_PUNCTUATION,
     :BRACKETED_PUBLICATION_YEAR, :BRACKETED_FOUR_DIGIT_NUMBER,
@@ -1745,20 +1746,32 @@ class ReleaseScorer
       end
 
       adj_meta = rest.match(RATIO_ADJACENT_META_SEGMENT)
-      return false unless adj_meta
+      if adj_meta
+        state[:prev_codec] = false if adj_meta[:adj_sep].match?(/[,;&+|~→×\u2715\u2716\u2A2F\u2795]/)
+        after_segment = rest.byteslice(adj_meta.byteoffset(0).last..)
+        status = classify_ratio_bracket_segment(
+          adj_meta[:bracket_meta],
+          state,
+          allow_year: true,
+          next_has_codec: after_segment.match?(active_audio_format_follower)
+        )
+        return true if status == :contradictory
+        return false if status == :stop
 
-      state[:prev_codec] = false if adj_meta[:adj_sep].match?(/[,;&+|~→×\u2715\u2716\u2A2F\u2795]/)
-      after_segment = rest.byteslice(adj_meta.byteoffset(0).last..)
-      status = classify_ratio_bracket_segment(
-        adj_meta[:bracket_meta],
-        state,
-        allow_year: true,
-        next_has_codec: after_segment.match?(active_audio_format_follower)
-      )
-      return true if status == :contradictory
-      return false if status == :stop
+        rest = after_segment
+        closed = true
+        next
+      end
 
-      rest = after_segment
+      adj_word = rest.match(RATIO_ADJACENT_WORD_SEGMENT)
+      return false unless adj_word
+
+      word_down = TitleKey.new(adj_word[:word_meta]).canonical
+      return false unless !word_down.empty? &&
+        (ignorable_release_tokens.include?(word_down) || word_down.match?(COMPACT_AUDIO_TECH_TOKEN))
+
+      state[:prev_codec] = active_audio_bitrate_context_words.include?(word_down)
+      rest = rest.byteslice(adj_word.byteoffset(0).last..)
       closed = true
     end
     true
@@ -4289,22 +4302,42 @@ class ReleaseScorer
     tail = slice_until_unmatched_closer(text, last_tail_start).strip
     return nil if tail.empty? || !tail.match?(/\A[\(\[]?\s*[[:alnum:]]/)
 
-    if paired_outer_wrapper?(tail)
-      inner = tail[1...-1]
-      return terminal_conversion_target(inner) if inner.match?(SOURCE_CODEC_TERMINAL_STEP)
+    if (split = split_leading_paired_wrapper(tail))
+      inner, rest = split
+      pair_codecs = if inner.match?(SOURCE_CODEC_TERMINAL_STEP)
+        terminal_conversion_target(inner)
+      else
+        tokens = inner.scan(SOURCE_CODEC_BARE_TOKEN)
+        tokens.any? && tokens.all? { |codec| codec.match?(SOURCE_CODEC_TARGET_WORD_EXACT) } ? tokens.join(" ") : nil
+      end
+      return nil unless pair_codecs
+      return pair_codecs if rest.empty?
+
+      rest_codecs = rest.scan(SOURCE_CODEC_BARE_TOKEN)
+      return nil unless rest_codecs.all? { |codec| codec.match?(SOURCE_CODEC_TARGET_WORD_EXACT) }
+
+      return ([ pair_codecs ] + rest_codecs).join(" ")
     end
 
     codecs = tail.scan(SOURCE_CODEC_BARE_TOKEN)
     codecs.any? && codecs.all? { |codec| codec.match?(SOURCE_CODEC_TARGET_WORD_EXACT) } ? codecs.join(" ") : nil
   end
 
-  def paired_outer_wrapper?(text)
-    return false if text.bytesize < 2
+  def split_leading_paired_wrapper(text)
+    return nil if text.bytesize < 2
 
     first_byte = text.getbyte(0)
-    last_byte = text.getbyte(text.bytesize - 1)
-    ((first_byte == 40 && last_byte == 41) || (first_byte == 91 && last_byte == 93)) &&
-      slice_until_unmatched_closer(text, 1).bytesize == text.bytesize - 2
+    expected_close = case first_byte
+    when 40 then 41
+    when 91 then 93
+    else return nil
+    end
+
+    inner = slice_until_unmatched_closer(text, 1)
+    close_pos = 1 + inner.bytesize
+    return nil unless close_pos < text.bytesize && text.getbyte(close_pos) == expected_close
+
+    [ inner, text.byteslice((close_pos + 1)..).strip ]
   end
 
   def slice_until_unmatched_closer(text, start_byte)
