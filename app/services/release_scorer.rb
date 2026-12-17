@@ -835,8 +835,9 @@ class ReleaseScorer
   BRACKETED_PUBLICATION_YEAR = /[\(\[]\s*(?<digits>\p{Nd}{4})\s*[\)\]]/
   BRACKETED_FOUR_DIGIT_NUMBER = /(?<open>[\(\[]\s*)(?<digits>\p{Nd}{4})(?<close>\s*[\)\]])/
   BRACKETED_ISBN_CANDIDATE = /[\(\[]\s*(?<digits>\p{Nd}{13}|\p{Nd}{9}(?:\p{Nd}|[Xx]))\s*[\)\]]/
-  SPACED_BITRATE = /(?<![\p{L}\p{N}])(?<rate>\p{Nd}{2,4})\s+kbps\b/i
+  SPACED_BITRATE = /(?<![\p{L}\p{N}])(?<rate>\p{Nd}{2,4})\s+kbps(?![[:alnum:]])/i
   BITRATE_KBS_UNIT = /(?<![\p{L}\p{N}])(?<rate>\p{Nd}+)(?<sep>\s*)kb\/s(?![[:alnum:]])/i
+  VBR_TOKEN = /(?<![[:alnum:]])vbr(?![[:alnum:]])/i
   PUBLICATION_YEAR_TOKEN = /\A(?:1[4-9]\d{2}|20\d{2})\z/
   BARE_AUDIO_BITRATES = %w[32 48 56 64 80 96 112 128 160 192 224 256 320].to_set.freeze
   BARE_AUDIO_BITRATE_SUFFIX = /(?<![\p{L}\p{N}])(?:32|48|56|64|80|96|112|128|160|192|224|256|320)[\s\)\]]*\z/
@@ -943,7 +944,7 @@ class ReleaseScorer
     :SERIES_SEQUENCE_UNIT_WORDS, :SEQUENCE_TOKEN_PUNCTUATION,
     :BRACKETED_PUBLICATION_YEAR, :BRACKETED_FOUR_DIGIT_NUMBER,
     :BRACKETED_ISBN_CANDIDATE,
-    :SPACED_BITRATE, :BITRATE_KBS_UNIT,
+    :SPACED_BITRATE, :BITRATE_KBS_UNIT, :VBR_TOKEN,
     :PUBLICATION_YEAR_TOKEN, :BARE_AUDIO_BITRATES, :BARE_AUDIO_BITRATE_SUFFIX, :AUDIO_EXTENSION_TOKEN,
     :AUDIO_FORMAT_TOKEN, :AUDIO_FORMAT_FOLLOWER, :AUDIO_FORMAT_PRECEDER, :FRACTIONAL_AUDIO_UNIT_FOLLOWER, :VBR_BITRATE_RANGE, :BITRATE_RANGE_FOLLOWER, :DISCRETE_MEDIA_UNIT_FOLLOWER,
     :SCENE_GROUP_NAME_SUFFIX, :ROMAN_SEGMENT_VALUES, :SEQUENCE_MARKER_SIGNED_WORDS, :STORED_POSITION_MARKER_WORDS, :STORED_POSITION_PREFIX, :STORED_POSITION_ROMAN_PREFIX, :SIGNED_SEQUENCE_MARKER, :RECORDED_POSITION_DECIMAL, :RECORDED_POSITION_ROMAN_CANDIDATE, :NEGATIVE_NUMBER_SIGN_PREFIX, :ZERO_PADDED_COMMA_LIST, :UNPARSEABLE_SERIES_POSITION, :SEGMENT_NUMBER_PATTERN,
@@ -2543,7 +2544,7 @@ class ReleaseScorer
   end
 
   def normalize_vbr_bitrate_ranges(source)
-    return source unless source.match?(/\bvbr\b/i) && source.match?(/kb(?:ps|\/s)/i)
+    return source unless source.match?(VBR_TOKEN) && source.match?(/kb(?:ps|\/s)/i)
 
     series_offsets = if @book.series.present?
       title_spans = merge_spans(protected_title_spans(source))
@@ -2571,8 +2572,8 @@ class ReleaseScorer
 
         win_end = [ span_end + 32, source.bytesize ].min
         win_end -= 1 while win_end < source.bytesize && win_end > span_end && (source.getbyte(win_end) & 0xC0) == 0x80
-        if before_win.match?(/\bvbr\b/i) ||
-            source.byteslice(span_end...win_end).match?(/\bvbr\b/i)
+        if before_win.match?(VBR_TOKEN) ||
+            source.byteslice(span_end...win_end).match?(VBR_TOKEN)
           "#{lower}-#{upper}kbps"
         else
           match[0]
@@ -3401,9 +3402,9 @@ class ReleaseScorer
       adjacent_codec_after = !awaiting_series_position && !continuation_adjacent && next_seg &&
         (gap_after + next_seg[:text]).match?(active_audio_format_follower)
       adjacent_vbr = !awaiting_series_position && !continuation_adjacent && (
-        (prev_seg && prev_seg[:text].match?(/\bvbr\b/i)) ||
-        (next_seg && next_seg[:text].match?(/\bvbr\b/i)) ||
-        (seg_idx.zero? && cleaned_prefix.match?(/\bvbr[\s._\-\u2010-\u2015\u2212\)\]]*\z/i))
+        (prev_seg && prev_seg[:text].match?(VBR_TOKEN)) ||
+        (next_seg && next_seg[:text].match?(VBR_TOKEN)) ||
+        (seg_idx.zero? && cleaned_prefix.match?(/(?<![[:alnum:]])vbr[\s._\-\u2010-\u2015\u2212\)\]]*\z/i))
       )
       non_series_numbers = filter_non_series_numbers(
         segment_numbers,
@@ -4090,10 +4091,10 @@ class ReleaseScorer
     win_start = [ entry[:span].begin - 32, 0 ].max
     win_start += 1 while win_start < entry[:span].begin && (source.getbyte(win_start) & 0xC0) == 0x80
     before_span = source.byteslice(win_start...entry[:span].begin)
-    return true if before_span.match?(/\bvbr\b/i)
+    return true if before_span.match?(VBR_TOKEN)
 
     range_tail = after_span.byteslice(range_match.byteoffset(0).last..).to_s
-    return false unless range_tail.match?(/\A[\s._\-\u2010-\u2015\u2212,:;\/\u2215\u2044\u2571\u29F8|\)\]\(\[]*(?:(?:mp3|m4b|m4a|flac|aac|ogg|opus|wma|wav)[\s._\-\u2010-\u2015\u2212,:;\/\u2215\u2044\u2571\u29F8|\)\]\(\[]*)?vbr\b/i)
+    return false unless range_tail.match?(/\A[\s._\-\u2010-\u2015\u2212,:;\/\u2215\u2044\u2571\u29F8|\)\]\(\[]*(?:(?:mp3|m4b|m4a|flac|aac|ogg|opus|wma|wav)[\s._\-\u2010-\u2015\u2212,:;\/\u2215\u2044\u2571\u29F8|\)\]\(\[]*)?vbr(?![[:alnum:]])/i)
 
     dash_pos = entry[:span].begin
     dash_pos -= 1 while dash_pos > 0 && ((b = source.getbyte(dash_pos - 1)) == 32 || (b >= 9 && b <= 13))
@@ -4189,7 +4190,7 @@ class ReleaseScorer
       if range_match[:sep] == "~"
         prev_end = prev_entry ? prev_entry[:span].end : 0
         head = neutralized.byteslice(prev_end...entry[:span].begin).to_s
-        return adjacent_vbr || head.match?(/\bvbr\b/i) || tail.match?(/\bvbr\b/i)
+        return adjacent_vbr || head.match?(VBR_TOKEN) || tail.match?(VBR_TOKEN)
       else
         return true
       end
