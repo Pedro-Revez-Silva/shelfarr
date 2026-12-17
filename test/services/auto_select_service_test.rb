@@ -1150,6 +1150,68 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     end
   end
 
+  test "skips contradictory alternate-spelling series tags and standalone discrete file lists while allowing bracketed codec bitrates" do
+    @book.update!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :ebook, series: nil, series_position: nil, narrator: nil)
+    contradictory = create_search_result(
+      title: "J. R. R. Tolkien - The Hobbit English EPUB-xpost.epub [Middle-Earth 01] [MiddleEarth 02]",
+      seeders: 200,
+      magnet_url: "magnet:?xt=urn:btih:hobbitcontradictory",
+      confidence_score: nil,
+      detected_language: nil
+    )
+    legitimate_ebook = create_search_result(
+      title: "J. R. R. Tolkien - The Hobbit (75th Anniversary Edition) English EPUB",
+      seeders: 20,
+      magnet_url: "magnet:?xt=urn:btih:hobbitebookok",
+      confidence_score: nil,
+      detected_language: nil
+    )
+    contradictory.calculate_score!
+    legitimate_ebook.calculate_score!
+
+    assert_enqueued_with(job: DownloadJob) do
+      selection = AutoSelectService.call(@request)
+
+      assert selection.success?, selection.reason.to_s
+      assert_equal legitimate_ebook, selection.search_result
+    end
+
+    SettingsService.set(:audiobook_approved_formats, [])
+    SettingsService.set(:audiobook_rejected_formats, [])
+    SettingsService.set(:audiobook_preferred_formats, [])
+    audio_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook, series: "Middle Earth", series_position: "1")
+    audio_request = Request.create!(book: audio_book, user: @user, status: :searching, language: "en")
+    discrete_list = audio_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit [Middle Earth] [01, 03 files] English M4B",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 200,
+      magnet_url: "magnet:?xt=urn:btih:hobbitdiscretelist",
+      confidence_score: nil,
+      detected_language: nil
+    )
+    bracketed_bitrate = audio_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit [Middle Earth 01] English M4B [64]",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 20,
+      magnet_url: "magnet:?xt=urn:btih:hobbitbitrate64",
+      confidence_score: nil,
+      detected_language: nil
+    )
+    discrete_list.calculate_score!
+    bracketed_bitrate.calculate_score!
+
+    assert_enqueued_with(job: DownloadJob) do
+      selection = AutoSelectService.call(audio_request)
+
+      assert selection.success?, selection.reason.to_s
+      assert_equal bracketed_bitrate, selection.search_result
+    end
+  end
+
   def sized_ebook_result(size_bytes:, magnet_url:, download_url: nil, seeders: 20)
     create_search_result(
       title: "The Pending Ebook - Another Author English EPUB",

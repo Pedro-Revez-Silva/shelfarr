@@ -621,6 +621,7 @@ class ReleaseScorer
   BRACKETED_ANY_ISBN = /[\(\[]\s*(?<isbn>(?:\p{Nd}{13}|\p{Nd}{9}(?:\p{Nd}|[Xx])|\p{Nd}+(?:-\p{Nd}+){1,3}-(?:\p{Nd}+|[Xx])))\s*[\)\]]/
   QUANTITY_RANGE_PRECEDER = /(?:[\(\[]\s*(?<range_start_b>\p{Nd}+)\s*[\)\]][\s._\-\u2010-\u2015\u2212~→|&+,;]*[\(\[]?|(?<range_start>\p{Nd}+)(?:[\s._\)\]]*[\-\u2010-\u2015\u2212~→|&+]+[\s._\(\[]*|[\s._]*[,;]+[\s._]*|[\s._\)\]]*(?<![[:alnum:]])(?:to|through|thru|bis|hasta|and|und|et|en|y|e|a)(?![[:alnum:]])[\s._\(\[]*))\z/i
   QUANTITY_RANGE_SEPARATOR_ONLY = /[\-\u2010-\u2015\u2212~→|&+]|(?<![[:alnum:]])(?:to|through|thru|bis|hasta|and|und|et|en|y|e|a)(?![[:alnum:]])/i
+  SERIES_STANDALONE_BRACKET_OPEN = /[\(\[]\s*(?:volume\s+|#\s*)?\z/i
   STANDALONE_DURATION_OR_BITRATE = /(?<![[:alnum:]])\p{Nd}{1,4}(?:[.,]\p{Nd}\p{Nd}?)?[\s._\-]*(?:hours?|hrs?|mins?|minutes?|kbps|kb\/s|k?hz|bits?)(?![[:alnum:]])/i
   SPLIT_MEDIA_UNIT_LABEL = /
     (?<![[:alnum:]])
@@ -670,11 +671,11 @@ class ReleaseScorer
   SPACED_BITRATE = /(?<![\p{L}\p{N}])\p{Nd}{2,3}\s+kbps\b/i
   PUBLICATION_YEAR_TOKEN = /\A(?:1[4-9]\d{2}|20\d{2})\z/
   BARE_AUDIO_BITRATES = %w[32 48 56 64 80 96 112 128 160 192 224 256 320].to_set.freeze
-  BARE_AUDIO_BITRATE_SUFFIX = /(?<![\p{L}\p{N}])(?:32|48|56|64|80|96|112|128|160|192|224|256|320)\s*\z/
+  BARE_AUDIO_BITRATE_SUFFIX = /(?<![\p{L}\p{N}])(?:32|48|56|64|80|96|112|128|160|192|224|256|320)[\s\)\]]*\z/
   AUDIO_EXTENSION_TOKEN = /\.(?<audio>m4b|m4a|mp3|flac)(?![[:alnum:]])/i
   AUDIO_FORMAT_TOKEN = /(?<![[:alnum:]])(?<audio>m4b|m4a|mp3|flac)(?![[:alnum:]])/i
-  AUDIO_FORMAT_FOLLOWER = /\A[\s._\-]*\b(?:m4b|m4a|mp3|flac)\b/i
-  AUDIO_FORMAT_PRECEDER = /\b(?:m4b|m4a|mp3|flac)[\s._\-]*\z/i
+  AUDIO_FORMAT_FOLLOWER = /\A[\s._\-\)\]\(\[]*(?:m4b|m4a|mp3|flac)(?![[:alnum:]])/i
+  AUDIO_FORMAT_PRECEDER = /(?<![[:alnum:]])(?:m4b|m4a|mp3|flac)[\s._\-\)\]\(\[]*\z/i
   FRACTIONAL_AUDIO_UNIT_FOLLOWER = /\A(?:,\p{Nd}\p{Nd}?)?[\s._\-]*(?:kbps|kb\/s|k?hz|bits?|hours?|hrs?|mins?|minutes?)(?![[:alnum:]])/i
   DISCRETE_MEDIA_UNIT_FOLLOWER = /\A[\s._\-]*(?:cds?|discs?|disks?|files?|tracks?)(?![[:alnum:]])/i
   SCENE_GROUP_NAME_SUFFIX = /-[A-Za-z][A-Za-z0-9]{1,30}\z/
@@ -728,7 +729,7 @@ class ReleaseScorer
     :COMPACT_REVISION_SUFFIX, :COMPACT_REVISION_PREFIX, :COMPACT_BITRATE_UNIT, :COMPACT_HZ_UNIT,
     :COMPACT_DECIMAL_KHZ_3, :COMPACT_DECIMAL_KHZ_2, :COMPACT_BITRATE_PREFIX, :COMPACT_DIGITS_SUFFIX, :COMPACT_LIST_CONNECTORS,
     :COMPACT_ABBREV_SEQUENCE_TOKEN, :COMPACT_SINGLE_LARGE_ROMAN, :USENET_SUBJECT_FILE_INDEX, :USENET_CLOSING_QUOTES, :USENET_YENC_SUFFIX,
-    :SPLIT_POSITION_RATIO, :BRACKETED_DATE_SPAN, :BRACKETED_HYPHENATED_ISBN, :BRACKETED_ANY_ISBN, :QUANTITY_RANGE_PRECEDER, :QUANTITY_RANGE_SEPARATOR_ONLY, :STANDALONE_DURATION_OR_BITRATE, :SPLIT_MEDIA_UNIT_LABEL, :TRAILING_BRACKET_YEAR_SEPARATORS, :SPLIT_UNIT_WORD_AT_END, :TRAILING_QUANTITY_OR_FILE_STRUCTURE, :LEADING_QUANTITY_MEDIA_UNIT_ONLY, :BRACKETED_YEAR_METADATA_TAIL, :BRACKETED_YEAR_LED_SEGMENT, :COMPACT_AUDIO_TECH_TOKEN, :AUDIOBOOK_CLOCK_DURATION_TAG, :INNER_CLOCK_DURATION_TOKEN, :INNER_DECIMAL_QUANTITY_TOKEN, :BRACKETED_RATIO_TAG, :NUMBERED_CHAPTER_NON_POSITION_FOLLOWERS, :SPLIT_MEDIUM_UNIT_WORDS, :QUANTITY_FIRST_MEDIA_LABEL,
+    :SPLIT_POSITION_RATIO, :BRACKETED_DATE_SPAN, :BRACKETED_HYPHENATED_ISBN, :BRACKETED_ANY_ISBN, :QUANTITY_RANGE_PRECEDER, :QUANTITY_RANGE_SEPARATOR_ONLY, :SERIES_STANDALONE_BRACKET_OPEN, :STANDALONE_DURATION_OR_BITRATE, :SPLIT_MEDIA_UNIT_LABEL, :TRAILING_BRACKET_YEAR_SEPARATORS, :SPLIT_UNIT_WORD_AT_END, :TRAILING_QUANTITY_OR_FILE_STRUCTURE, :LEADING_QUANTITY_MEDIA_UNIT_ONLY, :BRACKETED_YEAR_METADATA_TAIL, :BRACKETED_YEAR_LED_SEGMENT, :COMPACT_AUDIO_TECH_TOKEN, :AUDIOBOOK_CLOCK_DURATION_TAG, :INNER_CLOCK_DURATION_TOKEN, :INNER_DECIMAL_QUANTITY_TOKEN, :BRACKETED_RATIO_TAG, :NUMBERED_CHAPTER_NON_POSITION_FOLLOWERS, :SPLIT_MEDIUM_UNIT_WORDS, :QUANTITY_FIRST_MEDIA_LABEL,
     :AUDIO_BITRATE_DURATION_FOLLOWER,
     :SERIES_SEQUENCE_UNIT_WORDS, :SEQUENCE_TOKEN_PUNCTUATION,
     :BRACKETED_PUBLICATION_YEAR, :BRACKETED_FOUR_DIGIT_NUMBER,
@@ -1617,9 +1618,9 @@ class ReleaseScorer
     strip_legacy_metadata_tags(cleaned)
   end
 
-  def strip_shared_metadata_tags(source, initial_last_token: nil, strip_hashes: true)
+  def strip_shared_metadata_tags(source, initial_last_token: nil, strip_hashes: true, prior_series_positions: nil)
     cleaned = strip_pre_series_metadata_tags(source, strip_hashes: strip_hashes)
-    cleaned = strip_bracketed_series_tags(cleaned, initial_last_token: initial_last_token) if @book.series.blank?
+    cleaned = strip_bracketed_series_tags(cleaned, initial_last_token: initial_last_token, prior_positions: prior_series_positions) if @book.series.blank?
     cleaned
   end
 
@@ -1888,10 +1889,13 @@ class ReleaseScorer
       sorted_spans: sorted_spans,
       first_title_end: first_title_end
     )
-    series_prefix = mask_non_content_spans_for_series_scan(strip_pre_series_metadata_tags(cleaned_prefix))
+    pre_series_prefix = strip_pre_series_metadata_tags(cleaned_prefix)
+    series_prefix = mask_non_content_spans_for_series_scan(pre_series_prefix)
+    prior_series_positions = @book.series.blank? ? bracketed_series_positions_by_form(pre_series_prefix) : nil
     cleaned_trailer = strip_shared_metadata_tags(
       trailer,
-      initial_last_token: scan_last_series_token(series_prefix)
+      initial_last_token: scan_last_series_token(series_prefix),
+      prior_series_positions: prior_series_positions
     )
     if (@parsed[:format] == :audiobook || @book.audiobook?) &&
         allow_bare_narrator_trailer && first_title_end.positive? && first_title_end <= cleaned_prefix.bytesize
@@ -2255,10 +2259,18 @@ class ReleaseScorer
     range_head = neutralized.byteslice(range_head_start...entry[:span].begin).to_s
     if (range_match = range_head.match(QUANTITY_RANGE_PRECEDER))
       range_start = TitleKey.normalize_decimal_digits(range_match[:range_start_b] || range_match[:range_start])
+      start_begin_rel = range_match.byteoffset(:range_start_b)&.first || range_match.byteoffset(:range_start).first
       start_end_rel = range_match.byteoffset(:range_start_b)&.last || range_match.byteoffset(:range_start).last
+      range_start_begin = range_head_start + start_begin_rel
       range_start_end = range_head_start + start_end_rel
       sep_after_start = neutralized.byteslice(range_start_end...entry[:span].begin).to_s
-      verified_series_start = series_position_ends.include?(range_start_end) && !sep_after_start.match?(QUANTITY_RANGE_SEPARATOR_ONLY)
+      before_start = [ range_start_begin - 16, 0 ].max
+      before_start += 1 while before_start < range_start_begin && (neutralized.getbyte(before_start) & 0xC0) == 0x80
+      before_range_start = neutralized.byteslice(before_start...range_start_begin).to_s
+      same_standalone_bracket = before_range_start.match?(SERIES_STANDALONE_BRACKET_OPEN) && !sep_after_start.match?(/[\)\]]/)
+      verified_series_start = series_position_ends.include?(range_start_end) &&
+        !sep_after_start.match?(QUANTITY_RANGE_SEPARATOR_ONLY) &&
+        !same_standalone_bracket
       decimal_comma_fraction = sep_after_start == "," &&
         entry[:frac].nil? &&
         entry[:whole].length <= 2 &&
@@ -2269,7 +2281,7 @@ class ReleaseScorer
     return true if tail.match?(FRACTIONAL_AUDIO_UNIT_FOLLOWER)
     return true if entry[:frac].nil? && tail.match?(DISCRETE_MEDIA_UNIT_FOLLOWER)
 
-    if entry[:frac].nil? && BARE_AUDIO_BITRATES.include?(entry[:whole])
+    if entry[:frac].nil? && BARE_AUDIO_BITRATES.include?(entry[:whole]) && !series_position_ends.include?(entry[:span].end)
       return true if tail.match?(AUDIO_FORMAT_FOLLOWER)
 
       head_start = [ entry[:span].begin - 16, 0 ].max
@@ -2771,9 +2783,22 @@ class ReleaseScorer
     last_token
   end
 
-  def strip_bracketed_series_tags(source, initial_last_token: nil)
-    return source unless BRACKETED_SERIES_TAG.match?(source)
+  def normalized_series_forms(series_text)
+    stripped_article = series_text.to_s.strip.sub(LEADING_SERIES_ARTICLE, "")
+    raw_forms = TitleKey.new(series_text).forms + TitleKey.new(stripped_article).forms
+    raw_forms.flat_map { |form|
+      without_article = form.sub(LEADING_SERIES_ARTICLE, "")
+      [ without_article, without_article.delete(" ") ]
+    }.compact_blank.uniq
+  end
 
+  def bracketed_series_positions_by_form(source, initial_last_token: nil)
+    return {} unless BRACKETED_SERIES_TAG.match?(source)
+
+    scan_bracketed_series_tags(source, initial_last_token: initial_last_token).last
+  end
+
+  def scan_bracketed_series_tags(source, initial_last_token: nil, prior_positions: nil)
     title_spans = merge_spans(protected_title_spans(source))
     repeated_title_spans = initial_last_token ? title_spans : title_spans.drop(1)
     narrator_spans = @book.narrator.present? ? merge_spans(phrase_spans_for_texts(source, [ @book.narrator ])) : []
@@ -2787,6 +2812,7 @@ class ReleaseScorer
     span_index = 0
     candidates = []
     positions_by_series = Hash.new { |h, k| h[k] = Set.new }
+    prior_positions&.each { |form, tuples| positions_by_series[form].merge(tuples) }
     source.scan(BRACKETED_SERIES_TAG) do
       match = Regexp.last_match
       span_start, span_end = match.byteoffset(0)
@@ -2826,23 +2852,34 @@ class ReleaseScorer
         words.none? { |word| disqualifying_word?(word, disallowed) } &&
         has_content_word
       if valid
-        series_key = TitleKey.new(series_text).canonical.sub(LEADING_SERIES_ARTICLE, "")
-        whole_str, frac_str = match[:index].split(".", 2)
+        series_forms = normalized_series_forms(series_text)
+        whole_str, frac_str = TitleKey.normalize_decimal_digits(match[:index]).split(".", 2)
         frac = frac_str&.sub(/0+\z/, "")
         position_tuple = frac.present? ? [ whole_str.to_i, frac ] : [ whole_str.to_i ]
-        positions_by_series[series_key] << position_tuple
-        candidates << [ span_start, span_end, series_key ]
+        series_forms.each { |form| positions_by_series[form] << position_tuple }
+        candidates << [ span_start, span_end, series_forms ]
       elsif has_content_word
         last_token = "]"
       end
     end
 
+    [ candidates, positions_by_series ]
+  end
+
+  def strip_bracketed_series_tags(source, initial_last_token: nil, prior_positions: nil)
+    return source unless BRACKETED_SERIES_TAG.match?(source)
+
+    candidates, positions_by_series = scan_bracketed_series_tags(
+      source,
+      initial_last_token: initial_last_token,
+      prior_positions: prior_positions
+    )
     return source if candidates.empty?
 
     rebuilt = +""
     cursor = 0
-    candidates.each do |span_start, span_end, series_key|
-      next if positions_by_series[series_key].size > 1
+    candidates.each do |span_start, span_end, series_forms|
+      next if series_forms.any? { |form| positions_by_series[form].size > 1 }
 
       rebuilt << source.byteslice(cursor...span_start) if span_start > cursor
       rebuilt << " "

@@ -4603,6 +4603,36 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       assert_equal expected_extra, ReleaseScorer.extra_title_words?(result, request), release_title
       assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
     end
+
+    hobbit_ebook = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :ebook)
+    hobbit_ebook_request = Request.create!(book: hobbit_ebook, user: @user, status: :pending, language: "en")
+    hobbit_audio = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", series: "Middle Earth", series_position: "1", book_type: :audiobook)
+    hobbit_audio_request = Request.create!(book: hobbit_audio, user: @user, status: :pending, language: "en")
+    [
+      [ hobbit_ebook_request, "J. R. R. Tolkien - The Hobbit [Middle-Earth 01] [MiddleEarth 02] English EPUB", true ],
+      [ hobbit_ebook_request, "J. R. R. Tolkien - The Hobbit English EPUB-xpost.epub [Middle-Earth 01] [MiddleEarth 02]", true ],
+      [ hobbit_ebook_request, "J. R. R. Tolkien - The Hobbit [Middle-Earth 01] English EPUB-xpost.epub [MiddleEarth 02]", true ],
+      [ hobbit_ebook_request, "J. R. R. Tolkien - The Hobbit [Middle-Earth 01] [MiddleEarth 01] English EPUB", false ],
+      [ hobbit_ebook_request, "J. R. R. Tolkien - The Hobbit English EPUB-xpost.epub [Middle-Earth 01] [MiddleEarth 01]", false ],
+      [ hobbit_ebook_request, "J. R. R. Tolkien - The Hobbit [Middle-Earth 01] English EPUB-xpost.epub [MiddleEarth 01]", false ],
+      [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit [Middle Earth] [01, 03 files] English M4B", true ],
+      [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit [Middle Earth] (01, 03 files) English M4B", true ],
+      [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit [Middle Earth] [01] (3 files) English M4B", false ],
+      [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit [Middle Earth 01], [03 files] English M4B", false ],
+      [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit [Middle Earth 01] English M4B [64]", false ],
+      [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit [Middle Earth 01] English [M4B] [64]", false ],
+      [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit [Middle Earth 01] English [64] M4B", false ],
+      [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit [Middle Earth 64] M4B", true ],
+      [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit [Middle Earth] [64] M4B", true ],
+      [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit [Middle Earth 01] English M4B [Book 64]", true ],
+      [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit [Middle Earth 01] English M4B [64] [02]", true ],
+      [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit [Middle Earth 02] English M4B [64]", true ]
+    ].each do |request, release_title, expected_extra|
+      result = SearchResult.new(title: release_title, seeders: 25)
+      score = ReleaseScorer.score(result, request)
+      assert_equal expected_extra, ReleaseScorer.extra_title_words?(result, request), release_title
+      assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
+    end
   end
 
   def wind_score(size_bytes:)
