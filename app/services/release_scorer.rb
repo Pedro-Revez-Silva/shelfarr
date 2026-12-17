@@ -4093,7 +4093,7 @@ class ReleaseScorer
     return true if before_span.match?(/\bvbr\b/i)
 
     range_tail = after_span.byteslice(range_match.byteoffset(0).last..).to_s
-    return false unless range_tail.match?(/\A[\s\)\]]*[\(\[]?\s*vbr\b/i)
+    return false unless range_tail.match?(/\A[\s._\-\u2010-\u2015\u2212,:;\/\u2215\u2044\u2571\u29F8|\)\]\(\[]*(?:(?:mp3|m4b|m4a|flac|aac|ogg|opus|wma|wav)[\s._\-\u2010-\u2015\u2212,:;\/\u2215\u2044\u2571\u29F8|\)\]\(\[]*)?vbr\b/i)
 
     dash_pos = entry[:span].begin
     dash_pos -= 1 while dash_pos > 0 && ((b = source.getbyte(dash_pos - 1)) == 32 || (b >= 9 && b <= 13))
