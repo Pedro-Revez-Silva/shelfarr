@@ -4622,13 +4622,20 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit [Middle Earth] (01, 03 files) English M4B", true ],
       [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit [Middle Earth] [#{" " * 17}01, 03 files] English M4B", true ],
       [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit [Middle Earth] [01,#{" " * 24}03 files] English M4B", true ],
+      [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit [Middle Earth] [.01,.03.files] English M4B-xpost.m4b", true ],
       [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit [Middle Earth] [01] (3 files) English M4B", false ],
       [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit [Middle Earth 01], [03 files] English M4B", false ],
+      [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit [Middle Earth 01] - [3 files] English M4B", false ],
+      [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit [Middle Earth 01] - (8.5 hrs) English M4B", false ],
+      [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth 01], [03 files]", false ],
+      [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth 01] - [03 files]", false ],
+      [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth] [01] - [03 files]", true ],
       [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit [Middle Earth 01] English M4B [64]", false ],
       [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit [Middle Earth 01] English [M4B] [64]", false ],
       [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit [Middle Earth 01] English [64] M4B", false ],
       [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth 01] [M4B] [64]", false ],
       [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth 01] [64] [M4B]", false ],
+      [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth 01] [M4B], [64]", true ],
       [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth] [64] [M4B]", true ],
       [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth 64] [M4B]", true ],
       [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth 01] [M4B] [Book 64]", true ],
@@ -4637,6 +4644,20 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit [Middle Earth 01] English M4B [Book 64]", true ],
       [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit [Middle Earth 01] English M4B [64] [02]", true ],
       [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit [Middle Earth 02] English M4B [64]", true ]
+    ].each do |request, release_title, expected_extra|
+      result = SearchResult.new(title: release_title, seeders: 25)
+      score = ReleaseScorer.score(result, request)
+      assert_equal expected_extra, ReleaseScorer.extra_title_words?(result, request), release_title
+      assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
+    end
+
+    hobbit_audio_pos2 = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", series: "Middle Earth", series_position: "2", book_type: :audiobook)
+    hobbit_audio_pos2_request = Request.create!(book: hobbit_audio_pos2, user: @user, status: :pending, language: "en")
+    [
+      [ hobbit_audio_pos2_request, "J. R. R. Tolkien - The Hobbit English M4B-xpost.m4b [Middle Earth] [02, 1 file]", true ],
+      [ hobbit_audio_pos2_request, "J. R. R. Tolkien - The Hobbit English M4B-xpost.m4b [Middle Earth] [02 - 1 file]", true ],
+      [ hobbit_audio_pos2_request, "J. R. R. Tolkien - The Hobbit [Middle Earth] [02, 1 file] English M4B", true ],
+      [ hobbit_audio_pos2_request, "J. R. R. Tolkien - The Hobbit English M4B-xpost.m4b [Middle Earth] [02] [1 file]", false ]
     ].each do |request, release_title, expected_extra|
       result = SearchResult.new(title: release_title, seeders: 25)
       score = ReleaseScorer.score(result, request)

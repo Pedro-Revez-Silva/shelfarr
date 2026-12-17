@@ -1209,9 +1209,19 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       confidence_score: nil,
       detected_language: nil
     )
+    dot_padded_list = audio_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit [Middle Earth] [.01,.03.files] English M4B-xpost.m4b",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 260,
+      magnet_url: "magnet:?xt=urn:btih:hobbitdotpaddedlist",
+      confidence_score: nil,
+      detected_language: nil
+    )
     bracketed_bitrate = audio_request.search_results.create!(
       guid: SecureRandom.uuid,
-      title: "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth 01] [M4B] [64]",
+      title: "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth 01], [03 files]",
       indexer: "TestIndexer",
       status: :pending,
       seeders: 20,
@@ -1221,6 +1231,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     )
     discrete_list.calculate_score!
     padded_discrete_list.calculate_score!
+    dot_padded_list.calculate_score!
     bracketed_bitrate.calculate_score!
 
     assert_enqueued_with(job: DownloadJob) do
@@ -1228,6 +1239,38 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
 
       assert selection.success?, selection.reason.to_s
       assert_equal bracketed_bitrate, selection.search_result
+    end
+
+    pos2_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook, series: "Middle Earth", series_position: "2")
+    pos2_request = Request.create!(book: pos2_book, user: @user, status: :searching, language: "en")
+    one_file_list = pos2_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English M4B-xpost.m4b [Middle Earth] [02, 1 file]",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 250,
+      magnet_url: "magnet:?xt=urn:btih:hobbitonefilelist",
+      confidence_score: nil,
+      detected_language: nil
+    )
+    valid_one_file = pos2_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English M4B-xpost.m4b [Middle Earth] [02] [1 file]",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 25,
+      magnet_url: "magnet:?xt=urn:btih:hobbitvalidonefile",
+      confidence_score: nil,
+      detected_language: nil
+    )
+    one_file_list.calculate_score!
+    valid_one_file.calculate_score!
+
+    assert_enqueued_with(job: DownloadJob) do
+      selection = AutoSelectService.call(pos2_request)
+
+      assert selection.success?, selection.reason.to_s
+      assert_equal valid_one_file, selection.search_result
     end
   end
 
