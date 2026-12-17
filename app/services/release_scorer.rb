@@ -3745,7 +3745,7 @@ class ReleaseScorer
       end
       if !match && (word_match = trimmed_window.match(UNBRACKETED_TRAILER_WORD_TAIL))
         word = word_match[:word]
-        if !(peeled_usenet && word.downcase == "chaptered") &&
+        if !((peeled_usenet || !(@parsed[:format] == :audiobook || @book.audiobook?)) && word.downcase == "chaptered") &&
             (UNBRACKETED_TRAILER_WORDS.include?(word.downcase) ||
               (UNBRACKETED_CASE_SENSITIVE_TRAILER_WORDS.include?(word) &&
                 !(word == "DL" && trimmed_window.match?(/WEB[._]DL\z/))))
@@ -3853,6 +3853,13 @@ class ReleaseScorer
     first_title_end = sorted_spans.first&.end || 0
     peeled_head, peeled_wrapper, audio_ext, collected_trailer, peeled_usenet = peel_trailing_suffix(source, sorted_spans, first_title_end)
     return [ source, false, false, false ] unless peeled_wrapper
+
+    if peeled_usenet && (chaptered_match = peeled_head.match(/(?<![[:alnum:]])chaptered\z/i))
+      ch_start, ch_end = chaptered_match.byteoffset(0)
+      if ch_start >= first_title_end && sorted_spans.none? { |span| spans_overlap?(ch_start...ch_end, span) }
+        return [ source, false, true, true ]
+      end
+    end
 
     prefix_codec = wrapper_prefix_audio_codec(peeled_head, audio_ext, sorted_spans: sorted_spans, first_title_end: first_title_end, usenet_wrapped: peeled_usenet)
     trailer_status = metadata_only_trailer_status(
@@ -5673,41 +5680,157 @@ class ReleaseScorer
       tag = tag_match[0]
       next tag unless tag.match?(/(?:illustrated|illus\.?)\s+by\s+/i)
 
-      tag.gsub(BRACKETED_INLINE_ILLUSTRATOR_CREDIT) do
-        m = Regexp.last_match
-        candidate = m[:names]
-        remainder = ""
-        peeled_overcap_author = false
-        while !candidate.empty? && !plausible_illustrator_credit_names?(candidate)
-          break unless (comma_idx = candidate.rindex(/,\s*/))
-
-          peeled_piece = candidate[(comma_idx + 1)..].to_s.strip
-          if author_matches_segment?(peeled_piece) && !author_matches_segment_within_word_cap?(peeled_piece.split, max_content_words: 2, count_hyphen_parts: true)
-            peeled_overcap_author = true
-            break
-          end
-          remainder = "#{candidate[comma_idx..]}#{remainder}"
-          candidate = candidate[0...comma_idx]
-        end
-        if !peeled_overcap_author && plausible_illustrator_credit_names?(candidate)
-          if remainder.empty?
-            if m[:lead].start_with?("(", "[")
-              m[:tail].end_with?(")", "]") ? "#{m[:lead]}#{m[:tail]}" : m[:lead]
-            else
-              m[:tail]
-            end
-          else
-            stripped_rem = remainder.sub(/\A,\s*/, "")
-            prefix = m[:lead].start_with?("(", "[") ? m[:lead] : ", "
-            "#{prefix}#{stripped_rem}#{m[:tail]}"
-          end
-        else
-          vetoed = true
-          m[0]
-        end
-      end
+      replaced_tag, tag_vetoed = strip_inline_illustrator_credit_in_tag(tag)
+      vetoed ||= tag_vetoed
+      replaced_tag
+    end
+    if cleaned.match?(/(?:illustrated|illus\.?)\s+by\s+/i) && cleaned.match?(/[\(\[]/)
+      cleaned, nested_vetoed = strip_nested_bracketed_illustrator_credits(cleaned)
+      vetoed ||= nested_vetoed
     end
     [ cleaned, vetoed ]
+  end
+
+  def strip_inline_illustrator_credit_in_tag(tag)
+    vetoed = false
+    replaced = tag.gsub(BRACKETED_INLINE_ILLUSTRATOR_CREDIT) do
+      m = Regexp.last_match
+      candidate = m[:names]
+      remainder = ""
+      peeled_overcap_author = false
+      while !candidate.empty? && !plausible_illustrator_credit_names?(candidate)
+        break unless (comma_idx = candidate.rindex(/,\s*/))
+
+        peeled_piece = candidate[(comma_idx + 1)..].to_s.strip
+        if overcap_author_continuation?(peeled_piece)
+          peeled_overcap_author = true
+          break
+        end
+        remainder = "#{candidate[comma_idx..]}#{remainder}"
+        candidate = candidate[0...comma_idx]
+      end
+      if !peeled_overcap_author && plausible_illustrator_credit_names?(candidate)
+        if remainder.empty?
+          if m[:lead].start_with?("(", "[")
+            m[:tail].end_with?(")", "]") ? "#{m[:lead]}#{m[:tail]}" : m[:lead]
+          else
+            m[:tail]
+          end
+        else
+          stripped_rem = remainder.sub(/\A,\s*/, "")
+          prefix = m[:lead].start_with?("(", "[") ? m[:lead] : ", "
+          "#{prefix}#{stripped_rem}#{m[:tail]}"
+        end
+      else
+        vetoed = true
+        m[0]
+      end
+    end
+    [ replaced, vetoed ]
+  end
+
+  def strip_nested_bracketed_illustrator_credits(source)
+    sorted_spans = merge_spans(protected_title_spans(source))
+    closers = compute_matching_closers(source)
+    vetoed = false
+    rebuilt = +""
+    cursor = 0
+    pos = 0
+    len = source.bytesize
+    while pos < len
+      byte = source.getbyte(pos)
+      if (byte == 40 || byte == 91) && (close_pos = closers[pos])
+        span = pos...(close_pos + 1)
+        if sorted_spans.none? { |protected_span| spans_overlap?(span, protected_span) }
+          outer = source.byteslice(span)
+          if outer.match?(/(?:illustrated|illus\.?)\s+by\s+/i) && outer.byteslice(1...-1).match?(/[\(\[]/)
+            inner_children = []
+            stripped_outer = +outer.byteslice(0, 1)
+            all_children_valid = true
+            chunk_start = pos + 1
+            i = pos + 1
+            while i < close_pos
+              cbyte = source.getbyte(i)
+              if (cbyte == 40 || cbyte == 91) && (child_close = closers[i]) && child_close < close_pos
+                child = source.byteslice(i..child_close)
+                if nested_illustrator_metadata_tag?(child)
+                  stripped_outer << source.byteslice(chunk_start...i) if i > chunk_start
+                  inner_children << child
+                  stripped_outer << " "
+                  i = child_close + 1
+                  chunk_start = i
+                else
+                  all_children_valid = false
+                  break
+                end
+              elsif cbyte == 40 || cbyte == 91 || cbyte == 41 || cbyte == 93
+                all_children_valid = false
+                break
+              else
+                i += 1
+              end
+            end
+            stripped_outer << source.byteslice(chunk_start...close_pos) if all_children_valid && close_pos > chunk_start
+            stripped_outer << outer.byteslice(-1, 1)
+            if all_children_valid && inner_children.any?
+              normalized_outer = stripped_outer.gsub(/\s+([,;\)\]])/, '\1').gsub(/\s+/, " ")
+              replaced_outer, tag_vetoed = strip_inline_illustrator_credit_in_tag(normalized_outer)
+              if tag_vetoed
+                vetoed = true
+              elsif replaced_outer != normalized_outer
+                rebuilt << source.byteslice(cursor...pos) if pos > cursor
+                remaining = replaced_outer.match?(/\A[\(\[]\s*[\)\]]\z/) ? "" : replaced_outer
+                rebuilt << " #{[ remaining, *inner_children ].reject(&:empty?).join(' ')} "
+                cursor = close_pos + 1
+                pos = close_pos + 1
+                next
+              end
+            end
+          end
+        end
+        pos = close_pos + 1
+      else
+        pos += 1
+      end
+    end
+    return [ source, vetoed ] if cursor.zero?
+
+    rebuilt << source.byteslice(cursor..) if cursor < len
+    [ rebuilt, vetoed ]
+  end
+
+  def nested_illustrator_metadata_tag?(tag)
+    return false if tag.length < 3
+
+    inner = tag[1...-1].strip
+    return false if inner.empty? || author_matches_segment?(inner)
+    return true if tag.match(BRACKETED_PUBLICATION_YEAR)&.[](0) == tag ||
+      tag.match(BRACKETED_EDITION_NOTE)&.[](0) == tag ||
+      ((ord = inner.match(ORDINAL_EDITION_NOTE)) && ord[0] == inner && ord[:number].to_i.positive? && ord[:suffix].downcase == ordinal_suffix(ord[:number].to_i)) ||
+      ((h = tag.match(EXACT_BRACKETED_HEX_HASH)) && bracketed_hex_hash_token?(h[:hash]))
+
+    words = inner.downcase.scan(/[[:alpha:]][[:alpha:]\p{M}]*/)
+    return false if words.empty? || inner.match?(/\d/)
+
+    words.all? do |word|
+      word != "abridged" && word != "abr" && word != "chapters" && ignorable_release_tokens.include?(word)
+    end
+  end
+
+  def overcap_author_continuation?(text)
+    trimmed = text.to_s.strip
+    return false if trimmed.empty?
+
+    prefix = if (boundary_match = trimmed.match(ILLUSTRATOR_BOUNDARY))
+      trimmed.byteslice(0...boundary_match.byteoffset(0).first).to_s.strip
+    else
+      trimmed
+    end
+    prefix = prefix.sub(/\s+-(?:xpost|postbot|obfuscated|scrambled|asrequested)\b.*\z/i, "").strip
+    return false if prefix.empty?
+
+    author_matches_segment?(prefix) &&
+      !author_matches_segment_within_word_cap?(prefix.split, max_content_words: 2, count_hyphen_parts: true)
   end
 
   def plausible_illustrator_credit_names?(names)
@@ -5764,10 +5887,7 @@ class ReleaseScorer
 
       if match[:boundary].strip == ","
         after_comma = source.byteslice(match.byteoffset(0).last, 96).to_s.scrub
-        next_chunk = after_comma.split(/[,;\(\[\)\]]/, 2).first.to_s.strip
-        if !next_chunk.empty? &&
-            author_matches_segment?(next_chunk) &&
-            !author_matches_segment_within_word_cap?(next_chunk.split, max_content_words: 2, count_hyphen_parts: true)
+        if overcap_author_continuation?(after_comma)
           vetoed = true
           next match[0]
         end
@@ -6300,10 +6420,28 @@ class ReleaseScorer
   end
 
   def contains_disqualifying_phrase?(words, disallowed_words = SERIES_DISQUALIFYING_WORDS, allowed_phrases: EMPTY_SET)
-    words.each_cons(2).any? do |pair|
-      next false if allowed_phrases.include?(pair)
+    word_lists = [ words ]
+    if words.length >= 3 && words.include?("s")
+      merged = []
+      dropped = []
+      words.each do |word|
+        if word == "s" && merged.last && merged.last.length >= 2
+          merged[-1] = "#{merged[-1]}s"
+        else
+          merged << word
+          dropped << word
+        end
+      end
+      word_lists << merged if merged != words
+      word_lists << dropped if dropped != words && dropped != merged
+    end
 
-      DISQUALIFYING_PHRASES.include?(pair) || disqualifying_word?(pair.join, disallowed_words)
+    word_lists.any? do |list|
+      list.each_cons(2).any? do |pair|
+        next false if allowed_phrases.include?(pair)
+
+        DISQUALIFYING_PHRASES.include?(pair) || disqualifying_word?(pair.join, disallowed_words)
+      end
     end
   end
 

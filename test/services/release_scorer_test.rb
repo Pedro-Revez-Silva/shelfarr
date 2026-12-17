@@ -6450,6 +6450,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit English EPUB-PROPER (retail)", false ],
       [ "J. R. R. Tolkien - The Hobbit English EPUB-RETAIL (retail)", false ],
       [ "J. R. R. Tolkien - The Hobbit English EPUB-CHAPTERED-xpost.epub [retail]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB.CHAPTERED.epub [retail]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English EPUB_CHAPTERED.epub [retail]", true ],
       [ "J. R. R. Tolkien - The Hobbit English EPUB-CHAPTERED", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Printable Maps 01] EPUB", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Middle Earth Maps 01] EPUB", true ],
@@ -6457,6 +6459,9 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit English EPUB-middleearthmaps-xpost.epub [retail]", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Answer Key 01] EPUB", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Solution Manual 01] EPUB", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [Instructor's Manual 01] EPUB", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [Instructor’s Manual 01] EPUB", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [Teacher's Guide 01] EPUB", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Middle Earth 01] EPUB", false ],
       [ "J. R. R. Tolkien - The Hobbit English [Illustrated by Alan Lee and J. R. R. Tolkien, Retail] EPUB", false ]
     ].each do |title, expected_extra|
@@ -6472,6 +6477,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit English M4B-CHAPTERED-xpost.m4b [retail]", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B_CHAPTERED-xpost.m4b [retail]", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B.CHAPTERED-xpost.m4b [retail]", true ],
+      [ "J. R. R. Tolkien - The Hobbit English M4B CHAPTERED-xpost.m4b [retail]", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-CHAPTERED 64kbps", false ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-CHAPTERED (retail)", false ],
       [ "J. R. R. Tolkien - The Hobbit English [Alternate Finale] M4B", true ],
@@ -6501,18 +6507,25 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     starborn = Book.create!(title: "Starborn", author: "John Martin Smith", series: nil, book_type: :ebook)
     starborn_request = Request.create!(book: starborn, user: @user, status: :pending, language: "en")
     [
-      "John Martin Smith - Starborn English [Illustrated by Alan Lee and John Martin Smith, Retail] EPUB",
-      "John Martin Smith - Starborn English [Illustrated by Alan Lee, John Martin Smith, Retail] EPUB",
-      "John Martin Smith - Starborn English [Illustrated by Alan Lee, John Martin Smith (Retail)] EPUB",
-      "John Martin Smith - Starborn English Illustrated by Alan Lee, John Martin Smith (Retail) EPUB",
-      "John Martin Smith - Starborn English [Illustrated by John Martin Smith] EPUB",
-      "John Martin Smith - Starborn English Illustrated by John Martin Smith EPUB",
-      "John Martin Smith - Starborn English [Illustrated by John Martin Jones] EPUB"
-    ].each do |title|
+      [ "John Martin Smith - Starborn English [Illustrated by Alan Lee and John Martin Smith, Retail] EPUB", true ],
+      [ "John Martin Smith - Starborn English [Illustrated by Alan Lee, John Martin Smith, Retail] EPUB", true ],
+      [ "John Martin Smith - Starborn English [Illustrated by Alan Lee, John Martin Smith (Retail)] EPUB", true ],
+      [ "John Martin Smith - Starborn English Illustrated by Alan Lee, John Martin Smith (Retail) EPUB", true ],
+      [ "John Martin Smith - Starborn English Illustrated by Alan Lee, John Martin Smith EPUB", true ],
+      [ "John Martin Smith - Starborn English [Illustrated by Alan Lee, John Martin Smith EPUB]", true ],
+      [ "John Martin Smith - Starborn English [Illustrated by Alan Lee (John Martin Smith)] EPUB", true ],
+      [ "John Martin Smith - Starborn English [Illustrated by John Martin Smith] EPUB", true ],
+      [ "John Martin Smith - Starborn English Illustrated by John Martin Smith EPUB", true ],
+      [ "John Martin Smith - Starborn English [Illustrated by John Martin Jones] EPUB", true ],
+      [ "John Martin Smith - Starborn English [Illustrated by Alan Lee (Retail)] EPUB", false ],
+      [ "John Martin Smith - Starborn English [Illustrated by Alan Lee (1st Edition)] EPUB", false ],
+      [ "John Martin Smith - Starborn English [Illustrated by Alan Lee (Collector's Edition)] EPUB", false ],
+      [ "John Martin Smith - Starborn English [Illustrated by Agustín de la Peña (Retail)] EPUB", false ]
+    ].each do |title, expected_extra|
       result = SearchResult.new(title: title, seeders: 25)
       score = ReleaseScorer.score(result, starborn_request)
-      assert_equal true, ReleaseScorer.extra_title_words?(result, starborn_request), title
-      assert_equal false, score.breakdown[:auto_select_allowed], "#{title} #{score.breakdown.inspect}"
+      assert_equal expected_extra, ReleaseScorer.extra_title_words?(result, starborn_request), title
+      assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{title} #{score.breakdown.inspect}"
     end
   end
 

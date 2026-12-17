@@ -2624,12 +2624,14 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     [
       "J. R. R. Tolkien - The Hobbit English EPUB-ILLUSTRATED (retail)",
       "J. R. R. Tolkien - The Hobbit English EPUB-CHAPTERED-xpost.epub [retail]",
+      "J. R. R. Tolkien - The Hobbit English EPUB.CHAPTERED.epub [retail]",
       "J. R. R. Tolkien - The Hobbit English [Printable Maps 01] EPUB",
       "J. R. R. Tolkien - The Hobbit English [Middle Earth Maps 01] EPUB",
       "J. R. R. Tolkien - The Hobbit English [middleearthmaps 01] EPUB",
       "J. R. R. Tolkien - The Hobbit English EPUB-middleearthmaps-xpost.epub [retail]",
       "J. R. R. Tolkien - The Hobbit English [Answer Key 01] EPUB",
-      "J. R. R. Tolkien - The Hobbit English [Solution Manual 01] EPUB"
+      "J. R. R. Tolkien - The Hobbit English [Solution Manual 01] EPUB",
+      "J. R. R. Tolkien - The Hobbit English [Instructor's Manual 01] EPUB"
     ].each_with_index do |title, idx|
       sr = ebook_request.search_results.create!(
         guid: SecureRandom.uuid,
@@ -2684,6 +2686,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     [
       "J. R. R. Tolkien - The Hobbit English M4B_CHAPTERED-xpost.m4b [retail]",
       "J. R. R. Tolkien - The Hobbit English M4B.CHAPTERED-xpost.m4b [retail]",
+      "J. R. R. Tolkien - The Hobbit English M4B CHAPTERED-xpost.m4b [retail]",
       "J. R. R. Tolkien - The Hobbit English [Alternate Finale] M4B",
       "J. R. R. Tolkien - The Hobbit English M4B [Answer Key]",
       "J. R. R. Tolkien - The Hobbit English M4B [Solution Manual]",
@@ -2725,6 +2728,8 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "John Martin Smith - Starborn English [Illustrated by Alan Lee and John Martin Smith, Retail] EPUB",
       "John Martin Smith - Starborn English [Illustrated by Alan Lee, John Martin Smith (Retail)] EPUB",
       "John Martin Smith - Starborn English Illustrated by Alan Lee, John Martin Smith (Retail) EPUB",
+      "John Martin Smith - Starborn English Illustrated by Alan Lee, John Martin Smith EPUB",
+      "John Martin Smith - Starborn English [Illustrated by Alan Lee, John Martin Smith EPUB]",
       "John Martin Smith - Starborn English [Illustrated by John Martin Smith] EPUB"
     ].each_with_index do |title, idx|
       sr = starborn_request.search_results.create!(
@@ -2739,9 +2744,21 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       )
       sr.calculate_score!
     end
-    assert_no_enqueued_jobs(only: DownloadJob) do
+    starborn_ok = starborn_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "John Martin Smith - Starborn English [Illustrated by Alan Lee (Retail)] EPUB",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 25,
+      magnet_url: "magnet:?xt=urn:btih:starbornok",
+      confidence_score: nil,
+      detected_language: nil
+    )
+    starborn_ok.calculate_score!
+    assert_enqueued_with(job: DownloadJob) do
       selection = AutoSelectService.call(starborn_request)
-      assert_not selection.success?
+      assert selection.success?, selection.reason.to_s
+      assert_equal starborn_ok, selection.search_result
     end
   end
 
