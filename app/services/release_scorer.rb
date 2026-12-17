@@ -37,10 +37,14 @@ class ReleaseScorer
   SCENE_GROUP_RUN_SEGMENT = /[A-Za-z0-9]+/
   SCENE_GROUP_FORMAT_TOKENS = %w[epub ebook pdf mobi azw3 azw fb2 m4b m4a mp3 flac retail cbr cbz].to_set.freeze
   SCENE_GROUP_CHAIN_QUALIFIERS = (
-    SCENE_GROUP_FORMAT_TOKENS.to_a + ReleaseParserService.language_tokens + %w[
-      audio audiobook audiobooks unabridged unabr lossless vbr cbr mono stereo aax audible
-      proper repack multi dual chaptered cd cds disc discs disk disks web rip hq hd digital
-      kbps khz hz bit bits k ogg opus aac wav wma alac ac3 dts ch
+    SCENE_GROUP_FORMAT_TOKENS.to_a +
+    (RELEASE_NOISE_WORDS - %w[abridged chapters comic comics manga graphic collected complete volume]) +
+    ReleaseParserService.language_tokens + %w[
+      audiobooks lossless cbr mono stereo aax audible multi dual
+      disk disks web rip hq hd digital khz hz bit bits k
+      ogg opus aac wav wma alac ac3 dts ch
+      deluxe special collector collectors anniversary centenary commemorative
+      definitive pocket kindle expanded enhanced restored ed uk us
     ]
   ).to_set.freeze
   SCENE_GROUP_TECH_TOKEN = /\A(?:\d{2,6}(?:kbps|khz|hz|bit|k)?|\d{2,3}k\d{1,2}(?:hz)?|(?:ver|rev|v|r)\d+)\z/
@@ -339,6 +343,13 @@ class ReleaseScorer
       clip clips promo promos trailer trailers
       appendix appendices addendum addenda supplement supplements
       foreword forewords preface prefaces introduction introductions afterword afterwords errata
+      interlude interludes intermission intermissions contents content toc
+      index indices indexes bibliography bibliographies colophon dedication
+      acknowledgment acknowledgments acknowledgement acknowledgements frontmatter backmatter
+      endnotes footnotes notes postscript postscripts coda codas vignette vignettes
+      installment installments instalment instalments segment segments portion portions
+      passage passages featurette featurettes intro intros outro outros
+      cover covers blurb blurbs backcover frontcover
       boxset bundle chapter chapters section sections episode episodes issue issues dub
     ]
   ).to_set.freeze
@@ -354,6 +365,13 @@ class ReleaseScorer
       fragment fragments demo trial clip clips promo promos trailer trailers
       appendix appendices addendum addenda supplement supplements
       foreword forewords preface prefaces introduction introductions afterword afterwords errata
+      interlude interludes intermission intermissions contents content toc
+      index indices indexes bibliography bibliographies colophon dedication
+      acknowledgment acknowledgments acknowledgement acknowledgements frontmatter backmatter
+      endnotes footnotes notes postscript postscripts coda codas vignette vignettes
+      installment installments instalment instalments segment segments portion portions
+      passage passages featurette featurettes intro intros outro outros
+      cover covers blurb blurbs backcover frontcover
       cut cuts director directors
       uncut unrated remastered
       edition ed printing reprint revised updated expanded enhanced restored deluxe special
@@ -370,6 +388,13 @@ class ReleaseScorer
       fragment fragments demo trial clip clips promo promos trailer trailers
       appendix appendices addendum addenda supplement supplements
       foreword forewords preface prefaces introduction introductions afterword afterwords errata
+      interlude interludes intermission intermissions contents content toc
+      index indices indexes bibliography bibliographies colophon dedication
+      acknowledgment acknowledgments acknowledgement acknowledgements frontmatter backmatter
+      endnotes footnotes notes postscript postscripts coda codas vignette vignettes
+      installment installments instalment instalments segment segments portion portions
+      passage passages featurette featurettes intro intros outro outros
+      cover covers blurb blurbs backcover frontcover
       abridged abr dub
     ]
   ).to_set.freeze
@@ -1101,7 +1126,7 @@ class ReleaseScorer
       cleaned = strip_bracketed_illustrator_credits(cleaned)
       cleaned = strip_unbracketed_illustrator_credits(cleaned)
     end
-    cleaned = without_audiobook_file_count(cleaned)
+    cleaned = strip_standalone_audiobook_one_file_count(cleaned)
     cleaned = strip_bracketed_publication_years(cleaned)
     cleaned = strip_matches_outside_spans(cleaned, SPACED_BITRATE)
     cleaned = strip_matches_outside_spans(cleaned, BRACKETED_ARCHIVE_TAG)
@@ -1247,7 +1272,7 @@ class ReleaseScorer
       raw_title = strip_unbracketed_illustrator_credits(raw_title)
     end
 
-    cleaned = without_audiobook_file_count(
+    cleaned = strip_standalone_audiobook_one_file_count(
       SequenceMarker.without_author_credit(
         raw_title,
         author: @book.author,
@@ -1330,10 +1355,44 @@ class ReleaseScorer
       cleaned = strip_matches_outside_spans(cleaned, pattern, metadata: true)
     end
     if @parsed[:format] == :audiobook || @book.audiobook?
-      cleaned = strip_matches_outside_spans(cleaned, SINGLE_FILE_STRUCTURE_TAG)
+      cleaned = strip_standalone_file_structure_tags(cleaned, SINGLE_FILE_STRUCTURE_TAG)
       cleaned = strip_matches_outside_spans(cleaned, MULTI_FILE_STRUCTURE_TAG)
     end
     cleaned
+  end
+
+  def strip_standalone_audiobook_one_file_count(source)
+    return source unless @parsed[:format] == :audiobook
+
+    strip_standalone_file_structure_tags(source, ReleaseParserService::ONE_FILE_COUNT_PATTERN)
+  end
+
+  def strip_standalone_file_structure_tags(source, pattern)
+    return source unless pattern.match?(source)
+
+    sorted_spans = merge_spans(protected_title_spans(source))
+    span_index = 0
+    cursor = 0
+    last_token_was_bare_unit = false
+    source.gsub(pattern) do
+      match = Regexp.last_match
+      span_start, span_end = match.byteoffset(0)
+      span = span_start...span_end
+      if span_start > cursor
+        gap = source.byteslice(cursor...span_start)
+        trimmed = gap.sub(TRAILING_SPLIT_SEPARATORS, "")
+        last_token_was_bare_unit = trimmed.match?(SPLIT_UNIT_WORD_AT_END) unless trimmed.empty?
+      end
+      cursor = span_end
+      span_index += 1 while span_index < sorted_spans.length && sorted_spans[span_index].end <= span.begin
+      if (span_index < sorted_spans.length && spans_overlap?(span, sorted_spans[span_index])) || last_token_was_bare_unit
+        last_token_was_bare_unit = true
+        match[0]
+      else
+        last_token_was_bare_unit = false
+        " "
+      end
+    end
   end
 
   def strip_pre_series_metadata_tags(source, strip_hashes: true)
