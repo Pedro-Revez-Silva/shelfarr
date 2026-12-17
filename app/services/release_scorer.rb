@@ -32,7 +32,7 @@ class ReleaseScorer
   RELEASE_NOISE_WORDS_SET = RELEASE_NOISE_WORDS.to_set.freeze
   EXPLICIT_NARRATOR_NOISE_WORDS = (RELEASE_NOISE_WORDS_SET - %w[read]).freeze
   RELEASE_STOPWORDS = %w[a an the of and or to for by with from in on at as].freeze
-  TRAILING_SCENE_TRAILER = /[\s"']*(?:[\(\[][^\(\[\)\]]+[\)\]][\s"',\-\u2010-\u2015\u2212]*)*\z/
+  TRAILING_SCENE_TRAILER = /[\s"']*(?:[\(\[][^\(\[\)\]]+[\)\]][\s"',;._\-\u2010-\u2015\u2212]*)*\z/
   SCENE_GROUP_RUN_PATTERN = /(?<![[:alnum:]])(?<run>[A-Za-z0-9]+(?:[-.\u2010-\u2015\u2212_\/\u2215\u2044\u2571\u29F8]+[A-Za-z0-9]+)+)(?![[:alnum:]])/
   SCENE_GROUP_RUN_SEGMENT = /[A-Za-z0-9]+/
   SCENE_GROUP_FORMAT_TOKENS = %w[epub ebook pdf mobi azw3 azw fb2 m4b m4a mp3 flac retail cbr cbz].to_set.freeze
@@ -467,7 +467,8 @@ class ReleaseScorer
   BRACKETED_HEX_HASH = /[\(\[]\s*(?<hash>[0-9a-f]{6,40})\s*[\)\]]/i
   EXACT_BRACKETED_HEX_HASH = /\A[\(\[]\s*(?<hash>[0-9a-f]{6,40})\s*[\)\]]\z/i
   STANDARD_CHECKSUM_LENGTHS = [ 8, 32, 40 ].to_set.freeze
-  WRAPPER_BOUNDARY_SEPARATORS = /[\s"'“”‘’._\-–—]+\z/
+  WRAPPER_BOUNDARY_SEPARATORS = /[\s"'“”‘’._\-\u2010-\u2015\u2212]+\z/
+  WRAPPER_TRAILER_SEPARATORS = /[\s"'“”‘’._\-\u2010-\u2015\u2212,;]+\z/
   UNBRACKETED_TRAILER_WORD_TAIL = /(?<=[\s._])(?<word>[[:alpha:]][[:alnum:]]*)\z/
   UNBRACKETED_TRAILER_META_TAIL = /(?<=[\s._])(?<meta>\d{2,3}kbps|tri-audio|quad[\s.]audio|\d{1,3}(?:[.,]\d\d?)?[\s._\-]+(?:cds?|discs?|hours?|hrs?|mins?|minutes?|files?)|1[4-9]\d{2}|20\d{2})\z/i
   UNBRACKETED_AUDIO_STRUCTURE_TAIL = /(?<=[\s._])(?<meta>(?:single|one|multi)[\s\-_]?file|\p{Nd}{1,3}:\p{Nd}\p{Nd}(?::\p{Nd}\p{Nd})?)\z/i
@@ -624,7 +625,21 @@ class ReleaseScorer
   QUANTITY_RANGE_SEPARATOR_ONLY = /[\-\u2010-\u2015\u2212~→|&+]|(?<![[:alnum:]])(?:to|through|thru|bis|hasta|and|und|et|en|y|e|a)(?![[:alnum:]])/i
   SERIES_STANDALONE_BRACKET_OPEN = /[\(\[][\s._\-–—,:;#]*(?:volume[\s._\-–—,:;#]+)?\z/i
   BRACKETED_NUMBER_OPEN = /[\(\[][\s._\-–—,:;#]*\z/
-  NUMBER_RANGE_OR_LIST_BEFORE_TAG = /(?<![[:alnum:]])(?<num>\p{Nd}+)(?:[\s._]*[\-\u2010-\u2015\u2212~→|&+,;]+[\s._]*|[\s._]+(?:to|through|thru|bis|hasta|and|und|et|en|y|e|a)[\s._]+)\z/i
+  NUMBER_RANGE_OR_LIST_BEFORE_TAG = /
+    (?:
+      [\(\[][\s._\-–—,:;#]*(?:(?<num_b>\p{Nd}+)|(?<roman_b>xv|xiv|xiii|xii|xi|ix|x|viii|vii|vi|iv|v|iii|ii))[\s._\-–—,:;#]*[\)\]]
+      [\s._,;:]*
+      (?:[\-\u2010-\u2015\u2212~→|&+\/\u2215\u2044\u2571\u29F8]+|(?<![[:alnum:]])(?:to|through|thru|bis|hasta|and|und|et|en|y|e|a|of)(?![[:alnum:]]))
+      [\s._,;:\-\u2010-\u2015\u2212~→|&+\/\u2215\u2044\u2571\u29F8\(\[]*
+      |
+      (?<![[:alnum:]])(?:(?<num>\p{Nd}+)|(?<roman>xv|xiv|xiii|xii|xi|ix|x|viii|vii|vi|iv|v|iii|ii))
+      (?:
+        [\s._]*[\-\u2010-\u2015\u2212~→|&+,;\/\u2215\u2044\u2571\u29F8]+[\s._\(\[]*
+        |
+        [\s._]+(?:to|through|thru|bis|hasta|and|und|et|en|y|e|a|of)[\s._\(\[]+
+      )
+    )\z
+  /ix
   STANDALONE_DURATION_OR_BITRATE = /(?<![[:alnum:]])\p{Nd}{1,4}(?:[.,]\p{Nd}\p{Nd}?)?[\s._\-]*(?:hours?|hrs?|mins?|minutes?|kbps|kb\/s|k?hz|bits?)(?![[:alnum:]])/i
   SPLIT_MEDIA_UNIT_LABEL = /
     (?<![[:alnum:]])
@@ -717,7 +732,7 @@ class ReleaseScorer
     :SCENE_GROUP_DISQUALIFYING_WORDS,
     :NON_COMIC_DISQUALIFYING_WORDS,
     :NON_BARE_NARRATOR_WORDS, :NAME_PARTICLES, :BRACKETED_HEX_HASH, :EXACT_BRACKETED_HEX_HASH, :STANDARD_CHECKSUM_LENGTHS,
-    :WRAPPER_BOUNDARY_SEPARATORS, :UNBRACKETED_TRAILER_WORD_TAIL, :UNBRACKETED_TRAILER_META_TAIL,
+    :WRAPPER_BOUNDARY_SEPARATORS, :WRAPPER_TRAILER_SEPARATORS, :UNBRACKETED_TRAILER_WORD_TAIL, :UNBRACKETED_TRAILER_META_TAIL,
     :UNBRACKETED_AUDIO_STRUCTURE_TAIL, :UNBRACKETED_TRAILER_WORDS,
     :UNBRACKETED_CASE_SENSITIVE_TRAILER_WORDS,
     :SINGLE_TRAILING_USENET_SUFFIX, :ORDINAL_EDITION_NOTE, :BRACKETED_EDITION_NOTE,
@@ -1356,11 +1371,12 @@ class ReleaseScorer
     non_exempt_numbers = filter_non_series_numbers(all_numbers, exempt_spans, source: neutralized)
     return false if non_exempt_numbers.empty?
 
+    non_exempt_indices = non_exempt_numbers.each_with_object(Set.new) { |entry, set| set << entry[:index] }
     adjacent_offsets = active_series_spans.any? ? adjacent_series_position_offsets(neutralized, active_series_spans) : EMPTY_SET
     series_position_ends = series_position_end_offsets(non_exempt_numbers, adjacent_offsets)
     pre_title_count = 0
     non_exempt_numbers.any? do |entry|
-      next false if non_series_quantity_number?(neutralized, entry, all_entries: all_numbers, series_position_ends: series_position_ends)
+      next false if non_series_quantity_number?(neutralized, entry, all_entries: all_numbers, non_exempt_indices: non_exempt_indices, series_position_ends: series_position_ends)
       next false if adjacent_offsets.include?(entry[:match_start])
 
       if entry[:span].begin < first_title_span.end
@@ -1416,11 +1432,12 @@ class ReleaseScorer
     non_exempt_numbers = filter_non_series_numbers(all_numbers, exempt_spans, source: neutralized)
     return false if non_exempt_numbers.empty?
 
+    non_exempt_indices = non_exempt_numbers.each_with_object(Set.new) { |entry, set| set << entry[:index] }
     adjacent_offsets = adjacent_series_position_offsets(neutralized, active_series_spans)
     series_position_ends = series_position_end_offsets(non_exempt_numbers, adjacent_offsets)
     non_exempt_numbers.any? do |entry|
       next false if entry[:span].begin < first_title_span.end
-      next false if non_series_quantity_number?(neutralized, entry, all_entries: all_numbers, series_position_ends: series_position_ends)
+      next false if non_series_quantity_number?(neutralized, entry, all_entries: all_numbers, non_exempt_indices: non_exempt_indices, series_position_ends: series_position_ends)
       next false if adjacent_offsets.include?(entry[:match_start])
 
       true
@@ -1533,7 +1550,7 @@ class ReleaseScorer
       cleaned = strip_matches_outside_spans(cleaned, pattern, metadata: true)
     end
     if @parsed[:format] == :audiobook || @book.audiobook?
-      cleaned = strip_standalone_file_structure_tags(cleaned, SINGLE_FILE_STRUCTURE_TAG, reject_range_preceder: true)
+      cleaned = strip_standalone_file_structure_tags(cleaned, SINGLE_FILE_STRUCTURE_TAG, reject_range_preceder: true, range_replacement: "1 file")
       cleaned = strip_matches_outside_spans(cleaned, MULTI_FILE_STRUCTURE_TAG)
       unless multiple_unprotected_clocks?(cleaned)
         cleaned = strip_standalone_file_structure_tags(
@@ -1576,7 +1593,7 @@ class ReleaseScorer
     false
   end
 
-  def strip_standalone_file_structure_tags(source, pattern, replacement: " ", allow_closed_media_unit: false, reject_range_preceder: false)
+  def strip_standalone_file_structure_tags(source, pattern, replacement: " ", allow_closed_media_unit: false, reject_range_preceder: false, range_replacement: nil)
     return source unless pattern.match?(source)
 
     sorted_spans = merge_spans(protected_title_spans(source))
@@ -1592,15 +1609,17 @@ class ReleaseScorer
         gap = mask_spans_in_slice(source.byteslice(cursor...span_start), sorted_spans, offset: cursor)
         preceded_by_unit = dangling_split_unit_before_token?(gap, year_token: false, allow_closed_media_unit: allow_closed_media_unit)
         if reject_range_preceder && (range_match = gap.match(NUMBER_RANGE_OR_LIST_BEFORE_TAG))
-          num = TitleKey.normalize_decimal_digits(range_match[:num])
-          preceded_by_range = !num.match?(PUBLICATION_YEAR_TOKEN)
+          raw_num = range_match[:num_b] || range_match[:num]
+          preceded_by_range = raw_num.nil? || !TitleKey.normalize_decimal_digits(raw_num).match?(PUBLICATION_YEAR_TOKEN)
         end
       end
       cursor = span_end
       span_index += 1 while span_index < sorted_spans.length && sorted_spans[span_index].end <= span.begin
       overlaps = span_index < sorted_spans.length && spans_overlap?(span, sorted_spans[span_index])
-      if overlaps || preceded_by_unit || preceded_by_range || (block_given? && !yield(source, span_start, span_end, match))
+      if overlaps || preceded_by_unit || (block_given? && !yield(source, span_start, span_end, match))
         match[0]
+      elsif preceded_by_range
+        range_replacement || match[0]
       elsif replacement.respond_to?(:call)
         replacement.call(match)
       else
@@ -1662,6 +1681,7 @@ class ReleaseScorer
     peeled_wrapper = false
     audio_ext = nil
     metadata_tags = []
+    prev_tag_start = nil
     unconfirmed_word_checkpoint = nil
     multiple_clocks = multiple_unprotected_clocks?(source, sorted_spans)
 
@@ -1669,7 +1689,7 @@ class ReleaseScorer
       win_start = [ cursor - 96, first_title_end ].max
       win_start += 1 while win_start < cursor && (source.getbyte(win_start) & 0xC0) == 0x80
       window = source.byteslice(win_start...cursor)
-      trimmed_window = window.sub(WRAPPER_BOUNDARY_SEPARATORS, "")
+      trimmed_window = window.sub(WRAPPER_TRAILER_SEPARATORS, "")
       if trimmed_window.empty?
         break if win_start <= first_title_end
 
@@ -1679,19 +1699,6 @@ class ReleaseScorer
 
       trimmed_cursor = win_start + trimmed_window.bytesize
       last_byte = source.getbyte(trimmed_cursor - 1)
-      comma_after_tag = false
-      if last_byte == 44
-        comma_trimmed = trimmed_window.sub(/[\s,]+\z/, "")
-        if !comma_trimmed.empty?
-          candidate_byte = comma_trimmed.getbyte(comma_trimmed.bytesize - 1)
-          if candidate_byte == 41 || candidate_byte == 93
-            trimmed_window = comma_trimmed
-            trimmed_cursor = win_start + trimmed_window.bytesize
-            last_byte = candidate_byte
-            comma_after_tag = metadata_tags.any?
-          end
-        end
-      end
       if last_byte == 41 || last_byte == 93
         open_byte = last_byte == 41 ? 40 : 91
         scan = trimmed_cursor - 2
@@ -1713,16 +1720,18 @@ class ReleaseScorer
         hash_match = tag.match(EXACT_BRACKETED_HEX_HASH)
         if hash_match && bracketed_hex_hash_token?(hash_match[:hash])
           peeled_wrapper = true
+          prev_tag_start = nil
           unconfirmed_word_checkpoint = nil
         else
-          suffix_sep = if comma_after_tag
-            ","
-          elsif metadata_tags.any? && source.byteslice(span_end...cursor).match?(/[\-\u2010-\u2015\u2212]/)
-            " -"
+          gap_text = if prev_tag_start
+            source.byteslice(span_end...prev_tag_start).tr("\"'“”‘’", " ").gsub(/\s+/, " ")
+          elsif metadata_tags.any?
+            " "
           else
             ""
           end
-          metadata_tags << "#{tag}#{suffix_sep}"
+          metadata_tags << "#{tag}#{gap_text}"
+          prev_tag_start = span_start
           audio_ext = nil
         end
         cursor = span_start
@@ -1764,8 +1773,16 @@ class ReleaseScorer
       break if span_start < first_title_end || (span_idx >= 0 && spans_overlap?(span_start...span_end, sorted_spans[span_idx]))
 
       if kind == :word || kind == :meta
-        unconfirmed_word_checkpoint ||= [ cursor, metadata_tags.length, peeled_wrapper, audio_ext ]
-        metadata_tags << "[#{kind == :meta ? match[:meta] : match[:word]}]"
+        unconfirmed_word_checkpoint ||= [ cursor, metadata_tags.length, peeled_wrapper, audio_ext, prev_tag_start ]
+        gap_text = if prev_tag_start
+          source.byteslice(span_end...prev_tag_start).tr("\"'“”‘’", " ").gsub(/\s+/, " ")
+        elsif metadata_tags.any?
+          " "
+        else
+          ""
+        end
+        metadata_tags << "[#{kind == :meta ? match[:meta] : match[:word]}]#{gap_text}"
+        prev_tag_start = span_start
         audio_ext = nil
         cursor = span_start
         next
@@ -1776,11 +1793,12 @@ class ReleaseScorer
       end
       cursor = span_start
       peeled_wrapper = true
+      prev_tag_start = nil
       unconfirmed_word_checkpoint = nil
     end
 
     if unconfirmed_word_checkpoint
-      cursor, saved_tags_length, peeled_wrapper, audio_ext = unconfirmed_word_checkpoint
+      cursor, saved_tags_length, peeled_wrapper, audio_ext, prev_tag_start = unconfirmed_word_checkpoint
       metadata_tags.slice!(saved_tags_length..)
       span_idx = sorted_spans.length - 1
     end
@@ -1805,7 +1823,7 @@ class ReleaseScorer
     end
 
     peeled_head = (peeled_wrapper || metadata_tags.any?) ? source.byteslice(0...cursor) : source
-    collected_trailer = metadata_tags.empty? ? "" : " #{metadata_tags.reverse.join(' ')}"
+    collected_trailer = metadata_tags.empty? ? "" : " #{metadata_tags.reverse.join}"
     [ peeled_head, peeled_wrapper, audio_ext, collected_trailer ]
   end
 
@@ -1995,6 +2013,7 @@ class ReleaseScorer
         allow_publication_year: dangling_marker_token.nil? || year_led_metadata_segment,
         source: neutralized
       )
+      non_exempt_indices = non_series_numbers.each_with_object(Set.new) { |entry, set| set << entry[:index] }
       adjacent_offsets = series_spans.any? ? adjacent_series_position_offsets(neutralized, series_spans) : EMPTY_SET
       series_position_ends = series_position_end_offsets(non_series_numbers, adjacent_offsets)
       prev_seg = seg_idx.positive? ? segments[seg_idx - 1] : nil
@@ -2009,6 +2028,7 @@ class ReleaseScorer
             neutralized,
             entry,
             all_entries: segment_numbers,
+            non_exempt_indices: non_exempt_indices,
             series_position_ends: series_position_ends,
             adjacent_codec_before: adjacent_codec_before,
             adjacent_codec_after: adjacent_codec_after
@@ -2296,11 +2316,13 @@ class ReleaseScorer
       inline_series_offsets: inline_offsets,
       source: neutralized
     )
+    non_exempt_indices = non_exempt_numbers.each_with_object(Set.new) { |entry, set| set << entry[:index] }
     adjacent_offsets = adjacent_series_position_offsets(neutralized, active_series_spans)
     series_position_ends = series_position_end_offsets(non_exempt_numbers, adjacent_offsets)
     observed = expected
     non_exempt_numbers.any? do |entry|
-      next false if non_series_quantity_number?(neutralized, entry, all_entries: all_numbers, series_position_ends: series_position_ends)
+      next false if non_series_quantity_number?(neutralized, entry, all_entries: all_numbers, non_exempt_indices: non_exempt_indices, series_position_ends: series_position_ends)
+      next true if entry_followed_by_media_unit?(neutralized, entry, all_numbers)
 
       if observed.nil?
         observed = entry[:tuple]
@@ -2309,6 +2331,13 @@ class ReleaseScorer
         entry[:tuple] != observed
       end
     end
+  end
+
+  def entry_followed_by_media_unit?(neutralized, entry, all_entries)
+    next_next_entry = all_entries[entry[:index] + 2]
+    tail_end = next_next_entry ? next_next_entry[:span].begin : neutralized.bytesize
+    tail = neutralized.byteslice(entry[:span].end...tail_end).to_s
+    tail.match?(FRACTIONAL_AUDIO_UNIT_FOLLOWER) || (entry[:frac].nil? && tail.match?(DISCRETE_MEDIA_UNIT_FOLLOWER))
   end
 
   def series_position_end_offsets(entries, adjacent_offsets)
@@ -2321,7 +2350,7 @@ class ReleaseScorer
     ends
   end
 
-  def non_series_quantity_number?(neutralized, entry, all_entries:, series_position_ends: EMPTY_SET, adjacent_codec_before: false, adjacent_codec_after: false)
+  def non_series_quantity_number?(neutralized, entry, all_entries:, non_exempt_indices: nil, series_position_ends: EMPTY_SET, adjacent_codec_before: false, adjacent_codec_after: false)
     return false if entry[:explicit_sequence] || entry[:preceded_by_unit]
     return true if entry[:frac].nil? && valid_isbn_digits?(entry[:whole])
 
@@ -2331,7 +2360,7 @@ class ReleaseScorer
     tail_end = next_next_entry ? next_next_entry[:span].begin : neutralized.bytesize
     tail = neutralized.byteslice(entry[:span].end...tail_end).to_s
 
-    if prev_entry && prev_entry[:decimal]
+    if prev_entry
       between = neutralized.byteslice(prev_entry[:span].end...entry[:span].begin).to_s
       prev_prev_end = idx >= 2 ? all_entries[idx - 2][:span].end : 0
       before_prev = neutralized.byteslice(prev_prev_end...prev_entry[:span].begin).to_s
@@ -2341,12 +2370,14 @@ class ReleaseScorer
         verified_series_start = series_position_ends.include?(prev_entry[:span].end) &&
           !between.match?(QUANTITY_RANGE_SEPARATOR_ONLY) &&
           !same_standalone_bracket
-        decimal_comma_fraction = between == "," &&
+        decimal_comma_fraction = prev_entry[:decimal] &&
+          between == "," &&
           entry[:frac].nil? &&
           entry[:whole].length <= 2 &&
           tail.match?(FRACTIONAL_AUDIO_UNIT_FOLLOWER)
-        is_exempt_prev = prev_entry[:frac].nil? &&
-          (prev_entry[:whole].match?(PUBLICATION_YEAR_TOKEN) || valid_isbn_digits?(prev_entry[:whole]))
+        is_exempt_prev = (non_exempt_indices && !non_exempt_indices.include?(prev_entry[:index])) ||
+          (prev_entry[:decimal] && prev_entry[:frac].nil? &&
+            (prev_entry[:whole].match?(PUBLICATION_YEAR_TOKEN) || valid_isbn_digits?(prev_entry[:whole])))
         return false unless is_exempt_prev || verified_series_start || decimal_comma_fraction
       end
     end
