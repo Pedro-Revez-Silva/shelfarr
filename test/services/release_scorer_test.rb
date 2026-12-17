@@ -4553,10 +4553,31 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ discworld_audio_request, "Terry Pratchett - [01]-[03 files] The Colour of Magic English M4B-NODE-xpost.m4b", true ],
       [ discworld_audio_request, "Terry Pratchett - [3 files] The Colour of Magic English M4B-NODE-xpost.m4b", false ],
       [ discworld_audio_request, "Terry Pratchett - [Discworld 01], [03 files] The Colour of Magic English M4B-NODE-xpost.m4b", false ],
+      [ discworld_audio_request, "Terry Pratchett - The Colour of Magic Discworld 01, 3 files English M4B", false ],
+      [ discworld_audio_request, "Terry Pratchett - The Colour of Magic [Discworld] [01] (3 files) English M4B", false ],
+      [ discworld_audio_request, "Terry Pratchett - The Colour of Magic Discworld 01, 8.5 hrs English M4B", false ],
+      [ discworld_audio_request, "Terry Pratchett - The Colour of Magic [Discworld 01-03 files] English M4B", true ],
       [ discworld_ebook_request, "Terry Pratchett - [01-03 files] The Colour of Magic English EPUB-NODE-xpost.epub", true ],
       [ discworld_ebook_request, "Terry Pratchett - [01]-[03 files] The Colour of Magic English EPUB-NODE-xpost.epub", true ],
       [ discworld_ebook_request, "Terry Pratchett - [3 files] The Colour of Magic English EPUB-NODE-xpost.epub", false ],
-      [ discworld_ebook_request, "Terry Pratchett - [Discworld 01], [03 files] The Colour of Magic English EPUB-NODE-xpost.epub", false ]
+      [ discworld_ebook_request, "Terry Pratchett - [Discworld 01], [03 files] The Colour of Magic English EPUB-NODE-xpost.epub", false ],
+      [ discworld_ebook_request, "Terry Pratchett - The Colour of Magic Discworld 01, 3 files English EPUB", false ]
+    ].each do |request, release_title, expected_extra|
+      result = SearchResult.new(title: release_title, seeders: 25)
+      score = ReleaseScorer.score(result, request)
+      assert_equal expected_extra, ReleaseScorer.extra_title_words?(result, request), release_title
+      assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
+    end
+
+    blank_discworld_ebook = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", book_type: :ebook)
+    blank_discworld_ebook_request = Request.create!(book: blank_discworld_ebook, user: @user, status: :pending, language: "en")
+    blank_discworld_audio = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", book_type: :audiobook)
+    blank_discworld_audio_request = Request.create!(book: blank_discworld_audio, user: @user, status: :pending, language: "en")
+    [
+      [ blank_discworld_audio_request, "Terry Pratchett - The Colour of Magic [Discworld 01], [03 files] English M4B", false ],
+      [ blank_discworld_audio_request, "Terry Pratchett - The Colour of Magic [Discworld 01], [03] English M4B", true ],
+      [ blank_discworld_ebook_request, "Terry Pratchett - The Colour of Magic [Discworld 01], [03 files] English EPUB", false ],
+      [ blank_discworld_ebook_request, "Terry Pratchett - The Colour of Magic [Discworld 01], [03] English EPUB", true ]
     ].each do |request, release_title, expected_extra|
       result = SearchResult.new(title: release_title, seeders: 25)
       score = ReleaseScorer.score(result, request)
