@@ -1561,7 +1561,11 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English M4B [Disc 1 of 1]",
       "J. R. R. Tolkien - The Hobbit English M4B [Disc 1/1]",
       "J. R. R. Tolkien - The Hobbit English M4B [CD] [1 of 1]",
-      "J. R. R. Tolkien - The Hobbit English M4B [1 of 1 Disc]"
+      "J. R. R. Tolkien - The Hobbit English M4B [1 of 1 Disc]",
+      "J. R. R. Tolkien - The Hobbit English M4B Disc 1 of 1",
+      "J. R. R. Tolkien - The Hobbit Disc 1/1 English M4B",
+      "J. R. R. Tolkien - The Hobbit English M4B CD 1 of 1",
+      "J. R. R. Tolkien - The Hobbit File 1 of 1 English M4B"
     ].each_with_index do |valid_title, idx|
       complete_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook)
       complete_request = Request.create!(book: complete_book, user: @user, status: :searching, language: "en")
