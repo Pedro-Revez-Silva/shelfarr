@@ -32,7 +32,7 @@ class ReleaseScorer
   RELEASE_NOISE_WORDS_SET = RELEASE_NOISE_WORDS.to_set.freeze
   EXPLICIT_NARRATOR_NOISE_WORDS = (RELEASE_NOISE_WORDS_SET - %w[read]).freeze
   RELEASE_STOPWORDS = %w[a an the of and or to for by with from in on at as].freeze
-  TRAILING_SCENE_TRAILER = /(?:[\s"']*|[\s"',;|]*(?:[\(\[][^\(\[\)\]]+[\)\]][\s"',;._\-\u2010-\u2015\u2212\/\u2215\u2044\u2571\u29F8|]*)+)\z/
+  TRAILING_SCENE_TRAILER = /(?:[\s"']*(?:\s+\p{Nd}{2,3}\s+kbps[\s"']*)*|[\s"',;|]*(?:[\(\[][^\(\[\)\]]+[\)\]][\s"',;._\-\u2010-\u2015\u2212\/\u2215\u2044\u2571\u29F8|]*)+)\z/i
   SCENE_GROUP_RUN_PATTERN = /(?<![[:alnum:]])(?<run>[A-Za-z0-9]+(?:[-.\u2010-\u2015\u2212_\/\u2215\u2044\u2571\u29F8]+[A-Za-z0-9]+)+)(?![[:alnum:]])/
   SCENE_GROUP_RUN_SEGMENT = /[A-Za-z0-9]+/
   SCENE_GROUP_FORMAT_TOKENS = %w[epub ebook pdf mobi azw3 azw fb2 m4b m4a mp3 flac retail cbr cbz].to_set.freeze
@@ -80,7 +80,7 @@ class ReleaseScorer
     companion guide sequel annotated reimagining spinoff fanfic remix
   ].to_set.freeze
   SERIES_LEADING_CONTINUATION_WORDS = %w[and or with for by from of to in on at as].to_set.freeze
-  CONTINUATION_SYMBOLS = "&+|/×\u2215\u2044\u2571\u29F8\u2715\u2716\u2A2F\u2795"
+  CONTINUATION_SYMBOLS = "&+|~→/×\u2215\u2044\u2571\u29F8\u2715\u2716\u2A2F\u2795"
   CONTINUATION_SYMBOLS_PATTERN = /[#{Regexp.escape(CONTINUATION_SYMBOLS)}]/
   CONTINUATION_SYMBOL_TOKENS = CONTINUATION_SYMBOLS.chars.to_set.freeze
   SERIES_GAP_TOKEN_PATTERN = /[[:alnum:]]+|#{CONTINUATION_SYMBOLS_PATTERN}/
@@ -470,7 +470,7 @@ class ReleaseScorer
   WRAPPER_BOUNDARY_SEPARATORS = /[\s"'“”‘’._\-\u2010-\u2015\u2212]+\z/
   WRAPPER_TRAILER_SEPARATORS = /[\s"'“”‘’._\-\u2010-\u2015\u2212,;\/\u2215\u2044\u2571\u29F8|]+\z/
   UNBRACKETED_TRAILER_WORD_TAIL = /(?<=[\s._])(?<word>[[:alpha:]][[:alnum:]]*)\z/
-  UNBRACKETED_TRAILER_META_TAIL = /(?<=[\s._])(?<meta>\d{2,3}kbps|tri-audio|quad[\s.]audio|\d{1,3}(?:[.,]\d\d?)?[\s._\-\u2010-\u2015\u2212]+(?:cds?|discs?|hours?|hrs?|mins?|minutes?|files?)|1[4-9]\d{2}|20\d{2})\z/i
+  UNBRACKETED_TRAILER_META_TAIL = /(?<=[\s._])(?<meta>\p{Nd}{2,3}\s*kbps|tri-audio|quad[\s.]audio|\d{1,3}(?:[.,]\d\d?)?[\s._\-\u2010-\u2015\u2212]+(?:cds?|discs?|hours?|hrs?|mins?|minutes?|files?)|1[4-9]\d{2}|20\d{2})\z/i
   UNBRACKETED_AUDIO_STRUCTURE_TAIL = /(?<=[\s._])(?<meta>(?:single|one|multi)[\s\-_]?file|\p{Nd}{1,3}:\p{Nd}\p{Nd}(?::\p{Nd}\p{Nd})?)\z/i
   UNBRACKETED_TRAILER_WORDS = (
     ReleaseParserService.language_tokens + %w[
@@ -829,12 +829,12 @@ class ReleaseScorer
   AUDIOBOOK_FORMAT_PRECEDER = /(?<![[:alnum:]])(?:m4b|m4a|mp3|flac|aac|ogg|opus|wma|wav|vbr|cbr)(?:[\s._\-\u2010-\u2015\u2212,:;\/\u2215\u2044\u2571\u29F8]*|[\s._\-\u2010-\u2015\u2212\/\u2215\u2044\u2571\u29F8\)\]\(\[]*)\z/i
   FRACTIONAL_AUDIO_UNIT_FOLLOWER = /\A[\s._\-\u2010-\u2015\u2212]*(?:kbps|kb\/s|k?hz|bits?|hours?|hrs?|mins?|minutes?)(?![[:alnum:]])/i
   DISCRETE_MEDIA_UNIT_FOLLOWER = /\A[\s._\-\u2010-\u2015\u2212]*(?:cds?|discs?|disks?|files?|tracks?|chapters|disques?|discos?|fichiers?|archivos?)(?![[:alnum:]])/i
-  LEADING_CONTINUATION_SEPARATOR = /[&+|~→×\u2715\u2716\u2A2F\u2795][\s._\-\u2010-\u2015\u2212,:;\(\[]*\z/
+  LEADING_CONTINUATION_SEPARATOR = /[&+|~→×\u2715\u2716\u2A2F\u2795][\s._\-\u2010-\u2015\u2212,:;\/\u2215\u2044\u2571\u29F8\(\[]*\z/
   INTRA_TAG_LEADING_CONTINUATION = /[&+|~→×\u2715\u2716\u2A2F\u2795][\s._\-\u2010-\u2015\u2212,:;]*\z/
   INTRA_TAG_TRAILING_CONTINUATION = /\A[\s._\-\u2010-\u2015\u2212,:;]*[&+|~→×\u2715\u2716\u2A2F\u2795]/
   INTRA_TAG_LEADING_PIPE = /\|[\s._\-\u2010-\u2015\u2212,:;]*\z/
   INTRA_TAG_TRAILING_PIPE = /\A[\s._\-\u2010-\u2015\u2212,:;]*\|/
-  TRAILING_CONTINUATION_SEPARATOR = /\A[\s._\-\u2010-\u2015\u2212,:;\)\]]*[&+|~→×\u2715\u2716\u2A2F\u2795]/
+  TRAILING_CONTINUATION_SEPARATOR = /\A[\s._\-\u2010-\u2015\u2212,:;\/\u2215\u2044\u2571\u29F8\)\]]*[&+|~→×\u2715\u2716\u2A2F\u2795]/
   CROSS_BRACKET_LIST_SEPARATOR = /[\)\]][\s._\-\u2010-\u2015\u2212]*[,;][\s._\-\u2010-\u2015\u2212]*[\(\[]\s*\z/
   TRAILING_CROSS_BRACKET_LIST_SEPARATOR = /\A[\s._\-\u2010-\u2015\u2212]*[\)\]][\s._\-\u2010-\u2015\u2212]*[,;][\s._\-\u2010-\u2015\u2212]*[\(\[]/
   SCENE_GROUP_NAME_SUFFIX = /-[A-Za-z][A-Za-z0-9]{1,30}\z/
@@ -2095,7 +2095,6 @@ class ReleaseScorer
     end
     cleaned = strip_standalone_audiobook_one_file_count(cleaned)
     cleaned = strip_bracketed_publication_years(cleaned)
-    cleaned = gsub_outside_spans(cleaned, SPACED_BITRATE) { |m| "#{TitleKey.normalize_decimal_digits(m[:rate])}kbps" }
     cleaned = strip_matches_outside_spans(cleaned, BRACKETED_ARCHIVE_TAG)
     allow_bare_narrator = (@parsed[:format] == :audiobook || @book.audiobook?) &&
       !explicit_narrator_stripped &&
@@ -2113,6 +2112,8 @@ class ReleaseScorer
       allow_bare_narrator_trailer: allow_bare_narrator
     )
     return false if wrapper_vetoed || scene_group_vetoed || vetoed_trailing_scene_group?(cleaned)
+
+    cleaned = gsub_outside_spans(cleaned, SPACED_BITRATE) { |m| "#{TitleKey.normalize_decimal_digits(m[:rate])}kbps" }
 
     cleaned = strip_bracketed_hex_hashes(cleaned)
     cleaned = strip_shared_metadata_tags(cleaned, strip_hashes: true)
@@ -2184,7 +2185,7 @@ class ReleaseScorer
 
     first_b = source.getbyte(span_start)
     last_b = source.getbyte(span_end - 1)
-    bracketed = (first_b == 40 && last_b == 41) || (first_b == 91 && last_b == 93)
+    bracketed = (first_b == 40 || first_b == 91) && (last_b == 41 || last_b == 93)
     bracketed && adjacent_to_list_separator?(source, span_start, span_end) ? "[ ]" : " "
   end
 
@@ -2194,7 +2195,7 @@ class ReleaseScorer
       b = source.getbyte(pos - 1)
       if b == 44 || b == 59
         return true
-      elsif b == 32 || b == 9 || b == 10 || b == 13 || b == 45 || b == 46 || b == 95
+      elsif b == 32 || (b >= 9 && b <= 13) || b == 45 || b == 46 || b == 95
         pos -= 1
       elsif b >= 0x80
         char_start = pos - 1
@@ -2213,7 +2214,7 @@ class ReleaseScorer
       b = source.getbyte(pos)
       if b == 44 || b == 59
         return true
-      elsif b == 32 || b == 9 || b == 10 || b == 13 || b == 45 || b == 46 || b == 95
+      elsif b == 32 || (b >= 9 && b <= 13) || b == 45 || b == 46 || b == 95
         pos += 1
       elsif b >= 0x80
         char_end = pos + 1
@@ -2474,7 +2475,6 @@ class ReleaseScorer
       (contradictory_complete_ratio?(cleaned) || conflicting_audiobook_media_counts?(cleaned))
     cleaned = strip_standalone_audiobook_one_file_count(cleaned)
     cleaned = strip_bracketed_publication_years(cleaned)
-    cleaned = gsub_outside_spans(cleaned, SPACED_BITRATE) { |m| "#{TitleKey.normalize_decimal_digits(m[:rate])}kbps" }
     cleaned = strip_matches_outside_spans(cleaned, BRACKETED_ARCHIVE_TAG)
     before_narrator = cleaned
     cleaned = strip_bracketed_narrator_credits(cleaned, legacy: explicitly_abridged, allow_legacy_narrator_words: allow_legacy_narrator_words)
@@ -2496,6 +2496,7 @@ class ReleaseScorer
       allow_bracketed_trailer: !explicitly_abridged && wrapper_stripped,
       allow_bare_narrator_trailer: allow_bare_narrator_trailer
     )
+    cleaned = gsub_outside_spans(cleaned, SPACED_BITRATE) { |m| "#{TitleKey.normalize_decimal_digits(m[:rate])}kbps" }
     if explicitly_abridged
       cleaned = strip_legacy_metadata_tags(cleaned)
     else
@@ -2880,7 +2881,7 @@ class ReleaseScorer
     audio_ext = nil
     metadata_tags = []
     prev_tag_start = nil
-    pending_wrapper_sep = nil
+    pending_wrapper_seps = []
     unconfirmed_word_checkpoint = nil
     multiple_clocks = multiple_unprotected_clocks?(source, sorted_spans)
 
@@ -2924,7 +2925,7 @@ class ReleaseScorer
               if metadata_tags.any?
                 metadata_tags << wrapper_gap
               else
-                pending_wrapper_sep ||= if wrapper_gap.match?(CONTINUATION_SYMBOLS_PATTERN)
+                pending_wrapper_seps << if wrapper_gap.match?(CONTINUATION_SYMBOLS_PATTERN)
                   wrapper_gap
                 elsif peeled_wrapper
                   "#{wrapper_gap}[ ]"
@@ -2951,17 +2952,17 @@ class ReleaseScorer
             end
           else
             trailing_gap = span_end < gap_end ? source.byteslice(span_end...gap_end).tr("\"'“”‘’", " ").gsub(/\s+/, " ") : ""
-            if trailing_gap.match?(CONTINUATION_SYMBOLS_PATTERN)
+            trailing_piece = if trailing_gap.match?(CONTINUATION_SYMBOLS_PATTERN)
               trailing_gap
             elsif trailing_gap.match?(/[,;]/)
               peeled_wrapper ? "#{trailing_gap}[ ]" : trailing_gap
-            elsif pending_wrapper_sep
-              pending_wrapper_sep
             else
               ""
             end
+            pending_piece = pending_wrapper_seps.empty? ? "" : pending_wrapper_seps.reverse.join
+            "#{trailing_piece}#{pending_piece}"
           end
-          pending_wrapper_sep = nil
+          pending_wrapper_seps.clear
           metadata_tags << "#{tag}#{gap_text}"
           prev_tag_start = span_start
           audio_ext = nil
@@ -3006,7 +3007,7 @@ class ReleaseScorer
       break if span_start < first_title_end || (span_idx >= 0 && spans_overlap?(span_start...span_end, sorted_spans[span_idx]))
 
       if kind == :word || kind == :meta
-        unconfirmed_word_checkpoint ||= [ cursor, metadata_tags.length, peeled_wrapper, audio_ext, prev_tag_start, gap_end, pending_wrapper_sep ]
+        unconfirmed_word_checkpoint ||= [ cursor, metadata_tags.length, peeled_wrapper, audio_ext, prev_tag_start, gap_end, pending_wrapper_seps.dup ]
         gap_text = if prev_tag_start
           source.byteslice(span_end...prev_tag_start).tr("\"'“”‘’", " ").gsub(/\s+/, " ")
         elsif metadata_tags.any?
@@ -3016,12 +3017,12 @@ class ReleaseScorer
           else
             " "
           end
-        elsif pending_wrapper_sep
-          pending_wrapper_sep
+        elsif pending_wrapper_seps.any?
+          pending_wrapper_seps.reverse.join
         else
           ""
         end
-        pending_wrapper_sep = nil
+        pending_wrapper_seps.clear
         metadata_tags << "[#{kind == :meta ? match[:meta] : match[:word]}]#{gap_text}"
         prev_tag_start = span_start
         audio_ext = nil
@@ -3039,7 +3040,7 @@ class ReleaseScorer
           if metadata_tags.any?
             metadata_tags << wrapper_gap
           else
-            pending_wrapper_sep ||= if wrapper_gap.match?(CONTINUATION_SYMBOLS_PATTERN)
+            pending_wrapper_seps << if wrapper_gap.match?(CONTINUATION_SYMBOLS_PATTERN)
               wrapper_gap
             elsif peeled_wrapper
               "#{wrapper_gap}[ ]"
@@ -3057,7 +3058,7 @@ class ReleaseScorer
     end
 
     if unconfirmed_word_checkpoint
-      cursor, saved_tags_length, peeled_wrapper, audio_ext, prev_tag_start, gap_end, pending_wrapper_sep = unconfirmed_word_checkpoint
+      cursor, saved_tags_length, peeled_wrapper, audio_ext, prev_tag_start, gap_end, pending_wrapper_seps = unconfirmed_word_checkpoint
       metadata_tags.slice!(saved_tags_length..)
       span_idx = sorted_spans.length - 1
     end
@@ -3156,7 +3157,7 @@ class ReleaseScorer
           leading_codec: audio_fmt.present?
         )
       else
-        trailer.match?(/\A[\s"']*\z/) ? :ok : :invalid
+        trailer.match?(/\A[\s"']*(?:\s+\p{Nd}{2,3}\s+kbps[\s"']*)*\z/i) ? :ok : :invalid
       end
       if trailer_status == :contradictory
         vetoed = true
@@ -4048,7 +4049,9 @@ class ReleaseScorer
       return false unless match
 
       inner = match[1]
-      !inner.match?(/\p{Nd}/) && inner.sub(INTRA_TAG_TRAILING_PIPE, "").match?(/\p{L}/)
+      !inner.match?(/\p{Nd}/) &&
+        !inner.match?(/[&+~→×\u2715\u2716\u2A2F\u2795]/) &&
+        inner.sub(INTRA_TAG_TRAILING_PIPE, "").match?(/\p{L}/)
     else
       return false unless slice.match?(INTRA_TAG_LEADING_PIPE)
 
@@ -4056,7 +4059,9 @@ class ReleaseScorer
       return false unless match
 
       inner = match[1]
-      !inner.match?(/\p{Nd}/) && inner.sub(INTRA_TAG_LEADING_PIPE, "").match?(/\p{L}/)
+      !inner.match?(/\p{Nd}/) &&
+        !inner.match?(/[&+~→×\u2715\u2716\u2A2F\u2795]/) &&
+        inner.sub(INTRA_TAG_LEADING_PIPE, "").match?(/\p{L}/)
     end
   end
 

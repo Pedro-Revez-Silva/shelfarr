@@ -5389,6 +5389,16 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       ],
       [
         Request.create!(book: Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :ebook), user: @user, status: :pending, language: "en"),
+        "J. R. R. Tolkien - The Hobbit English EPUB \u2192 [Peter Pan 02]",
+        true
+      ],
+      [
+        Request.create!(book: Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :ebook), user: @user, status: :pending, language: "en"),
+        "J. R. R. Tolkien - The Hobbit English EPUB ~ [Peter Pan 02]",
+        true
+      ],
+      [
+        Request.create!(book: Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :ebook), user: @user, status: :pending, language: "en"),
         "J. R. R. Tolkien - The Hobbit English EPUB [Chapters 64 CBR]",
         true
       ],
@@ -5454,6 +5464,22 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Unabridged]#{"\u2014 " * 31}| [ABCDEF12] [Peter Pan]", true ],
       [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [64]#{'_' * 96}| [ABCDEF12] [CBR]", true ],
       [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [64] [ABCDEF12] | [DEADBEEF]", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [64] [ABCDEF12] | [DEADBEEF],", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [64] [ABCDEF12] | [DEADBEEF] / [123456AB]", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [64] / [ABCDEF12] | [DEADBEEF]", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [64 CBR] [ABCDEF12] | [DEADBEEF],", false ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3-NODE 96 kbps", false ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE 96 kbps", false ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3-CHAPTERS 96 kbps", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3-NODE -96 kbps", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3-NODE 96 kbps (retail)", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B [Unabridged] \u2192 [Peter Pan]", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B [Unabridged] ~ [Peter Pan]", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3 [64],\v[2024]", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3 [64],\f[2024]", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3 [64], [2024)", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B [64 CBR | + English]", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B [English + | CBR 64]", true ],
       [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [64] [ABCDEF12], [DEADBEEF]", true ],
       [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [64 CBR] [ABCDEF12] | [DEADBEEF]", false ],
       [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [64], [Andy Serkis]", true ],
