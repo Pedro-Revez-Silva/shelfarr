@@ -704,9 +704,9 @@ class ReleaseScorer
   RATIO_CONTINUATION_FOLLOWER = /
     \A(?:
       (?:[\s._\-\u2010-\u2015\u2212]+(?:files?|cds?|discs?|disks?|tracks?|disques?|discos?|fichiers?|archivos?))?
-      [\s._\-\u2010-\u2015\u2212,:;\(\[\)\]]*
+      (?<slash_prefix>[\s._\-\u2010-\u2015\u2212,:;\(\[\)\]]*)
       (?:
-        [\/\u2215\u2044\u2571\u29F8][\s._\-\u2010-\u2015\u2212,:;#\(\[\)\]]*(?<slash_num>\p{Nd}+)
+        [\/\u2215\u2044\u2571\u29F8](?<slash_sep>[\s._\-\u2010-\u2015\u2212,:;#\(\[\)\]]*)(?<slash_num>\p{Nd}+)
         |
         (?:of|de|van|von|sur|di)[\s._\-\u2010-\u2015\u2212,:;#\(\[\)\]]+\p{Nd}
       )
@@ -1138,7 +1138,7 @@ class ReleaseScorer
         part = TitleKey.normalize_decimal_digits(match[:part] || match[:slash_part]).to_i
         total = TitleKey.normalize_decimal_digits(match[:total] || match[:slash_total]).to_i
         if part == 1 && total == 1
-          after_ratio = source.byteslice(span_end, 48).to_s.scrub
+          after_ratio = source.byteslice(span_end, 96).to_s.scrub
           next unless contradictory_ratio_continuation?(after_ratio)
         end
 
@@ -1185,7 +1185,7 @@ class ReleaseScorer
             next if bracket_delimited && !(normalized_value.length > 1 && normalized_value.start_with?("0")) && tail.match?(AUDIO_COMMA_DURATION_FOLLOWER)
             if SPLIT_MEDIUM_UNIT_WORDS.include?(unit_down) && normalized_value.to_i == 1 && (ratio_tail = tail.match(COMPLETE_RATIO_FOLLOWER))
               if TitleKey.normalize_decimal_digits(ratio_tail[:total]).to_i == 1
-                after_ratio = unit_source.byteslice(span_end + ratio_tail.byteoffset(0).last, 48).to_s.scrub
+                after_ratio = unit_source.byteslice(span_end + ratio_tail.byteoffset(0).last, 96).to_s.scrub
                 next unless contradictory_ratio_continuation?(after_ratio)
               end
             end
@@ -1234,16 +1234,41 @@ class ReleaseScorer
     active_series_spans.any? ? adjacent_series_position_offsets(source, active_series_spans) : EMPTY_SET
   end
 
-  def contradictory_ratio_continuation?(after_ratio)
+  def contradictory_ratio_continuation?(after_ratio, depth: 0)
+    return true if depth >= 4
+
     cont = after_ratio.match(RATIO_CONTINUATION_FOLLOWER)
     return false unless cont
 
     raw_num = cont[:slash_num] || cont[:next_num]
     return true unless raw_num
 
+    if cont[:slash_num]
+      return true unless cont[:slash_prefix].match?(/\s/)
+    end
+
     next_num = TitleKey.normalize_decimal_digits(raw_num)
     after_next = after_ratio.byteslice(cont.byteoffset(0).last..)
-    !(next_num.match?(PUBLICATION_YEAR_TOKEN) || after_next.match?(AUDIO_BITRATE_DURATION_FOLLOWER))
+    if cont[:slash_num] &&
+        !cont[:slash_sep].include?("[") && !cont[:slash_sep].include?("(") &&
+        !cont[:slash_prefix].include?("]") && !cont[:slash_prefix].include?(")") &&
+        after_next.match?(/\A[\s._\-\u2010-\u2015\u2212]*[\)\]]/)
+      return true
+    end
+
+    if next_num.match?(PUBLICATION_YEAR_TOKEN)
+      return contradictory_ratio_continuation?(after_next, depth: depth + 1)
+    end
+    if (unit_match = after_next.match(AUDIO_BITRATE_DURATION_FOLLOWER))
+      after_unit = after_next.byteslice(unit_match.byteoffset(0).last..)
+      return contradictory_ratio_continuation?(after_unit, depth: depth + 1)
+    end
+    if BARE_AUDIO_BITRATES.include?(next_num) && (fmt_match = after_next.match(AUDIO_FORMAT_FOLLOWER))
+      after_fmt = after_next.byteslice(fmt_match.byteoffset(0).last..)
+      return contradictory_ratio_continuation?(after_fmt, depth: depth + 1)
+    end
+
+    true
   end
 
   def usenet_subject_file_index_span(source, raw_title)
@@ -1718,13 +1743,13 @@ class ReleaseScorer
         matching_brackets = (match[:open] == "(" && match[:close] == ")") || (match[:open] == "[" && match[:close] == "]")
         part = TitleKey.normalize_decimal_digits(match[:part] || match[:slash_part]).to_i
         total = TitleKey.normalize_decimal_digits(match[:total] || match[:slash_total]).to_i
-        after_ratio = src.byteslice(span_end, 48).to_s.scrub
+        after_ratio = src.byteslice(span_end, 96).to_s.scrub
         matching_brackets && part == 1 && total == 1 && !contradictory_ratio_continuation?(after_ratio)
       end
       cleaned = strip_standalone_file_structure_tags(cleaned, UNBRACKETED_MEDIA_RATIO_TAG) do |src, _, span_end, match|
         part = TitleKey.normalize_decimal_digits(match[:part] || match[:slash_part]).to_i
         total = TitleKey.normalize_decimal_digits(match[:total] || match[:slash_total]).to_i
-        after_ratio = src.byteslice(span_end, 48).to_s.scrub
+        after_ratio = src.byteslice(span_end, 96).to_s.scrub
         part == 1 && total == 1 && !contradictory_ratio_continuation?(after_ratio)
       end
     end
