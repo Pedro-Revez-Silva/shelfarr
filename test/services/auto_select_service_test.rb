@@ -2652,6 +2652,9 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English [Core Rules 01] EPUB",
       "J. R. R. Tolkien - The Hobbit English [Campaign Module 01] EPUB",
       "J. R. R. Tolkien - The Hobbit English [Atlas of Middle Earth 01] EPUB",
+      "J. R. R. Tolkien - The Hobbit English [Making Of 01] EPUB",
+      "J. R. R. Tolkien - The Hobbit English [Miniatures 01] EPUB",
+      "J. R. R. Tolkien - The Hobbit English [Dungeon Crawl 01] EPUB",
       "J. R. R. Tolkien - The Hobbit English [Memory Match 01] EPUB",
       "J. R. R. Tolkien - The Hobbit English [Word Search 01] EPUB",
       "J. R. R. Tolkien - The Hobbit English [Instructor's Manual 01] EPUB",
@@ -3375,6 +3378,69 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       }
     )
 
+    stale_making_of = request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English [Making Of 01] EPUB",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 26,
+      magnet_url: "magnet:?xt=urn:btih:stalemakingof",
+      confidence_score: 99,
+      detected_language: "en",
+      score_breakdown: {
+        "title" => 100,
+        "author" => 100,
+        "language" => 100,
+        "format" => 100,
+        "health" => 90,
+        "auto_select_allowed" => false,
+        "file_size_adjustment" => 0,
+        "file_size_status" => "unknown"
+      }
+    )
+
+    stale_miniatures = request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English [Miniatures 01] EPUB",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 26,
+      magnet_url: "magnet:?xt=urn:btih:staleminiatures",
+      confidence_score: 99,
+      detected_language: "en",
+      score_breakdown: {
+        "title" => 100,
+        "author" => 100,
+        "language" => 100,
+        "format" => 100,
+        "health" => 90,
+        "auto_select_allowed" => false,
+        "file_size_adjustment" => 0,
+        "file_size_status" => "unknown"
+      }
+    )
+
+    stale_dungeon_crawl = request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English [Dungeon Crawl 01] EPUB",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 26,
+      magnet_url: "magnet:?xt=urn:btih:staledungeoncrawl",
+      confidence_score: 99,
+      detected_language: "en",
+      score_breakdown: {
+        "title" => 100,
+        "author" => 100,
+        "language" => 100,
+        "format" => 100,
+        "health" => 90,
+        "auto_select_allowed" => false,
+        "file_size_adjustment" => 0,
+        "file_size_status" => "unknown"
+      }
+    )
+
     stale_series = request.search_results.create!(
       guid: SecureRandom.uuid,
       title: "J. R. R. Tolkien - The Hobbit English [Middle Earth 01] EPUB",
@@ -3421,6 +3487,9 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     assert_equal false, stale_core_rules.reload.score_breakdown["auto_select_allowed"]
     assert_equal false, stale_campaign_module.reload.score_breakdown["auto_select_allowed"]
     assert_equal false, stale_atlas.reload.score_breakdown["auto_select_allowed"]
+    assert_equal false, stale_making_of.reload.score_breakdown["auto_select_allowed"]
+    assert_equal false, stale_miniatures.reload.score_breakdown["auto_select_allowed"]
+    assert_equal false, stale_dungeon_crawl.reload.score_breakdown["auto_select_allowed"]
 
     SettingsService.set(:audiobook_approved_formats, [])
     SettingsService.set(:audiobook_rejected_formats, [])

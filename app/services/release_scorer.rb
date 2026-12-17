@@ -563,6 +563,71 @@ class ReleaseScorer
     %w[first person],
     %w[third person],
     %w[dungeon crawler],
+    %w[dungeon crawlers],
+    %w[dungeon crawl],
+    %w[dungeon crawls],
+    %w[hex crawl],
+    %w[hex crawls],
+    %w[point crawl],
+    %w[point crawls],
+    %w[making of],
+    %w[behind the scenes],
+    %w[behind scenes],
+    %w[special features],
+    %w[bonus features],
+    %w[deleted scenes],
+    %w[extended scenes],
+    %w[concept art],
+    %w[production art],
+    %w[character art],
+    %w[cover art],
+    %w[fan art],
+    %w[official art],
+    %w[tie in],
+    %w[tie ins],
+    %w[movie tie in],
+    %w[film tie in],
+    %w[tv tie in],
+    %w[photo album],
+    %w[sticker album],
+    %w[miniature set],
+    %w[miniatures set],
+    %w[game aid],
+    %w[game aids],
+    %w[play aid],
+    %w[play aids],
+    %w[player aid],
+    %w[player aids],
+    %w[reference sheet],
+    %w[reference sheets],
+    %w[reference card],
+    %w[reference cards],
+    %w[quick reference],
+    %w[battle map],
+    %w[battle maps],
+    %w[tactical map],
+    %w[tactical maps],
+    %w[world map],
+    %w[world maps],
+    %w[poster map],
+    %w[poster maps],
+    %w[folding map],
+    %w[foldout map],
+    %w[film script],
+    %w[movie script],
+    %w[shooting script],
+    %w[sketch gallery],
+    %w[art gallery],
+    %w[photo gallery],
+    %w[image gallery],
+    %w[concept sketches],
+    %w[production notes],
+    %w[director notes],
+    %w[liner notes],
+    %w[program notes],
+    %w[sleeve notes],
+    %w[study notes],
+    %w[lecture notes],
     %w[city builder],
     %w[deck building],
     %w[worker placement],
@@ -972,6 +1037,7 @@ class ReleaseScorer
     tile tiles matching match matches gameplay minigame minigames playset playsets ruleset rulesets splatbook splatbooks decklist decklists meeple meeples cardstock foldable foldables gacha shooter shooters brawler brawlers metroidvania soulsborne soulslike speedrunner cheatcode cheatcodes expansion expansions
     rules quickstart quickstarts loremaster gmscreen dmscreen corerules basicrules starterrules
     module modules scenario scenarios atlas atlases almanac almanacs handbook handbooks playbook playbooks fieldbook fieldbooks databook databooks factbook factbooks lorebook lorebooks worldbook worldbooks spellbook spellbooks monograph monographs dissertation dissertations chronology chronologies timeline timelines catalog catalogs catalogue catalogues directory directories calendar calendars planner planners notebook notebooks campaignmodule campaignmodules adventuremodule adventuremodules scenariomodule scenariomodules worldatlas mapbook mapbooks referencebook referencebooks companionbook companionbooks
+    miniature miniatures dungeoncrawl dungeoncrawls dungeoncrawler dungeoncrawlers hexcrawl hexcrawls pointcrawl pointcrawls battlemap battlemaps playaid playaids gameaid gameaids tiein tieins makingof fanart conceptart coverart soundboard soundboards soundeffect soundeffects ringtone ringtones screensaver screensavers diorama dioramas papermodel papermodels standee standees costume costumes recipe recipes cocktail cocktails
   ].freeze
   FULL_CAST_PHRASES = [ %w[full cast] ].to_set.freeze
   FULL_CAST_COMPACT_WORDS = %w[fullcast].to_set.freeze
@@ -1121,6 +1187,7 @@ class ReleaseScorer
     tile tiles matching match matches gameplay minigame minigames playset playsets ruleset rulesets splatbook splatbooks decklist decklists meeple meeples cardstock foldable foldables gacha shooter shooters brawler brawlers metroidvania soulsborne soulslike speedrunner cheatcode cheatcodes expansion expansions
     rules quickstart quickstarts loremaster gmscreen dmscreen corerules basicrules starterrules
     module modules scenario scenarios atlas atlases almanac almanacs handbook handbooks playbook playbooks fieldbook fieldbooks databook databooks factbook factbooks lorebook lorebooks worldbook worldbooks spellbook spellbooks monograph monographs dissertation dissertations chronology chronologies timeline timelines catalog catalogs catalogue catalogues directory directories calendar calendars planner planners notebook notebooks campaignmodule campaignmodules adventuremodule adventuremodules scenariomodule scenariomodules worldatlas mapbook mapbooks referencebook referencebooks companionbook companionbooks
+    miniature miniatures dungeoncrawl dungeoncrawls dungeoncrawler dungeoncrawlers hexcrawl hexcrawls pointcrawl pointcrawls battlemap battlemaps playaid playaids gameaid gameaids tiein tieins makingof fanart conceptart coverart soundboard soundboards soundeffect soundeffects ringtone ringtones screensaver screensavers diorama dioramas papermodel papermodels standee standees costume costumes recipe recipes cocktail cocktails
   ].freeze
   SERIES_DISQUALIFYING_WORDS = (
     NON_NARRATOR_CREDIT_WORDS.to_a + COMPACT_DISQUALIFYING_PHRASES + ADAPTATION_DISQUALIFYING_WORDS + UNLABELED_SUPPLEMENT_DISQUALIFYING_WORDS + LOCALIZED_PARTIAL_CONTENT_WORDS + %w[
@@ -1445,7 +1512,7 @@ class ReleaseScorer
     (?:(?<lead_unit>files?|cds?|discs?|disks?|tracks?|disques?|discos?|fichiers?|archivos?)(?<lead_sep>[\s._\-\u2010-\u2015\u2212,:;#]+))?
     (?:(?<range_start>\p{Nd}+)(?:\s*[\-\u2010-\u2015\u2212~]\s*|\s+(?:to|through|thru|bis|hasta)\s+))?
     (?:
-      (?<part>\p{Nd}{1,6})[\s._\-\u2010-\u2015\u2212]+(?:of|de|van|von|sur|di)[\s._\-\u2010-\u2015\u2212]+(?<total>\p{Nd}{1,6})
+      (?<part>\p{Nd}{1,6})[\s._\-\u2010-\u2015\u2212]+(?:of|de|van|von|sur|di)(?<of_sep>[\s._\-\u2010-\u2015\u2212]+)(?<total>\p{Nd}{1,6})
       |
       (?<slash_part>\p{Nd}{1,3})\s*[\/\u2215\u2044\u2571\u29F8]\s*(?<slash_total>\p{Nd}{1,3})
     )
@@ -1458,7 +1525,7 @@ class ReleaseScorer
     (?<lead_sep>[\s._\-\u2010-\u2015\u2212,:;#]+)
     (?:(?<range_start>\p{Nd}+)(?:\s*[\-\u2010-\u2015\u2212~]\s*|\s+(?:to|through|thru|bis|hasta)\s+))?
     (?:
-      (?<part>\p{Nd}{1,6})[\s._\-\u2010-\u2015\u2212]+(?:of|de|van|von|sur|di)[\s._\-\u2010-\u2015\u2212]+(?<total>\p{Nd}{1,6})
+      (?<part>\p{Nd}{1,6})[\s._\-\u2010-\u2015\u2212]+(?:of|de|van|von|sur|di)(?<of_sep>[\s._\-\u2010-\u2015\u2212]+)(?<total>\p{Nd}{1,6})
       |
       (?<slash_part>\p{Nd}{1,3})\s*[\/\u2215\u2044\u2571\u29F8]\s*(?<slash_total>\p{Nd}{1,3})
     )
@@ -2554,7 +2621,7 @@ class ReleaseScorer
   end
 
   def complete_ratio_match_count(match)
-    return nil if match[:lead_sep]&.match?(/(?:\u2212|\s[\-\u2212])\z/)
+    return nil if signed_ratio_separator?(match[:lead_sep]) || signed_ratio_separator?(match[:of_sep])
 
     part = TitleKey.normalize_decimal_digits(match[:part] || match[:slash_part]).to_i
     total = TitleKey.normalize_decimal_digits(match[:total] || match[:slash_total]).to_i
@@ -2568,6 +2635,13 @@ class ReleaseScorer
     elsif part == 1 && total == 1
       1
     end
+  end
+
+  def signed_ratio_separator?(sep)
+    return false if sep.nil? || sep.empty?
+    return true if sep.end_with?("\u2212")
+
+    sep.length >= 2 && sep.end_with?("-")
   end
 
   def contradictory_ratio_continuation?(after_ratio, closed_ratio: false, initial_unit: nil, initial_count: 1, initial_bare_bitrate: false, initial_prev_codec: false)
@@ -6916,6 +6990,7 @@ class ReleaseScorer
       valid = words.any? &&
         !preceded_by_continuation &&
         !SERIES_LEADING_CONTINUATION_WORDS.include?(words.first) &&
+        !RELEASE_STOPWORDS.include?(words.last) &&
         !trailing_sequence_marker &&
         words.last != "game" &&
         !(words.last == "games" && words.first != "the") &&
