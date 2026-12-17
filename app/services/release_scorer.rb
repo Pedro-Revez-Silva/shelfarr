@@ -631,9 +631,9 @@ class ReleaseScorer
   BRACKETED_YEAR_LED_SEGMENT = /\A(?<open>[\(\[])\s*(?<digits>\p{Nd}{4})(?<tail>[^\r\n]*)\z/
   COMPACT_AUDIO_TECH_TOKEN = /\A\d+(?:kbps|khz|hz|bit)\z/
   AUDIOBOOK_CLOCK_DURATION_TAG = /[\(\[]\s*\p{Nd}{1,3}:\p{Nd}\p{Nd}(?::\p{Nd}\p{Nd})?\s*[\)\]]|(?<![[:alnum:]:])\p{Nd}{1,3}:\p{Nd}\p{Nd}(?::\p{Nd}\p{Nd})?(?![[:alnum:]:])/
-  CLOCK_RANGE_FOLLOWER = /\A\s*(?:[\-\u2010-\u2015\u2212\/~]|(?:to|through|thru|bis|hasta|a)\b)\s*\p{Nd}{1,3}:\p{Nd}\p{Nd}/i
-  CLOCK_RANGE_PRECEDER = /\p{Nd}{1,3}:\p{Nd}\p{Nd}\s*(?:[\-\u2010-\u2015\u2212\/~]|(?:to|through|thru|bis|hasta|a)\b)\s*\z/i
-  CLOCK_DURATION_RANGE = /\p{Nd}{1,3}:\p{Nd}\p{Nd}(?::\p{Nd}\p{Nd})?\s*(?:[\-\u2010-\u2015\u2212\/~]|(?:to|through|thru|bis|hasta|a)\b)\s*\p{Nd}{1,3}:\p{Nd}\p{Nd}/i
+  CLOCK_RANGE_FOLLOWER = /\A[\s._\)\]]*(?:[\-\u2010-\u2015\u2212\/~]|(?:to|through|thru|bis|hasta|a)\b)[\s._\(\[]*\p{Nd}{1,3}:\p{Nd}\p{Nd}/i
+  CLOCK_RANGE_PRECEDER = /\p{Nd}{1,3}:\p{Nd}\p{Nd}[\s._\)\]]*(?:[\-\u2010-\u2015\u2212\/~]|(?:to|through|thru|bis|hasta|a)\b)[\s._\(\[]*\z/i
+  CLOCK_DURATION_RANGE = /\p{Nd}{1,3}:\p{Nd}\p{Nd}(?::\p{Nd}\p{Nd})?[\s._\)\]]*(?:[\-\u2010-\u2015\u2212\/~]|(?:to|through|thru|bis|hasta|a)\b)[\s._\(\[]*\p{Nd}{1,3}:\p{Nd}\p{Nd}/i
   INNER_CLOCK_DURATION_TOKEN = /(?<![[:alnum:]:])\p{Nd}{1,3}:\p{Nd}\p{Nd}(?::\p{Nd}\p{Nd})?(?![[:alnum:]:])/
   INNER_DECIMAL_QUANTITY_TOKEN = /(?<![[:alnum:]])\p{Nd}{1,4}[.,]\p{Nd}{1,2}[\s._\-]*(?:hours?|hrs?|mins?|minutes?|kbps|kb\/s|k?hz|bits?|cds?|discs?|disks?|files?|tracks?)(?![[:alnum:]])/i
   BRACKETED_RATIO_TAG = /
@@ -1605,6 +1605,11 @@ class ReleaseScorer
         break if span_start < first_title_end || (span_idx >= 0 && spans_overlap?(span_start...span_end, sorted_spans[span_idx]))
 
         tag = source.byteslice(span_start...span_end)
+        if tag.match?(AUDIOBOOK_CLOCK_DURATION_TAG)
+          before_tag = source.byteslice([ span_start - 32, first_title_end ].max...span_start).to_s.scrub
+          after_tag = source.byteslice(span_end, 32).to_s.scrub
+          break if before_tag.match?(CLOCK_RANGE_PRECEDER) || after_tag.match?(CLOCK_RANGE_FOLLOWER)
+        end
         hash_match = tag.match(EXACT_BRACKETED_HEX_HASH)
         if hash_match && bracketed_hex_hash_token?(hash_match[:hash])
           peeled_wrapper = true
