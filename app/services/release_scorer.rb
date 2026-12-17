@@ -852,7 +852,39 @@ class ReleaseScorer
   BITRATE_RANGE_FOLLOWER = /\A\s*(?<sep>[~\-\u2010-\u2015\u2212])\s*(?<upper>\p{Nd}+)\s*(?:kbps|kb\/s)(?![[:alnum:]])/i
   LOSSLESS_AUDIO_CODEC = /(?<![[:alnum:]])(?:flac|wav)(?![[:alnum:]])/i
   ALAC_AUDIO_CODEC = /(?<![[:alnum:]])alac(?![[:alnum:]])/i
-  SOURCE_CODEC_QUALIFIER = /(?<![[:alnum:]])(?:(?:from|via|source|src)[\s:._\-\u2010-\u2015\u2212\/]+(?:flac|wav|alac)|(?:flac|wav|alac)[\s:._\-\u2010-\u2015\u2212\/]+(?:source|src|rip|master|transcode|input|to[\s:._\-\u2010-\u2015\u2212\/]+(?:mp3|m4a|m4b|aac|ogg|opus))|(?:flac|wav|alac)[\s._]*(?:->|→)[\s._]*(?:mp3|m4a|m4b|aac|ogg|opus))(?![[:alnum:]])/i
+  SOURCE_CODEC_QUALIFIER = /
+    (?:
+      \(\s*(?:(?:ripped|converted|encoded|transcoded|sourced)[\s._\-]+)?(?:from|via|source|src)(?![[:alnum:]])[^()]*\)
+    |
+      \[\s*(?:(?:ripped|converted|encoded|transcoded|sourced)[\s._\-]+)?(?:from|via|source|src)(?![[:alnum:]])[^\[\]]*\]
+    |
+      (?<![[:alnum:]])
+      (?:
+        (?:from|via|source|src)
+        (?:
+          (?:[\s:._\-\u2010-\u2015\u2212\/,&+\(\[\)\]]+|[\s\(\[\)\]]+(?:and|or)[\s\(\[\)\]]+)
+          (?:flac|wav|alac|mp3|m4b|m4a|aac|ogg|opus|wma|aax|cd)
+        )+
+        [\)\]]?
+      |
+        [\(\[]?
+        (?:flac|wav|alac|mp3|m4b|m4a|aac|ogg|opus|wma|aax|cd)
+        (?:
+          (?:[\s,_&+\/\(\[\)\]]+|[\s\(\[\)\]]+(?:and|or)[\s\(\[\)\]]+)
+          (?:flac|wav|alac|mp3|m4b|m4a|aac|ogg|opus|wma|aax|cd)
+        )*
+        [\)\]]?
+        (?:
+          [\s:._\-\u2010-\u2015\u2212\/]+(?:source|src|rip|master|transcode|input)
+        |
+          [\s:._\-\u2010-\u2015\u2212\/]+to[\s:._\-\u2010-\u2015\u2212\/]+(?<target>mp3|m4a|m4b|aac|ogg|opus|wma|flac|wav|alac)
+        |
+          [\s._]*(?:->|→)[\s._]*(?<target>mp3|m4a|m4b|aac|ogg|opus|wma|flac|wav|alac)
+        )
+      )
+      (?![[:alnum:]])
+    )
+  /ix
   LOSSY_AUDIO_CODEC = /(?<![[:alnum:]])(?:mp3|m4b|m4a|aac|ogg|opus|wma)(?![[:alnum:]])/i
   NON_M4A_LOSSY_AUDIO_CODEC = /(?<![[:alnum:]])(?:mp3|m4b|aac|ogg|opus|wma)(?![[:alnum:]])/i
   DISCRETE_MEDIA_UNIT_FOLLOWER = /\A[\s._\-\u2010-\u2015\u2212]*(?:cds?|discs?|disks?|files?|tracks?|chapters|disques?|discos?|fichiers?|archivos?)(?![[:alnum:]])/i
@@ -4161,7 +4193,10 @@ class ReleaseScorer
     return @lossless_audio_release unless @lossless_audio_release.nil?
 
     raw = @search_result.title.to_s.scrub.unicode_normalize(:nfkc)
-    outside_title = mask_spans_in_slice(raw, merge_spans(protected_title_spans(raw)), offset: 0).gsub(SOURCE_CODEC_QUALIFIER, " ")
+    outside_title = mask_spans_in_slice(raw, merge_spans(protected_title_spans(raw)), offset: 0).gsub(SOURCE_CODEC_QUALIFIER) do
+      target = Regexp.last_match[:target]
+      target ? " #{target} " : " "
+    end
     @lossless_audio_release = if outside_title.match?(ALAC_AUDIO_CODEC)
       !outside_title.match?(NON_M4A_LOSSY_AUDIO_CODEC)
     elsif outside_title.match?(LOSSLESS_AUDIO_CODEC)
