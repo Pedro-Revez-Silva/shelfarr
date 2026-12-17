@@ -462,6 +462,93 @@ class ReleaseScorer
     %w[board game],
     %w[board games],
     %w[video games],
+    %w[computer game],
+    %w[computer games],
+    %w[console game],
+    %w[console games],
+    %w[mobile game],
+    %w[mobile games],
+    %w[pc game],
+    %w[pc games],
+    %w[arcade game],
+    %w[arcade games],
+    %w[browser game],
+    %w[browser games],
+    %w[online game],
+    %w[online games],
+    %w[handheld game],
+    %w[handheld games],
+    %w[interactive game],
+    %w[interactive games],
+    %w[action game],
+    %w[action games],
+    %w[simulation game],
+    %w[simulation games],
+    %w[indie game],
+    %w[indie games],
+    %w[retro game],
+    %w[retro games],
+    %w[text game],
+    %w[text games],
+    %w[audio game],
+    %w[audio games],
+    %w[kids game],
+    %w[kids games],
+    %w[educational game],
+    %w[educational games],
+    %w[learning game],
+    %w[learning games],
+    %w[travel game],
+    %w[travel games],
+    %w[solo game],
+    %w[solo games],
+    %w[tactical game],
+    %w[tactical games],
+    %w[horror game],
+    %w[horror games],
+    %w[racing game],
+    %w[racing games],
+    %w[fighting game],
+    %w[fighting games],
+    %w[sports game],
+    %w[sports games],
+    %w[survival game],
+    %w[survival games],
+    %w[rhythm game],
+    %w[rhythm games],
+    %w[sandbox game],
+    %w[sandbox games],
+    %w[memory match],
+    %w[memory matches],
+    %w[memory card],
+    %w[memory cards],
+    %w[word match],
+    %w[word matches],
+    %w[picture match],
+    %w[picture matches],
+    %w[tile match],
+    %w[tile matches],
+    %w[card match],
+    %w[card matches],
+    %w[match game],
+    %w[match games],
+    %w[matching card],
+    %w[matching cards],
+    %w[scavenger hunt],
+    %w[scavenger hunts],
+    %w[treasure hunt],
+    %w[treasure hunts],
+    %w[word hunt],
+    %w[word hunts],
+    %w[interactive fiction],
+    %w[interactive story],
+    %w[interactive stories],
+    %w[interactive book],
+    %w[interactive books],
+    %w[game walkthrough],
+    %w[strategy walkthrough],
+    %w[cheat code],
+    %w[cheat codes],
     %w[party game],
     %w[party games],
     %w[drinking game],
@@ -773,6 +860,10 @@ class ReleaseScorer
     partygame partygames puzzlegame puzzlegames wordgame wordgames triviagame triviagames drinkinggame drinkinggames guessinggame guessinggames memorygame memorygames matchinggame matchinggames escapegame escapegames mysterygame mysterygames strategygame strategygames adventuregame adventuregames familygame familygames dicegame dicegames wargame wargames
     deckbuilder deckbuilding playmat playmats scorecard scorecards scoresheet scoresheets charactersheet charactersheets statblock statblocks playtest playtests gamemaster dungeonmaster campaignguide adventurepath
     mazebook mazebooks stickerbook stickerbooks papercraft papercrafts origami crochet knitting crossstitch embroidery needlepoint scrapbook scrapbooks sketchbook sketchbooks dottodot paintbynumber colorbynumber colourbynumber
+    computer console consoles arcade handheld handhelds browser multiplayer singleplayer simulator simulators simulation simulations emulator emulators software firmware playthrough playthroughs speedrun speedruns gaming gamer gamers esports ttrpg mmorpg jrpg larp roguelike roguelikes platformer platformers
+    computergame computergames consolegame consolegames mobilegame mobilegames pcgame pcgames arcadegame arcadegames browsergame browsergames onlinegame onlinegames handheldgame handheldgames actiongame actiongames indiegame indiegames retrogame retrogames textgame textgames audiogame audiogames kidsgame kidsgames travelgame travelgames sologame sologames tacticalgame tacticalgames horrorgame horrorgames racinggame racinggames fightinggame fightinggames sportsgame sportsgames survivalgame survivalgames rhythmgame rhythmgames sandboxgame sandboxgames
+    memorymatch wordmatch picturematch tilematch cardmatch
+    bingo mahjong solitaire scrabble charades pictionary hangman chess checkers domino dominoes checklist checklists logbook logbooks doodle doodles doodling cutout cutouts postcard postcards stationery keepsake keepsakes souvenir souvenirs collectible collectibles figurine figurines plushie plushies cosplay merchandise merch
   ].freeze
   FULL_CAST_PHRASES = [ %w[full cast] ].to_set.freeze
   FULL_CAST_COMPACT_WORDS = %w[fullcast].to_set.freeze
@@ -914,6 +1005,10 @@ class ReleaseScorer
     partygame partygames puzzlegame puzzlegames wordgame wordgames triviagame triviagames drinkinggame drinkinggames guessinggame guessinggames memorygame memorygames matchinggame matchinggames escapegame escapegames mysterygame mysterygames strategygame strategygames adventuregame adventuregames familygame familygames dicegame dicegames wargame wargames
     deckbuilder deckbuilding playmat playmats scorecard scorecards scoresheet scoresheets charactersheet charactersheets statblock statblocks playtest playtests gamemaster dungeonmaster campaignguide adventurepath
     mazebook mazebooks stickerbook stickerbooks papercraft papercrafts origami crochet knitting crossstitch embroidery needlepoint scrapbook scrapbooks sketchbook sketchbooks dottodot paintbynumber colorbynumber colourbynumber
+    computer console consoles arcade handheld handhelds browser multiplayer singleplayer simulator simulators simulation simulations emulator emulators software firmware playthrough playthroughs speedrun speedruns gaming gamer gamers esports ttrpg mmorpg jrpg larp roguelike roguelikes platformer platformers
+    computergame computergames consolegame consolegames mobilegame mobilegames pcgame pcgames arcadegame arcadegames browsergame browsergames onlinegame onlinegames handheldgame handheldgames actiongame actiongames indiegame indiegames retrogame retrogames textgame textgames audiogame audiogames kidsgame kidsgames travelgame travelgames sologame sologames tacticalgame tacticalgames horrorgame horrorgames racinggame racinggames fightinggame fightinggames sportsgame sportsgames survivalgame survivalgames rhythmgame rhythmgames sandboxgame sandboxgames
+    memorymatch wordmatch picturematch tilematch cardmatch
+    bingo mahjong solitaire scrabble charades pictionary hangman chess checkers domino dominoes checklist checklists logbook logbooks doodle doodles doodling cutout cutouts postcard postcards stationery keepsake keepsakes souvenir souvenirs collectible collectibles figurine figurines plushie plushies cosplay merchandise merch
   ].freeze
   SERIES_DISQUALIFYING_WORDS = (
     NON_NARRATOR_CREDIT_WORDS.to_a + COMPACT_DISQUALIFYING_PHRASES + ADAPTATION_DISQUALIFYING_WORDS + UNLABELED_SUPPLEMENT_DISQUALIFYING_WORDS + LOCALIZED_PARTIAL_CONTENT_WORDS + %w[
@@ -979,6 +1074,12 @@ class ReleaseScorer
       memories visions echoes fellowship cycle universe chronology novels books works
       game games search searches party parties dice sticker stickers
       recipe recipes cocktail cocktails calendar calendars planner planners notebook notebooks
+      memory match matches matching vision echo poem confession reflection meditation conversation
+      challenge challenges contest contests tournament tournaments campaign campaigns scenario scenarios
+      expansion expansions module modules kit kits token tokens tile tiles deck decks
+      scramble scrambles jumble jumbles riddle riddles maze mazes scavenger
+      mobile online offline virtual interactive hardware costume costumes replica replicas
+      timeline timelines tracker trackers gift gifts joke jokes quote quotes fact facts
     ]
   ).to_set.freeze
   NAME_PARTICLES = %w[de del della da di du la le van von der den ter st st. ste ste.].to_set.freeze
@@ -6690,6 +6791,7 @@ class ReleaseScorer
         !preceded_by_continuation &&
         !SERIES_LEADING_CONTINUATION_WORDS.include?(words.first) &&
         !trailing_sequence_marker &&
+        words.last != "game" &&
         !series_tag_has_sequence_marker?(series_text, raw_tokens, words) &&
         !contains_disqualifying_phrase?(words, disallowed) &&
         joined_tokens.none? { |token| disqualifying_word?(token, disallowed) } &&
