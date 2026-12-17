@@ -519,6 +519,14 @@ class ReleaseScorer
     (?<names>#{NARRATOR_NAME_WORD}(?:(?:\s+(?:&\s+)?|,\s*)#{NARRATOR_NAME_WORD}){1,7})
     \s*[\)\]]
   /ix
+  BRACKETED_INLINE_ILLUSTRATOR_CREDIT = /
+    (?<lead>[\(\[]\s*|[,;]\s*|\s+[-–—]\s+)
+    (?<credit>
+      (?:illustrated|illus\.?)\s+by\s+
+      (?<names>#{NARRATOR_NAME_WORD}(?:(?:\s+(?:&\s+)?|,\s+)#{NARRATOR_NAME_WORD}){1,7})
+    )
+    (?<tail>\s*[,;]\s*|\s+[-–—]\s+|\s*[\)\]])
+  /ix
   ILLUSTRATOR_NAME_TOKEN = /(?:[[:alpha:]]-[[:alpha:]]|[[:alpha:]][[:alpha:]'’‘]*(?:-[[:alpha:]'’‘][[:alpha:]'’‘]+)*)/i
   ILLUSTRATOR_BOUNDARY_CI_WORDS = (
     RELEASE_NOISE_WORDS +
@@ -852,38 +860,38 @@ class ReleaseScorer
   BITRATE_RANGE_FOLLOWER = /\A\s*(?<sep>[~\-\u2010-\u2015\u2212])\s*(?<upper>\p{Nd}+)\s*(?:kbps|kb\/s)(?![[:alnum:]])/i
   LOSSLESS_AUDIO_CODEC = /(?<![[:alnum:]])(?:flac|wav)(?![[:alnum:]])/i
   ALAC_AUDIO_CODEC = /(?<![[:alnum:]])alac(?![[:alnum:]])/i
+  BRACKETED_SOURCE_CODEC_CLAUSE = /
+    \(\s*(?:(?:ripped|converted|encoded|transcoded|sourced)[\s._\-]+)?(?:from|via|source|src)(?![[:alnum:]])(?<inner>[^()]*)\)
+  |
+    \[\s*(?:(?:ripped|converted|encoded|transcoded|sourced)[\s._\-]+)?(?:from|via|source|src)(?![[:alnum:]])(?<inner>[^\[\]]*)\]
+  /ix
+  SOURCE_CODEC_CONVERSION_TARGET = /(?:[\s:._\-\u2010-\u2015\u2212\/]+to[\s:._\-\u2010-\u2015\u2212\/]+|[\s._]*(?:->|→)[\s._]*)[\(\[]?\s*(?<target>mp3|m4a|m4b|aac|ogg|opus|wma|flac|wav|alac)(?![[:alnum:]])/i
+  SOURCE_CODEC_ITEM = /(?:\(\s*(?:flac|wav|alac|mp3|m4b|m4a|aac|ogg|opus|wma|aax|cd)\s*\)|\[\s*(?:flac|wav|alac|mp3|m4b|m4a|aac|ogg|opus|wma|aax|cd)\s*\]|(?:flac|wav|alac|mp3|m4b|m4a|aac|ogg|opus|wma|aax|cd))/i
   SOURCE_CODEC_QUALIFIER = /
+    (?<![[:alnum:]])
     (?:
-      \(\s*(?:(?:ripped|converted|encoded|transcoded|sourced)[\s._\-]+)?(?:from|via|source|src)(?![[:alnum:]])[^()]*\)
-    |
-      \[\s*(?:(?:ripped|converted|encoded|transcoded|sourced)[\s._\-]+)?(?:from|via|source|src)(?![[:alnum:]])[^\[\]]*\]
-    |
-      (?<![[:alnum:]])
+      (?:from|via|source|src)
+      [\s:._\-\u2010-\u2015\u2212\/]+
+      #{SOURCE_CODEC_ITEM}
       (?:
-        (?:from|via|source|src)
-        (?:
-          (?:[\s:._\-\u2010-\u2015\u2212\/,&+\(\[\)\]]+|[\s\(\[\)\]]+(?:and|or)[\s\(\[\)\]]+)
-          (?:flac|wav|alac|mp3|m4b|m4a|aac|ogg|opus|wma|aax|cd)
-        )+
-        [\)\]]?
+        (?:[\s._]*[,;&+\/][\s._]*|[\s._\-]+(?:and|or)[\s._\-]+)
+        #{SOURCE_CODEC_ITEM}
+      )*
+    |
+      #{SOURCE_CODEC_ITEM}
+      (?:
+        (?:[\s._]*[,;&+\/][\s._]*|[\s._\-]+(?:and|or)[\s._\-]+|[.\s]+)
+        #{SOURCE_CODEC_ITEM}
+      )*
+      (?:
+        [\s:._\-\u2010-\u2015\u2212\/]+(?:source|src|rip|master|transcode|input)
       |
-        [\(\[]?
-        (?:flac|wav|alac|mp3|m4b|m4a|aac|ogg|opus|wma|aax|cd)
-        (?:
-          (?:[\s,_&+\/\(\[\)\]]+|[\s\(\[\)\]]+(?:and|or)[\s\(\[\)\]]+)
-          (?:flac|wav|alac|mp3|m4b|m4a|aac|ogg|opus|wma|aax|cd)
-        )*
-        [\)\]]?
-        (?:
-          [\s:._\-\u2010-\u2015\u2212\/]+(?:source|src|rip|master|transcode|input)
-        |
-          [\s:._\-\u2010-\u2015\u2212\/]+to[\s:._\-\u2010-\u2015\u2212\/]+(?<target>mp3|m4a|m4b|aac|ogg|opus|wma|flac|wav|alac)
-        |
-          [\s._]*(?:->|→)[\s._]*(?<target>mp3|m4a|m4b|aac|ogg|opus|wma|flac|wav|alac)
-        )
+        [\s:._\-\u2010-\u2015\u2212\/]+to[\s:._\-\u2010-\u2015\u2212\/]+(?<target>mp3|m4a|m4b|aac|ogg|opus|wma|flac|wav|alac)
+      |
+        [\s._]*(?:->|→)[\s._]*(?<target>mp3|m4a|m4b|aac|ogg|opus|wma|flac|wav|alac)
       )
-      (?![[:alnum:]])
     )
+    (?![[:alnum:]])
   /ix
   LOSSY_AUDIO_CODEC = /(?<![[:alnum:]])(?:mp3|m4b|m4a|aac|ogg|opus|wma)(?![[:alnum:]])/i
   NON_M4A_LOSSY_AUDIO_CODEC = /(?<![[:alnum:]])(?:mp3|m4b|aac|ogg|opus|wma)(?![[:alnum:]])/i
@@ -965,7 +973,7 @@ class ReleaseScorer
     :UNBRACKETED_AUDIO_STRUCTURE_TAIL, :UNBRACKETED_TRAILER_WORDS,
     :UNBRACKETED_CASE_SENSITIVE_TRAILER_WORDS,
     :SINGLE_TRAILING_USENET_SUFFIX, :ORDINAL_EDITION_NOTE, :BRACKETED_EDITION_NOTE,
-    :BRACKETED_ILLUSTRATOR_CREDIT, :ILLUSTRATOR_NAME_TOKEN,
+    :BRACKETED_ILLUSTRATOR_CREDIT, :BRACKETED_INLINE_ILLUSTRATOR_CREDIT, :ILLUSTRATOR_NAME_TOKEN,
     :ILLUSTRATOR_BOUNDARY_CI_WORDS, :ILLUSTRATOR_BOUNDARY_CS_WORDS,
     :ILLUSTRATOR_BOUNDARY, :UNBRACKETED_ILLUSTRATOR_CREDIT, :SOURCE_SPAN_APOSTROPHES,
     :SOURCE_SPAN_JOINERS, :SOURCE_SPAN_TOKEN,
@@ -983,7 +991,7 @@ class ReleaseScorer
     :BRACKETED_ISBN_CANDIDATE,
     :SPACED_BITRATE, :BITRATE_KBS_UNIT, :VBR_TOKEN,
     :PUBLICATION_YEAR_TOKEN, :BARE_AUDIO_BITRATES, :BARE_AUDIO_BITRATE_SUFFIX, :AUDIO_EXTENSION_TOKEN,
-    :AUDIO_FORMAT_TOKEN, :AUDIO_FORMAT_FOLLOWER, :AUDIO_FORMAT_PRECEDER, :FRACTIONAL_AUDIO_UNIT_FOLLOWER, :VBR_BITRATE_RANGE, :BITRATE_RANGE_FOLLOWER, :LOSSLESS_AUDIO_CODEC, :ALAC_AUDIO_CODEC, :SOURCE_CODEC_QUALIFIER, :LOSSY_AUDIO_CODEC, :NON_M4A_LOSSY_AUDIO_CODEC, :DISCRETE_MEDIA_UNIT_FOLLOWER,
+    :AUDIO_FORMAT_TOKEN, :AUDIO_FORMAT_FOLLOWER, :AUDIO_FORMAT_PRECEDER, :FRACTIONAL_AUDIO_UNIT_FOLLOWER, :VBR_BITRATE_RANGE, :BITRATE_RANGE_FOLLOWER, :LOSSLESS_AUDIO_CODEC, :ALAC_AUDIO_CODEC, :BRACKETED_SOURCE_CODEC_CLAUSE, :SOURCE_CODEC_CONVERSION_TARGET, :SOURCE_CODEC_ITEM, :SOURCE_CODEC_QUALIFIER, :LOSSY_AUDIO_CODEC, :NON_M4A_LOSSY_AUDIO_CODEC, :DISCRETE_MEDIA_UNIT_FOLLOWER,
     :SCENE_GROUP_NAME_SUFFIX, :ROMAN_SEGMENT_VALUES, :SEQUENCE_MARKER_SIGNED_WORDS, :STORED_POSITION_MARKER_WORDS, :STORED_POSITION_PREFIX, :STORED_POSITION_ROMAN_PREFIX, :SIGNED_SEQUENCE_MARKER, :RECORDED_POSITION_DECIMAL, :RECORDED_POSITION_ROMAN_CANDIDATE, :NEGATIVE_NUMBER_SIGN_PREFIX, :ZERO_PADDED_COMMA_LIST, :UNPARSEABLE_SERIES_POSITION, :SEGMENT_NUMBER_PATTERN,
     :SINGLE_FILE_STRUCTURE_TAG, :MULTI_FILE_STRUCTURE_TAG, :NARRATOR_CONJUNCTION, :ILLUSTRATOR_CONJUNCTION, :LEADING_SERIES_ARTICLE,
     :SIGNED_NEGATIVE_NUMBER, :YEAR_TAIL_BARE_BITRATE_WITH_CODEC, :AUDIOBOOK_BARE_BITRATE_WITH_CODEC, :AUDIOBOOK_FORMAT_FOLLOWER,
@@ -4189,14 +4197,22 @@ class ReleaseScorer
     lossless_audio_release? ? 1411 : 512
   end
 
+  def strip_source_codec_qualifiers(text)
+    stripped = text.gsub(BRACKETED_SOURCE_CODEC_CLAUSE) do
+      conv = Regexp.last_match[:inner].to_s.match(SOURCE_CODEC_CONVERSION_TARGET)
+      conv ? " #{conv[:target]} " : " "
+    end
+    stripped.gsub(SOURCE_CODEC_QUALIFIER) do
+      target = Regexp.last_match[:target]
+      target ? " #{target} " : " "
+    end
+  end
+
   def lossless_audio_release?
     return @lossless_audio_release unless @lossless_audio_release.nil?
 
     raw = @search_result.title.to_s.scrub.unicode_normalize(:nfkc)
-    outside_title = mask_spans_in_slice(raw, merge_spans(protected_title_spans(raw)), offset: 0).gsub(SOURCE_CODEC_QUALIFIER) do
-      target = Regexp.last_match[:target]
-      target ? " #{target} " : " "
-    end
+    outside_title = strip_source_codec_qualifiers(mask_spans_in_slice(raw, merge_spans(protected_title_spans(raw)), offset: 0))
     @lossless_audio_release = if outside_title.match?(ALAC_AUDIO_CODEC)
       !outside_title.match?(NON_M4A_LOSSY_AUDIO_CODEC)
     elsif outside_title.match?(LOSSLESS_AUDIO_CODEC)
@@ -4713,8 +4729,39 @@ class ReleaseScorer
   end
 
   def strip_bracketed_illustrator_credits(source)
-    gsub_outside_spans(source, BRACKETED_ILLUSTRATOR_CREDIT) do |match|
+    cleaned = gsub_outside_spans(source, BRACKETED_ILLUSTRATOR_CREDIT) do |match|
       plausible_illustrator_credit_names?(match[:names]) ? stripped_bracket_replacement(source, *match.byteoffset(0)) : match[0]
+    end
+    gsub_outside_spans(cleaned, /[\(\[][^\(\[\)\]]+[\)\]]/) do |tag_match|
+      tag = tag_match[0]
+      next tag unless tag.match?(/(?:illustrated|illus\.?)\s+by\s+/i)
+
+      tag.gsub(BRACKETED_INLINE_ILLUSTRATOR_CREDIT) do
+        m = Regexp.last_match
+        candidate = m[:names]
+        remainder = ""
+        while !candidate.empty? && !plausible_illustrator_credit_names?(candidate)
+          break unless (comma_idx = candidate.rindex(/,\s+/))
+
+          remainder = "#{candidate[comma_idx..]}#{remainder}"
+          candidate = candidate[0...comma_idx]
+        end
+        if plausible_illustrator_credit_names?(candidate)
+          if remainder.empty?
+            if m[:lead].start_with?("(", "[")
+              m[:tail].end_with?(")", "]") ? "#{m[:lead]}#{m[:tail]}" : m[:lead]
+            else
+              m[:tail]
+            end
+          else
+            stripped_rem = remainder.sub(/\A,\s+/, "")
+            prefix = m[:lead].start_with?("(", "[") ? m[:lead] : ", "
+            "#{prefix}#{stripped_rem}#{m[:tail]}"
+          end
+        else
+          m[0]
+        end
+      end
     end
   end
 
