@@ -714,15 +714,16 @@ class ReleaseScorer
     "xiv" => 14, "xv" => 15
   }.freeze
   STORED_POSITION_PREFIX = /(?:(?:book|part|vol\.?|volume|tome|partie|livre|band|teil|buch|tomo|parte|libro|livro|volumen|deel|boek|no\.?|number|num\.?)[\s.#]+|#\s*)/i
+  SIGNED_SEQUENCE_MARKER = /(?<![[:alnum:]])(?:book|part|vol\.?|volume|tome|partie|livre|band|teil|buch|tomo|parte|libro|livro|volumen|deel|boek|no\.?|number|num\.?)(?:(?:\s+(?:#\s*)?|\s*#\s*)-|[\s.#]*\u2212)(?=\p{Nd})/i
   RECORDED_POSITION_DECIMAL = /\A#{STORED_POSITION_PREFIX}?(?<sign>[+\-\u2212])?(?:(?<whole>\d+)(?:[.,](?<frac>\d+))?|[.,](?<lead_frac>\d+))\z/i
   RECORDED_POSITION_ROMAN_CANDIDATE = /\A#{STORED_POSITION_PREFIX}?(?<roman>[ivxlcdm]+)\z/i
-  NEGATIVE_NUMBER_SIGN_PREFIX = /[\s#\(\[:;,][\-\u2212]\z/
+  NEGATIVE_NUMBER_SIGN_PREFIX = /(?:[\s#\(\[:;,]-|(?<!\p{Nd})\u2212)\z/
   UNPARSEABLE_SERIES_POSITION = :unparseable
   SEGMENT_NUMBER_PATTERN = /
     (?<![\p{L}\p{N}])
-    (?:(?<seq>volume)\s+)?
+    (?:(?<seq>volume)\s+(?<seq_neg>\u2212)?)?
     (?:
-      (?<whole>\p{Nd}+)(?:\.(?<frac>\p{Nd}+))?
+      (?<whole>\p{Nd}+)(?:\.(?<frac>\p{Nd}+)|,(?<cfrac>\p{Nd}\p{Nd}?))?
       |
       (?<roman>xv|xiv|xiii|xii|xi|ix|x|viii|vii|vi|iv|v|iii|ii)
     )
@@ -771,7 +772,7 @@ class ReleaseScorer
     :SPACED_BITRATE,
     :PUBLICATION_YEAR_TOKEN, :BARE_AUDIO_BITRATES, :BARE_AUDIO_BITRATE_SUFFIX, :AUDIO_EXTENSION_TOKEN,
     :AUDIO_FORMAT_TOKEN, :AUDIO_FORMAT_FOLLOWER, :AUDIO_FORMAT_PRECEDER, :FRACTIONAL_AUDIO_UNIT_FOLLOWER, :DISCRETE_MEDIA_UNIT_FOLLOWER,
-    :SCENE_GROUP_NAME_SUFFIX, :ROMAN_SEGMENT_VALUES, :STORED_POSITION_PREFIX, :RECORDED_POSITION_DECIMAL, :RECORDED_POSITION_ROMAN_CANDIDATE, :NEGATIVE_NUMBER_SIGN_PREFIX, :UNPARSEABLE_SERIES_POSITION, :SEGMENT_NUMBER_PATTERN,
+    :SCENE_GROUP_NAME_SUFFIX, :ROMAN_SEGMENT_VALUES, :STORED_POSITION_PREFIX, :SIGNED_SEQUENCE_MARKER, :RECORDED_POSITION_DECIMAL, :RECORDED_POSITION_ROMAN_CANDIDATE, :NEGATIVE_NUMBER_SIGN_PREFIX, :UNPARSEABLE_SERIES_POSITION, :SEGMENT_NUMBER_PATTERN,
     :SINGLE_FILE_STRUCTURE_TAG, :MULTI_FILE_STRUCTURE_TAG, :NARRATOR_CONJUNCTION, :ILLUSTRATOR_CONJUNCTION, :LEADING_SERIES_ARTICLE
 
   Result = Data.define(:total, :breakdown, :detected_languages, :detected_format, :total_before_file_size) do
@@ -1224,9 +1225,18 @@ class ReleaseScorer
     0...usenet_match.byteoffset(0).last
   end
 
+  def gap_mask_spans_with_recorded_series(source, base_spans)
+    series_texts = recorded_series_span_texts
+    return base_spans if series_texts.empty?
+
+    series_spans = phrase_spans_for_texts(source, series_texts)
+    series_spans.empty? ? base_spans : merge_spans(base_spans + series_spans)
+  end
+
   def quantity_first_media_spans(source, protected_spans = [], pattern: QUANTITY_FIRST_MEDIA_LABEL)
     return [] unless pattern.match?(source)
 
+    gap_spans = gap_mask_spans_with_recorded_series(source, protected_spans)
     spans = []
     span_index = 0
     cursor = 0
@@ -1236,7 +1246,7 @@ class ReleaseScorer
       span_index += 1 while span_index < protected_spans.length && protected_spans[span_index].end <= span.begin
       overlaps = span_index < protected_spans.length && spans_overlap?(span, protected_spans[span_index])
       preceded_by_unit = if span_start > cursor
-        gap = mask_spans_in_slice(source.byteslice(cursor...span_start), protected_spans, offset: cursor)
+        gap = mask_spans_in_slice(source.byteslice(cursor...span_start), gap_spans, offset: cursor)
         dangling_split_unit_before_token?(gap, year_token: false)
       else
         false
@@ -1336,6 +1346,7 @@ class ReleaseScorer
     return cleaned unless BRACKETED_PUBLICATION_YEAR.match?(cleaned)
 
     sorted_spans = merge_spans(protected_title_spans(cleaned))
+    gap_spans = gap_mask_spans_with_recorded_series(cleaned, sorted_spans)
     span_index = 0
     cursor = 0
     cleaned.gsub(BRACKETED_PUBLICATION_YEAR) do
@@ -1343,7 +1354,7 @@ class ReleaseScorer
       span_start, span_end = match.byteoffset(0)
       span = span_start...span_end
       preceded_by_unit = if span_start > cursor
-        gap = mask_spans_in_slice(cleaned.byteslice(cursor...span_start), sorted_spans, offset: cursor)
+        gap = mask_spans_in_slice(cleaned.byteslice(cursor...span_start), gap_spans, offset: cursor)
         dangling_split_unit_before_token?(gap, year_token: true)
       else
         false
@@ -1363,6 +1374,7 @@ class ReleaseScorer
     return source unless BRACKETED_DATE_SPAN.match?(source)
 
     sorted_spans = merge_spans(protected_title_spans(source))
+    gap_spans = gap_mask_spans_with_recorded_series(source, sorted_spans)
     span_index = 0
     cursor = 0
     source.gsub(BRACKETED_DATE_SPAN) do
@@ -1370,7 +1382,7 @@ class ReleaseScorer
       span_start, span_end = match.byteoffset(0)
       span = span_start...span_end
       preceded_by_unit = if span_start > cursor
-        gap = mask_spans_in_slice(source.byteslice(cursor...span_start), sorted_spans, offset: cursor)
+        gap = mask_spans_in_slice(source.byteslice(cursor...span_start), gap_spans, offset: cursor)
         dangling_split_unit_before_token?(gap, year_token: true)
       else
         false
@@ -1414,7 +1426,7 @@ class ReleaseScorer
   end
 
   def exposed_post_title_number_conflict?(source, raw_title: nil)
-    neutralized = SequenceMarker.neutralize(source)
+    neutralized = neutralize_for_position_check(source)
     title_spans = merge_spans(protected_title_spans(neutralized))
     first_title_span = title_spans.first
     return false unless first_title_span
@@ -1486,7 +1498,7 @@ class ReleaseScorer
   end
 
   def non_adjacent_series_number_conflict?(source, series_span_texts)
-    neutralized = SequenceMarker.neutralize(source)
+    neutralized = neutralize_for_position_check(source)
     title_spans = merge_spans(protected_title_spans(neutralized))
     first_title_span = title_spans.first
     return false unless first_title_span
@@ -1668,6 +1680,7 @@ class ReleaseScorer
     return source unless pattern.match?(source)
 
     sorted_spans = merge_spans(protected_title_spans(source))
+    gap_spans = gap_mask_spans_with_recorded_series(source, sorted_spans)
     span_index = 0
     cursor = 0
     source.gsub(pattern) do
@@ -1677,7 +1690,7 @@ class ReleaseScorer
       preceded_by_unit = false
       preceded_by_range = false
       if span_start > cursor
-        gap = mask_spans_in_slice(source.byteslice(cursor...span_start), sorted_spans, offset: cursor)
+        gap = mask_spans_in_slice(source.byteslice(cursor...span_start), gap_spans, offset: cursor)
         preceded_by_unit = dangling_split_unit_before_token?(gap, year_token: false, allow_closed_media_unit: allow_closed_media_unit)
         if reject_range_preceder && (range_match = gap.match(NUMBER_RANGE_OR_LIST_BEFORE_TAG))
           raw_num = range_match[:num_b] || range_match[:num]
@@ -2060,7 +2073,7 @@ class ReleaseScorer
     dangling_marker_token = nil
     segments.each_with_index.all? do |seg, seg_idx|
       segment = normalize_recorded_series_roman_one(seg[:text], inherited_series: inherited_series)
-      neutralized = SequenceMarker.neutralize(segment)
+      neutralized = neutralize_for_position_check(segment)
       segment_forms = TitleKey.new(neutralized).phrase_forms
       if segment_forms.empty?
         inherited_series = false
@@ -2251,18 +2264,37 @@ class ReleaseScorer
     UNPARSEABLE_SERIES_POSITION
   end
 
+  def neutralize_for_position_check(source)
+    return SequenceMarker.neutralize(source) unless SIGNED_SEQUENCE_MARKER.match?(source)
+
+    replaced = false
+    preserved = gsub_outside_spans(source, SIGNED_SEQUENCE_MARKER) do
+      replaced = true
+      "volumesignedneg"
+    end
+    neutralized = SequenceMarker.neutralize(preserved)
+    replaced ? neutralized.gsub("volumesignedneg", "volume \u2212") : neutralized
+  end
+
   def extract_segment_numbers(neutralized)
     numbers = []
     neutralized.scan(SEGMENT_NUMBER_PATTERN) do
       match = Regexp.last_match
       if match[:whole]
         whole = TitleKey.normalize_decimal_digits(match[:whole])
-        frac = match[:frac] ? TitleKey.normalize_decimal_digits(match[:frac]) : nil
+        raw_frac = match[:frac] || match[:cfrac]
+        frac = raw_frac ? TitleKey.normalize_decimal_digits(raw_frac) : nil
         span_start, span_end = match.byteoffset(:whole)
-        end_byte = match[:frac] ? match.byteoffset(:frac).last : span_end
+        end_byte = if match[:frac]
+          match.byteoffset(:frac).last
+        elsif match[:cfrac]
+          match.byteoffset(:cfrac).last
+        else
+          span_end
+        end
         trimmed = frac&.sub(/0+\z/, "")
-        negative = false
-        if match[:seq].nil? && span_start.positive?
+        negative = !match[:seq_neg].nil?
+        if !negative && match[:seq].nil? && span_start.positive?
           sign_start = [ span_start - 8, 0 ].max
           sign_start += 1 while sign_start < span_start && (neutralized.getbyte(sign_start) & 0xC0) == 0x80
           prefix = neutralized.byteslice(sign_start...span_start)
@@ -2455,7 +2487,7 @@ class ReleaseScorer
     series_span_texts = recorded_series_span_texts
     return false if series_span_texts.empty?
 
-    neutralized = SequenceMarker.neutralize(source)
+    neutralized = neutralize_for_position_check(source)
     title_spans = merge_spans(protected_title_spans(neutralized))
     first_title_span = title_spans.first
     series_spans = merge_spans(phrase_spans_for_texts(neutralized, series_span_texts))
@@ -2494,7 +2526,7 @@ class ReleaseScorer
     next_next_entry = all_entries[entry[:index] + 2]
     tail_end = next_next_entry ? next_next_entry[:span].begin : neutralized.bytesize
     tail = neutralized.byteslice(entry[:span].end...tail_end).to_s
-    tail.match?(FRACTIONAL_AUDIO_UNIT_FOLLOWER) || (entry[:frac].nil? && tail.match?(DISCRETE_MEDIA_UNIT_FOLLOWER))
+    tail.match?(FRACTIONAL_AUDIO_UNIT_FOLLOWER) || tail.match?(DISCRETE_MEDIA_UNIT_FOLLOWER)
   end
 
   def series_position_end_offsets(entries, adjacent_offsets)

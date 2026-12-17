@@ -1434,6 +1434,38 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       assert selection.success?, selection.reason.to_s
       assert_equal valid_roman_16, selection.search_result
     end
+
+    dresden_book = Book.create!(title: "Storm Front", author: "Jim Butcher", book_type: :audiobook, series: "The Dresden Files", series_position: "01")
+    dresden_request = Request.create!(book: dresden_book, user: @user, status: :searching, language: "en")
+    wrong_book_neg = dresden_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "Jim Butcher - Storm Front English M4B-NODE-xpost.m4b [The Dresden Files Book -1]",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 250,
+      magnet_url: "magnet:?xt=urn:btih:dresdenwrongneg",
+      confidence_score: nil,
+      detected_language: nil
+    )
+    valid_dresden_dated = dresden_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "Jim Butcher - Storm Front [The Dresden Files] [2024-08-03] English M4B",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 25,
+      magnet_url: "magnet:?xt=urn:btih:dresdenvaliddated",
+      confidence_score: nil,
+      detected_language: nil
+    )
+    wrong_book_neg.calculate_score!
+    valid_dresden_dated.calculate_score!
+
+    assert_enqueued_with(job: DownloadJob) do
+      selection = AutoSelectService.call(dresden_request)
+
+      assert selection.success?, selection.reason.to_s
+      assert_equal valid_dresden_dated, selection.search_result
+    end
   end
 
   def sized_ebook_result(size_bytes:, magnet_url:, download_url: nil, seeders: 20)
