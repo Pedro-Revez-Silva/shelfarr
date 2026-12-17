@@ -1159,6 +1159,13 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       confidence_score: nil,
       detected_language: nil
     )
+    compact_article_contradictory = create_search_result(
+      title: "J. R. R. Tolkien - The Hobbit [The Middle Earth 01] English EPUB-NODE-xpost.epub [TheMiddleEarth 02]",
+      seeders: 250,
+      magnet_url: "magnet:?xt=urn:btih:hobbitcompactarticle",
+      confidence_score: nil,
+      detected_language: nil
+    )
     legitimate_ebook = create_search_result(
       title: "J. R. R. Tolkien - The Hobbit (75th Anniversary Edition) English EPUB",
       seeders: 20,
@@ -1167,6 +1174,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       detected_language: nil
     )
     contradictory.calculate_score!
+    compact_article_contradictory.calculate_score!
     legitimate_ebook.calculate_score!
 
     assert_enqueued_with(job: DownloadJob) do
@@ -1191,9 +1199,19 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       confidence_score: nil,
       detected_language: nil
     )
+    padded_discrete_list = audio_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit [Middle Earth] [#{" " * 17}01,#{" " * 24}03 files] English M4B",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 250,
+      magnet_url: "magnet:?xt=urn:btih:hobbitpaddedlist",
+      confidence_score: nil,
+      detected_language: nil
+    )
     bracketed_bitrate = audio_request.search_results.create!(
       guid: SecureRandom.uuid,
-      title: "J. R. R. Tolkien - The Hobbit [Middle Earth 01] English M4B [64]",
+      title: "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth 01] [M4B] [64]",
       indexer: "TestIndexer",
       status: :pending,
       seeders: 20,
@@ -1202,6 +1220,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       detected_language: nil
     )
     discrete_list.calculate_score!
+    padded_discrete_list.calculate_score!
     bracketed_bitrate.calculate_score!
 
     assert_enqueued_with(job: DownloadJob) do
