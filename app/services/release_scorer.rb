@@ -460,6 +460,205 @@ class ReleaseScorer
     %w[strategy guide],
     %w[video game],
     %w[board game],
+    %w[board games],
+    %w[video games],
+    %w[party game],
+    %w[party games],
+    %w[drinking game],
+    %w[drinking games],
+    %w[guessing game],
+    %w[guessing games],
+    %w[memory game],
+    %w[memory games],
+    %w[matching game],
+    %w[matching games],
+    %w[puzzle game],
+    %w[puzzle games],
+    %w[word game],
+    %w[word games],
+    %w[word search],
+    %w[word searches],
+    %w[word find],
+    %w[word finds],
+    %w[word scramble],
+    %w[word scrambles],
+    %w[word jumble],
+    %w[word jumbles],
+    %w[word puzzle],
+    %w[word puzzles],
+    %w[word ladder],
+    %w[word ladders],
+    %w[word association],
+    %w[letter search],
+    %w[number search],
+    %w[number puzzle],
+    %w[number puzzles],
+    %w[logic puzzle],
+    %w[logic puzzles],
+    %w[picture puzzle],
+    %w[picture puzzles],
+    %w[jigsaw puzzle],
+    %w[jigsaw puzzles],
+    %w[crossword puzzle],
+    %w[crossword puzzles],
+    %w[sudoku puzzle],
+    %w[sudoku puzzles],
+    %w[maze puzzle],
+    %w[maze puzzles],
+    %w[maze book],
+    %w[maze books],
+    %w[riddle book],
+    %w[riddle books],
+    %w[riddle game],
+    %w[riddle games],
+    %w[brain teaser],
+    %w[brain teasers],
+    %w[brain game],
+    %w[brain games],
+    %w[hidden object],
+    %w[hidden objects],
+    %w[hidden picture],
+    %w[hidden pictures],
+    %w[spot difference],
+    %w[find difference],
+    %w[dot to dot],
+    %w[connect the dots],
+    %w[color by number],
+    %w[colour by number],
+    %w[paint by number],
+    %w[coloring page],
+    %w[coloring pages],
+    %w[colouring page],
+    %w[colouring pages],
+    %w[coloring sheet],
+    %w[coloring sheets],
+    %w[colouring sheet],
+    %w[colouring sheets],
+    %w[activity page],
+    %w[activity pages],
+    %w[dice game],
+    %w[dice games],
+    %w[family game],
+    %w[family games],
+    %w[group game],
+    %w[group games],
+    %w[classroom game],
+    %w[classroom games],
+    %w[parlor game],
+    %w[parlor games],
+    %w[parlour game],
+    %w[parlour games],
+    %w[social game],
+    %w[social games],
+    %w[deduction game],
+    %w[deduction games],
+    %w[mystery game],
+    %w[mystery games],
+    %w[escape game],
+    %w[escape games],
+    %w[escape room],
+    %w[escape rooms],
+    %w[strategy game],
+    %w[strategy games],
+    %w[adventure game],
+    %w[adventure games],
+    %w[cooperative game],
+    %w[cooperative games],
+    %w[miniature game],
+    %w[miniature games],
+    %w[miniatures game],
+    %w[miniatures games],
+    %w[war game],
+    %w[war games],
+    %w[trading card],
+    %w[trading cards],
+    %w[collectible card],
+    %w[collectible cards],
+    %w[playing card],
+    %w[playing cards],
+    %w[card deck],
+    %w[card decks],
+    %w[tarot deck],
+    %w[tarot decks],
+    %w[tarot card],
+    %w[tarot cards],
+    %w[oracle deck],
+    %w[oracle decks],
+    %w[oracle card],
+    %w[oracle cards],
+    %w[game book],
+    %w[game books],
+    %w[game rules],
+    %w[game manual],
+    %w[game manuals],
+    %w[game master],
+    %w[game pack],
+    %w[game kit],
+    %w[game set],
+    %w[game night],
+    %w[rule book],
+    %w[rule books],
+    %w[source book],
+    %w[source books],
+    %w[character sheet],
+    %w[character sheets],
+    %w[score sheet],
+    %w[score sheets],
+    %w[score card],
+    %w[score cards],
+    %w[campaign setting],
+    %w[campaign guide],
+    %w[adventure module],
+    %w[adventure modules],
+    %w[starter set],
+    %w[expansion pack],
+    %w[expansion packs],
+    %w[booster pack],
+    %w[booster packs],
+    %w[quiz game],
+    %w[quiz games],
+    %w[trivia book],
+    %w[trivia books],
+    %w[trivia night],
+    %w[trivia pack],
+    %w[trivia challenge],
+    %w[joke book],
+    %w[joke books],
+    %w[fact book],
+    %w[fact books],
+    %w[quote book],
+    %w[quote books],
+    %w[recipe book],
+    %w[recipe books],
+    %w[cocktail book],
+    %w[cocktail books],
+    %w[baking book],
+    %w[baking books],
+    %w[craft book],
+    %w[craft books],
+    %w[pattern book],
+    %w[pattern books],
+    %w[sticker pack],
+    %w[sticker packs],
+    %w[sticker sheet],
+    %w[sticker sheets],
+    %w[art book],
+    %w[art books],
+    %w[art print],
+    %w[art prints],
+    %w[photo book],
+    %w[photo books],
+    %w[gift book],
+    %w[gift set],
+    %w[paper doll],
+    %w[paper dolls],
+    %w[paper craft],
+    %w[paper crafts],
+    %w[cross stitch],
+    %w[paint book],
+    %w[drawing book],
+    %w[sketch book],
+    %w[sketch books],
     %w[roleplaying game],
     %w[roleplaying games],
     %w[role playing game],
@@ -570,6 +769,10 @@ class ReleaseScorer
     phrasebook phrasebooks coursebook coursebooks textbook textbooks masterclass masterclasses
     bootcamp bootcamps homeschool homeschooling selfstudy visualnovel visualnovels strategyguide gameguide
     roleplaying roleplay roleplays roleplayer roleplayers tabletop rulebook rulebooks sourcebook sourcebooks boardgame boardgames cardgame cardgames videogame videogames
+    wordsearch wordsearches crossword crosswords sudoku sudokus anagram anagrams acrostic acrostics cryptogram cryptograms wordplay brainteaser brainteasers jigsaw jigsaws puzzle puzzles wordfind wordfinds wordscramble wordscrambles lettersearch numbersearch
+    partygame partygames puzzlegame puzzlegames wordgame wordgames triviagame triviagames drinkinggame drinkinggames guessinggame guessinggames memorygame memorygames matchinggame matchinggames escapegame escapegames mysterygame mysterygames strategygame strategygames adventuregame adventuregames familygame familygames dicegame dicegames wargame wargames
+    deckbuilder deckbuilding playmat playmats scorecard scorecards scoresheet scoresheets charactersheet charactersheets statblock statblocks playtest playtests gamemaster dungeonmaster campaignguide adventurepath
+    mazebook mazebooks stickerbook stickerbooks papercraft papercrafts origami crochet knitting crossstitch embroidery needlepoint scrapbook scrapbooks sketchbook sketchbooks dottodot paintbynumber colorbynumber colourbynumber
   ].freeze
   FULL_CAST_PHRASES = [ %w[full cast] ].to_set.freeze
   FULL_CAST_COMPACT_WORDS = %w[fullcast].to_set.freeze
@@ -707,6 +910,10 @@ class ReleaseScorer
     unproofed galley pages practice listening speaking
     roleplaying roleplay roleplays roleplayer roleplayers rpg tabletop rulebook rulebooks sourcebook sourcebooks
     boardgame boardgames cardgame cardgames videogame videogames
+    wordsearch wordsearches crossword crosswords sudoku sudokus anagram anagrams acrostic acrostics cryptogram cryptograms wordplay brainteaser brainteasers jigsaw jigsaws puzzle puzzles wordfind wordfinds wordscramble wordscrambles lettersearch numbersearch
+    partygame partygames puzzlegame puzzlegames wordgame wordgames triviagame triviagames drinkinggame drinkinggames guessinggame guessinggames memorygame memorygames matchinggame matchinggames escapegame escapegames mysterygame mysterygames strategygame strategygames adventuregame adventuregames familygame familygames dicegame dicegames wargame wargames
+    deckbuilder deckbuilding playmat playmats scorecard scorecards scoresheet scoresheets charactersheet charactersheets statblock statblocks playtest playtests gamemaster dungeonmaster campaignguide adventurepath
+    mazebook mazebooks stickerbook stickerbooks papercraft papercrafts origami crochet knitting crossstitch embroidery needlepoint scrapbook scrapbooks sketchbook sketchbooks dottodot paintbynumber colorbynumber colourbynumber
   ].freeze
   SERIES_DISQUALIFYING_WORDS = (
     NON_NARRATOR_CREDIT_WORDS.to_a + COMPACT_DISQUALIFYING_PHRASES + ADAPTATION_DISQUALIFYING_WORDS + UNLABELED_SUPPLEMENT_DISQUALIFYING_WORDS + LOCALIZED_PARTIAL_CONTENT_WORDS + %w[
@@ -770,6 +977,8 @@ class ReleaseScorer
       diary diaries journal journals memoir memoirs manifesto handbook guidebook playbook blueprint roadmap
       almanac primer treasury essays poems poetry confessions reflections meditations conversations
       memories visions echoes fellowship cycle universe chronology novels books works
+      game games search searches party parties dice sticker stickers
+      recipe recipes cocktail cocktails calendar calendars planner planners notebook notebooks
     ]
   ).to_set.freeze
   NAME_PARTICLES = %w[de del della da di du la le van von der den ter st st. ste ste.].to_set.freeze
@@ -1344,6 +1553,8 @@ class ReleaseScorer
   NARRATOR_CONJUNCTION = /\s+(?:(?i:and|und|et|en|og|och|oraz)|(?-i:y|e))\s+/
   ILLUSTRATOR_CONJUNCTION = /\s+(?:(?i:and|und|et|en|og|och|oraz|&)|(?-i:y|e))\s+|,\s*/
   LEADING_SERIES_ARTICLE = /\A(?:the|a|an)\s+/i
+  BRACKET_DELIMITER_PATTERN = /[\(\[\)\]\uFF08\uFF09\uFF3B\uFF3D]/
+  BRACKET_SKELETON_SEGMENT = /[\(\[\)\]]|[^\(\[\)\]]+/
   private_constant :LEGACY_RELEASE_NOISE_WORDS, :LEGACY_RELEASE_NOISE_WORDS_SET, :RELEASE_NOISE_WORDS, :RELEASE_NOISE_WORDS_SET, :EXPLICIT_NARRATOR_NOISE_WORDS, :RELEASE_STOPWORDS,
     :TRAILING_SCENE_TRAILER, :UNWRAPPED_SCENE_TRAILER, :WRAPPED_PREFIX_SCENE_TRAILER, :SCENE_GROUP_RUN_PATTERN, :SCENE_GROUP_RUN_SEGMENT, :SCENE_GROUP_FORMAT_TOKENS,
     :SCENE_GROUP_CHAIN_QUALIFIERS, :SCENE_GROUP_TECH_TOKEN, :SCENE_GROUP_NAME_PATTERN,
@@ -1389,7 +1600,8 @@ class ReleaseScorer
     :SINGLE_FILE_STRUCTURE_TAG, :MULTI_FILE_STRUCTURE_TAG, :NARRATOR_CONJUNCTION, :ILLUSTRATOR_CONJUNCTION, :LEADING_SERIES_ARTICLE,
     :SIGNED_NEGATIVE_NUMBER, :YEAR_TAIL_BARE_BITRATE_WITH_CODEC, :AUDIOBOOK_BARE_BITRATE_WITH_CODEC, :AUDIOBOOK_FORMAT_FOLLOWER,
     :AUDIOBOOK_FORMAT_PRECEDER, :SOURCE_QUALIFIER_WORDS, :SOURCE_MEDIUM_UNIT_WORDS, :TRAILING_SOURCE_QUALIFIER_WORD,
-    :LEADING_CONTINUATION_SEPARATOR, :INTRA_TAG_LEADING_CONTINUATION, :INTRA_TAG_TRAILING_CONTINUATION, :INTRA_TAG_LEADING_PIPE, :INTRA_TAG_TRAILING_PIPE, :TRAILING_CONTINUATION_SEPARATOR, :CROSS_BRACKET_LIST_SEPARATOR, :TRAILING_CROSS_BRACKET_LIST_SEPARATOR, :LEADING_FORBIDDEN_POSITION_SEPARATOR, :INTRA_BRACKET_TRAILING_FORBIDDEN_SEP, :TITLE_CASE_NAME_SEGMENT
+    :LEADING_CONTINUATION_SEPARATOR, :INTRA_TAG_LEADING_CONTINUATION, :INTRA_TAG_TRAILING_CONTINUATION, :INTRA_TAG_LEADING_PIPE, :INTRA_TAG_TRAILING_PIPE, :TRAILING_CONTINUATION_SEPARATOR, :CROSS_BRACKET_LIST_SEPARATOR, :TRAILING_CROSS_BRACKET_LIST_SEPARATOR, :LEADING_FORBIDDEN_POSITION_SEPARATOR, :INTRA_BRACKET_TRAILING_FORBIDDEN_SEP, :TITLE_CASE_NAME_SEGMENT,
+    :BRACKET_DELIMITER_PATTERN, :BRACKET_SKELETON_SEGMENT
 
   Result = Data.define(:total, :breakdown, :detected_languages, :detected_format, :total_before_file_size) do
     def initialize(total:, breakdown:, detected_languages:, detected_format:, total_before_file_size: total)
@@ -4139,21 +4351,21 @@ class ReleaseScorer
       end
       list
     end
-    variants.filter_map do |variant|
-      next unless variant.match?(/[\(\[\)\]]/)
+    variants.flat_map do |variant|
+      next [] unless variant.match?(BRACKET_DELIMITER_PATTERN)
 
-      bracket_skeleton(variant)
+      bracket_skeletons(variant)
     end.to_set
   end
 
   def filter_bracket_matched_spans(source, spans, allowed_skeletons)
     spans.reject do |span|
       slice = source.byteslice(span)
-      next false unless slice.match?(/[\(\[\)\]]/)
+      next false unless slice.match?(BRACKET_DELIMITER_PATTERN)
       next true if allowed_skeletons.empty?
 
       extended = extend_balanced_bracket_slice(source, span)
-      extended.nil? || !allowed_skeletons.include?(bracket_skeleton(extended))
+      extended.nil? || bracket_skeletons(extended).none? { |skeleton| allowed_skeletons.include?(skeleton) }
     end
   end
 
@@ -4163,18 +4375,19 @@ class ReleaseScorer
     need_open_sq = 0
     depth_paren = 0
     depth_sq = 0
-    slice.each_byte do |byte|
-      if byte == 40
+    slice.each_char do |char|
+      case char
+      when "(", "\uFF08"
         depth_paren += 1
-      elsif byte == 41
+      when ")", "\uFF09"
         if depth_paren.positive?
           depth_paren -= 1
         else
           need_open_paren += 1
         end
-      elsif byte == 91
+      when "[", "\uFF3B"
         depth_sq += 1
-      elsif byte == 93
+      when "]", "\uFF3D"
         if depth_sq.positive?
           depth_sq -= 1
         else
@@ -4184,15 +4397,15 @@ class ReleaseScorer
     end
     start_pos = span.begin
     while (need_open_paren.positive? || need_open_sq.positive?) && start_pos.positive?
-      byte = source.getbyte(start_pos - 1)
-      if byte == 32 || byte == 9
-        start_pos -= 1
-      elsif byte == 40 && need_open_paren.positive?
+      kind, width = open_bracket_step_before(source, start_pos)
+      if kind == :space
+        start_pos -= width
+      elsif kind == :paren && need_open_paren.positive?
         need_open_paren -= 1
-        start_pos -= 1
-      elsif byte == 91 && need_open_sq.positive?
+        start_pos -= width
+      elsif kind == :sq && need_open_sq.positive?
         need_open_sq -= 1
-        start_pos -= 1
+        start_pos -= width
       else
         break
       end
@@ -4201,15 +4414,15 @@ class ReleaseScorer
 
     pos = span.end
     while (depth_paren.positive? || depth_sq.positive?) && pos < source.bytesize
-      byte = source.getbyte(pos)
-      if byte == 32 || byte == 9
-        pos += 1
-      elsif byte == 41 && depth_paren.positive?
+      kind, width = close_bracket_step_at(source, pos)
+      if kind == :space
+        pos += width
+      elsif kind == :paren && depth_paren.positive?
         depth_paren -= 1
-        pos += 1
-      elsif byte == 93 && depth_sq.positive?
+        pos += width
+      elsif kind == :sq && depth_sq.positive?
         depth_sq -= 1
-        pos += 1
+        pos += width
       else
         break
       end
@@ -4219,12 +4432,58 @@ class ReleaseScorer
     source.byteslice(start_pos...pos)
   end
 
-  def bracket_skeleton(text)
-    text.to_s
-      .gsub(/([\(\[\)\]])/, ' \1 ')
-      .downcase
-      .scan(/[\(\[\)\]]|[[:alnum:]]+/)
-      .join(" ")
+  def open_bracket_step_before(source, pos)
+    byte = source.getbyte(pos - 1)
+    return [ :space, 1 ] if byte == 32 || byte == 9
+    return [ :paren, 1 ] if byte == 40
+    return [ :sq, 1 ] if byte == 91
+    return nil unless pos >= 3
+
+    triple = source.byteslice(pos - 3, 3)
+    return [ :space, 3 ] if triple == "\u3000"
+    return [ :paren, 3 ] if triple == "\uFF08"
+    return [ :sq, 3 ] if triple == "\uFF3B"
+
+    nil
+  end
+
+  def close_bracket_step_at(source, pos)
+    byte = source.getbyte(pos)
+    return [ :space, 1 ] if byte == 32 || byte == 9
+    return [ :paren, 1 ] if byte == 41
+    return [ :sq, 1 ] if byte == 93
+    return nil unless pos + 3 <= source.bytesize
+
+    triple = source.byteslice(pos, 3)
+    return [ :space, 3 ] if triple == "\u3000"
+    return [ :paren, 3 ] if triple == "\uFF09"
+    return [ :sq, 3 ] if triple == "\uFF3D"
+
+    nil
+  end
+
+  def bracket_skeletons(text)
+    normalized = text.to_s.tr("\uFF08\uFF09\uFF3B\uFF3D", "()[]")
+    segments = normalized.scan(BRACKET_SKELETON_SEGMENT)
+    modes = [ :canonical, :stripped ]
+    modes << :split_apostrophe if normalized.match?(APOSTROPHE_CHAR_PATTERN)
+    modes.map do |mode|
+      segments.filter_map do |segment|
+        if segment.length == 1 && "()[]".include?(segment)
+          segment
+        else
+          key = case mode
+          when :canonical
+            TitleKey.new(SequenceMarker.neutralize(segment)).canonical
+          when :stripped
+            TitleKey.new(SequenceMarker.neutralize(segment)).stripped
+          else
+            TitleKey.new(SequenceMarker.neutralize(segment.gsub(APOSTROPHE_CHAR_PATTERN, " "))).canonical
+          end
+          key unless key.empty?
+        end
+      end.join(" ")
+    end.uniq
   end
 
   def wrapper_prefix_audio_codec(peeled_head, audio_ext, sorted_spans:, first_title_end:, usenet_wrapped: false)

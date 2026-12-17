@@ -6471,6 +6471,11 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit English [Role-Playing Game 01] EPUB", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Role Playing Game 01] EPUB", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Roleplay Game 01] EPUB", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [Party Game 01] EPUB", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [Word Search 01] EPUB", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [Crossword Puzzles 01] EPUB", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [Escape Room 01] EPUB", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [Tarot Deck 01] EPUB", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Instructor's Manual 01] EPUB", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Instructor’s Manual 01] EPUB", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Instructor\u02BCs Manual 01] EPUB", true ],
@@ -6510,7 +6515,12 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit English [Role-Playing Game] M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Role Playing Game] M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Roleplay Game] M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [Word Search] M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [Party Game] M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [Trivia Night] M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [Coloring Pages] M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Read by Tori Spelling] M4B", false ],
+      [ "J. R. R. Tolkien - The Hobbit English [Read by Orson Card] M4B", false ],
       [ "J. R. R. Tolkien - The Hobbit English [JOhn SMith] M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit English [JohN SmitH] M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit English [John vAn Smith] M4B", true ],
@@ -6725,6 +6735,59 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     paren_series_score = ReleaseScorer.score(paren_series_nzb, paren_series_request)
     assert_equal false, ReleaseScorer.extra_title_words?(paren_series_nzb, paren_series_request)
     assert_equal true, paren_series_score.breakdown[:auto_select_allowed]
+
+    accented_paren_series_book = Book.create!(
+      title: "The Hobbit",
+      author: "J. R. R. Tolkien",
+      series: "Éclectique (Chaptered)",
+      series_position: "1",
+      book_type: :audiobook
+    )
+    accented_paren_series_request = Request.create!(book: accented_paren_series_book, user: @user, status: :pending, language: "en")
+    [
+      [ "[Eclectique (Chaptered) 01] J. R. R. Tolkien - The Hobbit English M4B", false ],
+      [ "[Eclectique \uFF08Chaptered\uFF09 01] J. R. R. Tolkien - The Hobbit English M4B", false ]
+    ].each do |title, expected_extra|
+      accented_nzb = SearchResult.new(
+        title: title,
+        download_url: "http://example.com/hobbit-accented-paren-series.nzb",
+        seeders: nil
+      )
+      accented_score = ReleaseScorer.score(accented_nzb, accented_paren_series_request)
+      assert_equal expected_extra, ReleaseScorer.extra_title_words?(accented_nzb, accented_paren_series_request), title
+      assert_equal !expected_extra, accented_score.breakdown[:auto_select_allowed], title
+    end
+
+    fullwidth_paren_series_book = Book.create!(
+      title: "The Hobbit",
+      author: "J. R. R. Tolkien",
+      series: "Éclectique \uFF08Chaptered\uFF09",
+      series_position: "1",
+      book_type: :audiobook
+    )
+    fullwidth_paren_series_request = Request.create!(book: fullwidth_paren_series_book, user: @user, status: :pending, language: "en")
+    [
+      [ "[Eclectique (Chaptered) 01] J. R. R. Tolkien - The Hobbit English M4B", false ],
+      [ "[Eclectique \uFF08Chaptered\uFF09 01] J. R. R. Tolkien - The Hobbit English M4B", false ]
+    ].each do |title, expected_extra|
+      fullwidth_nzb = SearchResult.new(
+        title: title,
+        download_url: "http://example.com/hobbit-fullwidth-paren-series.nzb",
+        seeders: nil
+      )
+      fullwidth_score = ReleaseScorer.score(fullwidth_nzb, fullwidth_paren_series_request)
+      assert_equal expected_extra, ReleaseScorer.extra_title_words?(fullwidth_nzb, fullwidth_paren_series_request), title
+      assert_equal !expected_extra, fullwidth_score.breakdown[:auto_select_allowed], title
+    end
+
+    fullwidth_bracket_author_nzb = SearchResult.new(
+      title: "John \uFF3BCHAPTERED\uFF3D - The Hobbit English M4B",
+      download_url: "http://example.com/hobbit-fullwidth-bracket-author.nzb",
+      seeders: nil
+    )
+    fullwidth_bracket_author_score = ReleaseScorer.score(fullwidth_bracket_author_nzb, chaptered_author_request)
+    assert_equal true, ReleaseScorer.extra_title_words?(fullwidth_bracket_author_nzb, chaptered_author_request)
+    assert_equal false, fullwidth_bracket_author_score.breakdown[:auto_select_allowed]
 
     article_series_book = Book.create!(
       title: "The Hobbit",
