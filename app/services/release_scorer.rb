@@ -488,7 +488,7 @@ class ReleaseScorer
   WRAPPER_BOUNDARY_SEPARATORS = /[\s"'“”‘’._\-\u2010-\u2015\u2212]+\z/
   WRAPPER_TRAILER_SEPARATORS = /[\s"'“”‘’._\-\u2010-\u2015\u2212,;\/\u2215\u2044\u2571\u29F8|]+\z/
   UNBRACKETED_TRAILER_WORD_TAIL = /(?<=[\s._])(?<word>[[:alpha:]][[:alnum:]]*)\z/
-  UNBRACKETED_TRAILER_META_TAIL = /(?<=[\s._])(?<meta>(?:(?<range_low>\p{Nd}{2,3})-(?<range_high>\p{Nd}{2,3})|\p{Nd}{2,4})\s*kbps|tri-audio|quad[\s.]audio|\d{1,3}(?:[.,]\d\d?)?[\s._\-\u2010-\u2015\u2212]+(?:cds?|discs?|hours?|hrs?|mins?|minutes?|files?)|1[4-9]\d{2}|20\d{2})\z/i
+  UNBRACKETED_TRAILER_META_TAIL = /(?<=[\s._])(?<meta>(?:(?<range_low>\p{Nd}{2,4})-(?<range_high>\p{Nd}{2,4})|\p{Nd}{2,4})\s*kbps|tri-audio|quad[\s.]audio|\d{1,3}(?:[.,]\d\d?)?[\s._\-\u2010-\u2015\u2212]+(?:cds?|discs?|hours?|hrs?|mins?|minutes?|files?)|1[4-9]\d{2}|20\d{2})\z/i
   UNBRACKETED_AUDIO_STRUCTURE_TAIL = /(?<=[\s._])(?<meta>(?:single|one|multi)[\s\-_]?file|\p{Nd}{1,3}:\p{Nd}\p{Nd}(?::\p{Nd}\p{Nd})?)\z/i
   UNBRACKETED_TRAILER_WORDS = (
     ReleaseParserService.language_tokens + %w[
@@ -848,8 +848,10 @@ class ReleaseScorer
   AUDIOBOOK_FORMAT_FOLLOWER = /\A(?:[\s._\-\u2010-\u2015\u2212,:;\/\u2215\u2044\u2571\u29F8]*|[\s._\-\u2010-\u2015\u2212\/\u2215\u2044\u2571\u29F8\)\]\(\[]*)(?:m4b|m4a|mp3|flac|aac|ogg|opus|wma|wav|vbr|cbr)(?![[:alnum:]])/i
   AUDIOBOOK_FORMAT_PRECEDER = /(?<![[:alnum:]])(?:m4b|m4a|mp3|flac|aac|ogg|opus|wma|wav|vbr|cbr)(?:[\s._\-\u2010-\u2015\u2212,:;\/\u2215\u2044\u2571\u29F8]*|[\s._\-\u2010-\u2015\u2212\/\u2215\u2044\u2571\u29F8\)\]\(\[]*)\z/i
   FRACTIONAL_AUDIO_UNIT_FOLLOWER = /\A[\s._\-\u2010-\u2015\u2212]*(?:kbps|kb\/s|k?hz|bits?|hours?|hrs?|mins?|minutes?)(?![[:alnum:]])/i
-  VBR_BITRATE_RANGE = /(?<![\p{L}\p{N}\-\u2212])(?<lower>\p{Nd}{2,3})\s*(?<sep>[~\-\u2010-\u2015\u2212])\s*(?<upper>\p{Nd}{2,3})\s*(?<unit>kbps|kb\/s)(?![[:alnum:]])/i
+  VBR_BITRATE_RANGE = /(?<![\p{L}\p{N}\-\u2212])(?<lower>\p{Nd}{2,4})\s*(?<sep>[~\-\u2010-\u2015\u2212])\s*(?<upper>\p{Nd}{2,4})\s*(?<unit>kbps|kb\/s)(?![[:alnum:]])/i
   BITRATE_RANGE_FOLLOWER = /\A\s*(?<sep>[~\-\u2010-\u2015\u2212])\s*(?<upper>\p{Nd}+)\s*(?:kbps|kb\/s)(?![[:alnum:]])/i
+  LOSSLESS_AUDIO_CODEC = /(?<![[:alnum:]])(?:flac|wav|alac)(?![[:alnum:]])/i
+  LOSSY_AUDIO_CODEC = /(?<![[:alnum:]])(?:mp3|m4b|m4a|aac|ogg|opus|wma)(?![[:alnum:]])/i
   DISCRETE_MEDIA_UNIT_FOLLOWER = /\A[\s._\-\u2010-\u2015\u2212]*(?:cds?|discs?|disks?|files?|tracks?|chapters|disques?|discos?|fichiers?|archivos?)(?![[:alnum:]])/i
   LEADING_CONTINUATION_SEPARATOR = /[&+|~→×\u2715\u2716\u2A2F\u2795][\s._\-\u2010-\u2015\u2212,:;\/\u2215\u2044\u2571\u29F8\(\[]*\z/
   INTRA_TAG_LEADING_CONTINUATION = /[&+|~→×\u2715\u2716\u2A2F\u2795][\s._\-\u2010-\u2015\u2212,:;]*\z/
@@ -946,7 +948,7 @@ class ReleaseScorer
     :BRACKETED_ISBN_CANDIDATE,
     :SPACED_BITRATE, :BITRATE_KBS_UNIT, :VBR_TOKEN,
     :PUBLICATION_YEAR_TOKEN, :BARE_AUDIO_BITRATES, :BARE_AUDIO_BITRATE_SUFFIX, :AUDIO_EXTENSION_TOKEN,
-    :AUDIO_FORMAT_TOKEN, :AUDIO_FORMAT_FOLLOWER, :AUDIO_FORMAT_PRECEDER, :FRACTIONAL_AUDIO_UNIT_FOLLOWER, :VBR_BITRATE_RANGE, :BITRATE_RANGE_FOLLOWER, :DISCRETE_MEDIA_UNIT_FOLLOWER,
+    :AUDIO_FORMAT_TOKEN, :AUDIO_FORMAT_FOLLOWER, :AUDIO_FORMAT_PRECEDER, :FRACTIONAL_AUDIO_UNIT_FOLLOWER, :VBR_BITRATE_RANGE, :BITRATE_RANGE_FOLLOWER, :LOSSLESS_AUDIO_CODEC, :LOSSY_AUDIO_CODEC, :DISCRETE_MEDIA_UNIT_FOLLOWER,
     :SCENE_GROUP_NAME_SUFFIX, :ROMAN_SEGMENT_VALUES, :SEQUENCE_MARKER_SIGNED_WORDS, :STORED_POSITION_MARKER_WORDS, :STORED_POSITION_PREFIX, :STORED_POSITION_ROMAN_PREFIX, :SIGNED_SEQUENCE_MARKER, :RECORDED_POSITION_DECIMAL, :RECORDED_POSITION_ROMAN_CANDIDATE, :NEGATIVE_NUMBER_SIGN_PREFIX, :ZERO_PADDED_COMMA_LIST, :UNPARSEABLE_SERIES_POSITION, :SEGMENT_NUMBER_PATTERN,
     :SINGLE_FILE_STRUCTURE_TAG, :MULTI_FILE_STRUCTURE_TAG, :NARRATOR_CONJUNCTION, :ILLUSTRATOR_CONJUNCTION, :LEADING_SERIES_ARTICLE,
     :SIGNED_NEGATIVE_NUMBER, :YEAR_TAIL_BARE_BITRATE_WITH_CODEC, :AUDIOBOOK_BARE_BITRATE_WITH_CODEC, :AUDIOBOOK_FORMAT_FOLLOWER,
@@ -2559,7 +2561,7 @@ class ReleaseScorer
     gsub_outside_spans(source, VBR_BITRATE_RANGE) do |match|
       lower = TitleKey.normalize_decimal_digits(match[:lower]).to_i
       upper = TitleKey.normalize_decimal_digits(match[:upper]).to_i
-      if lower.between?(16, 512) && upper.between?(16, 512) && lower < upper
+      if valid_bitrate_range?(lower, upper)
         span_start, span_end = match.byteoffset(0)
         win_start = [ span_start - 32, 0 ].max
         win_start += 1 while win_start < span_start && (source.getbyte(win_start) & 0xC0) == 0x80
@@ -3057,7 +3059,7 @@ class ReleaseScorer
         valid_meta = if meta_match[:range_low]
           low = TitleKey.normalize_decimal_digits(meta_match[:range_low]).to_i
           high = TitleKey.normalize_decimal_digits(meta_match[:range_high]).to_i
-          low.between?(16, 512) && high.between?(16, 512) && low < high
+          valid_bitrate_range?(low, high)
         elsif meta_match[:meta].match?(PUBLICATION_YEAR_TOKEN)
           m_start, m_end = meta_match.byteoffset(0)
           !strict_bitrate_range_start?(source, { span: (win_start + m_start)...(win_start + m_end), negative: false, frac: nil })
@@ -4093,8 +4095,8 @@ class ReleaseScorer
     before_span = source.byteslice(win_start...entry[:span].begin)
     return true if before_span.match?(VBR_TOKEN)
 
-    range_tail = after_span.byteslice(range_match.byteoffset(0).last..).to_s
-    return false unless range_tail.match?(/\A[\s._\-\u2010-\u2015\u2212,:;\/\u2215\u2044\u2571\u29F8|\)\]\(\[]*(?:(?:mp3|m4b|m4a|flac|aac|ogg|opus|wma|wav)[\s._\-\u2010-\u2015\u2212,:;\/\u2215\u2044\u2571\u29F8|\)\]\(\[]*)?vbr(?![[:alnum:]])/i)
+    range_end = entry[:span].end + range_match.byteoffset(0).last
+    return false unless source.byteslice(range_end..).to_s.match?(VBR_TOKEN)
 
     dash_pos = entry[:span].begin
     dash_pos -= 1 while dash_pos > 0 && ((b = source.getbyte(dash_pos - 1)) == 32 || (b >= 9 && b <= 13))
@@ -4120,6 +4122,23 @@ class ReleaseScorer
     end
 
     false
+  end
+
+  def max_bitrate_range_kbps
+    lossless_audio_release? ? 1411 : 512
+  end
+
+  def lossless_audio_release?
+    return @lossless_audio_release unless @lossless_audio_release.nil?
+
+    raw = @search_result.title.to_s.scrub.unicode_normalize(:nfkc)
+    outside_title = mask_spans_in_slice(raw, merge_spans(protected_title_spans(raw)), offset: 0)
+    @lossless_audio_release = outside_title.match?(LOSSLESS_AUDIO_CODEC) && !outside_title.match?(LOSSY_AUDIO_CODEC)
+  end
+
+  def valid_bitrate_range?(lower, upper)
+    max_kbps = max_bitrate_range_kbps
+    lower.between?(16, max_kbps) && upper.between?(16, max_kbps) && lower < upper
   end
 
   def series_position_end_offsets(entries, adjacent_offsets)
@@ -4165,9 +4184,7 @@ class ReleaseScorer
           entry[:frac].nil? &&
           between.match?(/\A\s*[\-~]\s*\z/) &&
           accepted_quantity_indices&.include?(prev_entry[:index]) &&
-          prev_entry[:whole].to_i.between?(16, 512) &&
-          entry[:whole].to_i.between?(16, 512) &&
-          prev_entry[:whole].to_i < entry[:whole].to_i &&
+          valid_bitrate_range?(prev_entry[:whole].to_i, entry[:whole].to_i) &&
           tail.match?(/\A[\s._\-\u2010-\u2015\u2212]*(?:kbps|kb\/s)(?![[:alnum:]])/i)
         is_exempt_prev = (non_exempt_indices && !non_exempt_indices.include?(prev_entry[:index])) ||
           prev_accepted_quantity ||
@@ -4185,7 +4202,7 @@ class ReleaseScorer
         (range_match = tail.match(BITRATE_RANGE_FOLLOWER))
       lower = entry[:whole].to_i
       upper = TitleKey.normalize_decimal_digits(range_match[:upper]).to_i
-      return false unless lower.between?(16, 512) && upper.between?(16, 512) && lower < upper
+      return false unless valid_bitrate_range?(lower, upper)
 
       if range_match[:sep] == "~"
         prev_end = prev_entry ? prev_entry[:span].end : 0
