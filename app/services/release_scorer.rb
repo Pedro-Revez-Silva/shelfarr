@@ -630,7 +630,7 @@ class ReleaseScorer
   BRACKETED_YEAR_METADATA_TAIL = /\A(?<inner>[^\[\]\(\)]+)(?<close>[\)\]])/
   BRACKETED_YEAR_LED_SEGMENT = /\A(?<open>[\(\[])\s*(?<digits>\p{Nd}{4})(?<tail>[^\r\n]*)\z/
   COMPACT_AUDIO_TECH_TOKEN = /\A\d+(?:kbps|khz|hz|bit)\z/
-  AUDIOBOOK_CLOCK_DURATION_TAG = /[\(\[]\s*\p{Nd}{1,3}:\p{Nd}\p{Nd}(?::\p{Nd}\p{Nd})?\s*[\)\]]|(?<![[:alnum:]:])\p{Nd}{1,3}:\p{Nd}\p{Nd}:\p{Nd}\p{Nd}(?![[:alnum:]:])/
+  AUDIOBOOK_CLOCK_DURATION_TAG = /[\(\[]\s*\p{Nd}{1,3}:\p{Nd}\p{Nd}(?::\p{Nd}\p{Nd})?\s*[\)\]]|(?<![[:alnum:]:])\p{Nd}{1,3}:\p{Nd}\p{Nd}(?::\p{Nd}\p{Nd})?(?![[:alnum:]:])/
   INNER_CLOCK_DURATION_TOKEN = /(?<![[:alnum:]:])\p{Nd}{1,3}:\p{Nd}\p{Nd}(?::\p{Nd}\p{Nd})?(?![[:alnum:]:])/
   INNER_DECIMAL_QUANTITY_TOKEN = /(?<![[:alnum:]])\p{Nd}{1,4}[.,]\p{Nd}{1,2}[\s._\-]*(?:hours?|hrs?|mins?|minutes?|kbps|kb\/s|k?hz|bits?|cds?|discs?|disks?|files?|tracks?)(?![[:alnum:]])/i
   BRACKETED_RATIO_TAG = /
@@ -1473,7 +1473,7 @@ class ReleaseScorer
     if @parsed[:format] == :audiobook || @book.audiobook?
       cleaned = strip_standalone_file_structure_tags(cleaned, SINGLE_FILE_STRUCTURE_TAG)
       cleaned = strip_matches_outside_spans(cleaned, MULTI_FILE_STRUCTURE_TAG)
-      cleaned = strip_standalone_file_structure_tags(cleaned, AUDIOBOOK_CLOCK_DURATION_TAG)
+      cleaned = strip_standalone_file_structure_tags(cleaned, AUDIOBOOK_CLOCK_DURATION_TAG, replacement: ->(m) { m[0].start_with?("(", "[") ? " " : " chaptered " })
       cleaned = strip_standalone_file_structure_tags(cleaned, BRACKETED_RATIO_TAG) do |match|
         part = TitleKey.normalize_decimal_digits(match[:part] || match[:slash_part]).to_i
         total = TitleKey.normalize_decimal_digits(match[:total] || match[:slash_total]).to_i
@@ -1489,7 +1489,7 @@ class ReleaseScorer
     strip_standalone_file_structure_tags(source, ReleaseParserService::ONE_FILE_COUNT_PATTERN)
   end
 
-  def strip_standalone_file_structure_tags(source, pattern)
+  def strip_standalone_file_structure_tags(source, pattern, replacement: " ")
     return source unless pattern.match?(source)
 
     sorted_spans = merge_spans(protected_title_spans(source))
@@ -1510,8 +1510,10 @@ class ReleaseScorer
       overlaps = span_index < sorted_spans.length && spans_overlap?(span, sorted_spans[span_index])
       if overlaps || preceded_by_unit || (block_given? && !yield(match))
         match[0]
+      elsif replacement.respond_to?(:call)
+        replacement.call(match)
       else
-        " "
+        replacement
       end
     end
   end
