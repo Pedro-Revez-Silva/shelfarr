@@ -630,7 +630,9 @@ class ReleaseScorer
   BRACKETED_YEAR_METADATA_TAIL = /\A(?<inner>[^\[\]\(\)]+)(?<close>[\)\]])/
   BRACKETED_YEAR_LED_SEGMENT = /\A(?<open>[\(\[])\s*(?<digits>\p{Nd}{4})(?<tail>[^\r\n]*)\z/
   COMPACT_AUDIO_TECH_TOKEN = /\A\d+(?:kbps|khz|hz|bit)\z/
-  AUDIOBOOK_CLOCK_DURATION_TAG = /[\(\[]\s*\p{Nd}{1,3}:\p{Nd}\p{Nd}(?::\p{Nd}\p{Nd})?\s*[\)\]]|\b\p{Nd}{1,3}:\p{Nd}\p{Nd}:\p{Nd}\p{Nd}\b/
+  AUDIOBOOK_CLOCK_DURATION_TAG = /[\(\[]\s*\p{Nd}{1,3}:\p{Nd}\p{Nd}(?::\p{Nd}\p{Nd})?\s*[\)\]]|(?<![[:alnum:]:])\p{Nd}{1,3}:\p{Nd}\p{Nd}:\p{Nd}\p{Nd}(?![[:alnum:]:])/
+  INNER_CLOCK_DURATION_TOKEN = /(?<![[:alnum:]:])\p{Nd}{1,3}:\p{Nd}\p{Nd}(?::\p{Nd}\p{Nd})?(?![[:alnum:]:])/
+  INNER_DECIMAL_QUANTITY_TOKEN = /(?<![[:alnum:]])\p{Nd}{1,4}[.,]\p{Nd}{1,2}[\s._\-]*(?:hours?|hrs?|mins?|minutes?|kbps|kb\/s|k?hz|bits?|cds?|discs?|disks?|files?|tracks?)(?![[:alnum:]])/i
   BRACKETED_RATIO_TAG = /
     [\(\[]\s*
     (?:
@@ -653,7 +655,7 @@ class ReleaseScorer
     (?:cds?|discs?|disks?|files?|tracks?|disques?|discos?|fichiers?|archivos?)
     (?![[:alnum:]])
   /ix
-  AUDIO_BITRATE_DURATION_FOLLOWER = /\A[\s._\-]*(?:kbps|kb\/s|k?hz|bits?|hours?|hrs?|mins?|minutes?)(?![[:alnum:]])/i
+  AUDIO_BITRATE_DURATION_FOLLOWER = /\A(?:[.,]\p{Nd}\p{Nd}?)?[\s._\-]*(?:kbps|kb\/s|k?hz|bits?|hours?|hrs?|mins?|minutes?)(?![[:alnum:]])/i
   SERIES_SEQUENCE_UNIT_WORDS = %w[part parts book books vol vols volume volumes tome tomes band bands buch parte partes partie parties teil teile deel delen].to_set.freeze
   SEQUENCE_TOKEN_PUNCTUATION = /[-.'’‘\u200D]+/
   BRACKETED_PUBLICATION_YEAR = /[\(\[]\s*(?<digits>\p{Nd}{4})\s*[\)\]]/
@@ -719,7 +721,7 @@ class ReleaseScorer
     :COMPACT_REVISION_SUFFIX, :COMPACT_REVISION_PREFIX, :COMPACT_BITRATE_UNIT, :COMPACT_HZ_UNIT,
     :COMPACT_DECIMAL_KHZ_3, :COMPACT_DECIMAL_KHZ_2, :COMPACT_BITRATE_PREFIX, :COMPACT_DIGITS_SUFFIX, :COMPACT_LIST_CONNECTORS,
     :COMPACT_ABBREV_SEQUENCE_TOKEN, :COMPACT_SINGLE_LARGE_ROMAN, :USENET_SUBJECT_FILE_INDEX, :USENET_CLOSING_QUOTES, :USENET_YENC_SUFFIX,
-    :SPLIT_POSITION_RATIO, :SPLIT_MEDIA_UNIT_LABEL, :TRAILING_BRACKET_YEAR_SEPARATORS, :SPLIT_UNIT_WORD_AT_END, :TRAILING_QUANTITY_OR_FILE_STRUCTURE, :LEADING_QUANTITY_MEDIA_UNIT_ONLY, :BRACKETED_YEAR_METADATA_TAIL, :BRACKETED_YEAR_LED_SEGMENT, :COMPACT_AUDIO_TECH_TOKEN, :AUDIOBOOK_CLOCK_DURATION_TAG, :BRACKETED_RATIO_TAG, :NUMBERED_CHAPTER_NON_POSITION_FOLLOWERS, :SPLIT_MEDIUM_UNIT_WORDS, :QUANTITY_FIRST_MEDIA_LABEL,
+    :SPLIT_POSITION_RATIO, :SPLIT_MEDIA_UNIT_LABEL, :TRAILING_BRACKET_YEAR_SEPARATORS, :SPLIT_UNIT_WORD_AT_END, :TRAILING_QUANTITY_OR_FILE_STRUCTURE, :LEADING_QUANTITY_MEDIA_UNIT_ONLY, :BRACKETED_YEAR_METADATA_TAIL, :BRACKETED_YEAR_LED_SEGMENT, :COMPACT_AUDIO_TECH_TOKEN, :AUDIOBOOK_CLOCK_DURATION_TAG, :INNER_CLOCK_DURATION_TOKEN, :INNER_DECIMAL_QUANTITY_TOKEN, :BRACKETED_RATIO_TAG, :NUMBERED_CHAPTER_NON_POSITION_FOLLOWERS, :SPLIT_MEDIUM_UNIT_WORDS, :QUANTITY_FIRST_MEDIA_LABEL,
     :AUDIO_BITRATE_DURATION_FOLLOWER,
     :SERIES_SEQUENCE_UNIT_WORDS, :SEQUENCE_TOKEN_PUNCTUATION,
     :BRACKETED_PUBLICATION_YEAR, :BRACKETED_FOUR_DIGIT_NUMBER,
@@ -2005,13 +2007,13 @@ class ReleaseScorer
     return false unless (open_bracket == "(" && match[:close] == ")") || (open_bracket == "[" && match[:close] == "]")
 
     raw_inner = match[:inner]
-    had_clock_duration = raw_inner.match?(AUDIOBOOK_CLOCK_DURATION_TAG)
-    cleaned_inner = had_clock_duration ? raw_inner.gsub(AUDIOBOOK_CLOCK_DURATION_TAG, " ") : raw_inner
+    had_structured_meta = raw_inner.match?(INNER_CLOCK_DURATION_TOKEN) || raw_inner.match?(INNER_DECIMAL_QUANTITY_TOKEN)
+    cleaned_inner = raw_inner.gsub(INNER_CLOCK_DURATION_TOKEN, " ").gsub(INNER_DECIMAL_QUANTITY_TOKEN, " ")
     tokens = TitleKey.new(SequenceMarker.neutralize(cleaned_inner)).canonical.split
-    return had_clock_duration if tokens.empty?
+    return had_structured_meta if tokens.empty?
 
     noise_tokens = ignorable_release_tokens
-    has_metadata_token = had_clock_duration
+    has_metadata_token = had_structured_meta
     index = 0
     while index < tokens.length
       token = tokens[index]
@@ -3365,6 +3367,10 @@ class ReleaseScorer
 
     follower = tokens[index + 2]
     return false if follower.present? && !covered[index + 2] && NUMBERED_CHAPTER_NON_POSITION_FOLLOWERS.include?(follower)
+    if follower.present? && !covered[index + 2] && follower.match?(/\A\d+\z/)
+      next_follower = tokens[index + 3]
+      return false if next_follower.present? && !covered[index + 3] && NUMBERED_CHAPTER_NON_POSITION_FOLLOWERS.include?(next_follower)
+    end
 
     true
   end
