@@ -4244,11 +4244,11 @@ class ReleaseScorer
       span = span_start...span_end
       if span_start < first_title_end ||
           sorted_spans.any? { |protected_span| spans_overlap?(span, protected_span) } ||
-          !match[:trailer].match?(/\A[\s"']*\z/) ||
+          !match[:trailer].match?(UNWRAPPED_SCENE_TRAILER) ||
           disqualifying_scene_group?(match[:group_name])
         match[0]
       else
-        " "
+        " #{match[:trailer]}"
       end
     end
   end

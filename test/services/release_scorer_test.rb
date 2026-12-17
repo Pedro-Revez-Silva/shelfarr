@@ -5471,6 +5471,16 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3-NODE 96 kbps", false ],
       [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE 96 kbps", false ],
       [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE 96 kbps [Unabridged] [ABCDEF12]", false ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE 96 kbps [Andy Serkis] [ABCDEF12]", false ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE 96 kbps [Andy Serkis].m4b", false ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE 96 kbps [Andy Serkis].zip", false ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE 96 kbps [Middle Earth 01] [ABCDEF12]", false ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE 96 kbps / [Andy Serkis] [ABCDEF12]", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE 96 kbps | [Andy Serkis] [ABCDEF12]", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-CHAPTERS 96 kbps [Andy Serkis] [ABCDEF12]", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE -96 kbps [Andy Serkis] [ABCDEF12]", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE 64 [Andy Serkis] [ABCDEF12]", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE 96 kbps [Andy Serkis]", true ],
       [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE 96 kbps (retail).zip", false ],
       [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE 96 kbps [ABCDEF12]", false ],
       [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE [Unabridged] 96 kbps [ABCDEF12]", false ],
@@ -5574,23 +5584,34 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     end
   end
 
-  test "all ReleaseScorer regexp constants are linear time" do
+  test "all ReleaseScorer regexp constants and static literals are linear time" do
     require "prism"
 
     source = File.read(Rails.root.join("app/services/release_scorer.rb"))
     names = []
+    literal_regexes = []
     stack = [ Prism.parse(source).value ]
     while (node = stack.pop)
-      names << node.name if node.is_a?(Prism::ConstantWriteNode)
+      if node.is_a?(Prism::ConstantWriteNode)
+        names << node.name
+      elsif node.is_a?(Prism::RegularExpressionNode)
+        flags = 0
+        flags |= Regexp::IGNORECASE if node.ignore_case?
+        flags |= Regexp::EXTENDED if node.extended?
+        flags |= Regexp::MULTILINE if node.multi_line?
+        literal_regexes << [ node.location.start_line, Regexp.new(node.unescaped, flags) ]
+      end
       stack.concat(node.compact_child_nodes)
     end
 
-    non_linear = names.uniq.select do |name|
+    non_linear_consts = names.uniq.select do |name|
       value = ReleaseScorer.const_get(name)
       value.is_a?(Regexp) && !Regexp.linear_time?(value)
     end
+    non_linear_literals = literal_regexes.reject { |_, rx| Regexp.linear_time?(rx) }.map(&:first)
 
-    assert_empty non_linear
+    assert_empty non_linear_consts
+    assert_empty non_linear_literals
   end
 
   def wind_score(size_bytes:)
