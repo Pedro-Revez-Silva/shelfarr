@@ -6466,6 +6466,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit English [Classroom Activities 01] EPUB", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Vocabulary Builder 01] EPUB", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Teacher Training 01] EPUB", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [Missing Pages 01] EPUB", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [Visual Novel 01] EPUB", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Instructor's Manual 01] EPUB", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Instructor’s Manual 01] EPUB", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Instructor\u02BCs Manual 01] EPUB", true ],
@@ -6501,6 +6503,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit English [Classroom Activities] M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Vocabulary Builder] M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Teacher Training] M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [Listening Practice] M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [Read by Tori Spelling] M4B", false ],
       [ "J. R. R. Tolkien - The Hobbit English [JOhn SMith] M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit English [JohN SmitH] M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit English [John vAn Smith] M4B", true ],
@@ -6621,6 +6625,15 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     assert_equal false, ReleaseScorer.extra_title_words?(reversed_chaptered_author_nzb, chaptered_author_request)
     assert_equal true, reversed_chaptered_author_score.breakdown[:auto_select_allowed]
 
+    cross_bracket_author_nzb = SearchResult.new(
+      title: "[CHAPTERED] John - The Hobbit English M4B",
+      download_url: "http://example.com/hobbit-cross-author.nzb",
+      seeders: nil
+    )
+    cross_bracket_author_score = ReleaseScorer.score(cross_bracket_author_nzb, chaptered_author_request)
+    assert_equal true, ReleaseScorer.extra_title_words?(cross_bracket_author_nzb, chaptered_author_request)
+    assert_equal false, cross_bracket_author_score.breakdown[:auto_select_allowed]
+
     article_series_book = Book.create!(
       title: "The Hobbit",
       author: "J. R. R. Tolkien",
@@ -6630,17 +6643,18 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     )
     article_series_request = Request.create!(book: article_series_book, user: @user, status: :pending, language: "en")
     [
-      "[Chaptered Tales 01] J. R. R. Tolkien - The Hobbit English M4B",
-      "J. R. R. Tolkien - The Hobbit English [Chaptered Tales 01] M4B"
-    ].each do |title|
+      [ "[Chaptered Tales 01] J. R. R. Tolkien - The Hobbit English M4B", false ],
+      [ "J. R. R. Tolkien - The Hobbit English [Chaptered Tales 01] M4B", false ],
+      [ "[CHAPTERED] Tales 01 J. R. R. Tolkien - The Hobbit English M4B", true ]
+    ].each do |title, expected_extra|
       article_series_nzb = SearchResult.new(
         title: title,
         download_url: "http://example.com/hobbit-article-series.nzb",
         seeders: nil
       )
       article_series_score = ReleaseScorer.score(article_series_nzb, article_series_request)
-      assert_equal false, ReleaseScorer.extra_title_words?(article_series_nzb, article_series_request), title
-      assert_equal true, article_series_score.breakdown[:auto_select_allowed], title
+      assert_equal expected_extra, ReleaseScorer.extra_title_words?(article_series_nzb, article_series_request), title
+      assert_equal !expected_extra, article_series_score.breakdown[:auto_select_allowed], title
     end
 
     leading_usenet_chaptered = SearchResult.new(

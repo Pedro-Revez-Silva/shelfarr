@@ -431,7 +431,55 @@ class ReleaseScorer
     %w[classroom pack],
     %w[lesson pack],
     %w[teaching pack],
-    %w[student pack]
+    %w[student pack],
+    %w[missing page],
+    %w[missing pages],
+    %w[missing chapter],
+    %w[missing chapters],
+    %w[missing track],
+    %w[missing tracks],
+    %w[missing file],
+    %w[missing files],
+    %w[missing part],
+    %w[missing parts],
+    %w[missing audio],
+    %w[missing end],
+    %w[missing ending],
+    %w[advance reader],
+    %w[uncorrected proof],
+    %w[rough draft],
+    %w[early draft],
+    %w[first draft],
+    %w[visual novel],
+    %w[visual novels],
+    %w[picture book],
+    %w[picture books],
+    %w[board book],
+    %w[board books],
+    %w[game guide],
+    %w[strategy guide],
+    %w[video game],
+    %w[board game],
+    %w[roleplaying game],
+    %w[rpg module],
+    %w[audio commentary],
+    %w[director commentary],
+    %w[listening practice],
+    %w[reading practice],
+    %w[speaking practice],
+    %w[writing practice],
+    %w[grammar practice],
+    %w[pronunciation practice],
+    %w[vocabulary practice],
+    %w[language practice],
+    %w[listening comprehension],
+    %w[listening exercise],
+    %w[listening exercises],
+    %w[listening skills],
+    %w[speaking skills],
+    %w[conversation practice],
+    %w[audio drills],
+    %w[language drills]
   ]).to_set.freeze
   COMPACT_TECHNICAL_QUALIFIERS = %w[
     audiobooks audiobook ebooks ebook epub mobi azw3 azw fb2 cbz cbr pdf
@@ -501,7 +549,7 @@ class ReleaseScorer
     toolkit toolkits assessment assessments testprep examprep reproducibles
     vocabulary builder builders training grammar phonics dictionary dictionaries thesaurus
     phrasebook phrasebooks coursebook coursebooks textbook textbooks masterclass masterclasses
-    bootcamp bootcamps homeschool homeschooling selfstudy
+    bootcamp bootcamps homeschool homeschooling selfstudy visualnovel visualnovels strategyguide gameguide
   ].freeze
   FULL_CAST_PHRASES = [ %w[full cast] ].to_set.freeze
   FULL_CAST_COMPACT_WORDS = %w[fullcast].to_set.freeze
@@ -537,25 +585,6 @@ class ReleaseScorer
     breakdown trivia quiz quizzes retrospective encyclopedia lexicon
     glossary concordance recap digest plot themes characters lore
     artbook cookbook coloring colouring ending finale finales version
-    map maps printable printables poster posters wallpaper wallpapers
-    bookmark bookmarks bookplate bookplates worksheet worksheets
-    handout handouts flashcard flashcards diagram diagrams blueprint blueprints
-    gazetteer gazetteers bestiary bestiaries guidebook guidebooks questions
-    supplemental supplementary material materials exercise exercises
-    curriculum curricula syllabus syllabi assignment assignments homework coursework
-    walkthrough walkthroughs slideshow slides
-    classroom classrooms activity activities educator educators tutorial tutorials
-    rubric rubrics manual manuals resource resources solution solutions answer answers
-    toolkit toolkits practicum drills prompt prompts discussion discussions comprehension
-    pedagogy pedagogical instructional reproducible reproducibles enrichment
-    assessment assessments evaluation evaluations testprep examprep
-    studycard studycards notecard notecards cheat cheats
-    vocabulary builder builders training teacher teachers instructor instructors
-    grammar phonics spelling pronunciation conjugation dictionary dictionaries thesaurus
-    phrasebook phrasebooks coursebook coursebooks textbook textbooks
-    certification certifications bootcamp bootcamps masterclass masterclasses
-    coaching tutoring mentoring selfstudy homeschool homeschooling literacy numeracy
-    learner learners
     extract extracts selection selections sampler samplers teaser teasers
     sneak peek highlight highlights outtake outtakes extras
     adaptacion adaptaciones adaptacao adaptacoes radiofonica radiofonico
@@ -635,8 +664,30 @@ class ReleaseScorer
       boxset bundle chapter chapters section sections episode episodes issue issues dub
     ]
   ).to_set.freeze
+  UNLABELED_SUPPLEMENT_DISQUALIFYING_WORDS = %w[
+    map maps printable printables poster posters wallpaper wallpapers
+    bookmark bookmarks bookplate bookplates worksheet worksheets
+    handout handouts flashcard flashcards diagram diagrams blueprint blueprints
+    gazetteer gazetteers bestiary bestiaries guidebook guidebooks questions
+    supplemental supplementary material materials exercise exercises
+    curriculum curricula syllabus syllabi assignment assignments homework coursework
+    walkthrough walkthroughs slideshow slides
+    classroom classrooms activity activities educator educators tutorial tutorials
+    rubric rubrics manual manuals resource resources solution solutions answer answers
+    toolkit toolkits practicum drills prompt prompts discussion discussions comprehension
+    pedagogy pedagogical instructional reproducible reproducibles enrichment
+    assessment assessments evaluation evaluations testprep examprep
+    studycard studycards notecard notecards cheat cheats
+    vocabulary builder builders training teacher teachers instructor instructors
+    grammar phonics spelling pronunciation conjugation dictionary dictionaries thesaurus
+    phrasebook phrasebooks coursebook coursebooks textbook textbooks
+    certification certifications bootcamp bootcamps masterclass masterclasses
+    coaching tutoring mentoring selfstudy homeschool homeschooling literacy numeracy
+    learner learners missing corrupt corrupted damaged truncated unfinished uncorrected
+    unproofed galley pages practice listening speaking
+  ].freeze
   SERIES_DISQUALIFYING_WORDS = (
-    NON_NARRATOR_CREDIT_WORDS.to_a + COMPACT_DISQUALIFYING_PHRASES + ADAPTATION_DISQUALIFYING_WORDS + LOCALIZED_PARTIAL_CONTENT_WORDS + %w[
+    NON_NARRATOR_CREDIT_WORDS.to_a + COMPACT_DISQUALIFYING_PHRASES + ADAPTATION_DISQUALIFYING_WORDS + UNLABELED_SUPPLEMENT_DISQUALIFYING_WORDS + LOCALIZED_PARTIAL_CONTENT_WORDS + %w[
       study note history bundle boxset box set
       pack book volume collection trilogy duology tetralogy quartet
       sample complete bonus story fan fiction deleted
@@ -664,7 +715,7 @@ class ReleaseScorer
     ]
   ).to_set.freeze
   SCENE_GROUP_DISQUALIFYING_WORDS = (
-    NON_NARRATOR_CREDIT_WORDS.to_a + COMPACT_DISQUALIFYING_PHRASES + ADAPTATION_DISQUALIFYING_WORDS + LOCALIZED_PARTIAL_CONTENT_WORDS + %w[
+    NON_NARRATOR_CREDIT_WORDS.to_a + COMPACT_DISQUALIFYING_PHRASES + ADAPTATION_DISQUALIFYING_WORDS + UNLABELED_SUPPLEMENT_DISQUALIFYING_WORDS + LOCALIZED_PARTIAL_CONTENT_WORDS + %w[
       study bundle boxset sample bonus fan fiction deleted
       play cast song track cut cuts director directors
       chapter chapters section sections episode episodes issue issues
@@ -1281,7 +1332,7 @@ class ReleaseScorer
     :CONTINUATION_ARROW_CHARS, :CONTINUATION_SYMBOL_CHARS_NO_SLASH, :CONTINUATION_SYMBOLS, :CONTINUATION_SYMBOLS_PATTERN, :CONTINUATION_SYMBOL_TOKENS, :SERIES_GAP_TOKEN_PATTERN,
     :COLLECTION_HEAD_WORDS, :COLLECTION_TAIL_WORDS, :COLLECTION_DISQUALIFYING_PHRASES, :DISQUALIFYING_PHRASES, :COMPACT_TECHNICAL_QUALIFIERS, :COMPOUND_DERIVATIVE_PREFIXES, :COMPACT_TECHNICAL_SUFFIXES, :COMPOUND_DERIVATIVE_SUFFIXES, :UNAMBIGUOUS_COMPOUND_DERIVATIVE_SUFFIXES,
     :FULL_CAST_PHRASES, :FULL_CAST_COMPACT_WORDS, :EMPTY_SET,
-    :COMPACT_DISQUALIFYING_PHRASES, :ADAPTATION_DISQUALIFYING_WORDS, :LOCALIZED_PARTIAL_CONTENT_WORDS, :EXPLICIT_NARRATOR_DISQUALIFYING_WORDS,
+    :COMPACT_DISQUALIFYING_PHRASES, :ADAPTATION_DISQUALIFYING_WORDS, :UNLABELED_SUPPLEMENT_DISQUALIFYING_WORDS, :LOCALIZED_PARTIAL_CONTENT_WORDS, :EXPLICIT_NARRATOR_DISQUALIFYING_WORDS,
     :SERIES_DISQUALIFYING_WORDS,
     :SCENE_GROUP_DISQUALIFYING_WORDS,
     :NON_COMIC_DISQUALIFYING_WORDS,
@@ -4025,7 +4076,11 @@ class ReleaseScorer
   def unprotected_chaptered_token?(source)
     return false unless source.match?(/(?<![[:alnum:]])chaptered(?![[:alnum:]])/i)
 
-    protected_spans = merge_spans(protected_metadata_spans(source))
+    title_spans = protected_title_spans(source)
+    non_title_spans = protected_non_title_metadata_spans(source).reject do |span|
+      source.byteslice(span).match?(/[\(\[\)\]]/)
+    end
+    protected_spans = merge_spans(title_spans + non_title_spans)
     span_index = 0
     found = false
     source.scan(/(?<![[:alnum:]])chaptered(?![[:alnum:]])/i) do
@@ -6817,6 +6872,12 @@ class ReleaseScorer
     title_phrases = comparable_titles.flat_map { |text| TitleKey.new(SequenceMarker.neutralize(text.to_s)).forms.map(&:split) }
     narrator_phrases = @book.narrator.present? ? phrase_lists_for(@book.narrator) : []
     wanted_phrases = (title_phrases + author_phrase_lists + series_phrase_lists + narrator_phrases).reject(&:empty?).uniq
+    phrase_spans_for_phrases(source, wanted_phrases)
+  end
+
+  def protected_non_title_metadata_spans(source)
+    narrator_phrases = @book.narrator.present? ? phrase_lists_for(@book.narrator) : []
+    wanted_phrases = (author_phrase_lists + series_phrase_lists + narrator_phrases).reject(&:empty?).uniq
     phrase_spans_for_phrases(source, wanted_phrases)
   end
 

@@ -2638,6 +2638,8 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English [Classroom Activities 01] EPUB",
       "J. R. R. Tolkien - The Hobbit English [Vocabulary Builder 01] EPUB",
       "J. R. R. Tolkien - The Hobbit English [Teacher Training 01] EPUB",
+      "J. R. R. Tolkien - The Hobbit English [Missing Pages 01] EPUB",
+      "J. R. R. Tolkien - The Hobbit English [Visual Novel 01] EPUB",
       "J. R. R. Tolkien - The Hobbit English [Instructor's Manual 01] EPUB",
       "J. R. R. Tolkien - The Hobbit English [Instructor\u02BCs Manual 01] EPUB"
     ].each_with_index do |title, idx|
@@ -2705,6 +2707,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English [Classroom Activities] M4B",
       "J. R. R. Tolkien - The Hobbit English [Vocabulary Builder] M4B",
       "J. R. R. Tolkien - The Hobbit English [Teacher Training] M4B",
+      "J. R. R. Tolkien - The Hobbit English [Listening Practice] M4B",
       "J. R. R. Tolkien - The Hobbit English [JOhn SMith] M4B",
       "J. R. R. Tolkien - The Hobbit English [JohN SmitH] M4B"
     ].each_with_index do |title, idx|
@@ -2841,6 +2844,17 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
 
     reversed_author_book = Book.create!(title: "The Hobbit", author: "John Chaptered", book_type: :audiobook)
     reversed_author_request = Request.create!(book: reversed_author_book, user: @user, status: :searching, language: "en")
+    cross_bracket_author_bad = reversed_author_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "[CHAPTERED] John - The Hobbit English M4B",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: nil,
+      download_url: "http://example.com/hobbit-cross-author.nzb",
+      confidence_score: nil,
+      detected_language: nil
+    )
+    cross_bracket_author_bad.calculate_score!
     reversed_author_ok = reversed_author_request.search_results.create!(
       guid: SecureRandom.uuid,
       title: "Chaptered, John - The Hobbit English M4B",
@@ -2866,6 +2880,17 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       book_type: :audiobook
     )
     article_series_request = Request.create!(book: article_series_book, user: @user, status: :searching, language: "en")
+    cross_bracket_series_bad = article_series_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "[CHAPTERED] Tales 01 J. R. R. Tolkien - The Hobbit English M4B",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: nil,
+      download_url: "http://example.com/hobbit-cross-series.nzb",
+      confidence_score: nil,
+      detected_language: nil
+    )
+    cross_bracket_series_bad.calculate_score!
     article_series_ok = article_series_request.search_results.create!(
       guid: SecureRandom.uuid,
       title: "[Chaptered Tales 01] J. R. R. Tolkien - The Hobbit English M4B",
@@ -2881,6 +2906,25 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       selection = AutoSelectService.call(article_series_request)
       assert selection.success?, selection.reason.to_s
       assert_equal article_series_ok, selection.search_result
+    end
+
+    spelling_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook)
+    spelling_request = Request.create!(book: spelling_book, user: @user, status: :searching, language: "en")
+    spelling_ok = spelling_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English [Read by Tori Spelling] M4B",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 25,
+      magnet_url: "magnet:?xt=urn:btih:torispelling",
+      confidence_score: nil,
+      detected_language: nil
+    )
+    spelling_ok.calculate_score!
+    assert_enqueued_with(job: DownloadJob) do
+      selection = AutoSelectService.call(spelling_request)
+      assert selection.success?, selection.reason.to_s
+      assert_equal spelling_ok, selection.search_result
     end
 
     chaptered_series_book = Book.create!(
@@ -2962,6 +3006,48 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       }
     )
 
+    stale_missing_pages = request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English [Missing Pages 01] EPUB",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 35,
+      magnet_url: "magnet:?xt=urn:btih:stalemissingpages",
+      confidence_score: 99,
+      detected_language: "en",
+      score_breakdown: {
+        "title" => 100,
+        "author" => 100,
+        "language" => 100,
+        "format" => 100,
+        "health" => 90,
+        "auto_select_allowed" => false,
+        "file_size_adjustment" => 0,
+        "file_size_status" => "unknown"
+      }
+    )
+
+    stale_visual_novel = request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English [Visual Novel 01] EPUB",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 30,
+      magnet_url: "magnet:?xt=urn:btih:stalevisualnovel",
+      confidence_score: 99,
+      detected_language: "en",
+      score_breakdown: {
+        "title" => 100,
+        "author" => 100,
+        "language" => 100,
+        "format" => 100,
+        "health" => 90,
+        "auto_select_allowed" => false,
+        "file_size_adjustment" => 0,
+        "file_size_status" => "unknown"
+      }
+    )
+
     stale_series = request.search_results.create!(
       guid: SecureRandom.uuid,
       title: "J. R. R. Tolkien - The Hobbit English [Middle Earth 01] EPUB",
@@ -2996,6 +3082,8 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     assert_equal "author_title", stale_series.score_breakdown["search_attempt"]
     assert_equal false, rejected_format.reload.score_breakdown["auto_select_allowed"]
     assert_equal false, stale_derivative.reload.score_breakdown["auto_select_allowed"]
+    assert_equal false, stale_missing_pages.reload.score_breakdown["auto_select_allowed"]
+    assert_equal false, stale_visual_novel.reload.score_breakdown["auto_select_allowed"]
   end
 
   def sized_ebook_result(size_bytes:, magnet_url:, download_url: nil, seeders: 20)
