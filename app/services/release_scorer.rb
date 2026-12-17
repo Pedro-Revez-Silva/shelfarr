@@ -556,8 +556,8 @@ class ReleaseScorer
   /ix
   ABRIDGED_MARKER = /(?<![[:alnum:]])(?:abridged|abr)(?![[:alnum:]])/i
   UNABRIDGED_SPLIT_PREFIX = /(?<![[:alnum:]])un[\-\u200D](?=a[\-\u200D]?br)/i
-  SERIES_POSITION_SEPARATOR = /[\s._\-–—,:;#\(\[\)\]]*/
-  INLINE_SERIES_NUMBER_SEPARATOR = /[\s._\-–—,:;#]*/
+  SERIES_POSITION_SEPARATOR = /[\s._\-\u2010-\u2015\u2212,:;#\(\[\)\]]*/
+  INLINE_SERIES_NUMBER_SEPARATOR = /[\s._\-\u2010-\u2015\u2212,:;#]*/
   LOCALIZED_SEQUENCE_PLURALS = %w[
     bände baende bänden baenden bande teile teils teilen bücher buecher büchern buechern buchs bucher
     tomi parti libri volúmenes volumenes volumi capítulos capitulos capítulo capitulo capitoli capitolo
@@ -617,17 +617,27 @@ class ReleaseScorer
     )
     (?![[:alnum:]\/\u2215\u2044\u2571\u29F8])
   /ix
-  BRACKETED_DATE_SPAN = /[\(\[]\s*(?:(?<y1>\p{Nd}{4})[\-.\/]\p{Nd}{1,2}(?:[\-.\/]\p{Nd}\p{Nd}?)?|\p{Nd}{1,2}[\-.\/]\p{Nd}{1,2}[\-.\/](?<y2>\p{Nd}{4})|\p{Nd}{1,2}[\-.\/](?<y3>\p{Nd}{4}))\s*[\)\]]/
+  BRACKETED_DATE_SPAN = /
+    [\(\[]\s*
+    (?:
+      (?<y1>\p{Nd}{4})[\-.\/](?<m1>\p{Nd}{1,2})(?:[\-.\/](?<d1>\p{Nd}\p{Nd}?))?
+      |
+      (?<a2>\p{Nd}{1,2})[\-.\/](?<b2>\p{Nd}{1,2})[\-.\/](?<y2>\p{Nd}{4})
+      |
+      (?<m3>\p{Nd}{1,2})[\-.\/](?<y3>\p{Nd}{4})
+    )
+    \s*[\)\]]
+  /x
   BRACKETED_HYPHENATED_ISBN = /[\(\[]\s*\p{Nd}+(?:-\p{Nd}+){1,3}-(?:\p{Nd}+|[Xx])\s*[\)\]]/
   BRACKETED_ANY_ISBN = /[\(\[]\s*(?<isbn>(?:\p{Nd}{13}|\p{Nd}{9}(?:\p{Nd}|[Xx])|\p{Nd}+(?:-\p{Nd}+){1,3}-(?:\p{Nd}+|[Xx])))\s*[\)\]]/
-  QUANTITY_BRACKETED_BETWEEN = /\A[\s._\-–—,:;#]*[\)\]][\s._\-\u2010-\u2015\u2212~→|&+,;]*(?:(?<![[:alnum:]])(?:to|through|thru|bis|hasta|and|und|et|en|y|e|a)(?![[:alnum:]])[\s._\-\u2010-\u2015\u2212~→|&+,;]*)?(?:[\(\[][\s._\-–—,:;#]*)?\z/i
+  QUANTITY_BRACKETED_BETWEEN = /\A[\s._\-\u2010-\u2015\u2212,:;#]*[\)\]][\s._\-\u2010-\u2015\u2212~→|&+,;]*(?:(?<![[:alnum:]])(?:to|through|thru|bis|hasta|and|und|et|en|y|e|a)(?![[:alnum:]])[\s._\-\u2010-\u2015\u2212~→|&+,;]*)?(?:[\(\[][\s._\-\u2010-\u2015\u2212,:;#]*)?\z/i
   QUANTITY_RANGE_BETWEEN = /\A(?:[\s._]*[\-\u2010-\u2015\u2212~→|&+,;][\s._\-\u2010-\u2015\u2212~→|&+,;\(\[]*|[\s._,;:\-\u2010-\u2015\u2212]*(?<![[:alnum:]])(?:to|through|thru|bis|hasta|and|und|et|en|y|e|a)(?![[:alnum:]])[\s._\-\u2010-\u2015\u2212~→|&+,;\(\[]*)\z/i
   QUANTITY_RANGE_SEPARATOR_ONLY = /[\-\u2010-\u2015\u2212~→|&+]|(?<![[:alnum:]])(?:to|through|thru|bis|hasta|and|und|et|en|y|e|a)(?![[:alnum:]])/i
-  SERIES_STANDALONE_BRACKET_OPEN = /[\(\[][\s._\-–—,:;#]*(?:volume[\s._\-–—,:;#]+)?\z/i
-  BRACKETED_NUMBER_OPEN = /[\(\[][\s._\-–—,:;#]*\z/
+  SERIES_STANDALONE_BRACKET_OPEN = /[\(\[][\s._\-\u2010-\u2015\u2212,:;#]*(?:volume[\s._\-\u2010-\u2015\u2212,:;#]+)?\z/i
+  BRACKETED_NUMBER_OPEN = /[\(\[][\s._\-\u2010-\u2015\u2212,:;#]*\z/
   NUMBER_RANGE_OR_LIST_BEFORE_TAG = /
     (?:
-      [\(\[][\s._\-–—,:;#]*(?:(?<num_b>\p{Nd}+)|(?<roman_b>xv|xiv|xiii|xii|xi|ix|x|viii|vii|vi|iv|v|iii|ii|i))[\s._\-–—,:;#]*[\)\]]
+      [\(\[][\s._\-\u2010-\u2015\u2212,:;#]*(?:(?<num_b>\p{Nd}+)|(?<roman_b>xv|xiv|xiii|xii|xi|ix|x|viii|vii|vi|iv|v|iii|ii|i))[\s._\-\u2010-\u2015\u2212,:;#]*[\)\]]
       [\s._,;:]*
       (?:[\-\u2010-\u2015\u2212~→|&+\/\u2215\u2044\u2571\u29F8]+|(?<![[:alnum:]])(?:to|through|thru|bis|hasta|and|und|et|en|y|e|a|of)(?![[:alnum:]]))
       [\s._,;:\-\u2010-\u2015\u2212~→|&+\/\u2215\u2044\u2571\u29F8\(\[]*
@@ -703,8 +713,10 @@ class ReleaseScorer
     "viii" => 8, "ix" => 9, "x" => 10, "xi" => 11, "xii" => 12, "xiii" => 13,
     "xiv" => 14, "xv" => 15
   }.freeze
-  RECORDED_POSITION_DECIMAL = /\A(?:volume\s+|#\s*)?(?<sign>[+\-\u2212])?(?:(?<whole>\d+)(?:[.,](?<frac>\d+))?|[.,](?<lead_frac>\d+))\z/i
-  RECORDED_POSITION_ROMAN = /\A(?:volume\s+|#\s*)?(?<roman>xv|xiv|xiii|xii|xi|ix|x|viii|vii|vi|iv|v|iii|ii|i)\z/i
+  STORED_POSITION_PREFIX = /(?:(?:book|part|vol\.?|volume|tome|partie|livre|band|teil|buch|tomo|parte|libro|livro|volumen|deel|boek|no\.?|number|num\.?)[\s.#]+|#\s*)/i
+  RECORDED_POSITION_DECIMAL = /\A#{STORED_POSITION_PREFIX}?(?<sign>[+\-\u2212])?(?:(?<whole>\d+)(?:[.,](?<frac>\d+))?|[.,](?<lead_frac>\d+))\z/i
+  RECORDED_POSITION_ROMAN_CANDIDATE = /\A#{STORED_POSITION_PREFIX}?(?<roman>[ivxlcdm]+)\z/i
+  NEGATIVE_NUMBER_SIGN_PREFIX = /[\s#\(\[:;,][\-\u2212]\z/
   UNPARSEABLE_SERIES_POSITION = :unparseable
   SEGMENT_NUMBER_PATTERN = /
     (?<![\p{L}\p{N}])
@@ -759,7 +771,7 @@ class ReleaseScorer
     :SPACED_BITRATE,
     :PUBLICATION_YEAR_TOKEN, :BARE_AUDIO_BITRATES, :BARE_AUDIO_BITRATE_SUFFIX, :AUDIO_EXTENSION_TOKEN,
     :AUDIO_FORMAT_TOKEN, :AUDIO_FORMAT_FOLLOWER, :AUDIO_FORMAT_PRECEDER, :FRACTIONAL_AUDIO_UNIT_FOLLOWER, :DISCRETE_MEDIA_UNIT_FOLLOWER,
-    :SCENE_GROUP_NAME_SUFFIX, :ROMAN_SEGMENT_VALUES, :RECORDED_POSITION_DECIMAL, :RECORDED_POSITION_ROMAN, :UNPARSEABLE_SERIES_POSITION, :SEGMENT_NUMBER_PATTERN,
+    :SCENE_GROUP_NAME_SUFFIX, :ROMAN_SEGMENT_VALUES, :STORED_POSITION_PREFIX, :RECORDED_POSITION_DECIMAL, :RECORDED_POSITION_ROMAN_CANDIDATE, :NEGATIVE_NUMBER_SIGN_PREFIX, :UNPARSEABLE_SERIES_POSITION, :SEGMENT_NUMBER_PATTERN,
     :SINGLE_FILE_STRUCTURE_TAG, :MULTI_FILE_STRUCTURE_TAG, :NARRATOR_CONJUNCTION, :ILLUSTRATOR_CONJUNCTION, :LEADING_SERIES_ARTICLE
 
   Result = Data.define(:total, :breakdown, :detected_languages, :detected_format, :total_before_file_size) do
@@ -1320,17 +1332,18 @@ class ReleaseScorer
   end
 
   def strip_bracketed_publication_years(source)
-    return source unless BRACKETED_PUBLICATION_YEAR.match?(source)
+    cleaned = strip_bracketed_dates(source)
+    return cleaned unless BRACKETED_PUBLICATION_YEAR.match?(cleaned)
 
-    sorted_spans = merge_spans(protected_title_spans(source))
+    sorted_spans = merge_spans(protected_title_spans(cleaned))
     span_index = 0
     cursor = 0
-    source.gsub(BRACKETED_PUBLICATION_YEAR) do
+    cleaned.gsub(BRACKETED_PUBLICATION_YEAR) do
       match = Regexp.last_match
       span_start, span_end = match.byteoffset(0)
       span = span_start...span_end
       preceded_by_unit = if span_start > cursor
-        gap = mask_spans_in_slice(source.byteslice(cursor...span_start), sorted_spans, offset: cursor)
+        gap = mask_spans_in_slice(cleaned.byteslice(cursor...span_start), sorted_spans, offset: cursor)
         dangling_split_unit_before_token?(gap, year_token: true)
       else
         false
@@ -1343,6 +1356,60 @@ class ReleaseScorer
       else
         " "
       end
+    end
+  end
+
+  def strip_bracketed_dates(source)
+    return source unless BRACKETED_DATE_SPAN.match?(source)
+
+    sorted_spans = merge_spans(protected_title_spans(source))
+    span_index = 0
+    cursor = 0
+    source.gsub(BRACKETED_DATE_SPAN) do
+      match = Regexp.last_match
+      span_start, span_end = match.byteoffset(0)
+      span = span_start...span_end
+      preceded_by_unit = if span_start > cursor
+        gap = mask_spans_in_slice(source.byteslice(cursor...span_start), sorted_spans, offset: cursor)
+        dangling_split_unit_before_token?(gap, year_token: true)
+      else
+        false
+      end
+      cursor = span_end
+      span_index += 1 while span_index < sorted_spans.length && sorted_spans[span_index].end <= span.begin
+      overlaps = span_index < sorted_spans.length && spans_overlap?(span, sorted_spans[span_index])
+      if overlaps || preceded_by_unit || !valid_bracketed_date_match?(match)
+        match[0]
+      else
+        " "
+      end
+    end
+  end
+
+  def valid_bracketed_date_match?(match)
+    if match[:y1]
+      year_str = TitleKey.normalize_decimal_digits(match[:y1])
+      return false unless year_str.match?(PUBLICATION_YEAR_TOKEN)
+
+      month = TitleKey.normalize_decimal_digits(match[:m1]).to_i
+      return month.between?(1, 12) unless match[:d1]
+
+      day = TitleKey.normalize_decimal_digits(match[:d1]).to_i
+      Date.valid_date?(year_str.to_i, month, day)
+    elsif match[:y2]
+      year_str = TitleKey.normalize_decimal_digits(match[:y2])
+      return false unless year_str.match?(PUBLICATION_YEAR_TOKEN)
+
+      a = TitleKey.normalize_decimal_digits(match[:a2]).to_i
+      b = TitleKey.normalize_decimal_digits(match[:b2]).to_i
+      Date.valid_date?(year_str.to_i, a, b) || Date.valid_date?(year_str.to_i, b, a)
+    elsif match[:y3]
+      year_str = TitleKey.normalize_decimal_digits(match[:y3])
+      return false unless year_str.match?(PUBLICATION_YEAR_TOKEN)
+
+      TitleKey.normalize_decimal_digits(match[:m3]).to_i.between?(1, 12)
+    else
+      false
     end
   end
 
@@ -1400,8 +1467,7 @@ class ReleaseScorer
     if BRACKETED_DATE_SPAN.match?(prefix)
       prefix.scan(BRACKETED_DATE_SPAN) do
         match = Regexp.last_match
-        year = TitleKey.normalize_decimal_digits(match[:y1] || match[:y2] || match[:y3])
-        next unless year.match?(PUBLICATION_YEAR_TOKEN)
+        next unless valid_bracketed_date_match?(match)
 
         span_start, span_end = match.byteoffset(0)
         spans << (span_start...span_end)
@@ -2153,25 +2219,33 @@ class ReleaseScorer
     rebuilt
   end
 
+  def build_position_tuple(match)
+    negative = match[:sign] == "-" || match[:sign] == "\u2212"
+    whole = match[:whole] ? match[:whole].to_i : 0
+    frac = (match[:frac] || match[:lead_frac])&.sub(/0+\z/, "")
+    return [ :negative, whole, frac.to_s ] if negative
+
+    frac.present? ? [ whole, frac ] : [ whole ]
+  end
+
   def recorded_series_position_tuple
     return nil if @book.series_position.blank?
 
-    raw = SequenceMarker.neutralize(TitleKey.normalize_decimal_digits(@book.series_position.to_s.scrub)).strip
+    raw = TitleKey.normalize_decimal_digits(@book.series_position.to_s.scrub).strip
     if (match = raw.match(RECORDED_POSITION_DECIMAL))
-      negative = match[:sign] == "-" || match[:sign] == "\u2212"
-      whole = match[:whole] ? match[:whole].to_i : 0
-      frac = (match[:frac] || match[:lead_frac])&.sub(/0+\z/, "")
-      return [ :negative, whole, frac.to_s ] if negative
-
-      return frac.present? ? [ whole, frac ] : [ whole ]
+      return build_position_tuple(match)
     end
 
-    if (roman_match = raw.match(RECORDED_POSITION_ROMAN))
-      token = roman_match[:roman].downcase
-      return [ 1 ] if token == "i"
+    if (roman_match = raw.match(RECORDED_POSITION_ROMAN_CANDIDATE))
+      neutralized_roman = SequenceMarker.neutralize("volume #{roman_match[:roman]}")
+      if (num_match = neutralized_roman.match(/\Avolume (\d+)\z/))
+        return [ num_match[1].to_i ]
+      end
+    end
 
-      roman_value = ROMAN_SEGMENT_VALUES[token]
-      return [ roman_value ] if roman_value
+    neutralized = SequenceMarker.neutralize(raw).strip
+    if (match = neutralized.match(RECORDED_POSITION_DECIMAL))
+      return build_position_tuple(match)
     end
 
     UNPARSEABLE_SERIES_POSITION
@@ -2187,12 +2261,27 @@ class ReleaseScorer
         span_start, span_end = match.byteoffset(:whole)
         end_byte = match[:frac] ? match.byteoffset(:frac).last : span_end
         trimmed = frac&.sub(/0+\z/, "")
+        negative = false
+        if match[:seq].nil? && span_start.positive?
+          sign_start = [ span_start - 8, 0 ].max
+          sign_start += 1 while sign_start < span_start && (neutralized.getbyte(sign_start) & 0xC0) == 0x80
+          prefix = neutralized.byteslice(sign_start...span_start)
+          negative = (sign_start.zero? && prefix.match?(/\A[\-\u2212]\z/)) || prefix.match?(NEGATIVE_NUMBER_SIGN_PREFIX)
+        end
+        tuple = if negative
+          [ :negative, whole.to_i, trimmed.to_s ]
+        elsif trimmed.present?
+          [ whole.to_i, trimmed ]
+        else
+          [ whole.to_i ]
+        end
         numbers << {
           index: numbers.length,
           decimal: true,
+          negative: negative,
           whole: whole,
           frac: frac,
-          tuple: trimmed.present? ? [ whole.to_i, trimmed ] : [ whole.to_i ],
+          tuple: tuple,
           explicit_sequence: !match[:seq].nil?,
           match_start: match.byteoffset(0).first,
           span: span_start...end_byte
@@ -2337,6 +2426,7 @@ class ReleaseScorer
       publication_year = allow_publication_year &&
         !preceded_by_unit &&
         !entry[:explicit_sequence] &&
+        !entry[:negative] &&
         entry[:frac].nil? &&
         entry[:whole].match?(PUBLICATION_YEAR_TOKEN) &&
         !inline_series_offsets.include?(entry[:match_start])

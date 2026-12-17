@@ -4681,6 +4681,10 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ hobbit_audio_pos2_request, "J. R. R. Tolkien - The Hobbit [Middle Earth] [02 - to 1 file] English M4B", true ],
       [ hobbit_audio_pos2_request, "J. R. R. Tolkien - The Hobbit [Middle Earth 02] [1/2 file] English M4B", true ],
       [ hobbit_audio_pos2_request, "J. R. R. Tolkien - The Hobbit [Middle Earth 02] [2/1 file] English M4B", true ],
+      [ hobbit_audio_pos2_request, "J. R. R. Tolkien - The Hobbit [Middle Earth 02] [2024-08-03] English M4B", false ],
+      [ hobbit_audio_pos2_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth 02] [2024-08-03]", false ],
+      [ hobbit_audio_pos2_request, "J. R. R. Tolkien - The Hobbit [Middle Earth 02] [2024-02-30] English M4B", true ],
+      [ hobbit_audio_pos2_request, "J. R. R. Tolkien - The Hobbit [Middle Earth 02] [02\u201303] English M4B", true ],
       [ hobbit_audio_pos2_request, "J. R. R. Tolkien - The Hobbit English M4B-xpost.m4b [Middle Earth] [02] [1 file]", false ]
     ].each do |request, release_title, expected_extra|
       result = SearchResult.new(title: release_title, seeders: 25)
@@ -4691,8 +4695,14 @@ class ReleaseScorerTest < ActiveSupport::TestCase
 
     hobbit_roman_one = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", series: "Middle Earth", series_position: "I", book_type: :audiobook)
     hobbit_roman_one_request = Request.create!(book: hobbit_roman_one, user: @user, status: :pending, language: "en")
+    hobbit_roman_16 = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", series: "Middle Earth", series_position: "XVI", book_type: :audiobook)
+    hobbit_roman_16_request = Request.create!(book: hobbit_roman_16, user: @user, status: :pending, language: "en")
     hobbit_neg_one = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", series: "Middle Earth", series_position: "-1", book_type: :audiobook)
     hobbit_neg_one_request = Request.create!(book: hobbit_neg_one, user: @user, status: :pending, language: "en")
+    hobbit_vol_neg_one = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", series: "Middle Earth", series_position: "Volume -1", book_type: :audiobook)
+    hobbit_vol_neg_one_request = Request.create!(book: hobbit_vol_neg_one, user: @user, status: :pending, language: "en")
+    hobbit_book_neg_one = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", series: "Middle Earth", series_position: "Book -1", book_type: :audiobook)
+    hobbit_book_neg_one_request = Request.create!(book: hobbit_book_neg_one, user: @user, status: :pending, language: "en")
     hobbit_neg_half = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", series: "Middle Earth", series_position: "-0.5", book_type: :audiobook)
     hobbit_neg_half_request = Request.create!(book: hobbit_neg_half, user: @user, status: :pending, language: "en")
     hobbit_comma_dec = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", series: "Middle Earth", series_position: "1,5", book_type: :audiobook)
@@ -4700,14 +4710,24 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     [
       [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit [Middle Earth I] English M4B", false ],
       [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth I]", false ],
+      [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth\u2011I]", false ],
       [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth] [I]", false ],
+      [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth #\u22121]", true ],
       [ hobbit_roman_one_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth II]", true ],
       [ hobbit_roman_one_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth 02]", true ],
       [ hobbit_roman_one_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth 01]", false ],
       [ hobbit_roman_one_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth I]", false ],
+      [ hobbit_roman_16_request, "J. R. R. Tolkien - The Hobbit [Middle Earth Book XVI] English M4B", false ],
+      [ hobbit_roman_16_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth Book XVI]", false ],
+      [ hobbit_roman_16_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth 16]", false ],
+      [ hobbit_roman_16_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth 17]", true ],
       [ hobbit_neg_one_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth 01]", true ],
+      [ hobbit_neg_one_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth #\u22121]", false ],
+      [ hobbit_vol_neg_one_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth 01]", true ],
+      [ hobbit_book_neg_one_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth 01]", true ],
       [ hobbit_neg_half_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth 0.5]", true ],
       [ hobbit_comma_dec_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth 01]", true ],
+      [ hobbit_comma_dec_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth \u22121.5]", true ],
       [ hobbit_comma_dec_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth 1.5]", false ]
     ].each do |request, release_title, expected_extra|
       result = SearchResult.new(title: release_title, seeders: 25)
