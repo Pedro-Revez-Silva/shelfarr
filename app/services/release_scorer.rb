@@ -549,6 +549,34 @@ class ReleaseScorer
     %w[strategy walkthrough],
     %w[cheat code],
     %w[cheat codes],
+    %w[point and click],
+    %w[hack and slash],
+    %w[roll and write],
+    %w[pick and play],
+    %w[drag and drop],
+    %w[click and play],
+    %w[tower defense],
+    %w[turn based],
+    %w[real time],
+    %w[open world],
+    %w[side scrolling],
+    %w[first person],
+    %w[third person],
+    %w[dungeon crawler],
+    %w[city builder],
+    %w[deck building],
+    %w[worker placement],
+    %w[area control],
+    %w[trick taking],
+    %w[social deduction],
+    %w[hidden role],
+    %w[match three],
+    %w[beat em up],
+    %w[shoot em up],
+    %w[dating sim],
+    %w[life sim],
+    %w[flight sim],
+    %w[idle clicker],
     %w[party game],
     %w[party games],
     %w[drinking game],
@@ -864,6 +892,8 @@ class ReleaseScorer
     computergame computergames consolegame consolegames mobilegame mobilegames pcgame pcgames arcadegame arcadegames browsergame browsergames onlinegame onlinegames handheldgame handheldgames actiongame actiongames indiegame indiegames retrogame retrogames textgame textgames audiogame audiogames kidsgame kidsgames travelgame travelgames sologame sologames tacticalgame tacticalgames horrorgame horrorgames racinggame racinggames fightinggame fightinggames sportsgame sportsgames survivalgame survivalgames rhythmgame rhythmgames sandboxgame sandboxgames
     memorymatch wordmatch picturematch tilematch cardmatch
     bingo mahjong solitaire scrabble charades pictionary hangman chess checkers domino dominoes checklist checklists logbook logbooks doodle doodles doodling cutout cutouts postcard postcards stationery keepsake keepsakes souvenir souvenirs collectible collectibles figurine figurines plushie plushies cosplay merchandise merch
+    click clicker dlc dlcs ova ovas oad oads sfx bgm rom roms apk apks mod mods modpack modpacks addon addons plugin plugins patch patches hotfix hotfixes faq faqs diy ccg tcg lcg fps rts mmo pnp npc npcs sdk wip dvd dvds vhs bluray camrip webrip
+    tile tiles matching match matches gameplay minigame minigames playset playsets ruleset rulesets splatbook splatbooks decklist decklists meeple meeples cardstock foldable foldables gacha shooter shooters brawler brawlers metroidvania soulsborne soulslike speedrunner cheatcode cheatcodes expansion expansions
   ].freeze
   FULL_CAST_PHRASES = [ %w[full cast] ].to_set.freeze
   FULL_CAST_COMPACT_WORDS = %w[fullcast].to_set.freeze
@@ -1009,6 +1039,8 @@ class ReleaseScorer
     computergame computergames consolegame consolegames mobilegame mobilegames pcgame pcgames arcadegame arcadegames browsergame browsergames onlinegame onlinegames handheldgame handheldgames actiongame actiongames indiegame indiegames retrogame retrogames textgame textgames audiogame audiogames kidsgame kidsgames travelgame travelgames sologame sologames tacticalgame tacticalgames horrorgame horrorgames racinggame racinggames fightinggame fightinggames sportsgame sportsgames survivalgame survivalgames rhythmgame rhythmgames sandboxgame sandboxgames
     memorymatch wordmatch picturematch tilematch cardmatch
     bingo mahjong solitaire scrabble charades pictionary hangman chess checkers domino dominoes checklist checklists logbook logbooks doodle doodles doodling cutout cutouts postcard postcards stationery keepsake keepsakes souvenir souvenirs collectible collectibles figurine figurines plushie plushies cosplay merchandise merch
+    click clicker dlc dlcs ova ovas oad oads sfx bgm rom roms apk apks mod mods modpack modpacks addon addons plugin plugins patch patches hotfix hotfixes faq faqs diy ccg tcg lcg fps rts mmo pnp npc npcs sdk wip dvd dvds vhs bluray camrip webrip
+    tile tiles matching match matches gameplay minigame minigames playset playsets ruleset rulesets splatbook splatbooks decklist decklists meeple meeples cardstock foldable foldables gacha shooter shooters brawler brawlers metroidvania soulsborne soulslike speedrunner cheatcode cheatcodes expansion expansions
   ].freeze
   SERIES_DISQUALIFYING_WORDS = (
     NON_NARRATOR_CREDIT_WORDS.to_a + COMPACT_DISQUALIFYING_PHRASES + ADAPTATION_DISQUALIFYING_WORDS + UNLABELED_SUPPLEMENT_DISQUALIFYING_WORDS + LOCALIZED_PARTIAL_CONTENT_WORDS + %w[
@@ -6792,6 +6824,8 @@ class ReleaseScorer
         !SERIES_LEADING_CONTINUATION_WORDS.include?(words.first) &&
         !trailing_sequence_marker &&
         words.last != "game" &&
+        !(words.last == "games" && words.first != "the") &&
+        !(raw_tokens.length == 1 && raw_tokens.first.match?(/\A[[:upper:]]{1,3}\z/)) &&
         !series_tag_has_sequence_marker?(series_text, raw_tokens, words) &&
         !contains_disqualifying_phrase?(words, disallowed) &&
         joined_tokens.none? { |token| disqualifying_word?(token, disallowed) } &&

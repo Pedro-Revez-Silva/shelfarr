@@ -2646,6 +2646,9 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English [Party Game 01] EPUB",
       "J. R. R. Tolkien - The Hobbit English [Computer Game 01] EPUB",
       "J. R. R. Tolkien - The Hobbit English [Console Game 01] EPUB",
+      "J. R. R. Tolkien - The Hobbit English [Point and Click Games 01] EPUB",
+      "J. R. R. Tolkien - The Hobbit English [Matching Tiles 01] EPUB",
+      "J. R. R. Tolkien - The Hobbit English [DLC 01] EPUB",
       "J. R. R. Tolkien - The Hobbit English [Memory Match 01] EPUB",
       "J. R. R. Tolkien - The Hobbit English [Word Search 01] EPUB",
       "J. R. R. Tolkien - The Hobbit English [Instructor's Manual 01] EPUB",
@@ -3242,6 +3245,69 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       }
     )
 
+    stale_point_and_click = request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English [Point and Click Games 01] EPUB",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 26,
+      magnet_url: "magnet:?xt=urn:btih:stalepointclick",
+      confidence_score: 99,
+      detected_language: "en",
+      score_breakdown: {
+        "title" => 100,
+        "author" => 100,
+        "language" => 100,
+        "format" => 100,
+        "health" => 90,
+        "auto_select_allowed" => false,
+        "file_size_adjustment" => 0,
+        "file_size_status" => "unknown"
+      }
+    )
+
+    stale_matching_tiles = request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English [Matching Tiles 01] EPUB",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 26,
+      magnet_url: "magnet:?xt=urn:btih:stalematchingtiles",
+      confidence_score: 99,
+      detected_language: "en",
+      score_breakdown: {
+        "title" => 100,
+        "author" => 100,
+        "language" => 100,
+        "format" => 100,
+        "health" => 90,
+        "auto_select_allowed" => false,
+        "file_size_adjustment" => 0,
+        "file_size_status" => "unknown"
+      }
+    )
+
+    stale_dlc = request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English [DLC 01] EPUB",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 26,
+      magnet_url: "magnet:?xt=urn:btih:staledlc",
+      confidence_score: 99,
+      detected_language: "en",
+      score_breakdown: {
+        "title" => 100,
+        "author" => 100,
+        "language" => 100,
+        "format" => 100,
+        "health" => 90,
+        "auto_select_allowed" => true,
+        "file_size_adjustment" => 0,
+        "file_size_status" => "unknown"
+      }
+    )
+
     stale_series = request.search_results.create!(
       guid: SecureRandom.uuid,
       title: "J. R. R. Tolkien - The Hobbit English [Middle Earth 01] EPUB",
@@ -3282,6 +3348,9 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     assert_equal false, stale_roleplay.reload.score_breakdown["auto_select_allowed"]
     assert_equal false, stale_party_game.reload.score_breakdown["auto_select_allowed"]
     assert_equal false, stale_console_game.reload.score_breakdown["auto_select_allowed"]
+    assert_equal false, stale_point_and_click.reload.score_breakdown["auto_select_allowed"]
+    assert_equal false, stale_matching_tiles.reload.score_breakdown["auto_select_allowed"]
+    assert_not stale_dlc.reload.selected?
 
     SettingsService.set(:audiobook_approved_formats, [])
     SettingsService.set(:audiobook_rejected_formats, [])
