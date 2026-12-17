@@ -488,7 +488,7 @@ class ReleaseScorer
   WRAPPER_BOUNDARY_SEPARATORS = /[\s"'“”‘’._\-\u2010-\u2015\u2212]+\z/
   WRAPPER_TRAILER_SEPARATORS = /[\s"'“”‘’._\-\u2010-\u2015\u2212,;\/\u2215\u2044\u2571\u29F8|]+\z/
   UNBRACKETED_TRAILER_WORD_TAIL = /(?<=[\s._])(?<word>[[:alpha:]][[:alnum:]]*)\z/
-  UNBRACKETED_TRAILER_META_TAIL = /(?<=[\s._])(?<meta>\p{Nd}{2,3}\s*kbps|tri-audio|quad[\s.]audio|\d{1,3}(?:[.,]\d\d?)?[\s._\-\u2010-\u2015\u2212]+(?:cds?|discs?|hours?|hrs?|mins?|minutes?|files?)|1[4-9]\d{2}|20\d{2})\z/i
+  UNBRACKETED_TRAILER_META_TAIL = /(?<=[\s._])(?<meta>(?:(?<range_low>\p{Nd}{2,3})-(?<range_high>\p{Nd}{2,3})|\p{Nd}{2,3})\s*kbps|tri-audio|quad[\s.]audio|\d{1,3}(?:[.,]\d\d?)?[\s._\-\u2010-\u2015\u2212]+(?:cds?|discs?|hours?|hrs?|mins?|minutes?|files?)|1[4-9]\d{2}|20\d{2})\z/i
   UNBRACKETED_AUDIO_STRUCTURE_TAIL = /(?<=[\s._])(?<meta>(?:single|one|multi)[\s\-_]?file|\p{Nd}{1,3}:\p{Nd}\p{Nd}(?::\p{Nd}\p{Nd})?)\z/i
   UNBRACKETED_TRAILER_WORDS = (
     ReleaseParserService.language_tokens + %w[
@@ -3025,8 +3025,17 @@ class ReleaseScorer
         kind = :usenet if match
       end
       if !match && (meta_match = trimmed_window.match(UNBRACKETED_TRAILER_META_TAIL))
-        match = meta_match
-        kind = :meta
+        valid_meta = if meta_match[:range_low]
+          low = TitleKey.normalize_decimal_digits(meta_match[:range_low]).to_i
+          high = TitleKey.normalize_decimal_digits(meta_match[:range_high]).to_i
+          low.between?(16, 512) && high.between?(16, 512) && low < high
+        else
+          true
+        end
+        if valid_meta
+          match = meta_match
+          kind = :meta
+        end
       end
       if !match && (@parsed[:format] == :audiobook || @book.audiobook?) &&
           (struct_match = trimmed_window.match(UNBRACKETED_AUDIO_STRUCTURE_TAIL))
@@ -4048,14 +4057,17 @@ class ReleaseScorer
           (!between.match?(QUANTITY_RANGE_SEPARATOR_ONLY) ||
             (!entry[:negative] && entry[:frac].nil? && BARE_AUDIO_BITRATES.include?(entry[:whole]) &&
               !series_position_ends.include?(entry[:span].end) && tail.match?(active_audio_format_follower)))
-        vbr_tilde_upper = !entry[:negative] &&
+        bitrate_range_upper = !entry[:negative] &&
           entry[:frac].nil? &&
-          between.match?(/\A\s*~\s*\z/) &&
+          between.match?(/\A\s*[\-~]\s*\z/) &&
           accepted_quantity_indices&.include?(prev_entry[:index]) &&
+          prev_entry[:whole].to_i.between?(16, 512) &&
+          entry[:whole].to_i.between?(16, 512) &&
+          prev_entry[:whole].to_i < entry[:whole].to_i &&
           tail.match?(/\A[\s._\-\u2010-\u2015\u2212]*(?:kbps|kb\/s)(?![[:alnum:]])/i)
         is_exempt_prev = (non_exempt_indices && !non_exempt_indices.include?(prev_entry[:index])) ||
           prev_accepted_quantity ||
-          vbr_tilde_upper ||
+          bitrate_range_upper ||
           (prev_entry[:decimal] && prev_entry[:frac].nil? &&
             (prev_entry[:whole].match?(PUBLICATION_YEAR_TOKEN) || valid_isbn_digits?(prev_entry[:whole])))
         return false unless is_exempt_prev || verified_series_start

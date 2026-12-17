@@ -5498,6 +5498,28 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3 VBR [64~96 kbps] [Middle Earth 01]", false ],
       [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3-NODE-xpost.mp3 [VBR] [64~96 kbps]", false ],
       [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3-NODE-xpost.mp3 [VBR] [64~96 kb/s]", false ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3-NODE-xpost.mp3 VBR 64~96 kb/s", false ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3-NODE-xpost.mp3 VBR 64~96 kbps", false ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3-NODE-xpost.mp3 VBR 64-96kbps", false ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3-NODE-xpost.mp3 64~96 kb/s", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3-NODE-xpost.mp3 VBR 96~64 kb/s", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3-NODE-xpost.mp3 VBR 96-64kbps", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3-NODE-xpost.mp3 VBR 64~96 kb/s [128 VBR]", true ],
+      [
+        Request.create!(book: Book.create!(title: "The Way of Kings", author: "Brandon Sanderson", book_type: :audiobook), user: @user, status: :pending, language: "en"),
+        "[01/12] - 'Brandon Sanderson - The Way of Kings' MP3-NODE-xpost.mp3 VBR 64~96 kb/s",
+        false
+      ],
+      [
+        Request.create!(book: Book.create!(title: "The Way of Kings", author: "Brandon Sanderson", book_type: :audiobook), user: @user, status: :pending, language: "en"),
+        "[01/12] - 'Brandon Sanderson - The Way of Kings' MP3-NODE-xpost.mp3 VBR 64~96 kbps",
+        false
+      ],
+      [
+        Request.create!(book: Book.create!(title: "The Way of Kings", author: "Brandon Sanderson", book_type: :audiobook), user: @user, status: :pending, language: "en"),
+        "[01/12] - 'Brandon Sanderson - The Way of Kings' MP3-NODE-xpost.mp3 64~96 kb/s",
+        true
+      ],
       [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3 VBR 64~96", true ],
       [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3 64~96kbps", true ],
       [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3 64~96kb/s", true ],
