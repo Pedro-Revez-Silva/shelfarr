@@ -2317,7 +2317,11 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English Audiobook from [FLAC to (ALAC) to (?)] 640-960kbps VBR.m4a",
       "J. R. R. Tolkien - The Hobbit English Audiobook from [FLAC to (ALAC) to ()] 640-960kbps VBR.m4a",
       "J. R. R. Tolkien - The Hobbit English Audiobook from FLAC to (ALAC) to (?) 640-960kbps VBR.m4a",
+      "J. R. R. Tolkien - The Hobbit English Audiobook from FLAC to (ALAC) to 640-960kbps VBR.m4a",
+      "J. R. R. Tolkien - The Hobbit English Audiobook from FLAC to (ALAC) to (?? (ALAC)) 640-960kbps VBR.m4a",
+      "J. R. R. Tolkien - The Hobbit English Audiobook from FLAC to (ALAC) to [ALAC 640-960kbps VBR.m4a",
       "J. R. R. Tolkien - The Hobbit English Audiobook from [FLAC to (ALAC) to [?]] 640-960kbps VBR.m4a",
+      "J. R. R. Tolkien - The Hobbit English [File 1/1] [MP3 | retail 1,5 hours] [128]",
       "J. R. R. Tolkien - The Hobbit English [File 1/1] MP3 [retail |] [128]",
       "J. R. R. Tolkien - The Hobbit English from CD (2001) MP3 [retail ->] [128]",
       "J. R. R. Tolkien - The Hobbit English [File 1/1] [MP3 | retail] [128]",
@@ -2400,6 +2404,10 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English [File 1/1] MP3 (retail) [128]",
       "J. R. R. Tolkien - The Hobbit English [File 1/1] [MP3 retail] [128]",
       "J. R. R. Tolkien - The Hobbit English [File 1/1] [retail | MP3] [128]",
+      "J. R. R. Tolkien - The Hobbit English [File 1/1] [MP3 1,5 hours] [128]",
+      "J. R. R. Tolkien - The Hobbit English from CD (2001) [MP3 1,5 hours] [128]",
+      "J. R. R. Tolkien - The Hobbit English [File 1/1] [retail | MP3 1,5 hours] [128]",
+      "J. R. R. Tolkien - The Hobbit English Audiobook from FLAC to (ALAC) to (?? (ALAC)) [ALAC] 640-960kbps VBR.m4a",
       "J. R. R. Tolkien - The Hobbit English Audiobook from [FLAC to (ALAC) to [?]] [ALAC] 640-960kbps VBR.m4a",
       "J. R. R. Tolkien - The Hobbit - [Andy Serkis] English M4B"
     ].each_with_index do |valid_title, idx|

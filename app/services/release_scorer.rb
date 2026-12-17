@@ -882,12 +882,15 @@ class ReleaseScorer
   SOURCE_CODEC_TARGET_ITEM = /(?:#{SOURCE_CODEC_PAIRED_ITEM}|#{SOURCE_CODEC_STEP_BARE_LIST}(?![[:alnum:]]))/i
   SOURCE_CODEC_ARROW_DELIMITER = /(?:->|=>|→|⇒)/
   SOURCE_CODEC_CONVERSION_STEP = /(?:[\s:._\-\u2010-\u2015\u2212\/]+to[\s:._\-\u2010-\u2015\u2212\/]+#{SOURCE_CODEC_TARGET_ITEM}|[\s._]*#{SOURCE_CODEC_ARROW_DELIMITER}[\s._]*#{SOURCE_CODEC_TARGET_ITEM})/i
-  SOURCE_CODEC_UNRESOLVED_STEP = /(?:[\s._]*#{SOURCE_CODEC_ARROW_DELIMITER}|[\s:._\-\u2010-\u2015\u2212\/]+to[\s:._\-\u2010-\u2015\u2212\/]+(?:\([^()]*\)|\[[^\[\]]*\]|(?![[:alnum:]])))/i
+  SOURCE_CODEC_UNRESOLVED_STEP = /(?:[\s._]*#{SOURCE_CODEC_ARROW_DELIMITER}[\s._]*|[\s:._\-\u2010-\u2015\u2212\/]+to[\s:._\-\u2010-\u2015\u2212\/]+(?:\([^()]*\)|\[[^\[\]]*\]|(?![[:alpha:]])))/i
   SOURCE_CODEC_TRAILING_UNRESOLVED_STEP = /(?:#{SOURCE_CODEC_UNRESOLVED_STEP})?/i
+  SOURCE_CODEC_STEP_DELIM_SUFFIX = /(?:[\s:._\-\u2010-\u2015\u2212\/]+to[\s:._\-\u2010-\u2015\u2212\/]+|[\s._]*#{SOURCE_CODEC_ARROW_DELIMITER}[\s._]*)\z/i
+  SOURCE_CODEC_STEP_DELIM_PREFIX = /(?:[\s:._\-\u2010-\u2015\u2212\/]+to[\s:._\-\u2010-\u2015\u2212\/]+|[\s._]*#{SOURCE_CODEC_ARROW_DELIMITER}[\s._]*)/i
+  SOURCE_CODEC_UNCLOSED_TAIL = /(?:[\s._\-,;&+\/|]*#{SOURCE_CODEC_BARE_WORD}(?![[:alnum:]]))*/i
   SOURCE_CODEC_TERMINAL_STEP = /
     (?:
       [\s:._\-\u2010-\u2015\u2212\/]+to[\s:._\-\u2010-\u2015\u2212\/]+
-      (?<to_open>[\(\[]|#{SOURCE_CODEC_BARE_WORD}(?![[:alnum:]])|(?![[:alnum:]]))
+      (?<to_open>[\(\[]|#{SOURCE_CODEC_BARE_WORD}(?![[:alnum:]])|(?![[:alpha:]]))
     |
       (?<arrow_delim>[\s._]*#{SOURCE_CODEC_ARROW_DELIMITER}[\s._]*)
     )
@@ -1072,7 +1075,7 @@ class ReleaseScorer
     :BRACKETED_ISBN_CANDIDATE,
     :SPACED_BITRATE, :BITRATE_KBS_UNIT, :VBR_TOKEN,
     :PUBLICATION_YEAR_TOKEN, :BARE_AUDIO_BITRATES, :BARE_AUDIO_BITRATE_SUFFIX, :AUDIO_EXTENSION_TOKEN,
-    :AUDIO_FORMAT_TOKEN, :AUDIO_FORMAT_FOLLOWER, :AUDIO_FORMAT_PRECEDER, :FRACTIONAL_AUDIO_UNIT_FOLLOWER, :VBR_BITRATE_RANGE, :BITRATE_RANGE_FOLLOWER, :LOSSLESS_AUDIO_CODEC, :ALAC_AUDIO_CODEC, :BRACKETED_SOURCE_CODEC_CLAUSE, :SOURCE_CODEC_BARE_WORD, :SOURCE_CODEC_TARGET_WORD, :SOURCE_CODEC_TARGET_WORD_EXACT, :SOURCE_CODEC_BARE_TOKEN, :SOURCE_CODEC_PAIRED_ITEM, :SOURCE_CODEC_ITEM, :SOURCE_CODEC_UNBRACKETED_LIST_SEP, :SOURCE_CODEC_STEP_BARE_LIST, :SOURCE_CODEC_TARGET_ITEM, :SOURCE_CODEC_ARROW_DELIMITER, :SOURCE_CODEC_CONVERSION_STEP, :SOURCE_CODEC_UNRESOLVED_STEP, :SOURCE_CODEC_TRAILING_UNRESOLVED_STEP, :SOURCE_CODEC_TERMINAL_STEP, :SOURCE_CODEC_PAIRED_PREFIX_QUALIFIER, :SOURCE_CODEC_QUALIFIER, :LOSSY_AUDIO_CODEC, :NON_M4A_LOSSY_AUDIO_CODEC, :DISCRETE_MEDIA_UNIT_FOLLOWER,
+    :AUDIO_FORMAT_TOKEN, :AUDIO_FORMAT_FOLLOWER, :AUDIO_FORMAT_PRECEDER, :FRACTIONAL_AUDIO_UNIT_FOLLOWER, :VBR_BITRATE_RANGE, :BITRATE_RANGE_FOLLOWER, :LOSSLESS_AUDIO_CODEC, :ALAC_AUDIO_CODEC, :BRACKETED_SOURCE_CODEC_CLAUSE, :SOURCE_CODEC_BARE_WORD, :SOURCE_CODEC_TARGET_WORD, :SOURCE_CODEC_TARGET_WORD_EXACT, :SOURCE_CODEC_BARE_TOKEN, :SOURCE_CODEC_PAIRED_ITEM, :SOURCE_CODEC_ITEM, :SOURCE_CODEC_UNBRACKETED_LIST_SEP, :SOURCE_CODEC_STEP_BARE_LIST, :SOURCE_CODEC_TARGET_ITEM, :SOURCE_CODEC_ARROW_DELIMITER, :SOURCE_CODEC_CONVERSION_STEP, :SOURCE_CODEC_UNRESOLVED_STEP, :SOURCE_CODEC_TRAILING_UNRESOLVED_STEP, :SOURCE_CODEC_STEP_DELIM_SUFFIX, :SOURCE_CODEC_STEP_DELIM_PREFIX, :SOURCE_CODEC_UNCLOSED_TAIL, :SOURCE_CODEC_TERMINAL_STEP, :SOURCE_CODEC_PAIRED_PREFIX_QUALIFIER, :SOURCE_CODEC_QUALIFIER, :LOSSY_AUDIO_CODEC, :NON_M4A_LOSSY_AUDIO_CODEC, :DISCRETE_MEDIA_UNIT_FOLLOWER,
     :SCENE_GROUP_NAME_SUFFIX, :ROMAN_SEGMENT_VALUES, :SEQUENCE_MARKER_SIGNED_WORDS, :STORED_POSITION_MARKER_WORDS, :STORED_POSITION_PREFIX, :STORED_POSITION_ROMAN_PREFIX, :SIGNED_SEQUENCE_MARKER, :RECORDED_POSITION_DECIMAL, :RECORDED_POSITION_ROMAN_CANDIDATE, :NEGATIVE_NUMBER_SIGN_PREFIX, :ZERO_PADDED_COMMA_LIST, :UNPARSEABLE_SERIES_POSITION, :SEGMENT_NUMBER_PATTERN,
     :SINGLE_FILE_STRUCTURE_TAG, :MULTI_FILE_STRUCTURE_TAG, :NARRATOR_CONJUNCTION, :ILLUSTRATOR_CONJUNCTION, :LEADING_SERIES_ARTICLE,
     :SIGNED_NEGATIVE_NUMBER, :YEAR_TAIL_BARE_BITRATE_WITH_CODEC, :AUDIOBOOK_BARE_BITRATE_WITH_CODEC, :AUDIOBOOK_FORMAT_FOLLOWER,
@@ -1908,9 +1911,9 @@ class ReleaseScorer
     return :contradictory if has_unexplained_number
 
     last_reset_end = nil
-    segment_text.scan(RATIO_CODEC_RESET_SEP) { last_reset_end = Regexp.last_match.byteoffset(0).last }
+    working.scan(RATIO_CODEC_RESET_SEP) { last_reset_end = Regexp.last_match.byteoffset(0).last }
     if last_reset_end
-      after_reset_tokens = TitleKey.new(segment_text.byteslice(last_reset_end..)).canonical.split
+      after_reset_tokens = TitleKey.new(working.byteslice(last_reset_end..)).canonical.split
       state[:prev_codec] = after_reset_tokens.any? { |t| bitrate_context_words.include?(t) }
     elsif segment_has_codec
       state[:prev_codec] = true
@@ -4430,20 +4433,76 @@ class ReleaseScorer
       target = terminal_conversion_target(Regexp.last_match[:inner])
       target ? " #{target} " : " "
     end
-    stripped = stripped.gsub(SOURCE_CODEC_PAIRED_PREFIX_QUALIFIER) do |matched|
-      target = terminal_conversion_target(matched)
-      target ? " #{target} " : " "
-    end
+    stripped = strip_codec_qualifier_pattern(stripped, SOURCE_CODEC_PAIRED_PREFIX_QUALIFIER)
     2.times do
-      next_stripped = stripped.gsub(SOURCE_CODEC_QUALIFIER) do |matched|
-        target = terminal_conversion_target(matched)
-        target ? " #{target} " : " "
-      end
+      next_stripped = strip_codec_qualifier_pattern(stripped, SOURCE_CODEC_QUALIFIER)
       break if next_stripped == stripped
 
       stripped = next_stripped
     end
     stripped
+  end
+
+  def strip_codec_qualifier_pattern(text, pattern)
+    return text unless pattern.match?(text)
+
+    closers = compute_matching_closers(text)
+    scanner = StringScanner.new(text)
+    out = +""
+    cursor = 0
+    limit = text.bytesize
+    text.scan(pattern) do
+      match_start, match_end = Regexp.last_match.byteoffset(0)
+      next if match_start < cursor
+
+      out << text.byteslice(cursor...match_start)
+      forced_unresolved = false
+
+      if match_end < limit &&
+          text.byteslice(match_start...match_end).match?(SOURCE_CODEC_STEP_DELIM_SUFFIX)
+        next_byte = text.getbyte(match_end)
+        if next_byte == 40 || next_byte == 91
+          if (close_pos = closers[match_end])
+            match_end = close_pos + 1
+          else
+            scanner.pos = match_end + 1
+            scanner.skip(SOURCE_CODEC_UNCLOSED_TAIL)
+            match_end = scanner.pos
+            forced_unresolved = true
+          end
+        end
+      end
+
+      while !forced_unresolved && match_end < limit
+        scanner.pos = match_end
+        break unless scanner.skip(SOURCE_CODEC_STEP_DELIM_PREFIX)
+
+        after_delim = scanner.pos
+        break unless after_delim < limit
+
+        next_byte = text.getbyte(after_delim)
+        break unless next_byte == 40 || next_byte == 91
+
+        if (close_pos = closers[after_delim])
+          match_end = close_pos + 1
+        else
+          scanner.pos = after_delim + 1
+          scanner.skip(SOURCE_CODEC_UNCLOSED_TAIL)
+          match_end = scanner.pos
+          forced_unresolved = true
+        end
+      end
+
+      if forced_unresolved
+        out << " "
+      else
+        target = terminal_conversion_target(text.byteslice(match_start...match_end))
+        out << (target ? " #{target} " : " ")
+      end
+      cursor = match_end
+    end
+    out << text.byteslice(cursor..)
+    out
   end
 
   def lossless_audio_release?
