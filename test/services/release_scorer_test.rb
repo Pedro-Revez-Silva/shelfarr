@@ -5560,7 +5560,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3 VBR [96-64kbps]", true ],
       [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3 VBR [64-64kbps]", true ],
       [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3 VBR [64-999kbps]", true ],
-      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3-NODE-xpost.mp3 64~96 kb/s", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3-NODE-xpost.mp3 64~96 kb/s", false ],
       [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3-NODE-xpost.mp3 VBR 96~64 kb/s", true ],
       [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3-NODE-xpost.mp3 VBR 96-64kbps", true ],
       [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3-NODE-xpost.mp3 VBR 64~96 kb/s [128 VBR]", true ],
@@ -5577,11 +5577,11 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [
         Request.create!(book: Book.create!(title: "The Way of Kings", author: "Brandon Sanderson", book_type: :audiobook), user: @user, status: :pending, language: "en"),
         "[01/12] - 'Brandon Sanderson - The Way of Kings' MP3-NODE-xpost.mp3 64~96 kb/s",
-        true
+        false
       ],
       [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3 VBR 64~96", true ],
-      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3 64~96kbps", true ],
-      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3 64~96kb/s", true ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3 64~96kbps", false ],
+      [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3 64~96kb/s", false ],
       [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3 VBR 96~64kbps", true ],
       [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English MP3 VBR 64~96kbps [128 VBR]", true ],
       [ hobbit_plain_audio_request, "J. R. R. Tolkien - The Hobbit English M4B-NODE 96 kbps [Andy Serkis].m4b", false ],
@@ -6541,6 +6541,9 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit English [Memory Match] M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Computer Game] M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Reading Group] M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [Character Profiles] M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [Character Dossier] M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [Reader Response] M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Trivia Night] M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Coloring Pages] M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Read by Tori Spelling] M4B", false ],
@@ -6578,6 +6581,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit English [Unabridged] [1-9 of 9] MP3", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Unabridged] [CDs 1-9 of 9] [Disc 2] MP3", true ],
       [ "J. R. R. Tolkien - The Hobbit English [128-192kbps] [Retail] M4B", false ],
+      [ "J. R. R. Tolkien - The Hobbit English [128~192kbps] [Retail] M4B", false ],
+      [ "J. R. R. Tolkien - The Hobbit English [128\u2013192kbps] [Retail] M4B", false ],
       [ "J. R. R. Tolkien - The Hobbit English [128-192kbps].m4b", false ],
       [ "J. R. R. Tolkien - The Hobbit English [64-128kbps] [Retail] MP3", false ],
       [ "J. R. R. Tolkien - The Hobbit English 128-192kbps [Retail] M4B", false ],
@@ -6596,6 +6601,37 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     book_num_bitrate_score = ReleaseScorer.score(book_num_bitrate, audio_request)
     assert_equal 0, book_num_bitrate_score.breakdown[:title]
     assert_equal false, book_num_bitrate_score.breakdown[:auto_select_allowed]
+
+    scorer = ReleaseScorer.new(SearchResult.new(title: "The Hobbit", seeders: 25), audio_request)
+    [
+      [ "The Hobbit", "The Hobbit 2 English EPUB" ],
+      [ "The Hobbit", "The Hobbit2 English EPUB" ],
+      [ "The Hobbit", "The Hobbit English 2 EPUB" ],
+      [ "The Hobbit", "The Hobbit English 128 MP3" ],
+      [ "The Hobbit", "The Hobbit 128 kbps English EPUB" ],
+      [ "The Hobbit", "The Hobbit 128 kbps 2 English EPUB" ],
+      [ "The Hobbit", "The Hobbit (2024) English EPUB" ],
+      [ "The Hobbit", "The Hobbit Book 2 English EPUB" ],
+      [ "The Hobbit Book 1", "The Hobbit Book 1 English EPUB" ],
+      [ "The Hobbit Book 1", "The Hobbit Book 2 English EPUB" ],
+      [ "The Hobbit 1", "The Hobbit 2" ],
+      [ "The Hobbit I", "The Hobbit II" ],
+      [ "The Hobbit", "The Hobbit 第2巻" ],
+      [ "The Hobbit", "The Hobbit 第 2" ],
+      [ "The Hobbit", "The Hobbit English M4B" ],
+      [ "It", "The Institute It 2" ],
+      [ "It", "It 2 English" ]
+    ].each do |book_title, release_title|
+      assert_equal(
+        SequenceMarker.sequel_conflict?(book_title, release_title),
+        scorer.send(:linear_sequel_conflict?, book_title, release_title),
+        "#{book_title.inspect} vs #{release_title.inspect}"
+      )
+    end
+
+    repeated_title = "The Hobbit " * 2000
+    assert_equal false, scorer.send(:linear_sequel_conflict?, "The Hobbit", "#{repeated_title}English M4B")
+    assert_equal true, scorer.send(:linear_sequel_conflict?, "The Hobbit", "#{"The Hobbit 2 " * 2000}English M4B")
 
     starborn = Book.create!(title: "Starborn", author: "John Martin Smith", series: nil, book_type: :ebook)
     starborn_request = Request.create!(book: starborn, user: @user, status: :pending, language: "en")

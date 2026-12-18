@@ -2005,8 +2005,6 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English M4B-CHAPTERED-CHAPTERS.zip",
       "J. R. R. Tolkien - The Hobbit English M4B-CHAPTERED01 [ABCDEF12]",
       "J. R. R. Tolkien - The Hobbit English M4B-CHAPTERED01-xpost.m4b",
-      "J. R. R. Tolkien - The Hobbit English MP3 64~96kb/s",
-      "J. R. R. Tolkien - The Hobbit English MP3-NODE-xpost.mp3 64~96 kb/s",
       "J. R. R. Tolkien - The Hobbit English MP3-NODE-xpost.mp3 VBR 96-64kbps",
       "J. R. R. Tolkien - The Hobbit English MP3-NODE-xpost.mp3 VBR [96-64kbps]",
       "J. R. R. Tolkien - The Hobbit English MP3-NODE-xpost.mp3 VBR [64-64kbps]",
@@ -2054,7 +2052,6 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English MP3-NODE-xpost.mp3 VBR 63~96 kb/s [128 VBR]",
       "J. R. R. Tolkien - The Hobbit English MP3-NODE-xpost.mp3 VBR 64~96 kb/s [128 VBR]",
       "J. R. R. Tolkien - The Hobbit English MP3 VBR 64~96",
-      "J. R. R. Tolkien - The Hobbit English MP3 64~96kbps",
       "J. R. R. Tolkien - The Hobbit English MP3 VBR 96~64kbps",
       "J. R. R. Tolkien - The Hobbit English MP3 VBR 64~96kbps [128 VBR]",
       "J. R. R. Tolkien - The Hobbit English M4B [64], [Middle Earth 02]",
@@ -2150,6 +2147,9 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English M4B-CHAPTERED.zip",
       "J. R. R. Tolkien - The Hobbit English MP3-CHAPTERED.zip",
       "J. R. R. Tolkien - The Hobbit English MP3 VBR 64~96kbps",
+      "J. R. R. Tolkien - The Hobbit English MP3 64~96kbps",
+      "J. R. R. Tolkien - The Hobbit English MP3 64~96kb/s",
+      "J. R. R. Tolkien - The Hobbit English MP3-NODE-xpost.mp3 64~96 kb/s",
       "J. R. R. Tolkien - The Hobbit English MP3 VBR 64~96kb/s",
       "J. R. R. Tolkien - The Hobbit English MP3-NODE-xpost.mp3 [VBR] [64~96 kb/s]",
       "J. R. R. Tolkien - The Hobbit English MP3-NODE-xpost.mp3 VBR 64~96 kb/s",
@@ -2735,6 +2735,9 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English [Memory Match] M4B",
       "J. R. R. Tolkien - The Hobbit English [Computer Game] M4B",
       "J. R. R. Tolkien - The Hobbit English [Reading Group] M4B",
+      "J. R. R. Tolkien - The Hobbit English [Character Profiles] M4B",
+      "J. R. R. Tolkien - The Hobbit English [Character Dossier] M4B",
+      "J. R. R. Tolkien - The Hobbit English [Reader Response] M4B",
       "J. R. R. Tolkien - The Hobbit English [Unabridged] [CDs 2-9 of 9] MP3",
       "J. R. R. Tolkien - The Hobbit English [JOhn SMith] M4B",
       "J. R. R. Tolkien - The Hobbit English [JohN SmitH] M4B"
@@ -3610,6 +3613,28 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
         "search_penalty" => 3
       }
     )
+    stale_character_profiles = audio_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English [Character Profiles] M4B",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 26,
+      magnet_url: "magnet:?xt=urn:btih:stalecharprofiles",
+      confidence_score: 96,
+      detected_language: "en",
+      score_breakdown: {
+        "title" => 100,
+        "author" => 100,
+        "language" => 100,
+        "format" => 100,
+        "health" => 90,
+        "auto_select_allowed" => false,
+        "file_size_adjustment" => 0,
+        "file_size_status" => "unknown",
+        "search_attempt" => "title_only",
+        "search_penalty" => 3
+      }
+    )
     stale_audio_narrator = audio_request.search_results.create!(
       guid: SecureRandom.uuid,
       title: "J. R. R. Tolkien - The Hobbit English [Andy Serkis] M4B",
@@ -3642,6 +3667,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     assert_equal false, stale_word_search.reload.score_breakdown["auto_select_allowed"]
     assert_equal false, stale_memory_match.reload.score_breakdown["auto_select_allowed"]
     assert_equal false, stale_reading_group.reload.score_breakdown["auto_select_allowed"]
+    assert_equal false, stale_character_profiles.reload.score_breakdown["auto_select_allowed"]
 
     cd_set_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", series: nil, narrator: nil, book_type: :audiobook)
     cd_set_request = Request.create!(book: cd_set_book, user: @user, status: :searching, language: "en")
@@ -3694,6 +3720,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
 
     [
       "J. R. R. Tolkien - The Hobbit English [128-192kbps] [Retail] M4B",
+      "J. R. R. Tolkien - The Hobbit English [128~192kbps] [Retail] M4B",
       "J. R. R. Tolkien - The Hobbit English [128-192kbps].m4b"
     ].each_with_index do |title, idx|
       bitrate_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", series: nil, narrator: nil, book_type: :audiobook)
