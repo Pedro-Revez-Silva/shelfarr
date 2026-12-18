@@ -5600,6 +5600,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       Discworld01FrAndV02 Discworld01frandV02 Discworld01itAND02 Discworld01frPart2
       Discworld01FrEditionPart2 Discworld01frEditionToV02 Discworld01FrAACPart2 Discworld01ItAnniversaryPart2
       Discworld01frv2Part2 Discworld01frv2ToV02 Discworld01frrev2Part2 Discworld01frhqPart2
+      Discworld01r2Part2 Discworld01R2ToV02
       Discworld01FrRetailPart2 Discworld01Fr2024Part2
       DiscworldIIen DiscworldTwoen DiscworldIIenRetail DiscworldTwoenRetail DiscworldIIfr2024
       DiscworldIIenhq DiscworldTwoenuk
@@ -5637,6 +5638,9 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     discworld1_audio = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", series: "Discworld", series_position: "1", book_type: :audiobook)
     %w[
       Discworld02128kbpsEN Discworld02128kEN Discworld02128kFR
+      Discworld02128kfr Discworld02128ken Discworld02128kfrRetail DiscworldII128kfr
+      Discworld01128kfrPart2 Discworld01128kfrToV02 Discworld01128kitPart2
+      Discworld01r2Part2 Discworld01R2ToV02
       Discworld02384kbpsEN Discworld02512kbps DiscworldVol02384kbps
       Discworld01128kbpsPart2 Discworld01128kbpsTo02 Discworld01DiscAandBReissue
       Discworld01EN1536kPart2 Discworld01EN1411kToV02 Discworld011536kPart2 Discworld011411kTo02
