@@ -8181,7 +8181,7 @@ class ReleaseScorer
   end
 
   CLEAR_NARRATOR_LIST_SEPARATOR = /
-    \s*[\r\n]+\s*
+    \s*\n+\s*
     |
     \s*[;\uFF1B\u061B\/\\\uFF0F\u2044&\uFF06+\uFF0B|\uFF5C\u2022\u2023\u25E6\u2043\u2219\u00B7\u30FB\u3001]\s*
     |
@@ -8190,7 +8190,18 @@ class ReleaseScorer
     (?:[,\uFF0C]\s*|\s+)(?:(?i:and|und|et|en|og|och|oraz)|(?-i:y|e|и))\s+
   /x
   NARRATOR_GENERATIONAL_SUFFIX = /\A(?:jr|sr|ii|iii|iv|v|phd|md|esq|narrator|reader|author|editor|translator|illustrator|adapter|director|producer|host|cast)\.?\z/i
-  PERSON_NAME_WORD_TOKEN = /[[:alpha:]]+(?:['’‘\-\u2010-\u2015][[:alpha:]]+)*/
+  NARRATOR_SUFFIX_TOKENS = %w[jr sr ii iii iv v phd md esq].to_set.freeze
+  NARRATOR_CREDIT_NON_NAME_WORDS = %w[
+    with as by feat featuring ft vs versus
+    mit avec con com met med
+    for from of the in on at to into or
+    read narrated voiced performed adapted directed produced edited translated illustrated presented introduced hosted
+    narrator narrators reader readers voice voices cast author authors editor editors translator translators illustrator illustrators adapter director producer host
+    full unabridged abridged dramatized dramatization audio audiobook edition
+  ].to_set.freeze
+  PERSON_NAME_WORD_TOKEN = /[[:alpha:]]+(?:['\-\u2010-\u2015][[:alpha:]]+)*/
+  PERSON_NAME_STRIP_JOINERS = /['\-\u2010-\u2015]/
+  PLAUSIBLE_SINGLE_NARRATOR_CREDIT = /\A[\p{L}\p{M}\s.'\-\u2010-\u2015]+\z/
 
   def plausible_bare_narrator_name?(names)
     return false if recorded_series_matches_segment?(names)
@@ -8236,7 +8247,7 @@ class ReleaseScorer
   end
 
   def recorded_narrator_phrase_lists
-    @recorded_narrator_phrase_lists ||= split_narrator_entries(@book.narrator).flat_map { |name| phrase_lists_for(name) }.uniq
+    @recorded_narrator_phrase_lists ||= phrase_lists_for(@book.narrator).uniq
   end
 
   def corroborated_series_names
@@ -8267,13 +8278,8 @@ class ReleaseScorer
     normalized_series_forms(series_text).any? { |form| corroborated_series_forms.include?(form) }
   end
 
-  def split_narrator_entries(raw)
-    exact_entries, _individual_entries = partition_narrator_entries(raw)
-    exact_entries
-  end
-
   def partition_narrator_entries(raw)
-    text = raw.to_s.strip
+    text = raw.to_s.gsub(/[\r\n\u0085\u2028\u2029\v\f]+/, "\n").gsub(/[\p{Zs}\t]+/, " ").strip
     return [ [], [] ] if text.empty?
 
     exact_entries = [ text ]
@@ -8283,11 +8289,13 @@ class ReleaseScorer
       seg.sub(/\A[\s,\uFF0C]+/, "").sub(/[\s,\uFF0C]+\z/, "")
     end.reject(&:empty?)
 
+    multi_segment = segments.length >= 2
+
     segments.each do |seg|
       exact_entries << seg
       if seg.include?(",") || seg.include?("\uFF0C")
         comma_parts = seg.split(/\s*[,\uFF0C]\s*/).map(&:strip).reject(&:empty?)
-        if resolved_comma_narrator_list?(comma_parts)
+        if resolved_comma_narrator_list?(comma_parts, multi_segment: multi_segment)
           exact_entries.concat(comma_parts)
           individual_entries.concat(comma_parts)
         end
@@ -8299,13 +8307,16 @@ class ReleaseScorer
     [ exact_entries.uniq, individual_entries.uniq ]
   end
 
-  def resolved_comma_narrator_list?(comma_parts)
+  def resolved_comma_narrator_list?(comma_parts, multi_segment: false)
     return false if comma_parts.length < 2
     return true if comma_parts.all? { |part| standalone_narrator_entry_part?(part) }
+    return false if comma_parts.any? { |part| part.match?(NARRATOR_GENERATIONAL_SUFFIX) }
 
-    comma_parts.length >= 3 &&
-      comma_parts.none? { |part| part.match?(NARRATOR_GENERATIONAL_SUFFIX) } &&
+    if comma_parts.length >= 3
       comma_parts.any? { |part| standalone_narrator_entry_part?(part) }
+    else
+      multi_segment && standalone_narrator_entry_part?(comma_parts.first)
+    end
   end
 
   def standalone_narrator_entry_part?(part)
@@ -8313,6 +8324,17 @@ class ReleaseScorer
     return false if words.length < 2
 
     words.count { |word| word.match?(/[[:alpha:]]/) && !NAME_PARTICLES.include?(word.downcase.delete(".")) } >= 2
+  end
+
+  def plausible_single_narrator_credit?(text)
+    normalized = text.to_s.tr(SOURCE_SPAN_APOSTROPHES, "'").strip
+    return false if normalized.empty?
+    return false unless normalized.match?(PLAUSIBLE_SINGLE_NARRATOR_CREDIT)
+
+    raw_words = normalized.scan(PERSON_NAME_WORD_TOKEN)
+    return false if raw_words.length < 2
+
+    raw_words.none? { |word| NARRATOR_CREDIT_NON_NAME_WORDS.include?(word.downcase) }
   end
 
   def corroborated_narrator_index
@@ -8324,6 +8346,8 @@ class ReleaseScorer
       end
       abbr_keys = Set.new
       individual_names.each do |recorded|
+        next unless plausible_single_narrator_credit?(recorded)
+
         add_narrator_abbreviation_keys(abbr_keys, normalized_person_name_tokens(recorded))
       end
       [ phrase_set, abbr_keys ]
@@ -8332,6 +8356,7 @@ class ReleaseScorer
 
   def add_narrator_abbreviation_keys(abbr_keys, tokens)
     return if tokens.length < 2 || tokens.length > 5
+    return if NARRATOR_SUFFIX_TOKENS.include?(tokens.last)
 
     first = tokens.first
     mids = tokens[1...-1]
@@ -8405,7 +8430,7 @@ class ReleaseScorer
   end
 
   def normalized_person_name_tokens(text)
-    raw_str = text.to_s
+    raw_str = text.to_s.tr(SOURCE_SPAN_APOSTROPHES, "'")
     raw_tokens = raw_str.scan(PERSON_NAME_WORD_TOKEN)
     return [] if raw_tokens.empty?
 
@@ -8418,17 +8443,20 @@ class ReleaseScorer
       end
     end
 
-    cleaned = expanded.map { |tok| tok.downcase.gsub(/['’‘\-\u2010-\u2015]/, "") }.reject(&:empty?)
-    return collapse_surname_particles(cleaned) if cleaned.any? { |token| !token.ascii_only? && ActiveSupport::Inflector.transliterate(token).delete("?").empty? }
+    cleaned = expanded.map { |tok| tok.downcase.gsub(PERSON_NAME_STRIP_JOINERS, "") }.reject(&:empty?)
+    return collapse_compound_surname(cleaned) if cleaned.any? { |token| !token.ascii_only? && ActiveSupport::Inflector.transliterate(token).delete("?").empty? }
 
     transliterated = cleaned.map { |token| ActiveSupport::Inflector.transliterate(token).gsub(/[^a-z]/, "") }.reject(&:empty?)
-    collapse_surname_particles(transliterated)
+    collapse_compound_surname(transliterated)
   end
 
-  def collapse_surname_particles(tokens)
+  def collapse_compound_surname(tokens)
     return tokens if tokens.length < 3
 
     surname_start = tokens.length - 1
+    while surname_start > 1 && NARRATOR_SUFFIX_TOKENS.include?(tokens[surname_start])
+      surname_start -= 1
+    end
     while surname_start > 1 && NAME_PARTICLES.include?(tokens[surname_start - 1])
       surname_start -= 1
     end
@@ -9215,7 +9243,7 @@ class ReleaseScorer
   end
 
   def supplemental_metadata_phrase_lists
-    ([ @book.series_position ] + split_narrator_entries(@book.narrator)).flat_map { |text| phrase_lists_for(text) }
+    [ @book.series_position, @book.narrator ].flat_map { |text| phrase_lists_for(text) }
   end
 
   def phrase_lists_for(text)

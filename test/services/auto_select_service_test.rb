@@ -4615,7 +4615,10 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       [ "Andrew Lewis Smith", "J. R. R. Tolkien - The Hobbit English [Al Smith] M4B" ],
       [ "Al Smith", "J. R. R. Tolkien - The Hobbit English [Alice Lee Smith] M4B" ],
       [ "Rob Inglis; Andy Serkis; Cher", "J. R. R. Tolkien - The Hobbit English [Rob Cher] M4B" ],
-      [ "Rob Inglis and Cher", "J. R. R. Tolkien - The Hobbit English [Rob Cher] M4B" ]
+      [ "Rob Inglis and Cher", "J. R. R. Tolkien - The Hobbit English [Rob Cher] M4B" ],
+      [ "Rob Inglis with Andy Serkis", "J. R. R. Tolkien - The Hobbit English [Rob Serkis] M4B" ],
+      [ "Rob Inglis as Bilbo Baggins", "J. R. R. Tolkien - The Hobbit English [Rob Baggins] M4B" ],
+      [ "Rob Inglis (Bilbo Baggins)", "J. R. R. Tolkien - The Hobbit English [Rob Baggins] M4B" ]
     ].each_with_index do |(narrator_value, bad_title), idx|
       bad_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", narrator: narrator_value, book_type: :audiobook)
       bad_req = Request.create!(book: bad_book, user: @user, status: :searching, language: "en")
@@ -4703,11 +4706,20 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     assert prov_compact_row.selected?
 
     [
+      [ "Rob Inglis, Andy Serkis", "J. R. R. Tolkien - The Hobbit English [Abridged] [Andy Serkis] M4B", "J. R. R. Tolkien - The Hobbit English [Andy Serkis] M4B" ],
+      [ "Rob Inglis, Andy Serkis", "J. R. R. Tolkien - The Hobbit English [Abridged Edition] [Andy Serkis] M4B", "J. R. R. Tolkien - The Hobbit English [Andy Serkis] M4B" ],
+      [ "Rob Inglis, Full Cast", "J. R. R. Tolkien - The Hobbit English [Full Cast] M4B", "J. R. R. Tolkien - The Hobbit English [Rob Inglis] M4B" ],
+      [ "Rob Inglis and\u00A0Andy Serkis", "J. R. R. Tolkien - The Hobbit English [Rob Serkis] M4B", "J. R. R. Tolkien - The Hobbit English [Rob Inglis] M4B" ],
+      [ "Rob Inglis\u202FET\u202FAndy Serkis", "J. R. R. Tolkien - The Hobbit English [Rob Serkis] M4B", "J. R. R. Tolkien - The Hobbit English [Rob Inglis] M4B" ],
+      [ "Rob Inglis\u2028Andy Serkis", "J. R. R. Tolkien - The Hobbit English [Rob Serkis] M4B", "J. R. R. Tolkien - The Hobbit English [Rob Inglis] M4B" ],
       [ "Rob Inglis und Andy Serkis", "J. R. R. Tolkien - The Hobbit English [Rob Serkis] M4B", "J. R. R. Tolkien - The Hobbit English [Rob Inglis] M4B" ],
       [ "Catherine O'Hara", "J. R. R. Tolkien - The Hobbit English [Catherine Hara] M4B", "J. R. R. Tolkien - The Hobbit English [Catherine O'Hara] M4B" ],
       [ "Daniel Day-Lewis", "J. R. R. Tolkien - The Hobbit English [Daniel Lewis] M4B", "J. R. R. Tolkien - The Hobbit English [Daniel Day-Lewis] M4B" ],
       [ "John O'Connor", "J. R. R. Tolkien - The Hobbit English [John Oliver Connor] M4B", "J. R. R. Tolkien - The Hobbit English [John O'Connor] M4B" ],
-      [ "Rob Inglis, Cher, Madonna", "J. R. R. Tolkien - The Hobbit English [Rob Madonna] M4B", "J. R. R. Tolkien - The Hobbit English [Rob Inglis] M4B" ]
+      [ "John O\uFF07Connor", "J. R. R. Tolkien - The Hobbit English [John Oliver Connor] M4B", "J. R. R. Tolkien - The Hobbit English [John O'Connor] M4B" ],
+      [ "Robert Downey Jr", "J. R. R. Tolkien - The Hobbit English [Robert Jr] M4B", "J. R. R. Tolkien - The Hobbit English [Robert Downey Jr] M4B" ],
+      [ "Rob Inglis, Cher, Madonna", "J. R. R. Tolkien - The Hobbit English [Rob Madonna] M4B", "J. R. R. Tolkien - The Hobbit English [Rob Inglis] M4B" ],
+      [ "Rob Inglis, Cher, and Madonna", "J. R. R. Tolkien - The Hobbit English [Rob Madonna] M4B", "J. R. R. Tolkien - The Hobbit English [Rob Inglis] M4B" ]
     ].each_with_index do |(narrator_value, bad_title, good_title), idx|
       [ :book, :provider ].each do |source_kind|
         ranked_book = Book.create!(
