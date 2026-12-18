@@ -8256,16 +8256,16 @@ class ReleaseScorer
         current = codec_br_stripped
         next
       end
-      br_stripped = current.sub(COMPACT_SERIES_STANDARD_BITRATE_SUFFIX, "")
-      if br_stripped != current && !br_stripped.empty?
-        raw_current = raw_current&.byteslice(0...br_stripped.bytesize)
-        current = br_stripped
-        next
-      end
       generic_br_stripped = current.sub(COMPACT_SERIES_GENERIC_BITRATE_SUFFIX, "")
       if generic_br_stripped != current && !generic_br_stripped.empty?
         raw_current = raw_current&.byteslice(0...generic_br_stripped.bytesize)
         current = generic_br_stripped
+        next
+      end
+      br_stripped = current.sub(COMPACT_SERIES_STANDARD_BITRATE_SUFFIX, "")
+      if br_stripped != current && !br_stripped.empty?
+        raw_current = raw_current&.byteslice(0...br_stripped.bytesize)
+        current = br_stripped
         next
       end
       bit_depth_stripped = current.sub(COMPACT_SERIES_BIT_DEPTH_SUFFIX, "")
@@ -8360,7 +8360,7 @@ class ReleaseScorer
     elsif digits && BARE_AUDIO_BITRATES.include?(digits) && tail.start_with?("k") && raw_tail && raw_tail.bytesize > 1
       after_raw = raw_tail.byteslice(1..)
       first_byte = after_raw.getbyte(0)
-      if first_byte && first_byte >= 65 && first_byte <= 90
+      if (first_byte && first_byte >= 65 && first_byte <= 90) || after_raw.match?(/\A(?:ver|rev|v)\d/i)
         return true if compact_benign_tail?(after_raw.downcase, raw_tail: after_raw, suffixes: COMPACT_BROAD_SERIES_AFFIXES)
       end
     end
@@ -8382,12 +8382,43 @@ class ReleaseScorer
       compact_leading_range_continuation?(after_year_down, after_year_raw)
   end
 
+  def compact_bitrate_unit_tail?(tail, raw_tail)
+    return false if tail.nil? || tail.empty?
+    return true if tail.match?(/\A(?:kbps|kbit|khz|k(?![a-z]))/i)
+
+    if tail.start_with?("k") && raw_tail && raw_tail.bytesize > 1
+      after_raw = raw_tail.byteslice(1..)
+      first_byte = after_raw.getbyte(0)
+      if (first_byte && first_byte >= 65 && first_byte <= 90) || after_raw.match?(/\A(?:ver|rev|v)\d/i)
+        return compact_benign_tail?(after_raw.downcase, raw_tail: after_raw, suffixes: COMPACT_BROAD_SERIES_AFFIXES)
+      end
+    end
+    false
+  end
+
+  def compact_tail_has_continuation_conflict?(tail, raw_tail)
+    return false if tail.nil? || tail.empty?
+    return true if compact_leading_range_continuation?(tail, raw_tail)
+    return true if compact_leading_subdivision?(tail, raw_tail)
+
+    if raw_tail && raw_tail.bytesize > 4 && (ym = raw_tail.match(COMPACT_LEADING_PUBLICATION_YEAR))
+      after_year_raw = raw_tail.byteslice(ym[0].bytesize..)
+      unless after_year_raw.getbyte(0) >= 48 && after_year_raw.getbyte(0) <= 57
+        after_year_down = after_year_raw.downcase
+        return true if compact_leading_range_continuation?(after_year_down, after_year_raw)
+        return true if compact_leading_subdivision?(after_year_down, after_year_raw)
+      end
+    end
+    false
+  end
+
   def compact_leading_range_continuation?(tail, raw_tail, allow_alpha: true)
     if (m = tail.match(COMPACT_LEADING_DIGIT_RANGE_CONTINUATION))
       unless raw_tail&.match?(/\A(?:EN|DE)(?i:(?:ver|rev|v)\d)/)
         after_num = tail.byteslice(m[0].bytesize..)
         raw_after_num = raw_tail&.byteslice(m[0].bytesize..)
-        return true unless compact_direct_tech_tail?(after_num, raw_after_num)
+        rate_digits = raw_tail&.match?(/\A(?:EN|DE)\d/) ? m[:digits] : nil
+        return true unless compact_direct_tech_tail?(after_num, raw_after_num, digits: rate_digits)
       end
     end
     return false unless allow_alpha
@@ -8517,7 +8548,7 @@ class ReleaseScorer
             next if digits.length == 4 && digits.match?(PUBLICATION_YEAR_TOKEN) && !tail.match?(/\A(?:kbps|kbit)/i)
 
             if (unit_prefix.present? || digits.start_with?("0") || digits.length >= 4) &&
-              tail.match?(/\A(?:kbps|kbit|khz|k(?![a-z]))/i) &&
+              compact_bitrate_unit_tail?(tail, raw_tail) &&
               (br_m = digits.match(COMPACT_DIGITS_END_WITH_STANDARD_BITRATE))
               before_br = digits.byteslice(0...br_m.byteoffset(0).first)
               if before_br.present? && before_br.sub(/\A0+(?=\d)/, "").length <= 3
@@ -8544,8 +8575,7 @@ class ReleaseScorer
             stripped_after_unit = strip_compact_series_suffixes(after_unit, suffixes: affixes, raw_stem: raw_after_unit)
             return :conflict if after_unit.match?(EXACT_COLLECTION_RANGE_TOKEN) || stripped_after_unit.match?(EXACT_COLLECTION_RANGE_TOKEN)
             return :conflict if tail.present? && (
-              compact_leading_range_continuation?(tail, raw_tail) ||
-              compact_leading_subdivision?(tail, raw_tail) ||
+              compact_tail_has_continuation_conflict?(tail, raw_tail) ||
               compact_sequence_number_suffix?(after_unit)
             )
             return :conflict if stripped_after_unit != digits && compact_sequence_number_suffix?(stripped_after_unit)
@@ -8563,8 +8593,7 @@ class ReleaseScorer
           if (alpha_parsed = extract_leading_alpha_position(raw_after_unit, allow_large_roman: unit_prefix.present?))
             pos_tuple, alpha_tail, alpha_tail_raw = alpha_parsed
             if alpha_tail.present? && (
-              compact_leading_range_continuation?(alpha_tail, alpha_tail_raw) ||
-              compact_leading_subdivision?(alpha_tail, alpha_tail_raw) ||
+              compact_tail_has_continuation_conflict?(alpha_tail, alpha_tail_raw) ||
               compact_sequence_number_suffix?(after_unit)
             )
               return :conflict
@@ -9106,7 +9135,7 @@ class ReleaseScorer
   COMPACT_SERIES_REVISION_SUFFIX = /(?:(?<=\d)r|ver|rev|v)\d+\z/
   COMPACT_SERIES_STANDARD_BITRATE_SUFFIX = /(?:32|48|56|64|80|96|112|128|160|192|224|256|320)(?:kbps|kbit|k)\z/
   COMPACT_SERIES_CODEC_BITRATE_SUFFIX = /(?<=mp3)\d{2,4}(?:kbps|khz|kbit)\z/
-  COMPACT_SERIES_GENERIC_BITRATE_SUFFIX = /(?<![[:digit:]])(?<!mp)\d{2,4}(?:kbps|khz|kbit)\z/
+  COMPACT_SERIES_GENERIC_BITRATE_SUFFIX = /(?<![[:digit:]])(?<!mp)(?:[1-9]\d{1,2}|1\d{3})(?:kbps|khz|kbit)\z/
   COMPACT_SERIES_BIT_DEPTH_SUFFIX = /(?<!\d)(?:8|16|24|32)bits?\z/
   COMPACT_LETTERED_UNIT_LIST = /\A(?:side[a-z]|disc[a-np-rt-z]|disk[a-rt-z]|tape[a-z]|cassette[a-z]|reel[a-z]|part[a-rt-xz]|pt[a-z]|cd[a-rt-z])(?:(?:through|hasta|thru|and|plus|with|und|et|en|to)(?:side|disc|disk|tape|cassette|reel|part|pt|cd)?[a-z])+\z/
   COMPACT_SHORT_ABBREV_PREFIXES = %w[chaps chap secs bks pts eps sec ch bk pt ep].sort_by { |w| -w.bytesize }.freeze
@@ -9119,7 +9148,7 @@ class ReleaseScorer
     ]
   ).uniq.sort_by { |w| -w.bytesize }.freeze
   COMPACT_DIGITS_END_WITH_STANDARD_BITRATE = /(?:32|48|56|64|80|96|112|128|160|192|224|256|320)\z/
-  COMPACT_TAIL_TECH_BEFORE_LANG = /(?:kbps|khz|kbit|bit|bits|mp3|m4b|m4a|flac|aac|ogg|opus|wav|epub|pdf|mobi|azw3|hq|hd|sd|lq|retail|repack|proper|unabridged|unabr|v\d+|rev\d+|ver\d+)\z/
+  COMPACT_TAIL_TECH_BEFORE_LANG = /(?:kbps|khz|kbit|bit|bits|(?:32|48|56|64|80|96|112|128|160|192|224|256|320)k|mp3|m4b|m4a|flac|aac|ogg|opus|wav|epub|pdf|mobi|azw3|hq|hd|sd|lq|retail|repack|proper|unabridged|unabr|v\d+|rev\d+|ver\d+)\z/
   COMPACT_LEADING_LETTERED_LIST_PATTERN = /\A(?i:(?:side|disc|disk|tape|cassette|reel|part|pt|cd)[a-z])(?i:(?:through|hasta|thru|and|plus|with|und|et|en|to)(?:side|disc|disk|tape|cassette|reel|part|pt|cd)?[a-z])+(?=[A-Z0-9]|\z)/
   COMPACT_LEADING_LETTERED_UNIT_PATTERNS = [
     /\A(?i:side[a-z])(?=[A-Z0-9]|\z)/,
@@ -9173,7 +9202,7 @@ class ReleaseScorer
   COLLECTION_LIST_CONNECTOR = "(?:to|thru|through|and|plus|with|und|et|en|og|och|oraz)"
   COLLECTION_RANGE_TOKEN = /\A#{COLLECTION_NUMBER_ATOM}(?:#{COLLECTION_LIST_CONNECTOR}#{COLLECTION_LIST_UNIT_PREFIX}?#{COLLECTION_NUMBER_ATOM})+/
   EXACT_COLLECTION_RANGE_TOKEN = /\A#{COLLECTION_NUMBER_ATOM}(?:#{COLLECTION_LIST_CONNECTOR}#{COLLECTION_LIST_UNIT_PREFIX}?#{COLLECTION_NUMBER_ATOM})+\z/
-  COMPACT_LEADING_DIGIT_RANGE_CONTINUATION = /\A(?:#{COMPACT_RANGE_OR_PARTIAL_CONNECTORS.join("|")})(?:#{COLLECTION_LIST_UNIT_PREFIX}|v|t|no)?\d+/
+  COMPACT_LEADING_DIGIT_RANGE_CONTINUATION = /\A(?:#{COMPACT_RANGE_OR_PARTIAL_CONNECTORS.join("|")})(?:#{COLLECTION_LIST_UNIT_PREFIX}|v|t|no)?(?<digits>\d+)/
   COLLECTION_COUNT_PLURAL_UNIT = /\A(?:[2-9]|[1-9]\d)(?:books|novels|volumes|vols|stories|tales|works|editions|audiobooks|ebooks|comics|issues|parts|tomes|discs|cds)/
   COLLECTION_PHRASE_TOKEN = /\A(?:(?:set|pack|box|bundle|collection)of(?:two|three|four|five|six|seven|eight|nine|ten|dozen|[2-9]|[1-9]\d)|(?:two|three|four|five|six|seven|eight|nine|ten|all|[2-9]|[1-9]\d)in(?:one|1))/
   COLLECTION_DIGIT_TOKEN = /\A\d{1,2}/
