@@ -1253,6 +1253,9 @@ class ReleaseScorer
     notes note plays play music audio books book packs pack epub mobi flac
     text boxset sets set edits edit cuts cut cast show shows tape tapes
     live clips clip scenes scene issues issue bonus extras extra only
+    illustrated revised expanded updated remastered anniversary collectors collector
+    commemorative definitive extended annotated restored uncut uncensored
+    hardcover paperback digital signed limited
     stereo mono kbps khz azw3 opus real aac ogg wma wav vbr cbr azw fb2 cbz fix
     cds mp3 m4b m4a pdf zip box hq lq hd sd cd
   ].freeze
@@ -1773,8 +1776,13 @@ class ReleaseScorer
   COMPACT_DECIMAL_KHZ_2 = /\d{2}k\d{1,2}(?:hz)?\z/
   COMPACT_BITRATE_PREFIX = /\A(?:\d{4,6}hz|\d{2,3}k\d{1,2}(?:hz)?|\d{2,3}(?:kbps|khz|bit|k))/
   COMPACT_DIGITS_SUFFIX = /\d+\z/
-  COMPACT_LIST_CONNECTORS = %w[through hasta thru and von bis und sur van tot del of to de di do et en y e a].freeze
-  COMPACT_ABBREV_SEQUENCE_TOKEN = /\A(?:s\d{1,3}(?:e\d\d?\d?\d?)+|(?:s|e|eps?|ch(?:aps?)?|pts?|secs?)\d+(?:(?:through|hasta|thru|and|von|bis|und|sur|van|tot|del|of|to|de|di|do|et|en|y|e|a)\d+)*|side[a-z]|disc[a-np-rt-z]|disk[a-rt-z]|tape[a-z]|cassette[a-z]|reel[a-z]|part[a-rt-xz]|cd[a-rt-z])\z/
+  COMPACT_LIST_CONNECTORS = %w[through hasta thru and plus with von bis und sur van tot del of to de di do et en y e a].freeze
+  COMPACT_REPEATED_UNIT_PREFIXES = %w[
+    volumes volume chapters chapter novels novel books book parts part
+    tomes tome issues issue stories story tales tale discs disc
+    vols vol chaps chap bks bk pts pt eps ep cds cd
+  ].freeze
+  COMPACT_ABBREV_SEQUENCE_TOKEN = /\A(?:s\d{1,3}(?:e\d\d?\d?\d?)+|(?:s|e|eps?|ch(?:aps?)?|pts?|secs?|bks?)\d+(?:(?:through|hasta|thru|and|plus|with|von|bis|und|sur|van|tot|del|of|to|de|di|do|et|en|y|e|a)(?:eps?|ch(?:aps?)?|pts?|secs?|bks?|books?|vols?|parts?)?\d+)*|side[a-z]|disc[a-np-rt-z]|disk[a-rt-z]|tape[a-z]|cassette[a-z]|reel[a-z]|part[a-rt-xz]|cd[a-rt-z])\z/
   COMPACT_SINGLE_LARGE_ROMAN = %w[l c d m cd dc].to_set.freeze
   USENET_SUBJECT_FILE_INDEX = /\A\s*\[\s*\p{Nd}{1,3}\s*\/\s*\p{Nd}{1,3}\s*\]\s*[-\u2010-\u2015\u2212]\s*(?<quote>["“'‘])/
   USENET_CLOSING_QUOTES = { '"' => '"', "“" => "”", "'" => "'", "‘" => "’" }.freeze
@@ -7853,6 +7861,7 @@ class ReleaseScorer
     return true if !@book.ebook? && compact_ebook_label_token?(group_name)
     return true if !@book.comicbook? && compact_comic_label_token?(group_name)
     return true if compact_collection_label_token?(group_name)
+    return true if conflicting_compact_series_group?(group_name)
 
     compact_sequence_marker_token?(group_name) ||
       disqualifying_raw_token?(group_name, active_scene_group_disqualifying_words)
@@ -7921,6 +7930,10 @@ class ReleaseScorer
     down = token.to_s.downcase
     return false unless down.bytesize.between?(2, 31) && down.match?(/\A[a-z0-9]+\z/)
     return true if UNAMBIGUOUS_COMIC_LABEL_AFFIXES.any? { |affix| down.start_with?(affix) || down.end_with?(affix) }
+    return true if down.include?("cbr") && (
+      UNAMBIGUOUS_COMIC_CBR_SUBSTRINGS.any? { |sub| down.include?(sub) } ||
+      down.match?(UNAMBIGUOUS_COMIC_CBR_IMAGE_PATTERN)
+    )
 
     if @book.audiobook?
       return true if compact_format_label_token?(
@@ -7934,7 +7947,7 @@ class ReleaseScorer
         down,
         core_components: COMIC_SCAN_CBR_QUALIFIERS,
         modifier_components: COMIC_CBR_AUDIOBOOK_MODIFIERS,
-        extra_core_pattern: COMIC_DPI_CORE_TOKEN,
+        extra_core_pattern: COMIC_IMAGE_CORE_TOKEN,
         extra_modifier_pattern: COMIC_EXTRA_MODIFIER_TOKEN
       )
     end
@@ -8015,6 +8028,9 @@ class ReleaseScorer
     return false unless downcased.match?(/\A[[:alnum:]]+\z/)
     return true if matches_compact_sequence_prefix?(downcased)
 
+    stripped_edition = strip_compact_edition_suffixes(downcased)
+    return true if stripped_edition != downcased && matches_compact_sequence_prefix?(stripped_edition)
+
     frontier = [ downcased ]
     seen = Set[downcased]
     10.times do
@@ -8025,6 +8041,9 @@ class ReleaseScorer
           next unless seen.add?(candidate)
           return true if matches_compact_sequence_prefix?(candidate)
 
+          candidate_stripped = strip_compact_edition_suffixes(candidate)
+          return true if candidate_stripped != candidate && matches_compact_sequence_prefix?(candidate_stripped)
+
           next_frontier << candidate
         end
         break if seen.size >= 64
@@ -8034,6 +8053,77 @@ class ReleaseScorer
       frontier = next_frontier
     end
     false
+  end
+
+  def strip_compact_edition_suffixes(stem)
+    current = stem
+    6.times do
+      suffix = COMPACT_SEQUENCE_EDITION_SUFFIXES.find do |word|
+        current.end_with?(word) && current.bytesize > word.bytesize
+      end
+      break unless suffix
+
+      next_stem = current.delete_suffix(suffix)
+      if next_stem.end_with?("and") && next_stem.bytesize > 3
+        before_and = next_stem.delete_suffix("and")
+        if COMPACT_SEQUENCE_EDITION_SUFFIXES.any? { |word| before_and.end_with?(word) && before_and.bytesize > word.bytesize }
+          next_stem = before_and
+        end
+      end
+      current = next_stem
+    end
+    current
+  end
+
+  def compact_recorded_series_names
+    return [] if @book.series.blank?
+
+    @compact_recorded_series_names ||= recorded_series_span_texts.filter_map do |text|
+      compact = text.downcase.gsub(/[^a-z0-9]/, "")
+      compact if compact.bytesize >= 3
+    end.uniq.sort_by { |name| -name.bytesize }
+  end
+
+  def parse_compact_single_position(token)
+    return [ token.to_i ] if token.match?(/\A\d{1,3}\z/)
+    return [ COMPACT_ROMAN_TO_INT[token] ] if COMPACT_ROMAN_TO_INT.key?(token)
+    return [ COMPACT_CARDINAL_TO_INT[token] ] if COMPACT_CARDINAL_TO_INT.key?(token)
+
+    nil
+  end
+
+  def conflicting_compact_series_group?(group_name)
+    series_names = compact_recorded_series_names
+    return false if series_names.empty?
+
+    down = group_name.to_s.downcase
+    return false unless down.match?(/\A[a-z0-9]+\z/)
+
+    expected = recorded_series_position_tuple
+    series_names.any? do |series_key|
+      next false unless down.start_with?(series_key) && down.bytesize > series_key.bytesize
+
+      rest = strip_compact_edition_suffixes(down.delete_prefix(series_key))
+      next false if rest.empty?
+
+      unit_prefix = COMPACT_SERIES_UNIT_PREFIXES.find do |unit|
+        next false unless rest.start_with?(unit) && rest.bytesize > unit.bytesize
+
+        after_unit = rest.delete_prefix(unit)
+        after_unit.match?(/\A\d/) ||
+          (unit.bytesize >= 3 && (parse_compact_single_position(after_unit) || after_unit.match?(EXACT_COLLECTION_RANGE_TOKEN)))
+      end
+      rest = rest.delete_prefix(unit_prefix) if unit_prefix
+      next false if rest.match?(PUBLICATION_YEAR_TOKEN)
+      next true if rest.match?(EXACT_COLLECTION_RANGE_TOKEN)
+      next true if compact_sequence_number_suffix?(rest) && parse_compact_single_position(rest).nil?
+
+      pos_tuple = parse_compact_single_position(rest)
+      next false if pos_tuple.nil?
+      next false if expected.nil?
+
+      expected == UNPARSEABLE_SERIES_POSITION || pos_tuple != expected
+    end
   end
 
   def matches_compact_sequence_prefix?(candidate)
@@ -8089,6 +8179,13 @@ class ReleaseScorer
           next unless rest.byteslice(pos, connector.bytesize) == connector
 
           after_conn[next_pos] = true
+          COMPACT_REPEATED_UNIT_PREFIXES.each do |unit|
+            unit_end = next_pos + unit.bytesize
+            next if unit_end >= len
+            next unless rest.byteslice(next_pos, unit.bytesize) == unit
+
+            after_conn[unit_end] = true
+          end
         end
       end
 
@@ -8412,22 +8509,48 @@ class ReleaseScorer
   UNAMBIGUOUS_COMIC_LABEL_AFFIXES = %w[
     cbz cb7 cbt comicbook comicbooks graphicnovel graphicnovels
   ].freeze
+  UNAMBIGUOUS_COMIC_CBR_SUBSTRINGS = %w[
+    cbrscan scannedcbr scanscbr scancbr cbrc2c c2ccbr cbrnoads noadscbr
+    cbrocr ocrcbr cbrcomic comiccbr cbrmanga mangacbr cbrgraphic graphiccbr
+    cbrjpeg cbrjpg cbrpng cbrwebp cbrtiff cbrbmp cbrgif cbravif cbrjxl
+  ].freeze
   COMIC_LABEL_CORE_COMPONENTS = %w[cbz cb7 cbt comic comics manga].freeze
   COMIC_LABEL_CORE_WITH_CBR_COMPONENTS = (COMIC_LABEL_CORE_COMPONENTS + %w[cbr]).freeze
   COMIC_SCAN_CBR_QUALIFIERS = %w[
     scan scanned scans scanner ocr c2c noads comic comics manga graphic
-    dpi ppi color colour bw grayscale greyscale
+    dpi ppi px pixel pixels color colour bw grayscale greyscale monochrome
+    jpg jpeg png webp avif tiff tif bmp gif jxl jp2 heic heif
   ].freeze
-  COMIC_DPI_CORE_TOKEN = /\A\d{2,4}(?:dpi|ppi)/
-  COMIC_EXTRA_MODIFIER_TOKEN = /\A(?:[vq]\d|\d{2,4}(?:dpi|ppi))/
+  COMIC_IMAGE_CORE_TOKEN = /\A(?:\d{2,4}(?:dpi|ppi|px|pixels?)|[1-9]\d{2,3}x[1-9]\d{2,3})/
+  UNAMBIGUOUS_COMIC_CBR_IMAGE_PATTERN = /(?:\d{2,4}(?:dpi|ppi|px|pixels?)|[1-9]\d{2,3}x[1-9]\d{2,3})/
+  COMIC_EXTRA_MODIFIER_TOKEN = /\A(?:[vq]\d|\d{2,4}(?:dpi|ppi|px|pixels?)|[1-9]\d{2,3}x[1-9]\d{2,3})/
+  COMPACT_SEQUENCE_EDITION_SUFFIXES = %w[
+    illustrated revised expanded updated remastered anniversary collectors collector
+    commemorative definitive extended annotated restored uncut uncensored
+    hardcover paperback digital signed limited edition editions
+    unabridged abridged retail repack proper deluxe special complete
+    epub pdf mobi azw3 azw fb2 m4b m4a mp3 flac aac ogg opus wav cbz cbr
+  ].sort_by { |w| -w.bytesize }.freeze
+  COMPACT_SERIES_UNIT_PREFIXES = %w[
+    volumes volume books book parts part tomes tome vols vol bks bk pts pt number num no
+  ].freeze
+  COMPACT_ROMAN_TO_INT = {
+    "i" => 1, "ii" => 2, "iii" => 3, "iv" => 4, "v" => 5,
+    "vi" => 6, "vii" => 7, "viii" => 8, "ix" => 9, "x" => 10,
+    "xi" => 11, "xii" => 12, "xiii" => 13, "xiv" => 14, "xv" => 15
+  }.freeze
+  COMPACT_CARDINAL_TO_INT = {
+    "one" => 1, "two" => 2, "three" => 3, "four" => 4, "five" => 5,
+    "six" => 6, "seven" => 7, "eight" => 8, "nine" => 9, "ten" => 10
+  }.freeze
   COMPACT_COLLECTION_AFFIXES = %w[
     trilogy trilogies duology duologies tetralogy tetralogies quadrilogy quadrilogies
     quartet quartets pentalogy hexalogy heptalogy octology
     boxset boxsets boxedset omnibus omnibuses anthology anthologies compendium compendiums multipack megapack
   ].freeze
   COLLECTION_UNIT_COMPONENTS = %w[
-    book books novel novels series saga sagas cycle cycles
-    volume volumes vol vols part parts tome tomes story stories tale tales works edition editions
+    book books bk bks novel novels series saga sagas cycle cycles
+    volume volumes vol vols part parts pt pts tome tomes story stories tale tales works edition editions
     audiobook audiobooks ebook ebooks comic comics issue issues
   ].freeze
   COLLECTION_QUANTIFIER_COMPONENTS = %w[
@@ -8441,10 +8564,11 @@ class ReleaseScorer
     retail proper repack deluxe special digital web hq hd unabridged abridged
     english german french spanish epub pdf mobi azw3 m4b mp3 flac cbz cbr
   ].freeze
-  COLLECTION_NUMBER_ATOM = "(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten)"
-  COLLECTION_LIST_UNIT_PREFIX = "(?:books?|novels?|volumes?|vols?|parts?|tomes?|stories|story|tales?|issues?|discs?|cds?|ebooks?|audiobooks?|comics?)"
+  COLLECTION_NUMBER_ATOM = "(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten|xv|xiv|xiii|xii|xi|ix|x|viii|vii|vi|iv|v|iii|ii|i)"
+  COLLECTION_LIST_UNIT_PREFIX = "(?:books?|bks?|novels?|volumes?|vols?|parts?|pts?|tomes?|stories|story|tales?|issues?|discs?|cds?|ebooks?|audiobooks?|comics?)"
   COLLECTION_LIST_CONNECTOR = "(?:to|thru|through|and|plus|with|und|et|en|og|och|oraz)"
   COLLECTION_RANGE_TOKEN = /\A#{COLLECTION_NUMBER_ATOM}(?:#{COLLECTION_LIST_CONNECTOR}#{COLLECTION_LIST_UNIT_PREFIX}?#{COLLECTION_NUMBER_ATOM})+/
+  EXACT_COLLECTION_RANGE_TOKEN = /\A#{COLLECTION_NUMBER_ATOM}(?:#{COLLECTION_LIST_CONNECTOR}#{COLLECTION_LIST_UNIT_PREFIX}?#{COLLECTION_NUMBER_ATOM})+\z/
   COLLECTION_COUNT_PLURAL_UNIT = /\A(?:[2-9]|[1-9]\d)(?:books|novels|volumes|vols|stories|tales|works|editions|audiobooks|ebooks|comics|issues|parts|tomes|discs|cds)/
   COLLECTION_PHRASE_TOKEN = /\A(?:(?:set|pack|box|bundle|collection)of(?:two|three|four|five|six|seven|eight|nine|ten|dozen|[2-9]|[1-9]\d)|(?:two|three|four|five|six|seven|eight|nine|ten|all|[2-9]|[1-9]\d)in(?:one|1))/
   COLLECTION_DIGIT_TOKEN = /\A\d{1,2}/
@@ -8454,10 +8578,10 @@ class ReleaseScorer
   COMPATIBLE_AUDIO_OR_ARCHIVE_EXTENSION = /\.(?:#{(AUDIO_FILE_EXTENSIONS.to_a + %w[zip]).uniq.join("|")})(?![[:alnum:]])/i
   DOT_CBR_TOKEN = /\.cbr(?![[:alnum:]])/i
   AUDIO_BITRATE_VALUE = "(?:\\d{2,4}[\\s._-]*(?:kbps|kb\\/s|kbit\\/s)|(?:32|48|56|64|80|96|112|128|160|192|224|256|320)(?:[\\s._-]*k)?)"
-  INTERIOR_AUDIO_BITRATE_BEFORE = /(?<![[:alnum:]])#{AUDIO_BITRATE_VALUE}\z/i
+  INTERIOR_AUDIO_BITRATE_BEFORE = /(?:(?<![[:alnum:]])#{AUDIO_BITRATE_VALUE}|[\(\[]\s*#{AUDIO_BITRATE_VALUE}\s*[\)\]])\z/i
   INTERIOR_AUDIO_BITRATE_AFTER = /\A(?:[\s._-]+#{AUDIO_BITRATE_VALUE}(?![[:alnum:]])|[\s._-]*[\(\[]\s*\d{2,4}[\s._-]*(?:kbps|kb\/s|kbit\/s)\s*[\)\]])/i
   INTERIOR_CBR_SCENE_GROUP_START = /\A-(?<group_name>[A-Za-z][A-Za-z0-9]{1,30})(?![[:alnum:]])/i
-  INTERIOR_CBR_CONTINUATION_START = /\A(?:[\s._]+|[\s._]*[\(\[])/
+  INTERIOR_CBR_CONTINUATION_START = /\A(?:[\s._]+|[\s._-]*[\(\[])/
   INTERIOR_CBR_SCENE_GROUP_AFTER = /\A-(?<group_name>[A-Za-z][A-Za-z0-9]{1,30})(?:-xpost)?(?:\.(?:zip|m4b|m4a|mp3|flac))?(?:\s*[\(\[][^\(\[\)\]]+[\)\]])*\s*\z/i
   AUDIO_LABEL_CORE_COMPONENTS = (
     AUDIO_FILE_EXTENSIONS.to_a +
@@ -8586,6 +8710,8 @@ class ReleaseScorer
 
         before_short = bounded_before_slice(raw_title, span_start, 40)
         if before_short.match?(INTERIOR_AUDIO_BITRATE_BEFORE)
+          next if after_short.match?(/\A\.[\p{L}\p{N}]/i)
+
           if (group_start = after_short.match(INTERIOR_CBR_SCENE_GROUP_START))
             if !disqualifying_scene_group?(group_start[:group_name]) &&
                 ((last_compatible_ext_start && last_compatible_ext_start >= span_end) ||

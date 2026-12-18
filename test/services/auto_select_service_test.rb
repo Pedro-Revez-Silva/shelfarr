@@ -5209,7 +5209,11 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     SettingsService.set(:audiobook_preferred_formats, [])
 
     [ [ :ebook, "EPUB" ], [ :audiobook, "M4B" ] ].each do |btype, fmt|
-      %w[Book1andBook2 BookOneAndBookTwo Vol1andVol2 Books1Plus2].each_with_index do |col_label, idx|
+      %w[
+        Book1andBook2 BookOneAndBookTwo Vol1andVol2 Books1Plus2
+        BookIandBookII VolIandVolII PartIandPartII Bk1AndBk2
+        Book2Illustrated Book2Revised Discworld02
+      ].each_with_index do |col_label, idx|
         book = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", series: "Discworld", series_position: "1", book_type: btype)
         req = Request.create!(book: book, user: @user, status: :searching, language: "en")
         bad_row = req.search_results.create!(
@@ -5251,7 +5255,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     SettingsService.set(:audiobook_rejected_formats, [])
     SettingsService.set(:audiobook_preferred_formats, [])
 
-    %w[CBR300dpi CBR600dpi CBRFullColor300dpi].each_with_index do |comic_label, idx|
+    %w[CBR300dpi CBR600dpi CBRFullColor300dpi CBRScan1920px CBRScanJPEG CBR1920px].each_with_index do |comic_label, idx|
       book = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", series: "Discworld", series_position: "1", book_type: :audiobook)
       req = Request.create!(book: book, user: @user, status: :searching, language: "en")
       bad_comic = req.search_results.create!(
@@ -5287,7 +5291,11 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "Terry Pratchett - The Colour of Magic English M4B.CBR 128kbps.m4b",
       "Terry Pratchett - The Colour of Magic English M4B.CBR-128kbps.m4b",
       "Terry Pratchett - The Colour of Magic English M4B.CBR_64kbps.m4b",
-      "Terry Pratchett - The Colour of Magic English M4B.128kbps.CBR [Unabridged].m4b"
+      "Terry Pratchett - The Colour of Magic English M4B.128kbps.CBR [Unabridged].m4b",
+      "Terry Pratchett - The Colour of Magic English M4B.128kbps.CBR.Unabridged",
+      "Terry Pratchett - The Colour of Magic English M4B.128kbps.CBR-[Unabridged].m4b",
+      "Terry Pratchett - The Colour of Magic English M4B.128kbps.CBR-(Unabridged).m4b",
+      "Terry Pratchett - The Colour of Magic English M4B [128kbps].CBR.m4b"
     ].each_with_index do |valid_cbr_title, idx|
       book = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", series: "Discworld", series_position: "1", book_type: :audiobook)
       req = Request.create!(book: book, user: @user, status: :searching, language: "en")
