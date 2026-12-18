@@ -2294,7 +2294,7 @@ class ReleaseScorer
   /ix
   SINGLE_FILE_STRUCTURE_TAG = /\b(?:single|one|1)[\s\-_]?file\b/i
   MULTI_FILE_STRUCTURE_TAG = /\bmulti[\s\-_]?file\b/i
-  NARRATOR_CONJUNCTION = /[\s._-]+(?:(?i:and|plus|with|featuring|feat\.?|ft\.?|alongside|including|und|et|en|og|och|oraz|mit|avec|con))[\s._-]+|\s+(?-i:y|e)\s+/
+  NARRATOR_CONJUNCTION = /[\s._-]+(?:(?i:and|plus|with|featuring|feat\.?|ft\.?|alongside|including|und|et|en|og|och|oraz|mit|avec|con|com|met|med))[\s._-]+|\s+(?-i:y|e)\s+/
   ILLUSTRATOR_CONJUNCTION = /[,;]\s*(?:(?:(?i:and|und|et|en|og|och|oraz|&)|(?-i:y|e))\s+)?|\s+(?:(?i:and|und|et|en|og|och|oraz|&)|(?-i:y|e))\s+/
   LEADING_SERIES_ARTICLE = /\A(?:the|a|an)\s+/i
   BRACKET_DELIMITER_PATTERN = /[\(\[\)\]\uFF08\uFF09\uFF3B\uFF3D]/
@@ -5899,10 +5899,8 @@ class ReleaseScorer
     sorted_series_phrases = expanded_recorded_series_phrases
     sorted_metadata_phrases = (narrator_phrases + sorted_series_phrases).sort_by { |phrase| -phrase.length }.uniq
     expected_series_position = recorded_series_position_tuple
-    series_span_texts = recorded_series_span_texts
-    metadata_span_texts = series_span_texts + [ @book.narrator, @book.author ].compact_blank
-    series_span_phrases = normalized_span_phrases_for_texts(series_span_texts)
-    metadata_span_phrases = normalized_span_phrases_for_texts(metadata_span_texts)
+    series_span_phrases = recorded_series_span_phrases
+    metadata_span_phrases = trailer_metadata_span_phrases
     segments = trailer_segments_with_offsets(cleaned_trailer)
     inherited_series = false
     series_gap_state = nil
@@ -6153,7 +6151,7 @@ class ReleaseScorer
     return source if @book.series.blank? || !source.match?(/[Ii]/)
 
     title_spans = merge_spans(protected_title_spans(source))
-    series_spans = merge_spans(phrase_spans_for_texts(source, recorded_series_span_texts))
+    series_spans = merge_spans(phrase_spans_for_phrases(source, recorded_series_span_phrases))
     first_title = title_spans.first
     active_series_spans = first_title ? series_spans.reject { |span| spans_overlap?(span, first_title) } : series_spans
     offsets = active_series_spans.any? ? adjacent_series_position_offsets(source, active_series_spans) : Set.new
@@ -6588,13 +6586,13 @@ class ReleaseScorer
 
     expected = recorded_series_position_tuple
     return true if expected.nil? && extra_observed_positions.uniq.length > 1
-    series_span_texts = recorded_series_span_texts
-    return false if series_span_texts.empty?
+    series_span_phrases = recorded_series_span_phrases
+    return false if series_span_phrases.empty?
 
     neutralized = neutralize_for_position_check(source)
     title_spans = merge_spans(protected_title_spans(neutralized))
     first_title_span = title_spans.first
-    series_spans = merge_spans(phrase_spans_for_texts(neutralized, series_span_texts))
+    series_spans = merge_spans(phrase_spans_for_phrases(neutralized, series_span_phrases))
     active_series_spans = first_title_span ? series_spans.reject { |s| spans_overlap?(s, first_title_span) } : series_spans
     return false if active_series_spans.empty?
 
@@ -7591,7 +7589,8 @@ class ReleaseScorer
     words = token.downcase.scan(/[[:alpha:]]+/)
     words.any? && words.none? do |part|
       part.length >= 2 && (
-        disqualifying_word?(part, disallowed) ||
+        NARRATOR_WORK_INTRO_VERBS.include?(part) ||
+          disqualifying_word?(part, disallowed) ||
           compact_sequence_marker_token?(part) ||
           EXPLICIT_NARRATOR_NOISE_WORDS.include?(part) ||
           SEQUENCE_MARKER_WORDS_SET.include?(part)
@@ -7822,6 +7821,27 @@ class ReleaseScorer
     trimmed = text.to_s.strip
     return "" if trimmed.empty?
 
+    open_byte = trimmed.getbyte(0)
+    if open_byte == 40 || open_byte == 91
+      close_byte = open_byte == 40 ? 41 : 93
+      scan = 1
+      close_pos = nil
+      while scan < trimmed.bytesize
+        b = trimmed.getbyte(scan)
+        if b == close_byte
+          close_pos = scan
+          break
+        elsif b == 40 || b == 91 || b == 41 || b == 93
+          break
+        end
+        scan += 1
+      end
+      return "" unless close_pos
+
+      trimmed = trimmed.byteslice(1...close_pos).to_s.scrub.strip
+      return "" if trimmed.empty?
+    end
+
     prefix = if (boundary_match = trimmed.match(ILLUSTRATOR_BOUNDARY))
       trimmed.byteslice(0...boundary_match.byteoffset(0).first).to_s.strip
     else
@@ -7853,6 +7873,27 @@ class ReleaseScorer
     scanner.skip(/\s*/)
     field_start = scanner.pos
     return "" if field_start >= limit
+
+    open_byte = source.getbyte(field_start)
+    if open_byte == 40 || open_byte == 91
+      close_byte = open_byte == 40 ? 41 : 93
+      scan = field_start + 1
+      close_pos = nil
+      while scan < limit
+        b = source.getbyte(scan)
+        if b == close_byte
+          close_pos = scan
+          break
+        elsif b == 40 || b == 91 || b == 41 || b == 93
+          break
+        end
+        scan += 1
+      end
+      return "" unless close_pos
+
+      inner = source.byteslice((field_start + 1)...close_pos).to_s.scrub.strip
+      return continuation_prefix(inner)
+    end
 
     end_byte = if scanner.scan_until(ILLUSTRATOR_BOUNDARY)
       [ scanner.pos - scanner.matched_size, limit ].min
@@ -7926,9 +7967,11 @@ class ReleaseScorer
         next match[0]
       end
 
-      if %w[, ; - – —].include?(match[:boundary].strip)
-        if overcap_author_continuation_at?(source, match.byteoffset(0).last) ||
-            (!author_matches_segment?(match[:names].to_s.strip) && author_continuation_at?(source, match.byteoffset(0).last))
+      boundary_str = match[:boundary].strip
+      if [ ",", ";", "-", "–", "—", "(", "[" ].include?(boundary_str)
+        cont_offset = (boundary_str == "(" || boundary_str == "[") ? match.byteoffset(:boundary).last - 1 : match.byteoffset(0).last
+        if overcap_author_continuation_at?(source, cont_offset) ||
+            (!author_matches_segment?(match[:names].to_s.strip) && author_continuation_at?(source, cont_offset))
           vetoed = true
           next match[0]
         end
@@ -8022,7 +8065,7 @@ class ReleaseScorer
   def abbreviated_author_matches_segment?(segment)
     return false if @book.author.blank?
 
-    trimmed = segment.to_s.strip
+    trimmed = segment.to_s.strip.gsub(ABBREVIATED_AUTHOR_WRAPPER_QUOTES, "").strip
     return false if trimmed.empty?
 
     compact_exact_keys, exact_keys, first_initial_keys, multi_first_initial_keys = coauthor_abbreviation_index
@@ -8319,6 +8362,36 @@ class ReleaseScorer
             (roman == "I" && compact_single_i_ordinary_word?(roman.downcase + tail_down, roman + tail)) ||
             compact_allowed_series_tail?(tail_down, tail, suffixes: COMPACT_BROAD_SERIES_AFFIXES)
           return true
+        end
+      end
+    end
+
+    if (am = raw.match(UNCORROBORATED_COMPACT_ACRONYM_ROMAN_GROUP_PATTERN))
+      prefix = am[:prefix]
+      if prefix.bytesize >= 3
+        prefix_down = prefix.downcase
+        unless compact_benign_tail?(prefix_down, raw_tail: prefix, suffixes: COMPACT_BROAD_SERIES_AFFIXES) ||
+            compact_all_metadata_tail?(prefix_down, prefix)
+          upper = am[:upper]
+          tail = am[:tail]
+          max_acronym = [ 6, upper.bytesize - 2 ].min
+          (2..max_acronym).each do |acronym_len|
+            after_acronym = "#{upper.byteslice(acronym_len..)}#{tail}"
+            next unless (tm = after_acronym.match(COMPACT_UNCORROBORATED_ACRONYM_ROMAN_TAIL))
+
+            roman = tm[:roman]
+            title = tm[:title]
+            next unless title.bytesize >= 3
+
+            title_down = title.downcase
+            combined_raw = "#{roman}#{title}"
+            combined_down = "#{roman.downcase}#{title_down}"
+            unless compact_upper_roman_word_excluded?(combined_down, combined_raw) ||
+                (roman == "I" && compact_single_i_ordinary_word?(combined_down, combined_raw)) ||
+                compact_allowed_series_tail?(title_down, title, suffixes: COMPACT_BROAD_SERIES_AFFIXES)
+              return true
+            end
+          end
         end
       end
     end
@@ -9408,7 +9481,7 @@ class ReleaseScorer
     pos_tuple = parse_compact_single_position(rest, allow_large_roman: u2.present?)
     return :conflict if pos_tuple.nil? && compact_sequence_number_suffix?(rest)
     return :conflict if pos_tuple.nil? && compact_warning_prefix_before_alpha_position?(raw_rest, raw_rest_orig)
-    if pos_tuple.nil? && allow_imprint && depth < 3
+    if pos_tuple.nil? && allow_imprint
       if (imprint_match = raw_rest.match(COMPACT_SERIES_IMPRINT_POSITION_PATTERN))
         imprint = imprint_match[:imprint]
         num = imprint_match[:num]
@@ -9468,9 +9541,10 @@ class ReleaseScorer
               )
             else
               after_alpha_raw.match?(COMPACT_ACRONYM_IMPRINT_ROMAN_TAIL) ||
-                ((after_alpha_raw == "V" || after_alpha_raw == "X") &&
+                ((after_alpha_raw == "I" || after_alpha_raw == "V" || after_alpha_raw == "X") &&
                   !compact_allowed_series_tail?(raw_rest, raw_rest_orig, suffixes: COMPACT_BROAD_SERIES_AFFIXES) &&
-                  !COMPACT_ACRONYM_TERMINAL_VX_EXCLUSIONS.include?(raw_rest)) ||
+                  !COMPACT_ACRONYM_TERMINAL_ROMAN_EXCLUSIONS.include?(raw_rest)) ||
+                compact_acronym_roman_upper_meta_candidate?(after_alpha_down, after_alpha_raw, raw_rest, raw_rest_orig, idx) ||
                 (after_alpha_raw.bytesize >= 3 && after_alpha_raw.getbyte(1).between?(97, 122) &&
                   extract_leading_alpha_position(
                     after_alpha_raw,
@@ -9506,6 +9580,21 @@ class ReleaseScorer
     return :conflict if expected == UNPARSEABLE_SERIES_POSITION || pos_tuple != expected
 
     allow_match ? :match : :matched_non_benign
+  end
+
+  def compact_acronym_roman_upper_meta_candidate?(after_alpha_down, after_alpha_raw, raw_rest, raw_rest_orig, idx)
+    return false unless (m = after_alpha_raw.match(COMPACT_ACRONYM_ROMAN_UPPER_META_TAIL))
+
+    rom = m[:rom]
+    meta = m[:meta]
+    meta_down = meta.downcase
+    return false if compact_allowed_series_tail?(raw_rest, raw_rest_orig, suffixes: COMPACT_BROAD_SERIES_AFFIXES)
+    return false if compact_upper_roman_word_excluded?(after_alpha_down, after_alpha_raw)
+    if rom.bytesize == 1 && COMPACT_ACRONYM_TERMINAL_ROMAN_EXCLUSIONS.include?(raw_rest.byteslice(0...(idx + 1)))
+      return false
+    end
+
+    compact_allowed_series_tail?(meta_down, meta, suffixes: COMPACT_BROAD_SERIES_AFFIXES)
   end
 
   def compact_warning_prefix_before_alpha_position?(raw_rest, raw_rest_orig)
@@ -11151,7 +11240,10 @@ class ReleaseScorer
   COMPACT_COLLECTION_COUNT_ALT = (COLLECTION_CARDINAL_COUNT_WORDS + %w[dozen dozens several multiple many]).join("|").freeze
   COMPACT_COLLECTION_QUAL_ALT = "other|more|bonus|extra|additional|short|selected|collected|complete|uncollected|unpublished|unfinished|unseen|unreleased|second|third|fourth|fifth|new|rare|lost|early|deleted|missing|forgotten|hidden|secret|untold|classic|original"
   COMPACT_COLLECTION_QUAL_SET = COMPACT_COLLECTION_QUAL_ALT.split("|").to_set.freeze
-  NARRATOR_WORK_INTRO_VERBS = %w[reads presents performs narrates recites interprets].to_set.freeze
+  NARRATOR_WORK_INTRO_VERBS = %w[
+    reads presents performs narrates recites interprets introduces tells
+    reading presenting performing narrating reciting interpreting introducing telling
+  ].to_set.freeze
   COMPACT_COLLECTION_NOUN_PAIRS = [
     %w[story stories], %w[tale tales], %w[work works], %w[novella novellas], %w[novelette novelettes],
     %w[novel novels], %w[book books], %w[piece pieces], %w[essay essays], %w[poem poems],
@@ -11183,12 +11275,17 @@ class ReleaseScorer
   COMPACT_COLLECTION_CONNECTED_PLURAL_PATTERN = /(?:and|plus|with|und|och|oraz)(?:#{COMPACT_COLLECTION_PLURAL_NOUN_ALT}|#{COMPACT_COLLECTION_SINGULAR_NOUN_ALT})/
   COMPACT_COLLECTION_CONNECTED_QUALIFIED_PATTERN = /(?<conn>and|plus|with|und|och|oraz)(?<article>an?|the|one|1)?(?<mod>#{COMPACT_COLLECTION_QUAL_ALT}|[a-z]{3,16})(?:#{COMPACT_COLLECTION_PLURAL_NOUN_ALT}|#{COMPACT_COLLECTION_SINGULAR_NOUN_ALT})/
   TERMINAL_ONE_FILE_BRACKETED_TAG = /\A[\(\[]\s*(?:(?<digits>\p{Nd}{4})|(?:audiobook\s+)?zip)\s*[\)\]]\z/i
+  ABBREVIATED_AUTHOR_WRAPPER_QUOTES = /\A["'\u201C\u201D\u2018\u2019\u00AB\u00BB\u201E\u201A`´\u201B\u2032\u02BB\u02BC\uFF02\uFF07\uFF40\u1FEF]+|["'\u201C\u201D\u2018\u2019\u00AB\u00BB\u201E\u201A`´\u201B\u2032\u02BB\u02BC\uFF02\uFF07\uFF40\u1FEF]+\z/
   UNCORROBORATED_COMPACT_SERIES_GROUP_PATTERN = /\A(?<prefix>[A-Za-z]{3,})(?<num>0\d{1,3}|[1-9]\d{0,2})(?<tail>[A-Za-z]{3,}[A-Za-z0-9]*)\z/
   COMPACT_MULTI_UPPER_ROMAN_ALT = (COMPACT_STRICT_UPPER_ROMAN.to_a + %w[IV VI XL]).uniq.sort_by { |r| -r.bytesize }.join("|")
   UNCORROBORATED_COMPACT_ROMAN_SERIES_GROUP_PATTERN = /\A(?<prefix>(?:[A-Z][a-z]+){1,8})(?<roman>#{COMPACT_MULTI_UPPER_ROMAN_ALT}|I|V|X)(?<tail>(?:A[A-Z][a-z]|[A-Z][a-z])[A-Za-z0-9]*)\z/
+  UNCORROBORATED_COMPACT_ACRONYM_ROMAN_GROUP_PATTERN = /\A(?<prefix>(?:[A-Z][a-z]+){1,8})(?<upper>[A-Z]{3,})(?<tail>[a-z][A-Za-z0-9]*)\z/
+  COMPACT_UNCORROBORATED_ACRONYM_ROMAN_TAIL = /\A(?<roman>#{COMPACT_MULTI_UPPER_ROMAN_ALT}|I|V|X)(?<title>(?:A[A-Z][a-z]|[A-Z][a-z])[A-Za-z0-9]*)\z/
   COMPACT_ACRONYM_IMPRINT_ROMAN_TAIL = /\A(?:(?:#{COMPACT_MULTI_UPPER_ROMAN_ALT})(?:A[A-Z][a-z]|[A-Z][a-z]|\d|\z)|[IVX](?:A[A-Z][a-z]|[A-Z][a-z]|\d))/
-  COMPACT_ACRONYM_TERMINAL_VX_EXCLUSIONS = %w[
+  COMPACT_ACRONYM_ROMAN_UPPER_META_TAIL = /\A(?<rom>#{COMPACT_MULTI_UPPER_ROMAN_ALT}|I|V|X)(?<meta>[A-Z]{2}[A-Z0-9]*)\z/
+  COMPACT_ACRONYM_TERMINAL_ROMAN_EXCLUSIONS = %w[
     max mix tax fax box fox hex sex wax lux vex rex fix six dix pix nix pax aux sfx vfx mkv wav mov flv div rev dev nav suv pov gov lov nov
+    ali api avi cgi chi cli deli dpi efi gui hifi ini lofi midi mini msi oci omni pci phi ppi psi sci scifi sdi semi sgi ski sli smi spi sri ssi tri tti uni uri vdi vti wifi wiki wmi
   ].to_set.freeze
   COMPACT_COMIC_WARNING_PREFIXES = SCENE_GROUP_DISQUALIFYING_WORDS.select { |w| w.ascii_only? && w.bytesize >= 4 && !COMPACT_BENIGN_SERIES_AFFIXES.include?(w) }.sort_by { |w| -w.bytesize }.freeze
   COMPACT_NON_COMIC_WARNING_PREFIXES = (SCENE_GROUP_DISQUALIFYING_WORDS | NON_COMIC_DISQUALIFYING_WORDS).select { |w| w.ascii_only? && w.bytesize >= 4 && !COMPACT_BENIGN_SERIES_AFFIXES.include?(w) }.sort_by { |w| -w.bytesize }.freeze
@@ -11922,14 +12019,28 @@ class ReleaseScorer
     end
   end
 
+  def protected_title_phrases
+    @protected_title_phrases ||= normalized_span_phrases_for_texts(comparable_titles)
+  end
+
+  def recorded_series_span_phrases
+    @recorded_series_span_phrases ||= normalized_span_phrases_for_texts(recorded_series_span_texts)
+  end
+
+  def trailer_metadata_span_phrases
+    @trailer_metadata_span_phrases ||= (
+      recorded_series_span_phrases +
+      normalized_span_phrases_for_texts([ @book.narrator, @book.author ].compact_blank)
+    ).uniq
+  end
+
   def protected_title_spans(source)
-    phrase_spans_for_texts(source, comparable_titles)
+    phrase_spans_for_phrases(source, protected_title_phrases)
   end
 
   def protected_metadata_spans(source)
-    title_phrases = comparable_titles.flat_map { |text| TitleKey.new(SequenceMarker.neutralize(text.to_s)).forms.map(&:split) }
     narrator_phrases = recorded_narrator_phrase_lists
-    wanted_phrases = (title_phrases + author_phrase_lists + series_phrase_lists + narrator_phrases).reject(&:empty?).uniq
+    wanted_phrases = (protected_title_phrases + author_phrase_lists + series_phrase_lists + narrator_phrases).reject(&:empty?).uniq
     phrase_spans_for_phrases(source, wanted_phrases)
   end
 
