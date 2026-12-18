@@ -2500,6 +2500,7 @@ class ReleaseScorer
 
     raw_title = normalize_raw_release_title(@search_result.title)
     return true if unprotected_audio_format_cue_for_non_audiobook?(raw_title)
+    return true if unprotected_ebook_format_cue_for_audiobook?(raw_title)
 
     explicitly_abridged = explicitly_abridged_release?(raw_title)
     cleaned, scene_group_vetoed, wrapper_usenet = cleaned_release_title_for_extra_words(raw_title, explicitly_abridged: explicitly_abridged)
@@ -7822,6 +7823,7 @@ class ReleaseScorer
   def disqualifying_scene_group?(group_name, allow_audio_chaptered: false)
     return false if allow_audio_chaptered && group_name.to_s.downcase == "chaptered"
     return true if !@book.audiobook? && compact_audio_label_token?(group_name)
+    return true if !@book.ebook? && compact_ebook_label_token?(group_name)
 
     compact_sequence_marker_token?(group_name) ||
       disqualifying_raw_token?(group_name, active_scene_group_disqualifying_words)
@@ -7829,12 +7831,32 @@ class ReleaseScorer
 
   def compact_audio_label_token?(token)
     down = token.to_s.downcase
-    len = down.bytesize
-    return false unless len.between?(2, 31) && down.match?(/\A[a-z0-9]+\z/)
+    return false unless down.bytesize.between?(2, 31) && down.match?(/\A[a-z0-9]+\z/)
     if down.match?(/\A(?:\d{2,4}cbr|cbr\d{2,4})\z/)
       return !(@book.comicbook? && @parsed[:format] == :comicbook && down.delete("cbr").match?(PUBLICATION_YEAR_TOKEN))
     end
 
+    compact_format_label_token?(
+      down,
+      core_components: AUDIO_LABEL_CORE_COMPONENTS,
+      modifier_components: AUDIO_LABEL_MODIFIER_COMPONENTS,
+      extra_modifier_pattern: AUDIO_LABEL_QUALITY_TOKEN
+    )
+  end
+
+  def compact_ebook_label_token?(token)
+    down = token.to_s.downcase
+    return false unless down.bytesize.between?(2, 31) && down.match?(/\A[a-z0-9]+\z/)
+
+    compact_format_label_token?(
+      down,
+      core_components: EBOOK_LABEL_CORE_COMPONENTS,
+      modifier_components: EBOOK_LABEL_MODIFIER_COMPONENTS
+    )
+  end
+
+  def compact_format_label_token?(down, core_components:, modifier_components:, extra_modifier_pattern: nil)
+    len = down.bytesize
     dp = Array.new(len + 1, 0)
     dp[0] = 1
     pos = 0
@@ -7842,18 +7864,21 @@ class ReleaseScorer
       state = dp[pos]
       if state.positive?
         rest = down.byteslice(pos..)
-        AUDIO_LABEL_CORE_COMPONENTS.each do |comp|
+        core_components.each do |comp|
           next unless rest.start_with?(comp)
 
           dp[pos + comp.bytesize] |= 2
         end
-        AUDIO_LABEL_MODIFIER_COMPONENTS.each do |comp|
+        modifier_components.each do |comp|
           next unless rest.start_with?(comp)
 
           dp[pos + comp.bytesize] |= state
         end
         if (digit_match = rest.match(AUDIO_LABEL_DIGIT_TOKEN))
           dp[pos + digit_match[0].bytesize] |= state
+        end
+        if extra_modifier_pattern && (extra_match = rest.match(extra_modifier_pattern))
+          dp[pos + extra_match[0].bytesize] |= state
         end
       end
       pos += 1
@@ -8256,17 +8281,42 @@ class ReleaseScorer
   AUDIO_ONLY_RELEASE_NOISE_WORDS = %w[chaptered unabr wav alac].freeze
   AUDIO_LABEL_CORE_COMPONENTS = (
     AUDIO_FILE_EXTENSIONS.to_a +
-    %w[ac3 dts vbr kbps kbit kbits khz audio audiobook audiobooks audible unabr cdrip lossless podcast]
+    %w[ac3 dts vbr kbps kbit kbits khz audio audiobook audiobooks audible unabr cdrip lossless podcast vorbis heaac]
   ).uniq.freeze
   AUDIO_LABEL_MODIFIER_COMPONENTS = (
     (
       SCENE_GROUP_CHAIN_QUALIFIERS.to_a -
       %w[epub ebook pdf mobi azw3 azw fb2 cbz] +
-      %w[cbr cd cds disc discs disk disks rip rips book books single file files mono stereo unabridged abridged chapters chaptered ch k bit bits hz]
+      %w[
+        cbr cd cds disc discs disk disks rip rips book books single file files
+        mono stereo joint lame abr sbr lc he fdk ffmpeg itunes cue mka pcm
+        unabridged abridged chapters chaptered ch k bit bits hz
+      ]
     ).select { |tok| tok.match?(/\A[a-z0-9]{2,}\z/) || tok == "k" } -
     AUDIO_LABEL_CORE_COMPONENTS
   ).uniq.freeze
+  AUDIO_LABEL_QUALITY_TOKEN = /\A[vq]\d/
   AUDIO_LABEL_DIGIT_TOKEN = /\A\d{1,4}/
+  EBOOK_LABEL_CORE_COMPONENTS = %w[
+    epub mobi azw azw3 fb2 pdf djvu kfx kf8 ebook ebooks kindle kobo nook calibre
+  ].freeze
+  EBOOK_LABEL_MODIFIER_COMPONENTS = (
+    (
+      SCENE_GROUP_CHAIN_QUALIFIERS.to_a -
+      AUDIO_LABEL_CORE_COMPONENTS -
+      %w[cbr cbz] +
+      %w[true scan ocr fixed reflowable layout converted conv retail proper repack rip rips web hq hd digital book books edition ed]
+    ).select { |tok| tok.match?(/\A[a-z0-9]{2,}\z/) } -
+    EBOOK_LABEL_CORE_COMPONENTS
+  ).uniq.freeze
+  UNPROTECTED_EBOOK_ONLY_CUE = /
+    (?<![[:alnum:]])
+    (?:
+      epub\d*|mobi\d*|azw\d*|fb2|djvu|truepdf|pdf|ebooks?|e-books?|kindle|kobo|nook|kfx|kf8
+      |pocket[\s._-]+(?:edition|ed\.?)
+    )
+    (?![[:alnum:]])
+  /ix
   UNPROTECTED_AUDIO_ONLY_CUE = /
     (?<![[:alnum:]])
     (?:
@@ -8279,6 +8329,25 @@ class ReleaseScorer
     )
     (?![[:alnum:]])
   /ix
+
+  def unprotected_ebook_format_cue_for_audiobook?(raw_title)
+    return false unless @book.audiobook? && @parsed[:format] != :audiobook
+    return false unless UNPROTECTED_EBOOK_ONLY_CUE.match?(raw_title)
+
+    protected_spans = merge_spans(protected_metadata_spans(raw_title))
+    span_index = 0
+    found = false
+    raw_title.scan(UNPROTECTED_EBOOK_ONLY_CUE) do
+      span_start, span_end = Regexp.last_match.byteoffset(0)
+      span = span_start...span_end
+      span_index += 1 while span_index < protected_spans.length && protected_spans[span_index].end <= span.begin
+      next if span_index < protected_spans.length && spans_overlap?(span, protected_spans[span_index])
+
+      found = true
+      break
+    end
+    found
+  end
 
   def comic_year_cbr_match?(matched_text)
     return false unless @book.comicbook? && @parsed[:format] == :comicbook

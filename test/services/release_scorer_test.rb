@@ -7577,6 +7577,11 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English retail-M4BUnabridged-xpost.zip",
       "J. R. R. Tolkien - The Hobbit English retail-M4BSingleFile-xpost.zip",
       "J. R. R. Tolkien - The Hobbit English retail-SingleFileM4B-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-MP3V0-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-MP3V2-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-MP3JointStereo-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-MP3LAME-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-MP3VBRV0-xpost.zip",
       "J. R. R. Tolkien - The Hobbit English [128 kb/s]",
       "J. R. R. Tolkien - The Hobbit English [\u0661\u0662\u0668 kbps]-xpost.zip"
     ].each do |audio_title|
@@ -7588,6 +7593,26 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       assert_equal false, ReleaseScorer.extra_title_words?(audio_candidate, hobbit_request), "audiobook #{audio_title}"
       assert_equal true, ReleaseScorer.score(audio_candidate, hobbit_request).breakdown[:auto_select_allowed], "audiobook #{audio_title}"
     end
+
+    [
+      "J. R. R. Tolkien - The Hobbit English (Kindle Edition)",
+      "J. R. R. Tolkien - The Hobbit English [Kindle Edition] (retail)",
+      "J. R. R. Tolkien - The Hobbit English retail-EPUB3-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-EPUB2-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-TruePDF-xpost.zip"
+    ].each do |ebook_only_title|
+      audio_candidate = SearchResult.new(title: ebook_only_title, seeders: 25)
+      assert_equal true, ReleaseScorer.extra_title_words?(audio_candidate, hobbit_request), "audiobook #{ebook_only_title}"
+      assert_equal false, ReleaseScorer.score(audio_candidate, hobbit_request).breakdown[:auto_select_allowed], "audiobook #{ebook_only_title}"
+
+      ebook_candidate = SearchResult.new(title: ebook_only_title, seeders: 25)
+      assert_equal false, ReleaseScorer.extra_title_words?(ebook_candidate, ebook_req), "ebook #{ebook_only_title}"
+      assert_equal true, ReleaseScorer.score(ebook_candidate, ebook_req).breakdown[:auto_select_allowed], "ebook #{ebook_only_title}"
+    end
+
+    neutral_audio_edition = SearchResult.new(title: "J. R. R. Tolkien - The Hobbit English (75th Anniversary Edition)", seeders: 25)
+    assert_equal false, ReleaseScorer.extra_title_words?(neutral_audio_edition, hobbit_request)
+    assert_equal true, ReleaseScorer.score(neutral_audio_edition, hobbit_request).breakdown[:auto_select_allowed]
 
     ebook_node = SearchResult.new(title: "J. R. R. Tolkien - The Hobbit English retail-NODE-xpost.zip", seeders: 25)
     assert_equal false, ReleaseScorer.extra_title_words?(ebook_node, ebook_req)

@@ -4825,6 +4825,11 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English retail-UnabridgedMP3-xpost.zip",
       "J. R. R. Tolkien - The Hobbit English retail-M4BUnabridged-xpost.zip",
       "J. R. R. Tolkien - The Hobbit English retail-M4BSingleFile-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-MP3V0-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-MP3V2-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-MP3JointStereo-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-MP3LAME-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-MP3VBRV0-xpost.zip",
       "J. R. R. Tolkien - The Hobbit English [\u0661\u0662\u0668 kbps]-xpost.zip"
     ].each_with_index do |audio_title, idx|
       ebook_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :ebook)
@@ -4858,6 +4863,46 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       assert epub_row.reload.selected?, audio_title
     end
     SettingsService.set(:ebook_approved_formats, [])
+
+    SettingsService.set(:audiobook_approved_formats, [ "m4b" ])
+    [
+      "J. R. R. Tolkien - The Hobbit English (Kindle Edition)",
+      "J. R. R. Tolkien - The Hobbit English [Kindle Edition] (retail)",
+      "J. R. R. Tolkien - The Hobbit English retail-EPUB3-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-EPUB2-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-TruePDF-xpost.zip"
+    ].each_with_index do |ebook_only_title, idx|
+      audio_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook)
+      audio_req = Request.create!(book: audio_book, user: @user, status: :searching, language: "en")
+      ebook_row = audio_req.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: ebook_only_title,
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 100,
+        magnet_url: "magnet:?xt=urn:btih:audioebook#{idx}",
+        confidence_score: 95,
+        detected_language: "en",
+        score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 50, "health" => 100, "auto_select_allowed" => false }
+      )
+      m4b_row = audio_req.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: "J. R. R. Tolkien - The Hobbit English M4B",
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 25,
+        magnet_url: "magnet:?xt=urn:btih:audiom4b#{idx}",
+        confidence_score: 91,
+        detected_language: "en",
+        score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 90, "auto_select_allowed" => true }
+      )
+      assert_enqueued_with(job: DownloadJob) do
+        assert_equal :selected_next, audio_req.send(:attempt_next_candidate!, failure_reason: "tracker error")
+      end
+      assert_equal false, ebook_row.reload.score_breakdown["auto_select_allowed"], ebook_only_title
+      assert m4b_row.reload.selected?, ebook_only_title
+    end
+    SettingsService.set(:audiobook_approved_formats, [])
 
     [
       "Alan Moore - Watchmen English CBR",
