@@ -1827,6 +1827,8 @@ class ReleaseScorer
     vibe vibes vice vices vial vials vicar vicars vandal vandals vandalism
     vault vaults voice voices verse verses value values valid vanguard venture ventures
     velvet vortex voyage voyages
+    index info ink inn indie inside insider insight island islands image images
+    icon icons idea ideas intro inner xray xrays
   ].to_set.freeze
   COMPACT_STRONG_UPPER_ROMAN_UNITS = %w[
     book books bk bks volume volumes vol vols tome tomes tomo tomos
@@ -8095,7 +8097,7 @@ class ReleaseScorer
       next false unless after_pos < len && next_byte == unit.getbyte(1)
       next false unless down.byteslice(pos, unit.bytesize) == unit
       next false if (unit == "book" || unit == "books") && pos >= 5 && down.byteslice(pos - 5, 5) == "audio"
-      next false if unit.end_with?("s") && down.byteslice((after_pos - 1)..).match?(/\A(?:six|seven|second|special|signed|spanish|swedish)/)
+      next false if unit.end_with?("s") && compact_plural_unit_steals_s_word?(down.byteslice((after_pos - 1)..), raw.byteslice((after_pos - 1)..))
 
       after_down = down.byteslice(after_pos..)
       after_raw = raw.byteslice(after_pos..)
@@ -8111,10 +8113,20 @@ class ReleaseScorer
           allow_upper_roman_tail: true,
           allow_single_upper_roman_tail: true,
           allow_lower_roman: true,
-          allow_single_lower_roman_tail: true
+          allow_single_lower_roman_tail: true,
+          allow_lower_cardinal_tail: true
         ).present?
       end
     end
+  end
+
+  def compact_plural_unit_steals_s_word?(down_from_s, raw_from_s)
+    return false unless down_from_s.match?(/\A(?:six|seven|second|special|signed|spanish|swedish)/)
+    return true unless raw_from_s && raw_from_s.bytesize == down_from_s.bytesize
+
+    s_byte = raw_from_s.getbyte(0)
+    next_byte = raw_from_s.getbyte(1)
+    !(s_byte.between?(97, 122) && next_byte.between?(65, 90))
   end
 
   def compact_strong_unit_ordinary_word_excluded?(unit, after_down, after_raw, full_down: nil, pos: 0)
@@ -8145,6 +8157,7 @@ class ReleaseScorer
     len = down.bytesize
     return false unless len.between?(4, 31) && down.match?(/\A[a-z0-9]+\z/)
     return true if COMPACT_COLLECTION_AFFIXES.any? { |affix| down.start_with?(affix) || down.end_with?(affix) }
+    return true if COMPACT_COLLECTION_SUBSTRINGS.any? { |sub| down.include?(sub) }
 
     dp = Array.new(len + 1, 0)
     dp[0] = 1
@@ -8847,7 +8860,8 @@ class ReleaseScorer
       allow_large_roman: unit_prefix.present?,
       allow_single_upper_roman_tail: unit_prefix.present? && COMPACT_STRONG_UPPER_ROMAN_UNITS.include?(unit_prefix),
       allow_lower_roman: unit_prefix.present? && COMPACT_STRONG_UPPER_ROMAN_UNITS.include?(unit_prefix),
-      allow_single_lower_roman_tail: unit_prefix.present? && COMPACT_STRONG_UPPER_ROMAN_UNITS.include?(unit_prefix)
+      allow_single_lower_roman_tail: unit_prefix.present? && COMPACT_STRONG_UPPER_ROMAN_UNITS.include?(unit_prefix),
+      allow_lower_cardinal_tail: unit_prefix.present? && COMPACT_STRONG_UPPER_ROMAN_UNITS.include?(unit_prefix)
     ))
       pos_tuple, alpha_tail, alpha_tail_raw = alpha_parsed
       alpha_lang_year_tail = alpha_tail_raw&.match?(/\A(?:EN|DE)(?:1[4-9]\d{2}|20\d{2})\z/)
@@ -8993,7 +9007,10 @@ class ReleaseScorer
   def extract_compact_series_unit(rest, raw_rest: nil)
     unit_prefix = COMPACT_SERIES_VOLUME_UNIT_PREFIXES.find do |unit|
       next false unless rest.start_with?(unit) && rest.bytesize > unit.bytesize
-      next false if unit.end_with?("s") && rest.byteslice((unit.bytesize - 1)..).match?(/\A(?:six|seven|second|special|signed|spanish|swedish)/)
+      next false if unit.end_with?("s") && compact_plural_unit_steals_s_word?(
+        rest.byteslice((unit.bytesize - 1)..),
+        raw_rest ? raw_rest.byteslice((unit.bytesize - 1)..) : nil
+      )
 
       after_unit = rest.delete_prefix(unit)
       if unit == "no" || unit == "t" || unit == "v"
@@ -9010,7 +9027,8 @@ class ReleaseScorer
             allow_large_roman: true,
             allow_single_upper_roman_tail: COMPACT_STRONG_UPPER_ROMAN_UNITS.include?(unit),
             allow_lower_roman: COMPACT_STRONG_UPPER_ROMAN_UNITS.include?(unit),
-            allow_single_lower_roman_tail: COMPACT_STRONG_UPPER_ROMAN_UNITS.include?(unit)
+            allow_single_lower_roman_tail: COMPACT_STRONG_UPPER_ROMAN_UNITS.include?(unit),
+            allow_lower_cardinal_tail: COMPACT_STRONG_UPPER_ROMAN_UNITS.include?(unit)
           ).present?
       end
     end
@@ -9304,7 +9322,8 @@ class ReleaseScorer
         allow_large_roman: unit.present?,
         allow_single_upper_roman_tail: (allow_single_range_roman && unambiguous_conn) || (unit.present? && COMPACT_STRONG_UPPER_ROMAN_UNITS.include?(unit)),
         allow_bare_upper_roman_tail: unambiguous_conn,
-        allow_lower_roman: unit.present? && COMPACT_STRONG_UPPER_ROMAN_UNITS.include?(unit)
+        allow_lower_roman: unit.present? && COMPACT_STRONG_UPPER_ROMAN_UNITS.include?(unit),
+        allow_lower_cardinal_tail: (allow_single_range_roman && unambiguous_conn) || (unit.present? && COMPACT_STRONG_UPPER_ROMAN_UNITS.include?(unit))
       ).present?
       if ((allow_single_range_roman && unambiguous_conn) || unit.present?) &&
         compact_leading_cased_roman_endpoint?(
@@ -9365,7 +9384,7 @@ class ReleaseScorer
     false
   end
 
-  def extract_leading_alpha_position(raw_str, check_range: true, allow_large_roman: false, allow_upper_roman_tail: false, allow_single_upper_roman_tail: false, allow_bare_upper_roman_tail: true, allow_lower_roman: false, allow_single_lower_roman_tail: false)
+  def extract_leading_alpha_position(raw_str, check_range: true, allow_large_roman: false, allow_upper_roman_tail: false, allow_single_upper_roman_tail: false, allow_bare_upper_roman_tail: true, allow_lower_roman: false, allow_single_lower_roman_tail: false, allow_lower_cardinal_tail: false)
     return nil if raw_str.nil? || raw_str.empty?
 
     down = raw_str.downcase
@@ -9400,7 +9419,7 @@ class ReleaseScorer
         compact_tail_has_continuation_conflict?(tail, raw_tail, check_range: check_range) ||
         compact_all_metadata_tail?(tail, raw_tail) ||
         compact_benign_tail?(tail, raw_tail: raw_tail, suffixes: COMPACT_BROAD_SERIES_AFFIXES) ||
-        (allow_single_lower_roman_tail &&
+        (allow_lower_cardinal_tail &&
           raw_tail.match?(/\A[a-z]{2,}/) &&
           !COMPACT_CARDINAL_WORD_CONTINUATIONS.include?(down.sub(/\d+\z/, "")))
       return [ [ COMPACT_CARDINAL_TO_INT[word] ], tail, raw_tail ] if delimited
@@ -9501,7 +9520,7 @@ class ReleaseScorer
         if !allow_lower_roman && !title_case_roman
           next unless pos.first <= 20 && !COMPACT_UPPER_ROMAN_WORD_EXCLUSIONS.include?(down.sub(/\d+\z/, ""))
 
-          if split_raw_tail.match?(/\A[A-Z][a-z]/) ||
+          if split_raw_tail.match?(/\A[A-Z]/) ||
             compact_tail_has_continuation_conflict?(split_tail, split_raw_tail, check_range: check_range)
             return [ pos, split_tail, split_raw_tail ]
           end
@@ -9633,7 +9652,10 @@ class ReleaseScorer
 
     if COMPACT_SHORT_ABBREV_PREFIXES.any? do |prefix|
       next false unless candidate.start_with?(prefix) && candidate.bytesize > prefix.bytesize
-      next false if prefix.end_with?("s") && candidate.byteslice((prefix.bytesize - 1)..).match?(/\A(?:six|seven|second|special|signed|spanish|swedish)/)
+      next false if prefix.end_with?("s") && compact_plural_unit_steals_s_word?(
+        candidate.byteslice((prefix.bytesize - 1)..),
+        raw_candidate ? raw_candidate.byteslice((prefix.bytesize - 1)..) : nil
+      )
 
       rest = candidate.delete_prefix(prefix)
       next true if compact_leading_sequence_digits?(rest)
@@ -9649,7 +9671,9 @@ class ReleaseScorer
           allow_large_roman: false,
           allow_upper_roman_tail: true,
           allow_single_upper_roman_tail: COMPACT_STRONG_UPPER_ROMAN_UNITS.include?(prefix),
-          allow_lower_roman: COMPACT_STRONG_UPPER_ROMAN_UNITS.include?(prefix)
+          allow_lower_roman: COMPACT_STRONG_UPPER_ROMAN_UNITS.include?(prefix),
+          allow_single_lower_roman_tail: COMPACT_STRONG_UPPER_ROMAN_UNITS.include?(prefix),
+          allow_lower_cardinal_tail: COMPACT_STRONG_UPPER_ROMAN_UNITS.include?(prefix)
         ).present?
 
       compact_sequence_number_suffix?(rest)
@@ -9659,7 +9683,10 @@ class ReleaseScorer
 
     COMPACT_SEQUENCE_PREFIXES.any? do |prefix|
       next false unless candidate.start_with?(prefix) && candidate.bytesize > prefix.bytesize
-      next false if prefix.end_with?("s") && candidate.byteslice((prefix.bytesize - 1)..).match?(/\A(?:six|seven|second|special|signed|spanish|swedish)/)
+      next false if prefix.end_with?("s") && compact_plural_unit_steals_s_word?(
+        candidate.byteslice((prefix.bytesize - 1)..),
+        raw_candidate ? raw_candidate.byteslice((prefix.bytesize - 1)..) : nil
+      )
 
       rest = candidate.delete_prefix(prefix)
       raw_after = raw_candidate ? raw_candidate.byteslice(prefix.bytesize..) : nil
@@ -9672,7 +9699,9 @@ class ReleaseScorer
             allow_large_roman: false,
             allow_upper_roman_tail: true,
             allow_single_upper_roman_tail: COMPACT_STRONG_UPPER_ROMAN_UNITS.include?(prefix),
-            allow_lower_roman: COMPACT_STRONG_UPPER_ROMAN_UNITS.include?(prefix)
+            allow_lower_roman: COMPACT_STRONG_UPPER_ROMAN_UNITS.include?(prefix),
+            allow_single_lower_roman_tail: COMPACT_STRONG_UPPER_ROMAN_UNITS.include?(prefix),
+            allow_lower_cardinal_tail: COMPACT_STRONG_UPPER_ROMAN_UNITS.include?(prefix)
           ).present?)
     end
   end
@@ -10213,6 +10242,9 @@ class ReleaseScorer
     trilogy trilogies duology duologies tetralogy tetralogies quadrilogy quadrilogies
     quartet quartets pentalogy hexalogy heptalogy octology
     boxset boxsets boxedset omnibus omnibuses anthology anthologies compendium compendiums multipack megapack
+  ].freeze
+  COMPACT_COLLECTION_SUBSTRINGS = %w[
+    otherstories othertales otherworks othernovels bonusstories bonustales morestories shortstories
   ].freeze
   COLLECTION_UNIT_COMPONENTS = %w[
     book books bk bks novel novels series saga sagas cycle cycles
