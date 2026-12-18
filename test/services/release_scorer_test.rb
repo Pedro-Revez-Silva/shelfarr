@@ -10846,6 +10846,62 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     end
   end
 
+  test "handles multibyte UTF-8 continuation splits, chained dotted or hyphenated bylines, romanized Korean narrator names, and CamelCase Books plus year publisher tags" do
+    SettingsService.set(:ebook_approved_formats, [])
+    SettingsService.set(:ebook_rejected_formats, [])
+    SettingsService.set(:ebook_preferred_formats, [])
+    SettingsService.set(:audiobook_approved_formats, [])
+    SettingsService.set(:audiobook_rejected_formats, [])
+    SettingsService.set(:audiobook_preferred_formats, [])
+
+    got_book = Book.create!(title: "A Game of Thrones", author: "George Raymond Richard Martin", book_type: :ebook)
+    got_req = Request.create!(book: got_book, user: @user, status: :pending, language: "en")
+    wok_audio = Book.create!(title: "The Way of Kings", author: "Brandon Sanderson", book_type: :audiobook)
+    wok_req = Request.create!(book: wok_audio, user: @user, status: :pending, language: "en")
+    mort_plain = Book.create!(title: "Mort", author: "Terry Pratchett", book_type: :ebook)
+    mort_plain_req = Request.create!(book: mort_plain, user: @user, status: :pending, language: "en")
+    mort4 = Book.create!(title: "Mort", author: "Terry Pratchett", series: "Discworld", series_position: "4", book_type: :ebook)
+    mort4_req = Request.create!(book: mort4, user: @user, status: :pending, language: "en")
+    lf2 = Book.create!(title: "The Light Fantastic", author: "Terry Pratchett", series: "Discworld", series_position: "2", book_type: :ebook)
+    lf2_req = Request.create!(book: lf2, user: @user, status: :pending, language: "en")
+
+    [
+      [ got_req, "George Raymond Richard Martin - A Game of Thrones [Illustrated by Fevre Dream] - [Españolñ-by GRR Martin] English EPUB", true ],
+      [ got_req, "George Raymond Richard Martin - A Game of Thrones [Illustrated by Fevre Dream] - [Español-by GRR Martin] English EPUB", true ],
+      [ got_req, "George Raymond Richard Martin - A Game of Thrones [Illustrated by Fevre Dream] - [Español-by George Raymond Richard Martin] English EPUB", true ],
+      [ got_req, "George Raymond Richard Martin - A Game of Thrones [Illustrated by Fevre Dream] - (Español-by GRR Martin) English EPUB", true ],
+      [ got_req, "George Raymond Richard Martin - A Game of Thrones [Illustrated by Fevre Dream] - [retail, Español-by GRR Martin] English EPUB", true ],
+      [ got_req, "George Raymond Richard Martin - A Game of Thrones [Illustrated by Fevre Dream] - [retail.EPUB.by.GRR.Martin] English EPUB", true ],
+      [ got_req, "George Raymond Richard Martin - A Game of Thrones [Illustrated by Fevre Dream] - [retail.retail.by.GRR.Martin] English EPUB", true ],
+      [ got_req, "George Raymond Richard Martin - A Game of Thrones [Illustrated by Fevre Dream] - [retail.by.retail.by.GRR.Martin] English EPUB", true ],
+      [ got_req, "George Raymond Richard Martin - A Game of Thrones [Illustrated by Fevre Dream] - [retail.by.2024.by.GRR.Martin] English EPUB", true ],
+      [ got_req, "George Raymond Richard Martin - A Game of Thrones [Illustrated by Fevre Dream] - [retail by-GRR Martin] English EPUB", true ],
+      [ got_req, "George Raymond Richard Martin - A Game of Thrones [Illustrated by Fevre Dream] - [retail by- GRR Martin] English EPUB", true ],
+      [ wok_req, "Brandon Sanderson - The Way of Kings (Read by Lee Sang-hyun) English M4B", false ],
+      [ wok_req, "Brandon Sanderson - The Way of Kings (Read by Park Sung-hoon) English M4B", false ],
+      [ wok_req, "Brandon Sanderson - The Way of Kings (Read by Kim Sung-soo) English M4B", false ],
+      [ wok_req, "Brandon Sanderson - The Way of Kings (Read by LEE SANG-MIN) English M4B", false ],
+      [ wok_req, "brandon sanderson - the way of kings (read by lee sang min) english m4b", false ],
+      [ wok_req, "brandon sanderson - the way of kings (read by lee sang-min) english m4b", false ],
+      [ wok_req, "Brandon Sanderson - The Way of Kings (Read by David Sung-hoon Cho) English M4B", false ],
+      [ mort_plain_req, "Terry Pratchett - Mort English EPUB-PenguinBooks2024", false ],
+      [ mort4_req, "Terry Pratchett - Mort English EPUB-PenguinBooks2024", false ],
+      [ mort_plain_req, "Terry Pratchett - Mort English EPUB-VersoBooks2024", false ],
+      [ mort_plain_req, "Terry Pratchett - Mort English EPUB-TorBooks2024", false ],
+      [ lf2_req, "Terry Pratchett - The Light Fantastic English EPUB-DiscworldVersoBooks2024", false ],
+      [ lf2_req, "Terry Pratchett - The Light Fantastic English EPUB-DiscworldHarperBooks2024", false ],
+      [ lf2_req, "Terry Pratchett - The Light Fantastic English EPUB-DiscworldVoyagerBooks2024", false ],
+      [ lf2_req, "Terry Pratchett - The Light Fantastic English EPUB-DiscworldVersoBooks03", true ],
+      [ mort_plain_req, "Terry Pratchett - Mort English EPUB-PenguinBooks02", true ],
+      [ mort4_req, "Terry Pratchett - Mort English EPUB-DiscworldOpusPress2024", false ],
+      [ mort4_req, "Terry Pratchett - Mort English EPUB-DiscworldOPUSPress2024", true ]
+    ].each do |req_item, title, expected_extra|
+      res = SearchResult.new(title: title, seeders: 25)
+      assert_equal expected_extra, ReleaseScorer.extra_title_words?(res, req_item), title
+      assert_equal !expected_extra, ReleaseScorer.score(res, req_item).breakdown[:auto_select_allowed], title
+    end
+  end
+
   def wind_score(size_bytes:)
     ReleaseScorer.score(
       SearchResult.new(

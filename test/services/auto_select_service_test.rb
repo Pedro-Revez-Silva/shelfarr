@@ -7113,7 +7113,12 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       [ discworld2_ebook, "Terry Pratchett - The Light Fantastic English EPUB-DiscworldVersoBooks2024EPUB" ],
       [ discworld2_ebook, "Terry Pratchett - The Light Fantastic English EPUB-DiscworldVIKINGPRESS2024" ],
       [ wok_audio, "Brandon Sanderson - The Way of Kings (Read by David Sung-Won Cho) English M4B" ],
-      [ wok_audio, "Brandon Sanderson - The Way of Kings (Read by James Sang-Min Lee) English M4B" ]
+      [ wok_audio, "Brandon Sanderson - The Way of Kings (Read by James Sang-Min Lee) English M4B" ],
+      [ wok_audio, "Brandon Sanderson - The Way of Kings (Read by Lee Sang-hyun) English M4B" ],
+      [ wok_audio, "Brandon Sanderson - The Way of Kings (Read by Park Sung-hoon) English M4B" ],
+      [ discworld2_ebook, "Terry Pratchett - The Light Fantastic English EPUB-DiscworldVersoBooks2024" ],
+      [ mort4_book, "Terry Pratchett - Mort English EPUB-PenguinBooks2024" ],
+      [ mort4_book, "Terry Pratchett - Mort English EPUB-DiscworldOpusPress2024" ]
     ].each_with_index do |(book_item, ok_title), idx|
       req_item = Request.create!(book: book_item, user: @user, status: :searching, language: "en")
       ok_row = req_item.search_results.create!(
@@ -7124,7 +7129,8 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
         seeders: 100,
         magnet_url: "magnet:?xt=urn:btih:rev21ok#{idx}"
       )
-      ok_row.update_columns(confidence_score: 99, score_breakdown: { "title" => 100, "auto_select_allowed" => true })
+      ok_row.calculate_score!
+      assert_equal true, ok_row.score_breakdown["auto_select_allowed"], ok_title
       assert_enqueued_with(job: DownloadJob) do
         selection = AutoSelectService.call(req_item)
         assert selection.success?, ok_title
@@ -7184,7 +7190,12 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       [ smith_audio, "Terry Pratchett - Mort (Read by J. Smith-Jones.Small.Gods) English M4B", "Terry Pratchett - Mort English M4B" ],
       [ mort4_audio, "Terry Pratchett - Mort (Read by Nigel Planer Sang Small Gods) English M4B", "Terry Pratchett - Mort English M4B" ],
       [ mort4_audio, "Terry Pratchett - Mort (Read by Cher Stars Wyrd) English M4B", "Terry Pratchett - Mort English M4B" ],
-      [ mort4_audio, "Terry Pratchett - Mort (Read by Nigel Planer-Sang-Wyrd) English M4B", "Terry Pratchett - Mort English M4B" ]
+      [ mort4_audio, "Terry Pratchett - Mort (Read by Nigel Planer-Sang-Wyrd) English M4B", "Terry Pratchett - Mort English M4B" ],
+      [ got_book, "George Raymond Richard Martin - A Game of Thrones [Illustrated by Fevre Dream] - [Españolñ-by GRR Martin] English EPUB", "George Raymond Richard Martin - A Game of Thrones English EPUB" ],
+      [ got_book, "George Raymond Richard Martin - A Game of Thrones [Illustrated by Fevre Dream] - [Español-by GRR Martin] English EPUB", "George Raymond Richard Martin - A Game of Thrones English EPUB" ],
+      [ got_book, "George Raymond Richard Martin - A Game of Thrones [Illustrated by Fevre Dream] - [retail.EPUB.by.GRR.Martin] English EPUB", "George Raymond Richard Martin - A Game of Thrones English EPUB" ],
+      [ got_book, "George Raymond Richard Martin - A Game of Thrones [Illustrated by Fevre Dream] - [retail.by.2024.by.GRR.Martin] English EPUB", "George Raymond Richard Martin - A Game of Thrones English EPUB" ],
+      [ got_book, "George Raymond Richard Martin - A Game of Thrones [Illustrated by Fevre Dream] - [retail by-GRR Martin] English EPUB", "George Raymond Richard Martin - A Game of Thrones English EPUB" ]
     ].each_with_index do |(book_item, bad_title, clean_title), idx|
       req_item = Request.create!(book: book_item, user: @user, status: :searching, language: "en")
       bad_row = req_item.search_results.create!(

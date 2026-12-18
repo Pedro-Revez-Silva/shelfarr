@@ -7605,15 +7605,19 @@ class ReleaseScorer
     return false if tokens.empty?
 
     last_tok_idx = tokens.length - 1
+    all_lower_tokens = tokens.all? { |t| t == t.downcase }
     tokens.each_with_index.any? do |token, tok_idx|
       hyphenated = token.include?("-")
       pieces = token.scan(/[[:alpha:]]+/)
       next false if pieces.empty?
 
-      if hyphenated && pieces.length == 2 &&
-          %w[sang sung].include?(pieces.first.downcase) &&
-          pieces.all? { |w| w.match?(/\A[[:upper:]][[:lower:]]+\z/) }
-        next false
+      if hyphenated && pieces.length == 2 && %w[sang sung].include?(pieces.first.downcase)
+        korean_hyphen_case =
+          (pieces.first.match?(/\A[[:upper:]][[:lower:]]+\z/) &&
+            (pieces[1].match?(/\A[[:upper:]][[:lower:]]+\z/) || pieces[1].match?(/\A[[:lower:]]+\z/))) ||
+          pieces.all? { |w| w.match?(/\A[[:upper:]]+\z/) } ||
+          (all_lower_tokens && pieces.all? { |w| w.match?(/\A[[:lower:]]+\z/) })
+        next false if korean_hyphen_case
       end
 
       pieces.each_with_index.any? do |piece, piece_idx|
@@ -7626,7 +7630,7 @@ class ReleaseScorer
           next false if is_first || is_last
 
           if %w[sang sung].include?(down)
-            piece == down || hyphenated || tok_idx >= 2 || (tok_idx == 1 && tokens.length >= 4)
+            (piece == down && !all_lower_tokens) || hyphenated || tok_idx >= 2 || (tok_idx == 1 && tokens.length >= 4)
           else
             true
           end
@@ -8035,11 +8039,12 @@ class ReleaseScorer
   end
 
   def clean_continuation_field(text)
-    prefix = text.to_s.strip
+    prefix = text.to_s.strip.sub(/\A[._]+/, "").strip
     prefix = prefix.sub(/\s+-(?:xpost|postbot|obfuscated|scrambled|asrequested)\b.*\z/i, "").strip
     prefix = prefix.sub(AUTHOR_CONTINUATION_LEADING_MARKER, "").strip
     prefix = prefix.split(/\s*[|\/:•·]\s*/, 2).first.to_s.strip
-    prefix = prefix.sub(/[\s|\/:•·\-–—]+\z/, "").strip
+    prefix = prefix.sub(/[\s|\/:•·\-–—._]+\z/, "").strip
+    prefix = prefix.sub(/\A[._]+/, "").strip
     prefix.sub(AUTHOR_CONTINUATION_LEADING_MARKER, "").strip
   end
 
@@ -8129,6 +8134,7 @@ class ReleaseScorer
             cleaned_sub = clean_continuation_field(stripped_sub)
             yield cleaned_sub unless cleaned_sub.empty?
             next if stripped_sub.empty? ||
+              stripped_sub.match?(/\A[._]+\z/) ||
               stripped_sub.match?(AUTHOR_CONTINUATION_BRIDGE_TOKEN) ||
               unbracketed_illustrator_metadata_field?(cleaned_sub) ||
               unbracketed_illustrator_metadata_field?(stripped_sub)
@@ -8143,7 +8149,9 @@ class ReleaseScorer
         matched_text = scanner.matched.to_s.strip
         if matched_text.start_with?("(", "[")
           pos = scanner.pos - 1
-        elsif matched_text.match?(/\A[,;\-–—]\z/) || unbracketed_illustrator_metadata_field?(matched_text)
+        elsif matched_text.match?(/\A[,;\-–—._]\z/) ||
+            unbracketed_illustrator_metadata_field?(matched_text) ||
+            unbracketed_illustrator_metadata_field?(matched_text.sub(/\A[._]+/, ""))
           pos = scanner.pos
         else
           return :stopped
@@ -8166,14 +8174,14 @@ class ReleaseScorer
     cursor = 0
     len = chunk.bytesize
     while cursor < len
-      dash_idx = chunk.index("-", cursor)
+      dash_idx = chunk.byteindex("-", cursor)
       if dash_idx
         left = chunk.byteslice(cursor...dash_idx).to_s.strip
-        after_peek = chunk.byteslice(dash_idx + 1, 12).to_s
+        after_peek = chunk.byteslice(dash_idx + 1, 12).to_s.scrub
         if !left.empty? && dash_idx + 1 < len && (
           unbracketed_illustrator_metadata_field?(left) ||
           left.match?(AUTHOR_CONTINUATION_BRIDGE_TOKEN) ||
-          after_peek.match?(/\A\s*by(?:[\s:.\-–—]+|\z)/i)
+          after_peek.match?(/\A\s*by(?:[\s:._\-–—]+|\z)/i)
         )
           yield_byline_split_subparts(left) { |piece| yield piece }
           cursor = dash_idx + 1
@@ -8189,15 +8197,17 @@ class ReleaseScorer
   def yield_byline_split_subparts(text)
     cursor = 0
     len = text.bytesize
+    scanner = StringScanner.new(text)
     while cursor < len
-      match = AUTHOR_CONTINUATION_BYLINE_SPLIT.match(text, cursor)
-      break unless match
+      scanner.pos = cursor
+      break unless scanner.scan_until(AUTHOR_CONTINUATION_BYLINE_SPLIT)
 
-      m_start, m_end = match.byteoffset(0)
+      m_end = scanner.pos
+      m_start = m_end - scanner.matched_size
       left = text.byteslice(cursor...m_start).to_s.strip
       if !left.empty? && m_end < len && (
         unbracketed_illustrator_metadata_field?(left) ||
-        unbracketed_illustrator_metadata_field?(left.tr(".", " ")) ||
+        unbracketed_illustrator_metadata_field?(left.tr("._", " ")) ||
         left.match?(AUTHOR_CONTINUATION_BRIDGE_TOKEN)
       )
         yield left
@@ -8211,7 +8221,7 @@ class ReleaseScorer
       before_by = rem.byteslice(0...trailing_by.byteoffset(0).first).to_s.strip
       if !before_by.empty? && (
         unbracketed_illustrator_metadata_field?(before_by) ||
-        unbracketed_illustrator_metadata_field?(before_by.tr(".", " ")) ||
+        unbracketed_illustrator_metadata_field?(before_by.tr("._", " ")) ||
         before_by.match?(AUTHOR_CONTINUATION_BRIDGE_TOKEN)
       )
         yield before_by
@@ -9480,7 +9490,14 @@ class ReleaseScorer
             end
 
             next_pos = pos + word.bytesize
-            step_bad = incompatible_at[pos] || incompatible.include?(word) || compact_conflicting_medium_token?(word)
+            word_bad = if incompatible.include?(word)
+              !COMPACT_AMBIGUOUS_IMPRINT_FORMATS.include?(word) ||
+                !cur_raw.byteslice(0...word.bytesize).match?(/\A[A-Z][a-z]+\z/) ||
+                !COMPACT_PUBLISHER_OR_GROUP_TAILS.any? { |pub_tail| cur_down.byteslice(word.bytesize..).start_with?(pub_tail) }
+            else
+              compact_conflicting_medium_token?(word)
+            end
+            step_bad = incompatible_at[pos] || word_bad
             reachable[next_pos] = true
             incompatible_at[next_pos] ||= step_bad
             has_next[pos] = true
@@ -10121,7 +10138,8 @@ class ReleaseScorer
       next_len = cur.bytesize - suffix.bytesize
       cur = cur.byteslice(0...next_len)
       cur_raw = cur_raw&.byteslice(0...next_len)
-      return true if incompatible.include?(cur)
+      return true if incompatible.include?(cur) &&
+        (!COMPACT_AMBIGUOUS_IMPRINT_FORMATS.include?(cur) || (cur_raw && cur_raw == cur_raw.upcase && cur_raw.match?(/[A-Z]/)))
     end
     false
   end
@@ -11306,6 +11324,7 @@ class ReleaseScorer
   def compact_sequence_number_suffix?(rest)
     return false unless rest.ascii_only?
     return false if rest.empty? || rest.bytesize > 64
+    return false if rest.match?(PUBLICATION_YEAR_TOKEN)
     return true if compact_single_sequence_number?(rest)
 
     len = rest.bytesize
@@ -11398,7 +11417,7 @@ class ReleaseScorer
 
   def compact_single_sequence_number?(token)
     return false if token.nil? || token.empty?
-    return true if token.match?(/\A\d+\z/)
+    return true if token.match?(/\A\d+\z/) && !token.match?(PUBLICATION_YEAR_TOKEN)
 
     compact_single_alpha_sequence_number?(token)
   end
@@ -11898,14 +11917,14 @@ class ReleaseScorer
   COMPACT_COLLECTION_CONNECTED_QUALIFIED_PATTERN = /(?<conn>and|plus|with|und|och|oraz)(?<article>an?|the|one|1)?(?<mod>#{COMPACT_COLLECTION_QUAL_ALT}|[a-z]{3,16})(?:#{COMPACT_COLLECTION_PLURAL_NOUN_ALT}|#{COMPACT_COLLECTION_SINGULAR_NOUN_ALT})/
   TERMINAL_ONE_FILE_BRACKETED_TAG = /\A[\(\[]\s*(?:(?<digits>\p{Nd}{4})|(?:audiobook\s+)?zip)\s*[\)\]]\z/i
   ABBREVIATED_AUTHOR_EDGE_PUNCT = /\A[^\p{L}\p{N}]+|[^\p{L}\p{N}]+\z/
-  AUTHOR_CONTINUATION_LEADING_MARKER = /\A(?:(?:and|und|et|en|og|och|oraz)\s+|&\s*|by(?:[\s:.\-–—]+|\z))/i
+  AUTHOR_CONTINUATION_LEADING_MARKER = /\A(?:(?:and|und|et|en|og|och|oraz)[\s._]+|&[\s._]*|by(?:[\s:._\-–—]+|\z))/i
   COMPACT_EBOOK_INCOMPATIBLE_FORMAT_SUFFIXES = %w[m4b m4a mp3 flac aac ogg opus wav cbz cbr cb7].to_set.freeze
   COMPACT_AUDIO_INCOMPATIBLE_FORMAT_SUFFIXES = %w[epub pdf mobi azw3 azw fb2 kf8 cbz cbr cb7].to_set.freeze
   COMPACT_COMIC_INCOMPATIBLE_FORMAT_SUFFIXES = %w[epub pdf mobi azw3 azw fb2 kf8 m4b m4a mp3 flac aac ogg opus wav].to_set.freeze
   COMPACT_AMBIGUOUS_IMPRINT_FORMATS = %w[aac ogg opus wav].to_set.freeze
-  AUTHOR_CONTINUATION_BRIDGE_TOKEN = /\A(?:by|and|und|et|en|og|och|oraz|&)[\s:.\-–—]*\z/i
-  AUTHOR_CONTINUATION_BYLINE_SPLIT = /[\s._]+by[\s._:]+/i
-  AUTHOR_CONTINUATION_TRAILING_BYLINE = /[\s._]+by\z/i
+  AUTHOR_CONTINUATION_BRIDGE_TOKEN = /\A[._]*(?:by|and|und|et|en|og|och|oraz|&)[\s:._\-–—]*\z/i
+  AUTHOR_CONTINUATION_BYLINE_SPLIT = /[\s._]+by[\s._:\-–—]+/i
+  AUTHOR_CONTINUATION_TRAILING_BYLINE = /[\s._]+by[\s._]*\z/i
   AUTHOR_CONTINUATION_SEPARATORS = /\A[\s,;\-–—|\/•·]*/
   ILLUSTRATOR_CREDIT_PREFIX_LOOKAHEAD = /(?:[\(\[]\s*)?(?:illustrated|illus\.?)\s+by\b/i
   UNCORROBORATED_COMPACT_SERIES_GROUP_PATTERN = /\A(?<prefix>[A-Za-z]{3,})(?<num>0\d{1,3}|[1-9]\d{0,2})(?<tail>[A-Za-z]{3,}[A-Za-z0-9]*)\z/
