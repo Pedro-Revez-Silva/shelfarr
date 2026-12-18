@@ -5665,6 +5665,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       Discworld2ndCollectorsEdition02 Discworld2ndRevisedAndUpdated02 Discworld1stedvol02 Discworld1stedbook02
       Discworld2024Edition02 Discworld2024Retail02 Discworld128kbps02 Discworld44kHz02 Discworld24bit96kHz02
       Discworld2ndAnniversayEdition02 Discworld2ndAnniversary02 Discworld128kbps022024 Discworld128kbps20241stEd02
+      Discworld202424bit96kHz64kbps02 DiscworldENFLAC02 DiscworldENM4B02 DiscworldENMP302 DiscworldENRETAIL02
       Discworld01Part2320kHz Discworld01Part2999kHz Discworld01Part299kbps Discworld01Part2123kbps
     ].each_with_index do |bad_audio, idx|
       req = Request.create!(book: discworld1_audio, user: @user, status: :searching, language: "en")
@@ -5711,6 +5712,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       DiscworldFirstEdition01 Discworld2ndEdition01 DiscworldRetail01 Discworld1stEdition01
       Discworld2ndCollectorsEdition01 Discworld2ndEdVol01 Discworld2024Edition01 Discworld128kbps01 Discworld24bit96kHz01
       Discworld2ndAnniversayEdition01 Discworld2ndAnniversary01 Discworld128kbps012024 Discworld128kbps20241stEd01
+      Discworld202424bit96kHz64kbps01 Discworld202424bit96kHz64kbps DiscworldENFLAC01 DiscworldENRETAIL01
     ].each_with_index do |ok_audio, idx|
       req = Request.create!(book: discworld1_audio, user: @user, status: :searching, language: "en")
       ok_row = req.search_results.create!(
@@ -5821,6 +5823,67 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
         selection = AutoSelectService.call(req_ns)
         assert selection.success?, bad_ns
         assert_equal good_ns_row, selection.search_result, bad_ns
+      end
+    end
+
+    provider_payload = { "series" => { "name" => "Discworld" } }
+    %w[
+      Discworld202424bit96kHz64kbps02 DiscworldENFLAC02 DiscworldENM4B02 DiscworldENMP302 DiscworldENRETAIL02
+    ].each_with_index do |bad_prov, idx|
+      req_prov = Request.create!(book: noseries_audio, user: @user, status: :searching, language: "en")
+      bad_prov_row = req_prov.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: "Terry Pratchett - [Discworld 01] - The Colour of Magic English M4B-#{bad_prov}-xpost.zip",
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 100,
+        magnet_url: "magnet:?xt=urn:btih:provbad#{idx}",
+        provider_payload: provider_payload
+      )
+      good_prov_row = req_prov.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: "Terry Pratchett - The Colour of Magic English M4B",
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 25,
+        magnet_url: "magnet:?xt=urn:btih:provgood#{idx}"
+      )
+      bad_prov_row.update_columns(confidence_score: 100, score_breakdown: { "title" => 100, "auto_select_allowed" => false })
+      good_prov_row.calculate_score!
+      assert_enqueued_with(job: DownloadJob) do
+        selection = AutoSelectService.call(req_prov)
+        assert selection.success?, bad_prov
+        assert_equal good_prov_row, selection.search_result, bad_prov
+      end
+    end
+
+    %w[
+      Discworld202424bit96kHz64kbps01 DiscworldENFLAC01 DiscworldENRETAIL01
+    ].each_with_index do |ok_prov, idx|
+      req_prov = Request.create!(book: noseries_audio, user: @user, status: :searching, language: "en")
+      ok_prov_row = req_prov.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: "Terry Pratchett - [Discworld 01] - The Colour of Magic English M4B-#{ok_prov}-xpost.zip",
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 100,
+        magnet_url: "magnet:?xt=urn:btih:provok#{idx}",
+        provider_payload: provider_payload
+      )
+      plain_prov_row = req_prov.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: "Terry Pratchett - The Colour of Magic English M4B",
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 25,
+        magnet_url: "magnet:?xt=urn:btih:provplain#{idx}"
+      )
+      ok_prov_row.update_columns(confidence_score: 100, score_breakdown: { "title" => 100, "auto_select_allowed" => false })
+      plain_prov_row.calculate_score!
+      assert_enqueued_with(job: DownloadJob) do
+        selection = AutoSelectService.call(req_prov)
+        assert selection.success?, ok_prov
+        assert_equal ok_prov_row, selection.search_result, ok_prov
       end
     end
   end

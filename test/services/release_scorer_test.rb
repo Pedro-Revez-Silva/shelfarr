@@ -8066,6 +8066,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       Discworld2ndAnniversayEdition01 Discworld2ndAnniversary01 DiscworldAnniversayEdition01 DiscworldAnniversaryEdition01
       Discworld2ndReprint01 Discworld2ndReissue01
       Discworld128kbps012024 Discworld128kbps20241stEd01 Discworld24bit96kHz012024 Discworld128kbps20241stEd
+      Discworld202424bit96kHz64kbps01 Discworld202424bit96kHz64kbps
+      DiscworldENFLAC01 DiscworldENM4B01 DiscworldENMP301 DiscworldENRETAIL01 DiscworldENFLAC DiscworldDEPOSIT
     ].each do |audio_ok_group|
       audio_res = SearchResult.new(title: "Terry Pratchett - The Colour of Magic English M4B-#{audio_ok_group}-xpost.zip", seeders: 25)
       assert_equal false, ReleaseScorer.extra_title_words?(audio_res, discworld_audio_req), "audio #{audio_ok_group}"
@@ -8089,6 +8091,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       Discworld2ndAnniversayEdition02 Discworld2ndAnniversary02 DiscworldAnniversayEdition02 DiscworldAnniversaryEdition02
       Discworld2ndReprint02 Discworld2ndReissue02
       Discworld128kbps022024 Discworld128kbps20241stEd02 Discworld24bit96kHz022024 Discworld128kbps22024
+      Discworld202424bit96kHz64kbps02
+      DiscworldENFLAC02 DiscworldENM4B02 DiscworldENMP302 DiscworldENRETAIL02 DiscworldITFLAC02 DiscworldENVOL02
       Discworld01Part2320kHz Discworld01Part2999kHz Discworld01Vol2999kHz Discworld01Disc2999kHz
       Discworld01Part299kbps Discworld01Part2123kbps
       Discworld01EN384k2024Part2 Discworld01EN128k2024ToV02 Discworld01EN1411k2024Part2 Discworld01128k2024ToV02

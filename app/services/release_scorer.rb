@@ -8294,7 +8294,7 @@ class ReleaseScorer
   def strip_compact_intervening_series_prefixes(rest, raw_rest, prefixes:)
     current = rest
     raw_current = raw_rest
-    10.times do
+    16.times do
       if (ord_step = compact_ordinal_edition_prefix_len(current, raw_current, prefixes: prefixes))
         current = current.byteslice(ord_step..)
         raw_current = raw_current.byteslice(ord_step..)
@@ -8327,10 +8327,14 @@ class ReleaseScorer
         end
       end
       if raw_current.bytesize > 2 && raw_current.match?(COMPACT_LEADING_UPPER_LANG)
+        after_lang_down = current.byteslice(2..)
         after_lang = raw_current.byteslice(2..)
         next_byte = after_lang.getbyte(0)
-        if (next_byte >= 48 && next_byte <= 57) || after_lang.match?(/\A[A-Z][a-z]/)
-          current = current.byteslice(2..)
+        if (next_byte >= 48 && next_byte <= 57) ||
+          after_lang.match?(/\A[A-Z][a-z]/) ||
+          prefixes.any? { |word| after_lang_down.start_with?(word) } ||
+          extract_compact_series_unit(after_lang_down, raw_rest: after_lang).first.present?
+          current = after_lang_down
           raw_current = after_lang
           next
         end
@@ -8384,7 +8388,8 @@ class ReleaseScorer
   end
 
   def classify_compact_series_rest(raw_rest, raw_rest_orig, expected:, series_forms:, affixes:, allow_match:, depth: 0)
-    return nil if raw_rest.empty? || depth >= 4
+    return nil if raw_rest.empty?
+    return :conflict if depth >= 16
 
     if compact_ordinal_edition_prefix_len(raw_rest, raw_rest_orig, prefixes: affixes)
       raw_rest, raw_rest_orig = strip_compact_intervening_series_prefixes(raw_rest, raw_rest_orig, prefixes: affixes)
