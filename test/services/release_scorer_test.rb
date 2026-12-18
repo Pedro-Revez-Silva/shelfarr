@@ -7149,9 +7149,16 @@ class ReleaseScorerTest < ActiveSupport::TestCase
 
     multi_narrator_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", narrator: "Rob Inglis, Andy Serkis", book_type: :audiobook)
     multi_narrator_request = Request.create!(book: multi_narrator_book, user: @user, status: :pending, language: "en")
-    multi_narrator_res = SearchResult.new(title: "J. R. R. Tolkien - The Hobbit English [Andy Serkis].M4B", seeders: 25)
-    assert_equal false, ReleaseScorer.extra_title_words?(multi_narrator_res, multi_narrator_request)
-    assert_equal true, ReleaseScorer.score(multi_narrator_res, multi_narrator_request).breakdown[:auto_select_allowed]
+    [
+      [ "J. R. R. Tolkien - The Hobbit English [Andy Serkis].M4B", false ],
+      [ "J. R. R. Tolkien - The Hobbit English [Rob Inglis] M4B", false ],
+      [ "J. R. R. Tolkien - The Hobbit English [Rob Serkis] M4B", true ]
+    ].each do |title, expected_extra|
+      candidate = SearchResult.new(title: title, seeders: 25)
+      score = ReleaseScorer.score(candidate, multi_narrator_request)
+      assert_equal expected_extra, ReleaseScorer.extra_title_words?(candidate, multi_narrator_request), title
+      assert_equal !expected_extra, score.breakdown[:auto_select_allowed], title
+    end
 
     inverted_narrator_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", narrator: "de la Cruz, María Elena", book_type: :audiobook)
     inverted_narrator_request = Request.create!(book: inverted_narrator_book, user: @user, status: :pending, language: "en")
@@ -7189,6 +7196,11 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ hobbit_request, "J. R. R. Tolkien - The Hobbit English (Unabridged, Chaptered) M4B", false ],
       [ hobbit_request, "J. R. R. Tolkien - The Hobbit English M4B [Chaptered, 128 kbps]", false ],
       [ hobbit_request, "J. R. R. Tolkien - The Hobbit English [M4B Chaptered]", false ],
+      [ hobbit_request, "J. R. R. Tolkien - The Hobbit English M4B [Unabridged/Chaptered]", false ],
+      [ hobbit_request, "J. R. R. Tolkien - The Hobbit English M4B [Chaptered/Unabridged]", false ],
+      [ hobbit_request, "J. R. R. Tolkien - The Hobbit English M4B [Chaptered/128 kbps]", false ],
+      [ hobbit_request, "J. R. R. Tolkien - The Hobbit English M4B [Chaptered|Unabridged]", false ],
+      [ hobbit_request, "J. R. R. Tolkien - The Hobbit English M4B [Chaptered (128 kbps)]-xpost.m4b", true ],
       [ hobbit_request, "J. R. R. Tolkien - The Hobbit English M4B [Chaptered, 128 kbps]-xpost.m4b", true ],
       [ hobbit_request, "J. R. R. Tolkien - The Hobbit English [Chapter 2] M4B", true ],
       [ hobbit_request, "J. R. R. Tolkien - The Hobbit English M4B-CHAPTERED", true ],
@@ -7246,6 +7258,55 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     end
     assert_equal true, scorer.send(:extra_title_words?)
     assert_operator norm_calls, :<=, field_count * 2
+
+    shared_narrators = Array.new(field_count) { |i| "John Mid#{(i + 1).to_s.tr('0123456789', 'abcdefghij')} Smith" }
+    implausible_tags = Array.new(field_count) { "[Unabridged Audio English]" }.join(" ")
+    implausible_res = SearchResult.new(
+      title: "J. R. R. Tolkien - The Hobbit #{implausible_tags} M4B",
+      provider_payload: { "narrators" => shared_narrators },
+      seeders: 25
+    )
+    implausible_scorer = ReleaseScorer.new(implausible_res, hobbit_request)
+    corrob_calls = 0
+    original_corrob = implausible_scorer.method(:corroborated_narrator_match?)
+    implausible_scorer.define_singleton_method(:corroborated_narrator_match?) do |text|
+      corrob_calls += 1
+      original_corrob.call(text)
+    end
+    implausible_scorer.send(:extra_title_words?)
+    assert_equal 0, corrob_calls
+
+    plausible_tags = Array.new(field_count) { "[John Other Smith]" }.join(" ")
+    plausible_res = SearchResult.new(
+      title: "J. R. R. Tolkien - The Hobbit #{plausible_tags} M4B",
+      provider_payload: { "narrators" => shared_narrators },
+      seeders: 25
+    )
+    plausible_scorer = ReleaseScorer.new(plausible_res, hobbit_request)
+    key_lookups = 0
+    original_lookup = plausible_scorer.method(:narrator_abbreviation_lookup_keys)
+    plausible_scorer.define_singleton_method(:narrator_abbreviation_lookup_keys) do |tokens|
+      keys = original_lookup.call(tokens)
+      key_lookups += keys.length
+      keys
+    end
+    assert_equal true, plausible_scorer.send(:extra_title_words?)
+    assert_operator key_lookups, :<=, field_count * 8
+
+    many_chaptered = SearchResult.new(
+      title: "J. R. R. Tolkien - The Hobbit English #{'Chaptered ' * 2048}M4B",
+      download_url: "http://example.com/hobbit-many-chaptered.nzb",
+      seeders: nil
+    )
+    chaptered_scorer = ReleaseScorer.new(many_chaptered, hobbit_request)
+    bracket_passes = 0
+    original_brackets = chaptered_scorer.method(:vetoed_chaptered_bracket_spans)
+    chaptered_scorer.define_singleton_method(:vetoed_chaptered_bracket_spans) do |src|
+      bracket_passes += 1
+      original_brackets.call(src)
+    end
+    assert_equal false, chaptered_scorer.send(:unprotected_chaptered_token?, many_chaptered.title)
+    assert_equal 1, bracket_passes
   end
 
   def wind_score(size_bytes:)

@@ -4428,6 +4428,17 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
 
     multi_narrator_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", narrator: "Rob Inglis, Andy Serkis", book_type: :audiobook)
     multi_narrator_request = Request.create!(book: multi_narrator_book, user: @user, status: :searching, language: "en")
+    multi_narrator_chimera = multi_narrator_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English [Rob Serkis] M4B",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 100,
+      magnet_url: "magnet:?xt=urn:btih:multinarratorchimera",
+      confidence_score: 100,
+      detected_language: "en",
+      score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 100, "auto_select_allowed" => false }
+    )
     multi_narrator_result = multi_narrator_request.search_results.create!(
       guid: SecureRandom.uuid,
       title: "J. R. R. Tolkien - The Hobbit English [Andy Serkis].M4B",
@@ -4435,13 +4446,14 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       status: :pending,
       seeders: 25,
       magnet_url: "magnet:?xt=urn:btih:multinarrator",
-      confidence_score: 100,
+      confidence_score: 99,
       detected_language: "en",
       score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 100, "auto_select_allowed" => false }
     )
     assert_enqueued_with(job: DownloadJob) do
       assert_equal :selected_next, multi_narrator_request.send(:attempt_next_candidate!, failure_reason: "tracker error")
     end
+    assert_equal false, multi_narrator_chimera.reload.score_breakdown["auto_select_allowed"]
     assert_equal true, multi_narrator_result.reload.score_breakdown["auto_select_allowed"]
     assert multi_narrator_result.selected?
 
@@ -4491,7 +4503,11 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English Chaptered.m4b",
       "J. R. R. Tolkien - The Hobbit English (Unabridged, Chaptered) M4B",
       "J. R. R. Tolkien - The Hobbit English M4B [Chaptered, 128 kbps]",
-      "J. R. R. Tolkien - The Hobbit English [M4B Chaptered]"
+      "J. R. R. Tolkien - The Hobbit English [M4B Chaptered]",
+      "J. R. R. Tolkien - The Hobbit English M4B [Unabridged/Chaptered]",
+      "J. R. R. Tolkien - The Hobbit English M4B [Chaptered/Unabridged]",
+      "J. R. R. Tolkien - The Hobbit English M4B [Chaptered/128 kbps]",
+      "J. R. R. Tolkien - The Hobbit English M4B [Chaptered|Unabridged]"
     ].each_with_index do |bare_title, idx|
       bare_req = Request.create!(book: hobbit_audio, user: @user, status: :searching, language: "en")
       bare_nzb = bare_req.search_results.create!(
@@ -4510,6 +4526,22 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       assert_equal true, bare_nzb.reload.score_breakdown["auto_select_allowed"], bare_title
       assert bare_nzb.selected?, bare_title
     end
+
+    nested_xpost_req = Request.create!(book: hobbit_audio, user: @user, status: :searching, language: "en")
+    nested_xpost_nzb = nested_xpost_req.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English M4B [Chaptered (128 kbps)]-xpost.m4b",
+      indexer: "TestIndexer",
+      status: :pending,
+      download_url: "http://example.com/hobbit-nested-xpost.nzb",
+      confidence_score: 100,
+      detected_language: "en",
+      score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 100, "auto_select_allowed" => false }
+    )
+    assert_no_enqueued_jobs(only: DownloadJob) do
+      assert_equal :exhausted, nested_xpost_req.send(:attempt_next_candidate!, failure_reason: "tracker error")
+    end
+    assert_equal false, nested_xpost_nzb.reload.score_breakdown["auto_select_allowed"]
 
     inverted_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", narrator: "de la Cruz, María Elena", book_type: :audiobook)
     inverted_req = Request.create!(book: inverted_book, user: @user, status: :searching, language: "en")

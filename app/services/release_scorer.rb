@@ -5237,14 +5237,22 @@ class ReleaseScorer
     title_spans = merge_spans(protected_title_spans(source))
     first_title_end = title_spans.first&.end
     protected_spans = merge_spans(title_spans + protected_chaptered_metadata_spans(source))
+    audiobook = @parsed[:format] == :audiobook || @book.audiobook?
+    vetoed_bracket_spans = audiobook && first_title_end ? vetoed_chaptered_bracket_spans(source) : nil
     span_index = 0
+    veto_index = 0
     found = false
     source.scan(/(?<![[:alnum:]])chaptered(?![[:alnum:]])/i) do
       span_start, span_end = Regexp.last_match.byteoffset(0)
       span = span_start...span_end
       span_index += 1 while span_index < protected_spans.length && protected_spans[span_index].end <= span.begin
       next if span_index < protected_spans.length && spans_overlap?(span, protected_spans[span_index])
-      next if standalone_audiobook_chaptered_tag?(source, span_start, span_end, first_title_end)
+
+      if audiobook && first_title_end && span_start >= first_title_end
+        veto_index += 1 while veto_index < vetoed_bracket_spans.length && vetoed_bracket_spans[veto_index].end <= span.begin
+        in_vetoed_group = veto_index < vetoed_bracket_spans.length && spans_overlap?(span, vetoed_bracket_spans[veto_index])
+        next if !in_vetoed_group && valid_audiobook_chaptered_boundaries?(source, span_start, span_end)
+      end
 
       found = true
       break
@@ -5252,24 +5260,42 @@ class ReleaseScorer
     found
   end
 
-  def standalone_audiobook_chaptered_tag?(source, span_start, span_end, first_title_end)
-    return false unless (@parsed[:format] == :audiobook || @book.audiobook?) && first_title_end && span_start >= first_title_end
-
-    prev_raw = span_start.positive? ? source.getbyte(span_start - 1) : nil
-    return false unless prev_raw && [ 0x20, 0x09, 0x0A, 0x0D, 0x2E, 0x5F, 0x28, 0x5B, 0x2C, 0x3B ].include?(prev_raw)
-
-    open_pos = span_start - 1
-    open_pos -= 1 while open_pos >= 0 && [ 0x20, 0x09, 0x0A, 0x0D ].include?(source.getbyte(open_pos))
-    if open_pos >= 1 && (source.getbyte(open_pos) == 0x28 || source.getbyte(open_pos) == 0x5B) && source.getbyte(open_pos - 1) == 0x2D
-      return false
+  def vetoed_chaptered_bracket_spans(source)
+    square_stack = []
+    paren_stack = []
+    vetoed = []
+    pos = 0
+    limit = source.bytesize
+    while pos < limit
+      byte = source.getbyte(pos)
+      if byte == 0x5B
+        square_stack << pos
+      elsif byte == 0x28
+        paren_stack << pos
+      elsif byte == 0x5D || byte == 0x29
+        open_pos = byte == 0x5D ? square_stack.pop : paren_stack.pop
+        if open_pos
+          prefixed_dash = open_pos.positive? && source.getbyte(open_pos - 1) == 0x2D
+          suffixed_dash = pos + 1 < limit && source.getbyte(pos + 1) == 0x2D
+          vetoed << (open_pos...(pos + 1)) if prefixed_dash || suffixed_dash
+        end
+      end
+      pos += 1
     end
+    vetoed.empty? ? [] : merge_spans(vetoed)
+  end
 
-    after_bare = source.byteslice(span_end..).to_s
-    return false if after_bare.start_with?("-")
-    return false if after_bare.match?(/\A[\s]*[\)\]]-/)
-    return false if after_bare.match?(/\A[^()\[\]]*[\)\]]-(?:xpost|postbot|obfuscated|scrambled|asrequested)(?![[:alnum:]])/i)
+  def valid_audiobook_chaptered_boundaries?(source, span_start, span_end)
+    prev_raw = span_start.positive? ? source.getbyte(span_start - 1) : nil
+    return false unless prev_raw && [ 0x20, 0x09, 0x0A, 0x0D, 0x2E, 0x5F, 0x28, 0x5B, 0x2C, 0x3B, 0x2F, 0x7C ].include?(prev_raw)
 
-    after_bare.empty? || after_bare.match?(/\A(?:[\s._,;)\]]|["”\(\[])/)
+    return true if span_end >= source.bytesize
+
+    next_raw = source.getbyte(span_end)
+    return false if next_raw == 0x2D
+    return true if [ 0x20, 0x09, 0x0A, 0x0D, 0x2E, 0x5F, 0x29, 0x5D, 0x28, 0x5B, 0x2C, 0x3B, 0x2F, 0x7C, 0x22 ].include?(next_raw)
+
+    next_raw == 0xE2 && source.byteslice(span_end, 3) == "\u201D"
   end
 
   def protected_chaptered_metadata_spans(source)
@@ -8146,31 +8172,42 @@ class ReleaseScorer
 
   def plausible_bare_narrator_name?(names)
     return false if recorded_series_matches_segment?(names)
-    return false unless corroborated_narrator_match?(names)
-
-    plausible_person_name_tokens?(
+    return false unless plausible_person_name_tokens?(
       names.to_s.split,
       require_title_case: true,
       max_content_words: 3,
       disallowed_words: active_non_bare_narrator_words,
       count_hyphen_parts: true
     )
+
+    corroborated_narrator_match?(names)
   end
 
-  def corroborated_narrator_names
-    @corroborated_narrator_names ||= begin
-      names = []
-      names.concat(split_narrator_entries(@book.narrator)) if @book.narrator.present?
+  def corroborated_narrator_entries
+    @corroborated_narrator_entries ||= begin
+      exact_names = []
+      individual_names = []
+      if @book.narrator.present?
+        exact_names << @book.narrator.to_s.strip
+        individual_names.concat(split_narrator_individual_entries(@book.narrator))
+      end
       if @search_result.respond_to?(:provider_payload) && @search_result.provider_payload.is_a?(Hash)
         payload = @search_result.provider_payload
         raw_narrators = payload["narrator"] || payload[:narrator] || payload["narrators"] || payload[:narrators]
         Array.wrap(raw_narrators).each do |entry|
           text = entry.is_a?(Hash) ? (entry["name"] || entry[:name] || entry["fullName"] || entry[:fullName]) : entry
-          names.concat(split_narrator_entries(text)) if text.present?
+          next unless text.present?
+
+          exact_names << text.to_s.strip
+          individual_names.concat(split_narrator_individual_entries(text))
         end
       end
-      names.uniq
+      [ (exact_names + individual_names).reject(&:empty?).uniq, individual_names.reject(&:empty?).uniq ]
     end
+  end
+
+  def corroborated_narrator_names
+    corroborated_narrator_entries.first
   end
 
   def recorded_narrator_phrase_lists
@@ -8209,12 +8246,17 @@ class ReleaseScorer
     text = raw.to_s.strip
     return [] if text.empty?
 
-    entries = [ text ]
+    ([ text ] + split_narrator_individual_entries(text)).uniq
+  end
+
+  def split_narrator_individual_entries(raw)
+    text = raw.to_s.strip
+    return [] if text.empty?
+
     parts = text.split(/\s*(?:,|;|\/|&|\band\b)\s*/i).map(&:strip).reject(&:empty?)
-    if parts.length >= 2 && parts.all? { |part| standalone_narrator_entry_part?(part) }
-      entries.concat(parts)
-    end
-    entries.uniq
+    return parts.uniq if parts.length >= 2 && parts.all? { |part| standalone_narrator_entry_part?(part) }
+
+    [ text ]
   end
 
   def standalone_narrator_entry_part?(part)
@@ -8228,20 +8270,49 @@ class ReleaseScorer
 
   def corroborated_narrator_index
     @corroborated_narrator_index ||= begin
+      exact_names, individual_names = corroborated_narrator_entries
       phrase_set = Set.new
-      by_surname = Hash.new { |h, k| h[k] = [] }
-      corroborated_narrator_names.each do |recorded|
+      exact_names.each do |recorded|
         phrase_lists_for(recorded).each { |tokens| phrase_set << tokens }
-        rec_tokens = normalized_person_name_tokens(recorded)
-        by_surname[rec_tokens.last] << rec_tokens if rec_tokens.length >= 2
       end
-      [ phrase_set, by_surname ]
+      abbr_keys = Set.new
+      individual_names.each do |recorded|
+        add_narrator_abbreviation_keys(abbr_keys, normalized_person_name_tokens(recorded))
+      end
+      [ phrase_set, abbr_keys ]
+    end
+  end
+
+  def add_narrator_abbreviation_keys(abbr_keys, tokens)
+    return if tokens.length < 2
+
+    first = tokens.first
+    mids = tokens[1...-1]
+    last = tokens.last
+    first_tag = first.length == 1 ? :init : :full
+    if mids.empty?
+      abbr_keys << [ :no_mid, first_tag, first, last ]
+      abbr_keys << [ :no_mid, :full_init, first[0], last ] if first.length > 1
+      abbr_keys << [ :combined_inits, first, last ] if first.length == 2
+    else
+      abbr_keys << [ :drop_mids, first_tag, first, last ]
+      abbr_keys << [ :drop_mids, :full_init, first[0], last ] if first.length > 1
+      abbr_keys << [ :combined_inits, tokens[0...-1].map { |tok| tok[0] }.join, last ]
+      mid_inits = mids.map { |mid| mid[0] }
+      abbr_keys << [ :exact_mids, first_tag, first, mids, last ]
+      abbr_keys << [ :exact_mids, :full_init, first[0], mids, last ] if first.length > 1
+      abbr_keys << [ :mid_inits, first_tag, first, mid_inits, last ]
+      abbr_keys << [ :mid_inits, :full_init, first[0], mid_inits, last ] if first.length > 1
+      if mids.all? { |mid| mid.length == 1 }
+        abbr_keys << [ :rec_mid_inits, first_tag, first, mids, last ]
+        abbr_keys << [ :rec_mid_inits, :full_init, first[0], mids, last ] if first.length > 1
+      end
     end
   end
 
   def corroborated_narrator_match?(names)
-    phrase_set, by_surname = corroborated_narrator_index
-    return false if phrase_set.empty? && by_surname.empty?
+    phrase_set, abbr_keys = corroborated_narrator_index
+    return false if phrase_set.empty? && abbr_keys.empty?
 
     candidate_forms = TitleKey.new(SequenceMarker.neutralize(names.to_s)).phrase_forms
     return false if candidate_forms.empty?
@@ -8250,28 +8321,44 @@ class ReleaseScorer
     candidate_tokens = normalized_person_name_tokens(names)
     return false if candidate_tokens.length < 2
 
-    by_surname[candidate_tokens.last].any? do |recorded_tokens|
-      abbreviated_narrator_tokens_match?(candidate_tokens, recorded_tokens)
-    end
+    narrator_abbreviation_lookup_keys(candidate_tokens).any? { |key| abbr_keys.include?(key) }
   end
 
-  def abbreviated_narrator_tokens_match?(candidate_tokens, recorded_tokens)
-    cand_first = candidate_tokens.first
-    rec_first = recorded_tokens.first
-    first_matches = cand_first == rec_first ||
-      (cand_first.length == 1 && rec_first.start_with?(cand_first)) ||
-      (rec_first.length == 1 && cand_first.start_with?(rec_first)) ||
-      (cand_first.length == 2 && rec_first.length == 2 && cand_first == rec_first)
-    return false unless first_matches
-
-    cand_initials = candidate_tokens[0...-1].map { |tok| tok.length == 1 ? tok : tok[0] }
-    rec_initials = recorded_tokens[0...-1].map { |tok| tok.length == 1 ? tok : tok[0] }
-    return true if candidate_tokens.length == 2 && recorded_tokens.length == 2
-    return true if cand_initials.join == rec_first || rec_initials.join == cand_first
-
-    candidate_tokens[1...-1].all? do |mid|
-      mid.length == 1 ? rec_initials.include?(mid) || recorded_tokens[1...-1].empty? : recorded_tokens[1...-1].include?(mid)
+  def narrator_abbreviation_lookup_keys(tokens)
+    first = tokens.first
+    mids = tokens[1...-1]
+    last = tokens.last
+    keys = []
+    if mids.empty?
+      if first.length == 1
+        keys << [ :no_mid, :init, first, last ]
+        keys << [ :no_mid, :full_init, first, last ]
+        keys << [ :drop_mids, :init, first, last ]
+        keys << [ :drop_mids, :full_init, first, last ]
+      else
+        keys << [ :no_mid, :full, first, last ]
+        keys << [ :no_mid, :init, first[0], last ]
+        keys << [ :drop_mids, :full, first, last ]
+        keys << [ :drop_mids, :init, first[0], last ]
+        keys << [ :combined_inits, first, last ] if first.length == 2
+      end
+    else
+      keys << [ :combined_inits, tokens[0...-1].map { |tok| tok[0] }.join, last ]
+      first_pairs = first.length == 1 ? [ [ :init, first ], [ :full_init, first ] ] : [ [ :full, first ], [ :init, first[0] ] ]
+      if mids.all? { |mid| mid.length == 1 }
+        first_pairs.each do |tag, fk|
+          keys << [ :no_mid, tag, fk, last ]
+          keys << [ :mid_inits, tag, fk, mids, last ]
+        end
+      else
+        mid_inits = mids.map { |mid| mid[0] }
+        first_pairs.each do |tag, fk|
+          keys << [ :exact_mids, tag, fk, mids, last ]
+          keys << [ :rec_mid_inits, tag, fk, mid_inits, last ]
+        end
+      end
     end
+    keys
   end
 
   def normalized_person_name_tokens(text)
