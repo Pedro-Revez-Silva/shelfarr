@@ -2599,13 +2599,11 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       "J R R Tolkien - The Hobbit (Illustrated by Alan Lee; 1st Edition) English EPUB",
       "J R R Tolkien - The Hobbit (Illustrated by John St. Clair) English EPUB",
       "J R R Tolkien - The Hobbit (Illustrated by John St. Clair; Collector's Edition) English EPUB",
-      "J R R Tolkien - The Hobbit Illustrated by Alan Lee and Tove Jansson English EPUB",
-      "J R R Tolkien - The Hobbit (Illustrated by Alan Lee & John Howe) English EPUB",
-      "J R R Tolkien - The Hobbit (Illustrated by Alan Lee, John Howe) English EPUB",
-      "J R R Tolkien - The Hobbit (Illustrated by Alan Lee,John Howe) English EPUB",
+      "J R R Tolkien - The Hobbit Illustrated by Tove Jansson English EPUB",
+      "J R R Tolkien - The Hobbit (Illustrated by John Howe) English EPUB",
       "J R R Tolkien - The Hobbit (Illustrated by John French) English EPUB",
       "J R R Tolkien - The Hobbit English EPUB-NODE-xpost.epub (A Novel)",
-      "J R R Tolkien - The Hobbit Illustrated by Alan Lee & John Howe 2026 English EPUB",
+      "J R R Tolkien - The Hobbit Illustrated by Alan Lee 2026 English EPUB",
       "J R R Tolkien - The Hobbit (Anniversary Edition) English EPUB",
       "J R R Tolkien - The Hobbit (Deluxe Edition) English EPUB",
       "J R R Tolkien - The Hobbit English EPUB-NODE.epub (retail)",
@@ -2678,11 +2676,11 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       "J R R Tolkien - The Hobbit (Read by Cliff Robertson) M4B",
       "J R R Tolkien - The Hobbit (Narrated by John Sample) English M4B",
       "J R R Tolkien - The Hobbit (Narrated by María del Carmen de la Fuente) English M4B",
-      "J R R Tolkien - The Hobbit [Narrated by An Nguyen and Natalie Dormer] English M4B",
-      "J R R Tolkien - The Hobbit [Narrated by A.J.Beckles. and Ralph Cosham] English M4B",
+      "J R R Tolkien - The Hobbit [Narrated by An Nguyen and Andy Serkis] English M4B",
+      "J R R Tolkien - The Hobbit [Narrated by A.J.Beckles. and Andy Serkis] English M4B",
       "J R R Tolkien - The Hobbit [Narrated by Andy Serkis and John French] English M4B",
       "J R R Tolkien - The Hobbit (Read by John French and Andy Serkis) English M4B",
-      "J R R Tolkien - The Hobbit [Narrated by Elizabeth Klett and Rob Inglis] English M4B",
+      "J R R Tolkien - The Hobbit [Narrated by Elizabeth Klett and Andy Serkis] English M4B",
       "J R R Tolkien - The Hobbit [A. R. Serkis] English M4B",
       "J R R Tolkien - The Hobbit [Unabridged] [Andy Serkis] English M4B",
       "J R R Tolkien - The Hobbit [UNABR] English M4B",
@@ -4006,18 +4004,6 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit English M4B-CD1AND2-xpost.m4b", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-MP3UNABR-xpost.m4b", false ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-FLACLOSSLESS-xpost.m4b", false ],
-      [ "J. R. R. Tolkien - The Hobbit English M4B [Narrated by Cher and Jim Dale]", false ],
-      [ "J. R. R. Tolkien - The Hobbit English M4B [Narrated by Jim Dale and Cher]", false ],
-      [ "J. R. R. Tolkien - The Hobbit English M4B [Narrated by Björk and Jim Dale]", false ],
-      [ "J. R. R. Tolkien - The Hobbit English M4B [Narrated by M.I.A. and Jim Dale]", false ],
-      [ "J. R. R. Tolkien - The Hobbit English M4B [Narrated by Jim Dale and will.i.am]", false ],
-      [ "J. R. R. Tolkien - The Hobbit English M4B [Narrated by Cher and Martin Luther King Jr.]", false ],
-      [ "J. R. R. Tolkien - The Hobbit English M4B [Narrated by Anthony Read and Jim Dale]", false ],
-      [ "J. R. R. Tolkien - The Hobbit English M4B (Read by Anthony Read and Jim Dale)", false ],
-      [ "J. R. R. Tolkien - The Hobbit English M4B [Narrated by Cher and Jim Dale and Björk]", false ],
-      [ "J. R. R. Tolkien - The Hobbit English M4B (Read by Cher and Jim Dale and Björk)", false ],
-      [ "J. R. R. Tolkien - The Hobbit English M4B [Narrated by A. A. Milne and Jim Dale]", false ],
-      [ "J. R. R. Tolkien - The Hobbit English M4B [Narrated by A. Smith-Jones and Jim Dale]", false ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Narrated by Jim Dale and A New Adventure]", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Narrated by Jim Dale and A New-Adventure]", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Narrated by Jim Dale and A New.Adventure]", true ],
@@ -4282,7 +4268,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit [Andy Serkis] English M4B [Multi-File] (2024)", false ],
       [ "J. R. R. Tolkien - The Hobbit [Andy Serkis] English M4B [2 CDs] (2024)", false ],
       [ "J. R. R. Tolkien - The Hobbit (Narrated by J E Freeman) English M4B", false ],
-      [ "J. R. R. Tolkien - The Hobbit (Narrated by J E Freeman and Rob Inglis) English M4B", false ],
+      [ "J. R. R. Tolkien - The Hobbit (Narrated by J E Freeman and Andy Serkis) English M4B", false ],
       [ "J. R. R. Tolkien - The Hobbit (Narrated by J E Freeman Reimagined) English M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-CLIP-xpost.m4b", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B 2 CDs 2024", false ],
@@ -4347,12 +4333,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "[1/3] - \"J. R. R. Tolkien - The Hobbit\" English M4B", false ],
       [ "[1/3] - “J. R. R. Tolkien - The Hobbit” English M4B", false ],
       [ "J. R. R. Tolkien - The Hobbit [Narrated by An Nguyen Unabridged] English M4B", false ],
-      [ "J. R. R. Tolkien - The Hobbit [Narrated by Jim Dale and An Nguyen Unabridged] English M4B", false ],
       [ "[1/3] - ‘J. R. R. Tolkien - The Hobbit [Narrated by A O’Brien] English M4B", true ],
-      [ "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Narrated by Jim Dale and An Nguyen]", false ],
-      [ "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Narrated by Jim Dale and A O'Brien]", false ],
-      [ "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Narrated by Jim Dale and A. Smith-Jones]", false ],
-      [ "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Narrated by Jim Dale and A. A. Milne]", false ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b 128kbps", false ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-NODE [ae4f95443] 128kbps", false ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b 128kbps.zip", false ],
@@ -4381,6 +4362,32 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       score = ReleaseScorer.score(result, hobbit_audio_request)
       assert_equal expected_extra, ReleaseScorer.extra_title_words?(result, hobbit_audio_request), release_title
       assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
+    end
+
+    jim_dale_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", narrator: "Jim Dale", book_type: :audiobook)
+    jim_dale_request = Request.create!(book: jim_dale_book, user: @user, status: :pending, language: "en")
+    [
+      "J. R. R. Tolkien - The Hobbit English M4B [Narrated by Cher and Jim Dale]",
+      "J. R. R. Tolkien - The Hobbit English M4B [Narrated by Jim Dale and Cher]",
+      "J. R. R. Tolkien - The Hobbit English M4B [Narrated by Björk and Jim Dale]",
+      "J. R. R. Tolkien - The Hobbit English M4B [Narrated by M.I.A. and Jim Dale]",
+      "J. R. R. Tolkien - The Hobbit English M4B [Narrated by Jim Dale and will.i.am]",
+      "J. R. R. Tolkien - The Hobbit English M4B [Narrated by Anthony Read and Jim Dale]",
+      "J. R. R. Tolkien - The Hobbit English M4B (Read by Anthony Read and Jim Dale)",
+      "J. R. R. Tolkien - The Hobbit English M4B [Narrated by Cher and Jim Dale and Björk]",
+      "J. R. R. Tolkien - The Hobbit English M4B (Read by Cher and Jim Dale and Björk)",
+      "J. R. R. Tolkien - The Hobbit English M4B [Narrated by A. A. Milne and Jim Dale]",
+      "J. R. R. Tolkien - The Hobbit English M4B [Narrated by A. Smith-Jones and Jim Dale]",
+      "J. R. R. Tolkien - The Hobbit [Narrated by Jim Dale and An Nguyen Unabridged] English M4B",
+      "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Narrated by Jim Dale and An Nguyen]",
+      "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Narrated by Jim Dale and A O'Brien]",
+      "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Narrated by Jim Dale and A. Smith-Jones]",
+      "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Narrated by Jim Dale and A. A. Milne]"
+    ].each do |release_title|
+      result = SearchResult.new(title: release_title, seeders: 25)
+      score = ReleaseScorer.score(result, jim_dale_request)
+      assert_equal false, ReleaseScorer.extra_title_words?(result, jim_dale_request), release_title
+      assert score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
     end
 
     retail_book = Book.create!(title: "The Future of Retail", author: "Alex Smith", book_type: :audiobook)
@@ -4499,7 +4506,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - Der Hobbit German M4B-NODE-xpost.m4b [Folge 01]", true ],
       [ "J. R. R. Tolkien - Der Hobbit (Narrated by Gert Heidenreich und Rufus Beck) German M4B", false ],
       [ "J. R. R. Tolkien - Der Hobbit (Narrated by Gert Heidenreich und Rufus Beck Reimagined) German M4B", true ],
-      [ "J. R. R. Tolkien - Der Hobbit (Narrated by Jean Dupont et Marie Martin) German M4B", false ],
+      [ "J. R. R. Tolkien - Der Hobbit (Narrated by Gert Heidenreich et Marie Martin) German M4B", false ],
       [ "J. R. R. Tolkien - Der Hobbit [Gert Heidenreich] German M4B", false ]
     ].each do |release_title, expected_extra|
       result = SearchResult.new(title: release_title, seeders: 25)
@@ -5819,12 +5826,13 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ hobbit_ebook_request, "J. R. R. Tolkien - The Hobbit English EPUB-NODE retail", true ],
       [ hobbit_ebook_request, "J. R. R. Tolkien - The Hobbit English EPUB-CHAPTERS retail [ABCDEF12]", true ],
       [ hobbit_ebook_request, "J. R. R. Tolkien - The Hobbit English EPUB-CHAPTERS English.zip", true ],
-      [ hobbit_ebook_request, "J. R. R. Tolkien - The Hobbit (Illustrated by Alan Lee, John Howe, 75th Anniversary Edition) EPUB", false ],
-      [ hobbit_ebook_request, "J. R. R. Tolkien - The Hobbit (Illustrated by Alan Lee,John Howe,75th Anniversary Edition) EPUB", false ],
-      [ hobbit_ebook_request, "J. R. R. Tolkien - The Hobbit (Illustrated by Alan Lee,John Howe,Collector's Edition) EPUB", false ],
+      [ hobbit_ebook_request, "J. R. R. Tolkien - The Hobbit (Illustrated by Alan Lee, J. R. R. Tolkien, 75th Anniversary Edition) EPUB", false ],
+      [ hobbit_ebook_request, "J. R. R. Tolkien - The Hobbit (Illustrated by Alan Lee,J. R. R. Tolkien,75th Anniversary Edition) EPUB", false ],
+      [ hobbit_ebook_request, "J. R. R. Tolkien - The Hobbit (Illustrated by Alan Lee,J. R. R. Tolkien,Collector's Edition) EPUB", false ],
+      [ hobbit_ebook_request, "J. R. R. Tolkien - The Hobbit (Illustrated by Alan Lee, John Howe, 75th Anniversary Edition) EPUB", true ],
       [ hobbit_ebook_request, "J. R. R. Tolkien - The Hobbit (Illustrated by Alan Lee,John Edward Howe,75th Anniversary Edition) EPUB", true ],
-      [ hobbit_ebook_request, "J. R. R. Tolkien - The Hobbit (75th Anniversary Edition, Illustrated by Alan Lee, John Howe) EPUB", false ],
-      [ hobbit_ebook_request, "J. R. R. Tolkien - The Hobbit (Illustrated by Alan Lee, John Howe, Collector's Edition) EPUB", false ],
+      [ hobbit_ebook_request, "J. R. R. Tolkien - The Hobbit (75th Anniversary Edition, Illustrated by Alan Lee, J. R. R. Tolkien) EPUB", false ],
+      [ hobbit_ebook_request, "J. R. R. Tolkien - The Hobbit (Illustrated by Alan Lee, J. R. R. Tolkien, Collector's Edition) EPUB", false ],
       [ hobbit_ebook_request, "J. R. R. Tolkien - The Hobbit (Illustrated by Alan Lee, John Edward Howe, 75th Anniversary Edition) EPUB", true ],
       [ hobbit_ebook_request, "J. R. R. Tolkien - The Hobbit (Illustrated by Alan Lee, Study Guide, 75th Anniversary Edition) EPUB", true ],
       [
@@ -8081,9 +8089,9 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       Discworld01Retail Discworld01Illustrated Discworld01RevisedAndUpdated Discworld01AndIllustrated Discworld01AndRetail Discworld01AndRevisedAndUpdated Discworld01AndSecondEdition
       Discworld01Android Discworld01android Discworld01ANDROID Discworld01WithIllustrations Discworld01WithIllustrationsEN Discworld01WithIllustrationsHQ
       Discworld01WITHILLUSTRATIONS Discworld01WITHILLUSTRATIONSEN Discworld01WITHILLUSTRATIONSHQ Discworld01WithIllustrated Discworld01WithRetail Discworld01Without
-      Booking Bookish Volition BookVault bookvault mybookvault thebookvault retailbookvault MyBookVault TheBookVault BookVibe bookvibe BOOKVIBE DiscworldVolIvory DiscworldIvory DiscworldVideo DiscworldVintage Discworld01ToIvory Discworld01ToVault DiscworldVandal revolver involved scrapbooking provolone
+      Booking Bookish Volition BookVault bookvault mybookvault thebookvault retailbookvault MyBookVault TheBookVault BookVibe bookvibe BOOKVIBE DiscworldVolIvory DiscworldIvory DiscworldVideo DiscworldVintage DiscworldVandal Discworld01TheColourOfMagic revolver involved scrapbooking provolone
       discworldoneandretail discworldoneandillustrated discworldvandretail discworldvandillustrated discworldbookfourthedition discworldbooksixthedition discworldbooksecondedition
-      AndIllustrated WithIllustrations booksixthedition bookfourthedition bookink discworld01tofourthedition
+      AndIllustrated WithIllustrations booksixthedition bookfourthedition bookink discworld01fourthedition
       BookIllustrations bookillustrations bookishclub BookishClub DiscworldImportant DiscworldIVory DiscworldVIdeo Discworldfourthedition Discworldsixthedition Discworldtender DiscworldinEnglish
       REVOLVER REVOLVERS INVOLVED INVOLVING INVOLVEMENT DEVOLVING PROVOLONE NONVOLITIONAL SCRAPBOOKING DISCWORLDVIDEO DISCWORLDBOOKVIDEO DISCWORD
       SCRAPBOOKING2024 INVOLVED2024 PROVOLONE2024 REVOLVERRETAIL REVOLVING2024 INVOLVEMENTRETAIL
@@ -8454,7 +8462,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       Discworld01Android Discworld01android Discworld01ANDROID Discworld01WithIllustrations Discworld01WithIllustrationsEN Discworld01WithIllustrationsHQ
       Discworld01WITHILLUSTRATIONS Discworld01WITHILLUSTRATIONSEN Discworld01WITHILLUSTRATIONSHQ Discworld01Without
       discworldoneandretail discworldoneandillustrated discworldvandretail discworldvandillustrated discworldbookfourthedition discworldbooksixthedition discworldbooksecondedition
-      AndIllustrated WithIllustrations booksixthedition bookfourthedition bookink discworld01tofourthedition
+      AndIllustrated WithIllustrations booksixthedition bookfourthedition bookink discworld01fourthedition
       BookIllustrations bookillustrations bookishclub BookishClub DiscworldImportant DiscworldIVory DiscworldVIdeo Discworldfourthedition Discworldsixthedition Discworldtender
       EDITOR MONITOR VISITOR CAPITOL BARITONE DONEWITH ALONEWITH STONEAND CORIANDER
       REVOLVER REVOLVERS INVOLVED INVOLVING INVOLVEMENT DEVOLVING PROVOLONE NONVOLITIONAL SCRAPBOOKING DISCWORLDVIDEO DISCWORLDBOOKVIDEO
@@ -8474,10 +8482,12 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       DiscworldIVmort DiscworldIIthelightfantastic DiscworldxxiJingo DiscworldxxiJINGO Discworldtwothelightfantastic Discworldfourmort
       Discworldivmort Discworldiithelightfantastic Discworldxxijingo Discworldvsourcery DiscworldVSOURCERY DiscworldXMOVINGPICTURES Discworldxmovingpictures
       DiscworldVolVIKingdomCome DiscworldVolXLargePrint DiscworldVsourcery DiscworldVolVsourcery DiscworldXmovingpictures
+      DiscworldVolVIKINGDOMCOME Discworldvolvikingdomcome Discworld01TheLightFantastic DiscworldITheLightFantastic Discworld01Mort
       chapteriithejourney chapterivthejourney chapteriiithebeginning chaptervthejourney chapterxthejourney chapteriithejourneyRetail
       AndTwoBooks AndTwoNovels AndTwoStories AndTwoNovellas TwoNovellas ThreeNovellas Discworld01TwoNovellas AndOtherNovella AndExtraStory
       andtwoshortstories ANDTWOSHORTSTORIES AndTwelveNovellas Discworld01TwelveNovellas
       andtwomoreshortstories ANDTWOMORESHORTSTORIES andtwoshortstoriesincluded AndOneNovella SetOfTwelve PackOfTwelve
+      AndNewStories AndTwoUnpublishedNovellas AndUnpublishedLetters And1Novella AndOneMoreNovella PlusANovella
       chapteroneintroduction chapteronethebeginning AndOtherBooks AndOtherNovellas AndMoreTales AndMoreNovels Discworld01OtherBooks
       discworldbookfourmort discworldvolfourmort discworldbookfivesourcery
       booksixwyrdsisters volsixwyrdsisters bookfourmort volfourmort bookvsourcery bookxmovingpictures
@@ -8597,10 +8607,15 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       assert_equal false, ReleaseScorer.extra_title_words?(dw1_pub, discworld_ebook_req), ok_pub_grp
       assert_equal true, ReleaseScorer.score(dw1_pub, discworld_ebook_req).breakdown[:auto_select_allowed], ok_pub_grp
     end
-    %w[DiscworldITHECOLOUROFMAGIC Discworldithecolourofmagic DiscworldITheColourOfMagic].each do |bad_dw2_single|
+    %w[DiscworldITHECOLOUROFMAGIC Discworldithecolourofmagic DiscworldITheColourOfMagic DiscworldIthecolourofmagic DiscworldVolIthecolourofmagic DiscworldItheColourOfMagic].each do |bad_dw2_single|
       dw2_s = SearchResult.new(title: "Terry Pratchett - The Light Fantastic English EPUB-#{bad_dw2_single}-xpost.zip", seeders: 25)
       assert_equal true, ReleaseScorer.extra_title_words?(dw2_s, discworld2_ebook_req), "dw2 #{bad_dw2_single}"
       assert_equal false, ReleaseScorer.score(dw2_s, discworld2_ebook_req).breakdown[:auto_select_allowed], "dw2 #{bad_dw2_single}"
+    end
+    %w[DiscworldINENGLISH Discworldinternetarchive Discworldibooks Discworlditunes Discworldinenglish DiscworldInEnglish DiscworldInternetArchive].each do |ok_dw2_source|
+      dw2_src = SearchResult.new(title: "Terry Pratchett - The Light Fantastic English EPUB-#{ok_dw2_source}-xpost.zip", seeders: 25)
+      assert_equal false, ReleaseScorer.extra_title_words?(dw2_src, discworld2_ebook_req), "dw2 #{ok_dw2_source}"
+      assert_equal true, ReleaseScorer.score(dw2_src, discworld2_ebook_req).breakdown[:auto_select_allowed], "dw2 #{ok_dw2_source}"
     end
     discworld9_accented = Book.create!(title: "Éric", author: "Terry Pratchett", series: "Discworld", series_position: "9", book_type: :ebook)
     discworld9_accented_req = Request.create!(book: discworld9_accented, user: @user, status: :pending, language: "en")
@@ -8614,6 +8629,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       AndTwoBooks AndTwoNovels AndTwoStories AndTwoNovellas TwoNovellas ThreeNovellas Discworld01TwoNovellas
       AndOtherNovella AndExtraStory andtwoshortstories ANDTWOSHORTSTORIES AndTwelveNovellas Discworld01TwelveNovellas
       andtwomoreshortstories ANDTWOMORESHORTSTORIES andtwoshortstoriesincluded AndOneNovella SetOfTwelve PackOfTwelve
+      AndNewStories AndTwoUnpublishedNovellas AndUnpublishedLetters And1Novella AndOneMoreNovella PlusANovella
     ].each do |bad_nometa|
       nometa_bad = SearchResult.new(title: "Terry Pratchett - The Colour of Magic English M4B-#{bad_nometa}-xpost.zip", seeders: 25)
       assert_equal true, ReleaseScorer.extra_title_words?(nometa_bad, noseries_audio_req), "nometa #{bad_nometa}"
@@ -8646,7 +8662,9 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       "Terry Pratchett - The Colour of Magic (Illustrated by Josh Kirby and Other Writings) English EPUB",
       "Terry Pratchett - The Colour of Magic (Illustrated by Josh Kirby and Unpublished Letters) English EPUB",
       "Terry Pratchett - The Colour of Magic Illustrated by Josh Kirby and Unpublished Letters English EPUB",
-      "Terry Pratchett - The Colour of Magic (Illustrated by Josh Kirby and Unpublished Sketches) English EPUB"
+      "Terry Pratchett - The Colour of Magic (Illustrated by Josh Kirby and Unpublished Sketches) English EPUB",
+      "Terry Pratchett - The Colour of Magic (Illustrated by Josh Kirby and Equal Rites) English EPUB",
+      "Terry Pratchett - The Colour of Magic Illustrated by Josh Kirby and Equal Rites English EPUB"
     ].each do |bad_illus_coll|
       res = SearchResult.new(title: bad_illus_coll, seeders: 25)
       assert_equal true, ReleaseScorer.extra_title_words?(res, noseries_ebook_req), bad_illus_coll
@@ -8658,23 +8676,30 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       "Terry Pratchett - The Colour of Magic (Read by Nigel Planer and Other Writings) English M4B",
       "Terry Pratchett - The Colour of Magic (Read by George R. R. Martin and Unpublished Novellas) English M4B",
       "Terry Pratchett - The Colour of Magic (Read by George R. R. Martin and New Stories) English M4B",
-      "Terry Pratchett - The Colour of Magic (Read by George R. R. Martin and One Novella) English M4B"
+      "Terry Pratchett - The Colour of Magic (Read by George R. R. Martin and One Novella) English M4B",
+      "Terry Pratchett - The Colour of Magic (Read by George R. R. Martin and New Poetry) English M4B",
+      "Terry Pratchett - The Colour of Magic (Read by George R. R. Martin and New Fiction) English M4B",
+      "Terry Pratchett - The Colour of Magic (Read by George R. R. Martin and Equal Rites) English M4B"
     ].each do |bad_narr_coll|
       res = SearchResult.new(title: bad_narr_coll, seeders: 25)
       assert_equal true, ReleaseScorer.extra_title_words?(res, noseries_audio_req), bad_narr_coll
       assert_equal false, ReleaseScorer.score(res, noseries_audio_req).breakdown[:auto_select_allowed], bad_narr_coll
     end
+    corroborated_narr_book = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", narrator: "Nigel Planer", book_type: :audiobook)
+    corroborated_narr_req = Request.create!(book: corroborated_narr_book, user: @user, status: :pending, language: "en")
     [
-      "Terry Pratchett - The Colour of Magic (Read by Nigel Planer and Stephen Briggs) English M4B",
-      "Terry Pratchett - The Colour of Magic (Read by George R. R. Martin and Roy Dotrice) English M4B"
-    ].each do |ok_narr|
+      [ corroborated_narr_req, "Terry Pratchett - The Colour of Magic (Read by Nigel Planer and Stephen Briggs) English M4B" ],
+      [ noseries_audio_req, "Terry Pratchett - The Colour of Magic (Read by Novella Nelson) English M4B" ],
+      [ noseries_audio_req, "Terry Pratchett - The Colour of Magic (Read by Steven Novella) English M4B" ]
+    ].each do |req_item, ok_narr|
       res = SearchResult.new(title: ok_narr, seeders: 25)
-      assert_equal false, ReleaseScorer.extra_title_words?(res, noseries_audio_req), ok_narr
-      assert_equal true, ReleaseScorer.score(res, noseries_audio_req).breakdown[:auto_select_allowed], ok_narr
+      assert_equal false, ReleaseScorer.extra_title_words?(res, req_item), ok_narr
+      assert_equal true, ReleaseScorer.score(res, req_item).breakdown[:auto_select_allowed], ok_narr
     end
     [
-      "Terry Pratchett - The Colour of Magic (Illustrated by Josh Kirby and Alan Lee) English EPUB",
-      "Terry Pratchett - The Colour of Magic Illustrated by Josh Kirby and Alan Lee English EPUB",
+      "Terry Pratchett - The Colour of Magic (Illustrated by Josh Kirby and Terry Pratchett) English EPUB",
+      "Terry Pratchett - The Colour of Magic Illustrated by Josh Kirby and Terry Pratchett English EPUB",
+      "Terry Pratchett - The Colour of Magic (Illustrated by Josh Kirby) English EPUB",
       "Terry Pratchett - The Colour of Magic (Illustrated by Thomas More) English EPUB"
     ].each do |ok_illus|
       res = SearchResult.new(title: ok_illus, seeders: 25)

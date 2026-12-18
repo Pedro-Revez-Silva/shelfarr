@@ -1585,7 +1585,8 @@ class ReleaseScorer
       almanac primer treasury essays poems poetry confessions reflections meditations conversations
       memories visions echoes fellowship cycle universe chronology novels books works
       novella novellas novelette novelettes novel pieces piece tale stories plays scripts
-      fable fables writing writings excerpt excerpts material materials included including
+      fable fables writing writings poetry fiction nonfiction prose drama verse verses lyrics folklore rites
+      excerpt excerpts material materials included including
       anthologies compendiums omnibuses
       game games search searches party parties dice sticker stickers
       recipe recipes cocktail cocktails calendar calendars planner planners notebook notebooks
@@ -1844,6 +1845,17 @@ class ReleaseScorer
     .group_by { |word| word.getbyte(0) }
     .transform_values { |words| words.sort_by { |w| -w.bytesize }.freeze }
     .freeze
+  COMPACT_PUBLISHER_OR_GROUP_TAILS = %w[
+    press books book publishing pub publisher publishers house club group team crew
+    enabled edition editions audio audiobooks audiobook ebooks ebook digital retail
+    rip rips release releases library imprint class classic classics collection tower
+  ].to_set.freeze
+  COMPACT_SINGLE_I_PREFIX_EXCLUSIONS = %w[
+    inenglish infrench ingerman inspanish initalian indutch inrussian inpolish inportuguese
+    injapanese inchinese inkorean
+    internet ibook ibooks itunes ipad iphone icloud isbn issn
+    important international imperial imprint illustrated illustrations illustrator
+  ].freeze
   COMPACT_STRONG_UPPER_ROMAN_UNITS = %w[
     book books bk bks volume volumes vol vols tome tomes tomo tomos
     livre livres libro libros livro livros
@@ -7290,6 +7302,18 @@ class ReleaseScorer
     disallowed = active_explicit_narrator_disqualifying_words
     allowed_phrases = allow_full_cast ? FULL_CAST_PHRASES : EMPTY_SET
     disallowed = disallowed - FULL_CAST_COMPACT_WORDS if allow_full_cast
+    if segments.length > 1
+      has_corroborated = segments.any? do |segment|
+        stripped_seg = segment.sub(/\s+(?:unabridged|unabr\.?)\z/i, "")
+        author_matches_segment?(stripped_seg) || narrator_matches_segment?(stripped_seg)
+      end
+      unless has_corroborated
+        all_initialed = segments.all? do |segment|
+          segment.split.any? { |token| initial_name_token?(token, require_title_case: false) || initialed_surname_token(token, require_title_case: false).present? }
+        end
+        return false unless all_initialed
+      end
+    end
     return false unless segments.all? do |segment|
       valid_narrator_credit_segment?(
         segment,
@@ -7653,9 +7677,13 @@ class ReleaseScorer
     segments = names.to_s.split(ILLUSTRATOR_CONJUNCTION)
     return false unless segments.length.between?(1, 2)
 
-    segments.all? do |segment|
+    corroborated_count = 0
+    valid = segments.all? do |segment|
       raw_tokens = segment.split
-      author_matches_segment_within_word_cap?(raw_tokens, max_content_words: 2, count_hyphen_parts: true) ||
+      if author_matches_segment_within_word_cap?(raw_tokens, max_content_words: 2, count_hyphen_parts: true)
+        corroborated_count += 1
+        true
+      else
         plausible_person_name_tokens?(
           raw_tokens,
           require_title_case: false,
@@ -7664,7 +7692,9 @@ class ReleaseScorer
           count_hyphen_parts: true,
           reject_languages: false
         )
+      end
     end
+    valid && (segments.length == 1 || corroborated_count.positive?)
   end
 
   def strip_ordinal_edition_notes(source)
@@ -7708,8 +7738,15 @@ class ReleaseScorer
         end
       end
 
-      if plausible_unbracketed_person_name?(match[:names])
-        " #{match[:boundary]}"
+      names = match[:names]
+      boundary = match[:boundary]
+      if (usenet_tail = names.slice(SINGLE_TRAILING_USENET_SUFFIX))
+        names = names.byteslice(0...(names.bytesize - usenet_tail.bytesize))
+        boundary = "#{usenet_tail}#{boundary}"
+      end
+
+      if plausible_unbracketed_person_name?(names)
+        " #{boundary}"
       else
         vetoed = true
         match[0]
@@ -7722,9 +7759,13 @@ class ReleaseScorer
     segments = names.to_s.split(/(?:[\s._]+and[\s._]+|\s*&\s*)/i)
     return false unless segments.length.between?(1, 2)
 
-    segments.all? do |segment|
+    corroborated_count = 0
+    valid = segments.all? do |segment|
       raw_tokens = segment.split(/[\s._]+/).reject(&:empty?)
-      author_matches_segment_within_word_cap?(raw_tokens, max_content_words: 2, count_hyphen_parts: true) ||
+      if author_matches_segment_within_word_cap?(raw_tokens, max_content_words: 2, count_hyphen_parts: true)
+        corroborated_count += 1
+        true
+      else
         plausible_person_name_tokens?(
           raw_tokens,
           require_title_case: false,
@@ -7732,7 +7773,9 @@ class ReleaseScorer
           disallowed_words: active_non_bare_narrator_words,
           count_hyphen_parts: true
         )
+      end
     end
+    valid && (segments.length == 1 || corroborated_count.positive?)
   end
 
   def author_matches_segment_within_word_cap?(raw_tokens, max_content_words:, count_hyphen_parts: true)
@@ -8241,7 +8284,7 @@ class ReleaseScorer
       start_pos = m.begin(0)
       end_pos = m.end(0)
       pos = start_pos + 1
-      next if start_pos.zero? && m[0].start_with?("one")
+      next if start_pos.zero? && m[0].match?(/\A(?:one|1|new|an?)/)
 
       left_ok = if start_pos.zero?
         true
@@ -8923,6 +8966,9 @@ class ReleaseScorer
         return :conflict unless pos_tuple == [ 0 ] || pos_tuple == [ 1 ]
         return :conflict if record_compact_series_observation(pos_tuple, series_forms)
       end
+      if tail.present? && !compact_allowed_series_tail?(tail, raw_tail, suffixes: affixes)
+        return :conflict
+      end
       return (allow_match && compact_benign_tail?(tail, raw_tail: raw_tail, suffixes: affixes)) ? :match : :matched_non_benign
     end
 
@@ -8949,11 +8995,7 @@ class ReleaseScorer
         return :conflict unless pos_tuple == [ 0 ] || pos_tuple == [ 1 ]
         return :conflict if record_compact_series_observation(pos_tuple, series_forms)
       end
-      if alpha_tail.present? &&
-        !compact_benign_tail?(alpha_tail, raw_tail: alpha_tail_raw, suffixes: affixes) &&
-        !compact_all_metadata_tail?(alpha_tail, alpha_tail_raw) &&
-        !compact_requested_title_tail?(alpha_tail, alpha_tail_raw) &&
-        compact_ambiguous_roman_split_conflict?(raw_after_unit, alpha_tail_raw, expected)
+      if alpha_tail.present? && !compact_allowed_series_tail?(alpha_tail, alpha_tail_raw, suffixes: affixes)
         return :conflict
       end
       return (allow_match && compact_benign_tail?(alpha_tail, raw_tail: alpha_tail_raw, suffixes: affixes)) ? :match : :matched_non_benign
@@ -9528,10 +9570,14 @@ class ReleaseScorer
           !compact_viable_affix_prefix?(down, raw_str, min_bytesize: 1) &&
           !down.match?(/\A(?:ver|version)\d/) &&
           (
-            (allow_single_upper_roman_tail && %w[V X].include?(roman)) ||
+            (allow_single_upper_roman_tail && (
+              %w[V X].include?(roman) ||
+              (roman == "I" && raw_tail.bytesize >= 4 && !compact_single_i_ordinary_word?(down, raw_str))
+            )) ||
             (allow_bare_vx_roman_tail && (
               roman == "X" ||
-              (roman == "V" && raw_tail.match?(/\A[bcdfghjklmnpqrstvwxz][a-z]/) && !down.start_with?("vf", "vbr", "vlad", "vlog"))
+              (roman == "V" && raw_tail.match?(/\A[bcdfghjklmnpqrstvwxz][a-z]/) && !down.start_with?("vf", "vbr", "vlad", "vlog")) ||
+              (roman == "I" && raw_tail.bytesize >= 4 && !compact_single_i_ordinary_word?(down, raw_str))
             ))
           )
         keep_full = raw_tail.match?(/\A(?:ver|rev|v)\d/i) ||
@@ -9588,7 +9634,7 @@ class ReleaseScorer
             elsif allow_bare_vx_roman_tail && (
               prefix == "X" ||
               (prefix == "V" && split_raw_tail.match?(/\A[BCDFGHJKLMNPQRSTVWXZ][A-Z]/) && !down.start_with?("vf", "vbr", "vlad", "vlog")) ||
-              (prefix == "I" && split_raw_tail.bytesize >= 4 && !compact_leading_two_letter_lang_valid?(down, raw_str, prefixes: COMPACT_BROAD_SERIES_AFFIXES))
+              (prefix == "I" && split_raw_tail.bytesize >= 4 && !compact_single_i_ordinary_word?(down, raw_str))
             )
               true
             elsif allow_large_roman || allow_upper_roman_tail
@@ -9657,8 +9703,7 @@ class ReleaseScorer
             (
               prefix == "x" ||
               (prefix == "v" && split_raw_tail.match?(/\A[bcdfghjklmnpqrstvwxz][a-z]/) && !down.start_with?("vf", "vbr", "vlad", "vlog")) ||
-              (prefix == "i" && split_raw_tail.bytesize >= 4 && !compact_leading_two_letter_lang_valid?(down, raw_str, prefixes: COMPACT_BROAD_SERIES_AFFIXES) &&
-                !down.match?(/\Ain(?:english|french|german|spanish|italian|dutch|russian|polish|portuguese|japanese|chinese|korean)/))
+              (prefix == "i" && split_raw_tail.bytesize >= 4 && !compact_single_i_ordinary_word?(down, raw_str))
             )
             lower_fallback = [ pos, split_tail, split_raw_tail ]
           end
@@ -9707,11 +9752,53 @@ class ReleaseScorer
 
     prefixes.any? do |prefix|
       next false unless base.start_with?(prefix)
-      next true if raw_base.nil?
 
-      raw_prefix = raw_base.byteslice(0...prefix.bytesize)
-      raw_prefix == prefix || raw_prefix == prefix.upcase || raw_prefix.match?(/\A[A-Z][a-z]+\z/)
+      rem_down = base.byteslice(prefix.bytesize..)
+      next false if rem_down.empty?
+
+      if raw_base
+        raw_prefix = raw_base.byteslice(0...prefix.bytesize)
+        next false unless raw_prefix == prefix || raw_prefix == prefix.upcase || raw_prefix.match?(/\A[A-Z][a-z]+\z/)
+      end
+      rem_raw = raw_base ? raw_base.byteslice(prefix.bytesize..) : rem_down
+      COMPACT_PUBLISHER_OR_GROUP_TAILS.include?(rem_down) ||
+        compact_benign_tail?(rem_down, raw_tail: rem_raw, suffixes: COMPACT_BROAD_SERIES_AFFIXES) ||
+        compact_all_metadata_tail?(rem_down, rem_raw)
     end
+  end
+
+  def compact_single_i_ordinary_word?(down, raw_str)
+    compact_upper_roman_word_excluded?(down, raw_str) ||
+      compact_viable_affix_prefix?(down, raw_str, min_bytesize: 1) ||
+      compact_leading_two_letter_lang_valid?(down, raw_str, prefixes: COMPACT_BROAD_SERIES_AFFIXES) ||
+      COMPACT_SINGLE_I_PREFIX_EXCLUSIONS.any? { |w| down.start_with?(w) }
+  end
+
+  def compact_allowed_series_tail?(tail, raw_tail, suffixes:)
+    return true if tail.empty?
+    return true if compact_benign_tail?(tail, raw_tail: raw_tail, suffixes: suffixes)
+    return true if compact_all_metadata_tail?(tail, raw_tail)
+    return true if compact_requested_title_tail?(tail, raw_tail)
+    return true if tail == "android" || tail == "without"
+
+    if (m = tail.match(/\A(?:with|and)(.+)\z/))
+      rem_down = m[1]
+      rem_raw = raw_tail ? raw_tail.byteslice((tail.bytesize - rem_down.bytesize)..) : rem_down
+      return true if compact_benign_tail?(rem_down, raw_tail: rem_raw, suffixes: suffixes) ||
+        compact_all_metadata_tail?(rem_down, rem_raw)
+    end
+    if (m = tail.match(/\A([a-z]+)(?:and|with)([a-z0-9]+)\z/))
+      left_down = m[1]
+      right_down = m[2]
+      right_raw = raw_tail ? raw_tail.byteslice((tail.bytesize - right_down.bytesize)..) : right_down
+      left_raw = raw_tail ? raw_tail.byteslice(0...left_down.bytesize) : left_down
+      if compact_benign_tail?(left_down, raw_tail: left_raw, suffixes: suffixes) &&
+        (compact_benign_tail?(right_down, raw_tail: right_raw, suffixes: suffixes) ||
+          compact_all_metadata_tail?(right_down, right_raw))
+        return true
+      end
+    end
+    false
   end
 
   def compact_requested_title_forms
@@ -10453,19 +10540,19 @@ class ReleaseScorer
   ].freeze
   COLLECTION_CARDINAL_COUNT_WORDS = (ENGLISH_CARDINAL_WORDS.to_a - %w[one]).sort_by { |w| -w.bytesize }.freeze
   COMPACT_COLLECTION_COUNT_ALT = (COLLECTION_CARDINAL_COUNT_WORDS + %w[dozen dozens several multiple many]).join("|").freeze
-  COMPACT_COLLECTION_QUAL_ALT = "other|more|bonus|extra|additional|short|selected|collected|complete|uncollected"
-  COMPACT_COLLECTION_PLURAL_NOUN_ALT = "stories|tales|works|novellas|novelettes|novels|books|pieces|essays|poems|adventures|mysteries|chronicles|volumes|parts|fables|writings|plays|scripts|comics"
-  COMPACT_COLLECTION_SINGULAR_NOUN_ALT = "novella|novelette|novel|story|tale|book|piece|essay|poem|fable"
+  COMPACT_COLLECTION_QUAL_ALT = "other|more|bonus|extra|additional|short|selected|collected|complete|uncollected|unpublished|new"
+  COMPACT_COLLECTION_PLURAL_NOUN_ALT = "stories|tales|works|novellas|novelettes|novels|books|pieces|essays|poems|adventures|mysteries|chronicles|volumes|parts|fables|writings|plays|scripts|comics|letters|sketches|fragments|excerpts|diaries|journals|memoirs|interviews|manuscripts|poetry|fiction|parables|myths|legends|vignettes"
+  COMPACT_COLLECTION_SINGULAR_NOUN_ALT = "novella|novelette|novel|story|tale|book|piece|essay|poem|fable|letter|sketch|fragment|excerpt|diary|journal|memoir|interview|manuscript|poetry|fiction|parable|myth|legend|vignette"
   COMPACT_COLLECTION_ADDITION_PATTERN = /
     (?:
       (?:
-        (?:#{COMPACT_COLLECTION_COUNT_ALT}|[2-9]|[1-9]\d)(?:#{COMPACT_COLLECTION_QUAL_ALT}|new){0,2}
+        (?:#{COMPACT_COLLECTION_COUNT_ALT}|[2-9]|[1-9]\d)(?:#{COMPACT_COLLECTION_QUAL_ALT}){0,2}
         |
-        (?:#{COMPACT_COLLECTION_QUAL_ALT})(?:#{COMPACT_COLLECTION_QUAL_ALT}|new){0,2}
+        (?:#{COMPACT_COLLECTION_QUAL_ALT})(?:#{COMPACT_COLLECTION_QUAL_ALT}){0,2}
       )
       (?:#{COMPACT_COLLECTION_PLURAL_NOUN_ALT})
       |
-      (?:other|bonus|extra|additional|another|one)(?:short|uncollected|unpublished|new){0,2}
+      (?:other|bonus|extra|additional|another|one|1|an?|new|unpublished)(?:other|more|bonus|extra|additional|short|uncollected|unpublished|new){0,2}
       (?:#{COMPACT_COLLECTION_SINGULAR_NOUN_ALT})
     )
   /x
@@ -10480,17 +10567,18 @@ class ReleaseScorer
     %w[short new one a an rare lost early deleted missing forgotten hidden secret untold classic original previously]
   ).to_set.freeze
   UNCONDITIONAL_COLLECTION_WORK_NOUNS = %w[
-    stories tales works novels novellas novella novelettes novelette
+    stories tales works novels novellas novelettes
     books pieces essays poems adventures mysteries chronicles
     volumes vols parts plays scripts comics issues chapters editions
     ebooks audiobooks anthologies anthology compendiums compendium omnibuses omnibus
-    collections sets packs bundles fables fable writings sketches sketch
-    fragments fragment letters parables parable myths legends vignettes vignette
-    excerpts excerpt materials manuscripts manuscript interviews diaries journals memoirs
+    collections sets packs bundles fables writings sketches
+    fragments letters parables myths legends vignettes
+    excerpts materials manuscripts interviews diaries journals memoirs
+    poetry fiction nonfiction
   ].to_set.freeze
   COLLECTION_PHRASE_NOUNS = (
     UNCONDITIONAL_COLLECTION_WORK_NOUNS.to_a +
-    %w[story tale work novel book piece essay poem volume part play script comic issue chapter edition writing material]
+    %w[story tale work novel novella novelette book piece essay poem volume part play script comic issue chapter edition fable writing sketch fragment letter parable vignette excerpt material manuscript prose drama verse verses lyrics folklore]
   ).to_set.freeze
   COLLECTION_UNIT_COMPONENTS = %w[
     book books bk bks novel novels novella novellas novelette novelettes series saga sagas cycle cycles
