@@ -7968,6 +7968,9 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       DiscworldIIEN DiscworldTwoEN DiscworldBookIIEN DiscworldSEVEN
       DiscworldBkV DiscworldBkX DiscworldBkVEnglish
       DiscworldIIReissue DiscworldIIOCR DiscworldIINewEdition DiscworldII1stEdition DiscworldTwoReissue
+      DiscworldIIenglish DiscworldIIretail DiscworldIIillustrated DiscworldIIREISSUE DiscworldIIreissue DiscworldIIILLUSTRATED
+      DiscworldV02 DiscworldBkIIReissue DiscworldVolIIReissue DiscworldBkVReissue DiscworldBkTwoReissue DiscworldVolumeTwoReissue
+      Discworld01PartTwoReissue Discworld01PtTwoReissue Discworld01ChIIReissue
       Discworld01of02Reissue Discworld01of02OCR Discworld01PartAReissue Discworld01PtBReissue Discworld01DiscAReissue
       DiscworldBkII DiscworldBkIandBkII DiscworldBk2Pt1 DiscworldBook1Part1
       Discworld02Disk1 Discworld02File1
@@ -7991,7 +7994,9 @@ class ReleaseScorerTest < ActiveSupport::TestCase
 
     %w[
       Discworld01 DiscworldBook1 DiscworldBook1Illustrated RetailDiscworld01
-      DiscworldBk01 DiscworldBk1 DiscworldBkOne DiscworldIllustrated DiscworldVIP
+      DiscworldBk01 DiscworldBk1 DiscworldBkOne DiscworldIllustrated DiscworldILLUSTRATED DiscworldVIP
+      DiscworldVIDEO DiscworldCLASSIC DiscworldLIMITED DiscworldVINTAGE
+      DiscworldV01 DiscworldV1 Discworldv01 DiscworldIV02 DiscworldIv02 DiscworldIV02Retail
       Discworld0001 Discworld0001English DiscworldIEN DiscworldOneEN DiscworldBookIEN
       DiscworldT01 DiscworldLivre01 DiscworldBand01 DiscworldTeil01
       Discworld01FirstEdition Discworld01UKEdition Discworld01VF
@@ -8009,9 +8014,10 @@ class ReleaseScorerTest < ActiveSupport::TestCase
 
     %w[
       Discworld01Unabr Discworld01128kbps Discworld0164kbps Discworld0196kbps
+      Discworld0164kbpsRetail Discworld0196kbpsv2 Discworld01128kbpsEN
       Discworld01MP3128kbps Discworld01MP364kbps
       Discworld01EN128kbps Discworld01MP320kbps Discworld01FLAC24bit96kHz
-      Discworld64kbps Discworld128kbps
+      Discworld64kbps Discworld128kbps Discworld448kbps
     ].each do |audio_ok_group|
       audio_res = SearchResult.new(title: "Terry Pratchett - The Colour of Magic English M4B-#{audio_ok_group}-xpost.zip", seeders: 25)
       assert_equal false, ReleaseScorer.extra_title_words?(audio_res, discworld_audio_req), "audio #{audio_ok_group}"
@@ -8021,6 +8027,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     %w[
       Discworld02MP3128kbps Discworld02MP364kbps Discworld02MP324kbps
       Discworld0264kbps Discworld0296kbps
+      Discworld02128kbpsEN Discworld02192kbpsEN
+      DiscworldIIunabridged Discworld01DiscAandBReissue
       Discworld02EN128kbps Discworld02MP320kbps Discworld02FLAC24bit96kHz
     ].each do |audio_bad_group|
       audio_res = SearchResult.new(title: "Terry Pratchett - The Colour of Magic English M4B-#{audio_bad_group}-xpost.zip", seeders: 25)
@@ -8050,7 +8058,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
         assert_equal false, ReleaseScorer.extra_title_words?(ok_prov, prov_req), "provider ok #{btype} pos=#{pos_val}"
         assert_equal true, ReleaseScorer.score(ok_prov, prov_req).breakdown[:auto_select_allowed], "provider ok #{btype} pos=#{pos_val}"
 
-        %w[Discworld0002 DiscworldIIEN DiscworldBkV DiscworldIIReissue].each do |extra_prov_bad|
+        %w[Discworld0002 DiscworldIIEN DiscworldBkV DiscworldIIReissue DiscworldIIenglish DiscworldIIretail DiscworldIIillustrated DiscworldBkIIReissue].each do |extra_prov_bad|
           bad_extra = SearchResult.new(
             title: "Terry Pratchett - [Discworld 01] - The Colour of Magic English #{fmt}-#{extra_prov_bad}-xpost.zip",
             seeders: 25,
@@ -8117,6 +8125,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     end
     %w[
       Discworld17 DiscworldXVII DiscworldSeventeen
+      DiscworldBkSeventeenReissue DiscworldSixteenPartTwoReissue
       DiscworldXVItoXVIIReissue DiscworldSixteenToSeventeenOCR
       DiscworldXVICh01a DiscworldSixteenPart1A
     ].each do |bad_pos16|
@@ -8124,6 +8133,74 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       assert_equal true, ReleaseScorer.extra_title_words?(res, soul_music_req), bad_pos16
       assert_equal false, ReleaseScorer.score(res, soul_music_req).breakdown[:auto_select_allowed], bad_pos16
     end
+
+    light_fantastic = Book.create!(title: "The Light Fantastic", author: "Terry Pratchett", series: "Discworld", series_position: "2", book_type: :ebook)
+    light_fantastic_req = Request.create!(book: light_fantastic, user: @user, status: :pending, language: "en")
+    light_fantastic_audio = Book.create!(title: "The Light Fantastic", author: "Terry Pratchett", series: "Discworld", series_position: "2", book_type: :audiobook)
+    light_fantastic_audio_req = Request.create!(book: light_fantastic_audio, user: @user, status: :pending, language: "en")
+    %w[DiscworldIIenglish DiscworldIIretail DiscworldIIillustrated DiscworldIIREISSUE DiscworldV02].each do |ok_pos2|
+      res = SearchResult.new(title: "Terry Pratchett - The Light Fantastic English EPUB-#{ok_pos2}-xpost.zip", seeders: 25)
+      assert_equal false, ReleaseScorer.extra_title_words?(res, light_fantastic_req), ok_pos2
+      assert_equal true, ReleaseScorer.score(res, light_fantastic_req).breakdown[:auto_select_allowed], ok_pos2
+    end
+    audio_pos2 = SearchResult.new(title: "Terry Pratchett - The Light Fantastic English M4B-DiscworldIIunabridged-xpost.zip", seeders: 25)
+    assert_equal false, ReleaseScorer.extra_title_words?(audio_pos2, light_fantastic_audio_req)
+    assert_equal true, ReleaseScorer.score(audio_pos2, light_fantastic_audio_req).breakdown[:auto_select_allowed]
+
+    sourcery = Book.create!(title: "Sourcery", author: "Terry Pratchett", series: "Discworld", series_position: "5", book_type: :ebook)
+    sourcery_req = Request.create!(book: sourcery, user: @user, status: :pending, language: "en")
+    %w[DiscworldV01 DiscworldV02].each do |bad_pos5|
+      [
+        "Terry Pratchett - Sourcery English EPUB-#{bad_pos5}",
+        "Terry Pratchett - Sourcery English EPUB-#{bad_pos5}-xpost.zip"
+      ].each do |title|
+        res = SearchResult.new(title: title, seeders: 25)
+        assert_equal true, ReleaseScorer.extra_title_words?(res, sourcery_req), title
+        assert_equal false, ReleaseScorer.score(res, sourcery_req).breakdown[:auto_select_allowed], title
+      end
+    end
+    bkv_pos5 = SearchResult.new(title: "Terry Pratchett - Sourcery English EPUB-DiscworldBkV-xpost.zip", seeders: 25)
+    assert_equal false, ReleaseScorer.extra_title_words?(bkv_pos5, sourcery_req)
+    assert_equal true, ReleaseScorer.score(bkv_pos5, sourcery_req).breakdown[:auto_select_allowed]
+
+    mort = Book.create!(title: "Mort", author: "Terry Pratchett", series: "Discworld", series_position: "4", book_type: :ebook)
+    mort_req = Request.create!(book: mort, user: @user, status: :pending, language: "en")
+    mort_iv02 = SearchResult.new(title: "Terry Pratchett - Mort English EPUB-DiscworldIV02-xpost.zip", seeders: 25)
+    assert_equal true, ReleaseScorer.extra_title_words?(mort_iv02, mort_req)
+    assert_equal false, ReleaseScorer.score(mort_iv02, mort_req).breakdown[:auto_select_allowed]
+    mort_iv2024 = SearchResult.new(title: "Terry Pratchett - Mort English EPUB-DiscworldIV2024-xpost.zip", seeders: 25)
+    assert_equal false, ReleaseScorer.extra_title_words?(mort_iv2024, mort_req)
+    assert_equal true, ReleaseScorer.score(mort_iv2024, mort_req).breakdown[:auto_select_allowed]
+
+    %w[DiscworldV01].each do |unwrap_ok|
+      res = SearchResult.new(title: "Terry Pratchett - The Colour of Magic English EPUB-#{unwrap_ok}", seeders: 25)
+      assert_equal false, ReleaseScorer.extra_title_words?(res, discworld_ebook_req), unwrap_ok
+      assert_equal true, ReleaseScorer.score(res, discworld_ebook_req).breakdown[:auto_select_allowed], unwrap_ok
+    end
+    %w[Discworld0164kbpsRetail Discworld0196kbpsv2].each do |unwrap_audio_ok|
+      res = SearchResult.new(title: "Terry Pratchett - The Colour of Magic English M4B-#{unwrap_audio_ok}", seeders: 25)
+      assert_equal false, ReleaseScorer.extra_title_words?(res, discworld_audio_req), unwrap_audio_ok
+      assert_equal true, ReleaseScorer.score(res, discworld_audio_req).breakdown[:auto_select_allowed], unwrap_audio_ok
+    end
+
+    goosebumps1 = Book.create!(title: "Welcome to Dead House", author: "R. L. Stine", series: "Goosebumps", series_position: "1", book_type: :ebook)
+    goosebumps1_req = Request.create!(book: goosebumps1, user: @user, status: :pending, language: "en")
+    %w[GoosebumpsBkL GoosebumpsVolL GoosebumpsBkLReissue].each do |bad_gb|
+      res = SearchResult.new(title: "R. L. Stine - Welcome to Dead House English EPUB-#{bad_gb}-xpost.zip", seeders: 25)
+      assert_equal true, ReleaseScorer.extra_title_words?(res, goosebumps1_req), bad_gb
+      assert_equal false, ReleaseScorer.score(res, goosebumps1_req).breakdown[:auto_select_allowed], bad_gb
+    end
+    gb_limited = SearchResult.new(title: "R. L. Stine - Welcome to Dead House English EPUB-GoosebumpsBkLimited-xpost.zip", seeders: 25)
+    assert_equal false, ReleaseScorer.extra_title_words?(gb_limited, goosebumps1_req)
+    assert_equal true, ReleaseScorer.score(gb_limited, goosebumps1_req).breakdown[:auto_select_allowed]
+    gb_cd = SearchResult.new(title: "R. L. Stine - Welcome to Dead House English EPUB-GoosebumpsCD-xpost.zip", seeders: 25)
+    assert_equal false, ReleaseScorer.extra_title_words?(gb_cd, goosebumps1_req)
+    assert_equal true, ReleaseScorer.score(gb_cd, goosebumps1_req).breakdown[:auto_select_allowed]
+    goosebumps50 = Book.create!(title: "Calling All Creeps", author: "R. L. Stine", series: "Goosebumps", series_position: "50", book_type: :ebook)
+    goosebumps50_req = Request.create!(book: goosebumps50, user: @user, status: :pending, language: "en")
+    gb50_ok = SearchResult.new(title: "R. L. Stine - Calling All Creeps English EPUB-GoosebumpsBkL-xpost.zip", seeders: 25)
+    assert_equal false, ReleaseScorer.extra_title_words?(gb50_ok, goosebumps50_req)
+    assert_equal true, ReleaseScorer.score(gb50_ok, goosebumps50_req).breakdown[:auto_select_allowed]
   end
 
   test "allows revised and expanded edition notes with conjunctions while keeping annotated notes manual" do

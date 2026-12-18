@@ -5579,6 +5579,131 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     end
   end
 
+  test "blocks compact roman qualifier, v-prefix, unit-reissue, named subdivision, bitrate-lang, and explicit large-roman conflicts in auto-select" do
+    SettingsService.set(:auto_select_enabled, true)
+    SettingsService.set(:auto_select_confidence_threshold, 90)
+    SettingsService.set(:auto_select_min_seeders, 1)
+    SettingsService.set(:ebook_approved_formats, [])
+    SettingsService.set(:ebook_rejected_formats, [])
+    SettingsService.set(:ebook_preferred_formats, [])
+    SettingsService.set(:audiobook_approved_formats, [])
+    SettingsService.set(:audiobook_rejected_formats, [])
+    SettingsService.set(:audiobook_preferred_formats, [])
+
+    discworld1 = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", series: "Discworld", series_position: "1", book_type: :ebook)
+    %w[
+      DiscworldIIenglish DiscworldIIREISSUE DiscworldV02
+      DiscworldBkIIReissue DiscworldBkTwoReissue
+      Discworld01PartTwoReissue Discworld01ChIIReissue
+    ].each_with_index do |bad_label, idx|
+      req = Request.create!(book: discworld1, user: @user, status: :searching, language: "en")
+      bad_row = req.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: "Terry Pratchett - The Colour of Magic English EPUB-#{bad_label}-xpost.zip",
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 100,
+        magnet_url: "magnet:?xt=urn:btih:dwbad#{idx}"
+      )
+      good_row = req.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: "Terry Pratchett - The Colour of Magic English EPUB",
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 25,
+        magnet_url: "magnet:?xt=urn:btih:dwgood#{idx}"
+      )
+      bad_row.calculate_score!
+      good_row.calculate_score!
+      assert_enqueued_with(job: DownloadJob) do
+        selection = AutoSelectService.call(req)
+        assert selection.success?, bad_label
+        assert_equal good_row, selection.search_result, bad_label
+      end
+    end
+
+    discworld1_audio = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", series: "Discworld", series_position: "1", book_type: :audiobook)
+    %w[Discworld02128kbpsEN Discworld01DiscAandBReissue].each_with_index do |bad_audio, idx|
+      req = Request.create!(book: discworld1_audio, user: @user, status: :searching, language: "en")
+      bad_row = req.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: "Terry Pratchett - The Colour of Magic English M4B-#{bad_audio}-xpost.zip",
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 100,
+        magnet_url: "magnet:?xt=urn:btih:dwabad#{idx}"
+      )
+      good_row = req.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: "Terry Pratchett - The Colour of Magic English M4B",
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 25,
+        magnet_url: "magnet:?xt=urn:btih:dwagood#{idx}"
+      )
+      bad_row.calculate_score!
+      good_row.calculate_score!
+      assert_enqueued_with(job: DownloadJob) do
+        selection = AutoSelectService.call(req)
+        assert selection.success?, bad_audio
+        assert_equal good_row, selection.search_result, bad_audio
+      end
+    end
+
+    %w[Discworld0164kbpsRetail Discworld0196kbpsv2].each_with_index do |ok_audio, idx|
+      req = Request.create!(book: discworld1_audio, user: @user, status: :searching, language: "en")
+      ok_row = req.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: "Terry Pratchett - The Colour of Magic English M4B-#{ok_audio}",
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 100,
+        magnet_url: "magnet:?xt=urn:btih:dwaok#{idx}"
+      )
+      plain_row = req.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: "Terry Pratchett - The Colour of Magic English M4B",
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 25,
+        magnet_url: "magnet:?xt=urn:btih:dwaplain#{idx}"
+      )
+      ok_row.calculate_score!
+      plain_row.calculate_score!
+      assert_enqueued_with(job: DownloadJob) do
+        selection = AutoSelectService.call(req)
+        assert selection.success?, ok_audio
+        assert_equal ok_row, selection.search_result, ok_audio
+      end
+    end
+
+    goosebumps1 = Book.create!(title: "Welcome to Dead House", author: "R. L. Stine", series: "Goosebumps", series_position: "1", book_type: :ebook)
+    req_gb = Request.create!(book: goosebumps1, user: @user, status: :searching, language: "en")
+    bad_gb = req_gb.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "R. L. Stine - Welcome to Dead House English EPUB-GoosebumpsBkL-xpost.zip",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 100,
+      magnet_url: "magnet:?xt=urn:btih:gbbadl"
+    )
+    good_gb = req_gb.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "R. L. Stine - Welcome to Dead House English EPUB",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 25,
+      magnet_url: "magnet:?xt=urn:btih:gbgoodl"
+    )
+    bad_gb.calculate_score!
+    good_gb.calculate_score!
+    assert_enqueued_with(job: DownloadJob) do
+      selection = AutoSelectService.call(req_gb)
+      assert selection.success?
+      assert_equal good_gb, selection.search_result
+    end
+  end
+
   def sized_ebook_result(size_bytes:, magnet_url:, download_url: nil, seeders: 20)
     create_search_result(
       title: "The Pending Ebook - Another Author English EPUB",

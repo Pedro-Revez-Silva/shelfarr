@@ -8180,12 +8180,12 @@ class ReleaseScorer
     end
   end
 
-  def parse_compact_single_position(token)
+  def parse_compact_single_position(token, allow_large_roman: false)
     return nil if token.nil? || token.empty? || token.bytesize > 15
     return [ token.to_i ] if token.match?(/\A\d{1,3}\z/)
     return [ COMPACT_CARDINAL_TO_INT[token] ] if COMPACT_CARDINAL_TO_INT.key?(token)
 
-    if token.match?(/\A[ivxlcdm]+\z/) && !COMPACT_SINGLE_LARGE_ROMAN.include?(token)
+    if token.match?(/\A[ivxlcdm]+\z/) && (allow_large_roman || !COMPACT_SINGLE_LARGE_ROMAN.include?(token))
       nums = SequenceMarker.numbers("volume #{token}")
       return [ nums.first.to_i ] if nums.length == 1 && nums.first.to_i.positive?
     end
@@ -8230,13 +8230,13 @@ class ReleaseScorer
         if next_len.positive?
           before_lang = current.byteslice(0...next_len)
           prev_byte = before_lang.getbyte(next_len - 1)
-          if prev_byte >= 48 && prev_byte <= 57
+          if (prev_byte >= 48 && prev_byte <= 57) || before_lang.match?(COMPACT_TAIL_TECH_BEFORE_LANG)
             current = before_lang
             raw_current = raw_current.byteslice(0...next_len)
             next
           else
             _u, after_u = extract_compact_series_unit(before_lang)
-            if parse_compact_single_position(after_u).present? || compact_sequence_number_suffix?(after_u)
+            if parse_compact_single_position(after_u, allow_large_roman: _u.present?).present? || compact_sequence_number_suffix?(after_u)
               current = before_lang
               raw_current = raw_current.byteslice(0...next_len)
               next
@@ -8308,17 +8308,19 @@ class ReleaseScorer
     series_forms.any? { |form| @observed_series_positions_by_form[form].size > 1 }
   end
 
-  def extract_compact_series_unit(rest)
+  def extract_compact_series_unit(rest, raw_rest: nil)
     unit_prefix = COMPACT_SERIES_VOLUME_UNIT_PREFIXES.find do |unit|
       next false unless rest.start_with?(unit) && rest.bytesize > unit.bytesize
 
       after_unit = rest.delete_prefix(unit)
-      if unit == "no" || unit == "t"
+      if unit == "no" || unit == "t" || unit == "v"
         after_unit.match?(/\A\d/)
       else
+        raw_after = raw_rest ? raw_rest.byteslice(unit.bytesize..) : after_unit
         after_unit.match?(/\A\d/) ||
-          parse_compact_single_position(after_unit).present? ||
-          compact_sequence_number_suffix?(after_unit)
+          parse_compact_single_position(after_unit, allow_large_roman: true).present? ||
+          compact_sequence_number_suffix?(after_unit) ||
+          extract_leading_alpha_position(raw_after, allow_large_roman: true).present?
       end
     end
     unit_prefix ? [ unit_prefix, rest.delete_prefix(unit_prefix) ] : [ nil, rest ]
@@ -8326,8 +8328,22 @@ class ReleaseScorer
 
   def compact_leading_lettered_subdivision?(raw_tail)
     return false if raw_tail.nil? || raw_tail.empty?
+    return true if raw_tail.match?(COMPACT_LEADING_LETTERED_LIST_PATTERN)
 
     COMPACT_LEADING_LETTERED_UNIT_PATTERNS.any? { |pat| raw_tail.match?(pat) }
+  end
+
+  def compact_leading_subdivision?(tail, raw_tail)
+    return false if tail.nil? || tail.empty?
+    return true if matches_compact_sequence_prefix?(tail)
+    return true if compact_leading_lettered_subdivision?(raw_tail)
+
+    COMPACT_REPEATED_UNIT_PREFIXES.any? do |unit|
+      next false unless tail.start_with?(unit) && tail.bytesize > unit.bytesize
+
+      raw_after = raw_tail.byteslice(unit.bytesize..)
+      extract_leading_alpha_position(raw_after, check_range: false, allow_large_roman: true).present?
+    end
   end
 
   def compact_leading_range_continuation?(tail, raw_tail, allow_alpha: true)
@@ -8343,7 +8359,7 @@ class ReleaseScorer
       rest_down = tail.delete_prefix(conn)
       rest_raw = raw_tail.byteslice(conn.bytesize..)
       unit = COMPACT_SERIES_VOLUME_UNIT_PREFIXES.find do |u|
-        next false if u == "no" || u == "t"
+        next false if u == "no" || u == "t" || u == "v"
 
         rest_down.start_with?(u) && rest_down.bytesize > u.bytesize
       end
@@ -8351,12 +8367,12 @@ class ReleaseScorer
         rest_down = rest_down.delete_prefix(unit)
         rest_raw = rest_raw.byteslice(unit.bytesize..)
       end
-      return true if extract_leading_alpha_position(rest_raw, check_range: false).present?
+      return true if extract_leading_alpha_position(rest_raw, check_range: false, allow_large_roman: unit.present?).present?
     end
     false
   end
 
-  def extract_leading_alpha_position(raw_str, check_range: true)
+  def extract_leading_alpha_position(raw_str, check_range: true, allow_large_roman: false)
     return nil if raw_str.nil? || raw_str.empty?
 
     down = raw_str.downcase
@@ -8370,8 +8386,7 @@ class ReleaseScorer
         (next_byte >= 48 && next_byte <= 57) ||
         (next_byte >= 65 && next_byte <= 90) ||
         (check_range && compact_leading_range_continuation?(tail, raw_tail)) ||
-        matches_compact_sequence_prefix?(tail) ||
-        compact_leading_lettered_subdivision?(raw_tail) ||
+        compact_leading_subdivision?(tail, raw_tail) ||
         compact_benign_tail?(tail, raw_tail: raw_tail, suffixes: COMPACT_BROAD_SERIES_AFFIXES)
       return [ [ COMPACT_CARDINAL_TO_INT[word] ], tail, raw_tail ] if delimited
     end
@@ -8382,6 +8397,7 @@ class ReleaseScorer
       if !raw_tail.empty? && raw_tail.getbyte(0) >= 97 && raw_tail.getbyte(0) <= 122
         tail_down = raw_tail.downcase
         keep_full = raw_tail.match?(/\A(?:ver|rev|v)\d/i) ||
+          compact_benign_tail?(tail_down, raw_tail: raw_tail, suffixes: COMPACT_BROAD_SERIES_AFFIXES) ||
           (check_range && compact_leading_range_continuation?(tail_down, raw_tail))
         unless keep_full
           raw_tail = "#{roman[-1]}#{raw_tail}"
@@ -8392,17 +8408,18 @@ class ReleaseScorer
 
       roman.bytesize.downto(1) do |k|
         prefix = roman.byteslice(0...k)
-        pos = parse_compact_single_position(prefix.downcase)
+        pos = parse_compact_single_position(prefix.downcase, allow_large_roman: allow_large_roman)
         next unless pos
 
         split_raw_tail = "#{roman.byteslice(k..)}#{raw_tail}"
         split_tail = split_raw_tail.downcase
         if !split_raw_tail.empty?
           next if split_raw_tail.bytesize == 1
+          next if split_raw_tail.match?(/\A\d+\z/) && !split_raw_tail.match?(PUBLICATION_YEAR_TOKEN)
 
-          delimited = split_raw_tail.match?(/\A(?:\d|[A-Z][a-z]|(?:ver|rev|v)\d)/) ||
-            matches_compact_sequence_prefix?(split_tail) ||
-            compact_leading_lettered_subdivision?(split_raw_tail) ||
+          delimited = split_raw_tail.match?(/\A(?:(?i:\d+(?:st|nd|rd|th|kbps|khz|kbit|bit))|[A-Z][a-z]|(?i:(?:ver|rev|v)\d))/) ||
+            split_raw_tail.match?(PUBLICATION_YEAR_TOKEN) ||
+            compact_leading_subdivision?(split_tail, split_raw_tail) ||
             (check_range && compact_leading_range_continuation?(split_tail, split_raw_tail)) ||
             compact_benign_tail?(split_tail, raw_tail: split_raw_tail, suffixes: COMPACT_BROAD_SERIES_AFFIXES)
           next unless delimited
@@ -8443,11 +8460,11 @@ class ReleaseScorer
           raw_rest_orig = raw_candidate.byteslice(series_key.bytesize..)
           next if raw_rest.empty?
 
-          unit_prefix, after_unit = extract_compact_series_unit(raw_rest)
+          unit_prefix, after_unit = extract_compact_series_unit(raw_rest, raw_rest: raw_rest_orig)
           starts_with_volume_unit = unit_prefix.present? || COMPACT_SERIES_VOLUME_UNIT_PREFIXES.any? do |u|
             next false unless raw_rest.start_with?(u) && raw_rest.bytesize > u.bytesize
 
-            (u == "no" || u == "t") ? raw_rest.byteslice(u.bytesize..).match?(/\A\d/) : true
+            (u == "no" || u == "t" || u == "v") ? raw_rest.byteslice(u.bytesize..).match?(/\A\d/) : true
           end
           return :conflict if !starts_with_volume_unit && compact_sequence_marker_token?(raw_rest_orig)
 
@@ -8459,12 +8476,14 @@ class ReleaseScorer
             raw_tail = raw_after_unit.byteslice(digits.bytesize..)
             next if digits.length == 4 && digits.match?(PUBLICATION_YEAR_TOKEN) && !tail.match?(/\A(?:kbps|kbit)/i)
 
-            if tail.match?(/\A(?:kbps|kbit|k\z)/i) && (br_m = after_unit.match(COMPACT_SERIES_STANDARD_BITRATE_SUFFIX))
-              before_br = after_unit.byteslice(0...br_m.byteoffset(0).first)
-              if before_br.match?(/\A\d+\z/) && before_br.sub(/\A0+(?=\d)/, "").length <= 3
+            if (unit_prefix.present? || digits.start_with?("0") || digits.length >= 4) &&
+              tail.match?(/\A(?:kbps|kbit|khz|k(?![a-z]))/i) &&
+              (br_m = digits.match(COMPACT_DIGITS_END_WITH_STANDARD_BITRATE))
+              before_br = digits.byteslice(0...br_m.byteoffset(0).first)
+              if before_br.present? && before_br.sub(/\A0+(?=\d)/, "").length <= 3
                 digits = before_br
-                tail = after_unit.byteslice(br_m.byteoffset(0).first..)
-                raw_tail = raw_after_unit.byteslice(br_m.byteoffset(0).first..)
+                tail = after_unit.byteslice(before_br.bytesize..)
+                raw_tail = raw_after_unit.byteslice(before_br.bytesize..)
               end
             end
 
@@ -8486,8 +8505,7 @@ class ReleaseScorer
             return :conflict if after_unit.match?(EXACT_COLLECTION_RANGE_TOKEN) || stripped_after_unit.match?(EXACT_COLLECTION_RANGE_TOKEN)
             return :conflict if tail.present? && (
               compact_leading_range_continuation?(tail, raw_tail) ||
-              matches_compact_sequence_prefix?(tail) ||
-              compact_leading_lettered_subdivision?(raw_tail) ||
+              compact_leading_subdivision?(tail, raw_tail) ||
               compact_sequence_number_suffix?(after_unit)
             )
             return :conflict if stripped_after_unit != digits && compact_sequence_number_suffix?(stripped_after_unit)
@@ -8502,12 +8520,11 @@ class ReleaseScorer
             next
           end
 
-          if (alpha_parsed = extract_leading_alpha_position(raw_after_unit))
+          if (alpha_parsed = extract_leading_alpha_position(raw_after_unit, allow_large_roman: unit_prefix.present?))
             pos_tuple, alpha_tail, alpha_tail_raw = alpha_parsed
             if alpha_tail.present? && (
               compact_leading_range_continuation?(alpha_tail, alpha_tail_raw) ||
-              matches_compact_sequence_prefix?(alpha_tail) ||
-              compact_leading_lettered_subdivision?(alpha_tail_raw) ||
+              compact_leading_subdivision?(alpha_tail, alpha_tail_raw) ||
               compact_sequence_number_suffix?(after_unit)
             )
               return :conflict
@@ -8524,11 +8541,11 @@ class ReleaseScorer
           rest = strip_compact_series_suffixes(raw_rest, suffixes: affixes, raw_stem: raw_rest_orig)
           next if rest.empty?
 
-          _u2, rest = extract_compact_series_unit(rest)
+          u2, rest = extract_compact_series_unit(rest)
           next if rest.match?(PUBLICATION_YEAR_TOKEN)
           return :conflict if rest.match?(EXACT_COLLECTION_RANGE_TOKEN)
 
-          pos_tuple = parse_compact_single_position(rest)
+          pos_tuple = parse_compact_single_position(rest, allow_large_roman: u2.present?)
           return :conflict if pos_tuple.nil? && compact_sequence_number_suffix?(rest)
           next if pos_tuple.nil?
 
@@ -9039,7 +9056,7 @@ class ReleaseScorer
     COMPACT_BENIGN_EDITION_AFFIXES + %w[annotated abridged complete]
   ).uniq.sort_by { |w| -w.bytesize }.freeze
   COMPACT_BROAD_SERIES_AFFIXES = (
-    COMPACT_BENIGN_SERIES_AFFIXES + %w[annotated abridged complete ocr]
+    COMPACT_BENIGN_SERIES_AFFIXES + %w[annotated abridged complete ocr reissue reissues reprint reprints omnibus boxset collection]
   ).uniq.sort_by { |w| -w.bytesize }.freeze
   COMPACT_UPPERCASE_LANGUAGE_SUFFIX = /(?<=\d)(?-i:EN|NL|DE|FR|ES|IT|PT|RU|PL|CZ|BG)(?:(?i:ver|rev|v)\d+)?\z/
   COMPACT_UPPERCASE_TWO_LETTER_LANG = /(?-i:EN|NL|DE|FR|ES|IT|PT|RU|PL|CZ|BG)\z/
@@ -9056,9 +9073,12 @@ class ReleaseScorer
     SequenceMarker::MARKER_WORDS.select(&:ascii_only?) +
     %w[
       volumes vols books bks bk tomes tomos livres libros livros
-      bands parties partes parts pts pt number num no t
+      bands parties partes parts pts pt number num no t v
     ]
   ).uniq.sort_by { |w| -w.bytesize }.freeze
+  COMPACT_DIGITS_END_WITH_STANDARD_BITRATE = /(?:32|48|56|64|80|96|112|128|160|192|224|256|320)\z/
+  COMPACT_TAIL_TECH_BEFORE_LANG = /(?:kbps|khz|kbit|bit|bits|mp3|m4b|m4a|flac|aac|ogg|opus|wav|epub|pdf|mobi|azw3|hq|hd|sd|lq|retail|repack|proper|unabridged|unabr|v\d+|rev\d+|ver\d+)\z/
+  COMPACT_LEADING_LETTERED_LIST_PATTERN = /\A(?i:(?:side|disc|disk|tape|cassette|reel|part|pt|cd)[a-z])(?i:(?:through|hasta|thru|and|plus|with|und|et|en|to)(?:side|disc|disk|tape|cassette|reel|part|pt|cd)?[a-z])+(?=[A-Z0-9]|\z)/
   COMPACT_LEADING_LETTERED_UNIT_PATTERNS = [
     /\A(?i:side[a-z])(?=[A-Z0-9]|\z)/,
     /\A(?i:disc[a-np-rt-z])(?=[A-Z0-9]|\z)/,
