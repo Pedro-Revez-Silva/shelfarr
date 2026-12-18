@@ -5599,8 +5599,10 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       Discworld01FRandV02 Discworld01ITandV02 Discworld01FRAND02 Discworld01ITAND02
       Discworld01FrAndV02 Discworld01frandV02 Discworld01itAND02 Discworld01frPart2
       Discworld01FrEditionPart2 Discworld01frEditionToV02 Discworld01FrAACPart2 Discworld01ItAnniversaryPart2
+      Discworld01frv2Part2 Discworld01frv2ToV02 Discworld01frrev2Part2 Discworld01frhqPart2
       Discworld01FrRetailPart2 Discworld01Fr2024Part2
       DiscworldIIen DiscworldTwoen DiscworldIIenRetail DiscworldTwoenRetail DiscworldIIfr2024
+      DiscworldIIenhq DiscworldTwoenuk
       DiscworldIIEN2024toV03 DiscworldIVRETAILPART2
       DiscworldIV2024Retail DiscworldII2024EN DiscworldIIpart2Retail DiscworldIIpartTwoReissue
       DiscworldBkIIReissue DiscworldBkTwoReissue
@@ -5641,6 +5643,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       Discworld01EN384k2024Part2 Discworld01EN128k2024ToV02 Discworld01EN1411k2024Part2 Discworld01128k2024ToV02
       Discworld01en384kPart2 Discworld01en128 Discworld02en384k
       DiscworldIIen384k DiscworldTwoen384k DiscworldIIde1411k DiscworldTwode128k
+      DiscworldIIenm4b DiscworldTwoenmp3
       DiscworldIIEN1536kbpsPart2
     ].each_with_index do |bad_audio, idx|
       req = Request.create!(book: discworld1_audio, user: @user, status: :searching, language: "en")

@@ -8342,6 +8342,7 @@ class ReleaseScorer
 
   def compact_leading_lettered_subdivision?(raw_tail)
     return false if raw_tail.nil? || raw_tail.empty?
+    return false if raw_tail.match?(/\Acdrip/i)
     return true if raw_tail.match?(COMPACT_LEADING_LETTERED_LIST_PATTERN)
 
     COMPACT_LEADING_LETTERED_UNIT_PATTERNS.any? { |pat| raw_tail.match?(pat) }
@@ -8397,7 +8398,7 @@ class ReleaseScorer
     end
     return true if compact_leading_year_tail?(after_lang_raw)
 
-    if after_lang_raw&.match?(/\A[A-Z0-9]/) || after_lang_down.bytesize >= 4
+    if !single_letter_roman || after_lang_raw&.match?(/\A[A-Z0-9]/) || after_lang_down.bytesize >= 4
       return compact_benign_tail?(after_lang_down, raw_tail: after_lang_raw, suffixes: COMPACT_BROAD_SERIES_AFFIXES)
     end
     false
@@ -8459,28 +8460,10 @@ class ReleaseScorer
       steps << rm[0].bytesize
     end
     if cur_down.bytesize > 2 && cur_down.match?(COMPACT_TWO_LETTER_LANG_PREFIX)
-      rem_lang_down = cur_down.byteslice(2..)
-      rem_lang_raw = cur_raw&.byteslice(2..)
-      if cur_raw&.match?(COMPACT_LEADING_UPPER_LANG) ||
-        rem_lang_raw&.match?(/\A[A-Z0-9]/) ||
-        compact_leading_range_continuation?(rem_lang_down, rem_lang_raw) ||
-        compact_leading_subdivision?(rem_lang_down, rem_lang_raw) ||
-        COMPACT_BROAD_SERIES_AFFIXES.any? { |w| w.bytesize >= 3 && rem_lang_down.start_with?(w) }
-        steps << 2
-      end
+      steps << 2
     end
     COMPACT_BROAD_SERIES_AFFIXES.each do |w|
-      next unless cur_down.start_with?(w) && cur_down.bytesize > w.bytesize
-
-      rem_down = cur_down.byteslice(w.bytesize..)
-      rem_raw = cur_raw&.byteslice(w.bytesize..)
-      if w.bytesize >= 3 || cur_raw.nil? ||
-        cur_raw.byteslice(0, w.bytesize) == w.upcase ||
-        rem_raw.match?(/\A[A-Z0-9]/) ||
-        compact_leading_subdivision?(rem_down, rem_raw) ||
-        compact_leading_range_continuation?(rem_down, rem_raw)
-        steps << w.bytesize
-      end
+      steps << w.bytesize if cur_down.start_with?(w) && cur_down.bytesize > w.bytesize
     end
     steps.uniq!
     steps

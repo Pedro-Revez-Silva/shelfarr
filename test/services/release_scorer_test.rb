@@ -7975,8 +7975,10 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       Discworld01FRandV02 Discworld01ITandV02 Discworld01FRAND02 Discworld01ITAND02
       Discworld01FrAndV02 Discworld01frandV02 Discworld01itAND02 Discworld01frPart2
       Discworld01FrEditionPart2 Discworld01frEditionToV02 Discworld01FrAACPart2 Discworld01ItAnniversaryPart2
+      Discworld01frv2Part2 Discworld01frv2ToV02 Discworld01frrev2Part2 Discworld01frhqPart2
       Discworld01FrRetailPart2 Discworld01Fr2024Part2
       DiscworldIIen DiscworldTwoen DiscworldIIenRetail DiscworldTwoenRetail DiscworldIIfr2024
+      DiscworldIIenhq DiscworldTwoenuk
       DiscworldIIEN2024toV03 DiscworldIVRETAILPART2
       DiscworldVol022024 Discworld022024 DiscworldVol021999
       DiscworldVol022024English Discworld022024Retail DiscworldVol029999
@@ -8040,7 +8042,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       Discworld01EN128khq Discworld01EN128khd
       Discworld01EN128kretail Discworld01EN128kunabridged Discworld01EN128kenglish Discworld01EN128kproper
       Discworld01128kEN Discworld128kEN Discworld128kv2 Discworld01384kbpsEN
-      Discworld01MP320kbps Discworld01FLAC24bit96kHz
+      Discworld01MP320kbps Discworld01FLAC24bit96kHz Discworld01CDRIP
       Discworld64kbps Discworld128kbps Discworld448kbps
       Discworld128kbpsEN Discworld128kbpsRetail Discworld448kbpsEN Discworld448kbpsRetail
     ].each do |audio_ok_group|
@@ -8059,6 +8061,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       Discworld01EN384k2024Part2 Discworld01EN128k2024ToV02 Discworld01EN1411k2024Part2 Discworld01128k2024ToV02
       Discworld01en384k2024Part2 Discworld01en384kPart2 Discworld01en128 Discworld02en384k
       DiscworldIIen384k DiscworldTwoen384k DiscworldIIde1411k DiscworldTwode128k
+      DiscworldIIenm4b DiscworldTwoenmp3
       Discworld01fr384kPart2
       DiscworldIIEN1536kbpsPart2 Discworld01EN128
       Discworld02128kEN Discworld02192kEN Discworld02128kFR Discworld02128kv2 Discworld02128kretail
@@ -8179,6 +8182,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     %w[
       DiscworldIIenglish DiscworldIIretail DiscworldIIillustrated DiscworldIIREISSUE
       DiscworldIIen DiscworldTwoen DiscworldIIenRetail DiscworldTwoenRetail DiscworldIIfr2024
+      DiscworldIIenhq DiscworldTwoenuk
       DiscworldV02 DiscworldII2024Retail DiscworldII2024EN DiscworldIIEN2024
       DiscworldVol022024 Discworld022024 DiscworldVol021999
     ].each do |ok_pos2|
@@ -8194,7 +8198,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     audio_pos2 = SearchResult.new(title: "Terry Pratchett - The Light Fantastic English M4B-DiscworldIIunabridged-xpost.zip", seeders: 25)
     assert_equal false, ReleaseScorer.extra_title_words?(audio_pos2, light_fantastic_audio_req)
     assert_equal true, ReleaseScorer.score(audio_pos2, light_fantastic_audio_req).breakdown[:auto_select_allowed]
-    %w[DiscworldIIen384k DiscworldTwoen384k DiscworldIIde1411k DiscworldTwode128k DiscworldIIEN384k].each do |ok_audio_pos2|
+    %w[DiscworldIIen384k DiscworldTwoen384k DiscworldIIde1411k DiscworldTwode128k DiscworldIIEN384k DiscworldIIenm4b DiscworldTwoenmp3].each do |ok_audio_pos2|
       res = SearchResult.new(title: "Terry Pratchett - The Light Fantastic English M4B-#{ok_audio_pos2}-xpost.zip", seeders: 25)
       assert_equal false, ReleaseScorer.extra_title_words?(res, light_fantastic_audio_req), ok_audio_pos2
       assert_equal true, ReleaseScorer.score(res, light_fantastic_audio_req).breakdown[:auto_select_allowed], ok_audio_pos2
