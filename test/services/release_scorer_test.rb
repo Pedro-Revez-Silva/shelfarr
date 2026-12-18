@@ -6997,6 +6997,29 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     assert_equal true, chaptered_series_score.breakdown[:auto_select_allowed]
   end
 
+  test "rejects localized literary criticism bare tags and abridged hash-prefixed bitrate ranges while preserving valid controls" do
+    hobbit_audio = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook)
+    hobbit_request = Request.create!(book: hobbit_audio, user: @user, status: :pending, language: "en")
+
+    [
+      [ "J. R. R. Tolkien - The Hobbit English [Книжное Обозрение] M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [Литературное Обозрение] M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [Literaturkritik Kompakt] M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [Werkanalyse Kompakt] M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [Boekbespreking Compleet] M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [Владимир Левашёв] M4B", false ],
+      [ "J. R. R. Tolkien - The Hobbit English [David Nathan] M4B", false ],
+      [ "J. R. R. Tolkien - The Hobbit English [#64–128kbps] [Abridged] M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [64–128kbps] [Abridged] M4B", false ],
+      [ "J. R. R. Tolkien - The Hobbit English [Abridged] M4B", false ]
+    ].each do |title, expected_extra|
+      candidate = SearchResult.new(title: title, seeders: 25)
+      score = ReleaseScorer.score(candidate, hobbit_request)
+      assert_equal expected_extra, ReleaseScorer.extra_title_words?(candidate, hobbit_request), title
+      assert_equal !expected_extra, score.breakdown[:auto_select_allowed], title
+    end
+  end
+
   def wind_score(size_bytes:)
     ReleaseScorer.score(
       SearchResult.new(

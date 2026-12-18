@@ -1319,7 +1319,18 @@ class ReleaseScorer
     midterm midterms scholarly whitepaper whitepapers pamphlet pamphlets brochure brochures booklet booklets leaflet leaflets newsletter newsletters periodical periodicals editorial editorials exam exams
     debate debates resume resumes comentario comentarios analisis analise analises resena resenas resenha resenhas litteraire litteraires studienfuhrer arbeitsbuch ubungsbuch uebungsbuch rezension rezensionen handbuch kompendium recensione recensioni studiegids werkboek commentaar
     besprechung besprechungen buchbesprechung buchbesprechungen literarisch literarische literarischer literarisches interpretationen studienbuch lehrbuch begleitbuch werkfuhrer werkfuehrer buchkritik lektuerehilfe einfuhrung einfuehrung
+    kritik kritiken kompakt literatur literaturkritik kurzfassung kurzfassungen zusammenfassung zusammenfassungen inhaltsangabe inhaltsangaben kommentar kommentare analyse analysen interpretation erlauterung erlaeuterung uberblick ueberblick studienfuehrer lesefuhrer lesefuehrer lesehilfe lernhilfe lekturehilfe worterbuch woerterbuch lexikon
+    recensie recensies boekbespreking boekenbespreking bespreking besprekingen samenvatting samenvattingen literair literaire letterkundig letterkundige
+    critica criticas recension recensions chronique chroniques letteratura critico compendio riassunto sintesi sintese resumo resumos resumen resumenes
     обзор обзоры анализ анализы книги книга рецензия рецензии пересказ пересказы разбор разборы комментарий комментарии конспект конспекты саммари путеводитель справочник учебник пособие тетрадь вопросы ответы экзамен лекция лекции эссе критика биография заметки материалы словарь глоссарий энциклопедия атлас сценарий пьеса радиоспектакль аудиоспектакль пародия фанфик сиквел приквел спинофф
+    книжное книжный книжная книжные обозрение обозрения литература литературный литературная литературное критический критическая критическое отзыв отзывы очерк очерки статья статьи реферат сочинение изложение содержание обсуждение аннотация хрестоматия дайджест шпаргалка
+  ].freeze
+  CYRILLIC_DISQUALIFYING_STEMS = %w[
+    книжн обозрен реценз критик критич литератур читател аналитич анализ
+    комментар пересказ конспект путеводител справочн учебн хрестомат
+    аннотац исследован изложен содержан толкова интерпретац обсужден
+    реферат сочинен монограф диссертац шпаргалк дайджест саммари
+    энциклопед глоссар биограф аудиоспектакл радиоспектакл
   ].freeze
   FULL_CAST_PHRASES = [ %w[full cast] ].to_set.freeze
   FULL_CAST_COMPACT_WORDS = %w[fullcast].to_set.freeze
@@ -1476,7 +1487,11 @@ class ReleaseScorer
     midterm midterms scholarly whitepaper whitepapers pamphlet pamphlets brochure brochures booklet booklets leaflet leaflets newsletter newsletters periodical periodicals editorial editorials exam exams
     debate debates resume resumes comentario comentarios analisis analise analises resena resenas resenha resenhas litteraire litteraires studienfuhrer arbeitsbuch ubungsbuch uebungsbuch rezension rezensionen handbuch kompendium recensione recensioni studiegids werkboek commentaar
     besprechung besprechungen buchbesprechung buchbesprechungen literarisch literarische literarischer literarisches interpretationen studienbuch lehrbuch begleitbuch werkfuhrer werkfuehrer buchkritik lektuerehilfe einfuhrung einfuehrung
+    kritik kritiken kompakt literatur literaturkritik kurzfassung kurzfassungen zusammenfassung zusammenfassungen inhaltsangabe inhaltsangaben kommentar kommentare analyse analysen interpretation erlauterung erlaeuterung uberblick ueberblick studienfuehrer lesefuhrer lesefuehrer lesehilfe lernhilfe lekturehilfe worterbuch woerterbuch lexikon
+    recensie recensies boekbespreking boekenbespreking bespreking besprekingen samenvatting samenvattingen literair literaire letterkundig letterkundige
+    critica criticas recension recensions chronique chroniques letteratura critico compendio riassunto sintesi sintese resumo resumos resumen resumenes
     обзор обзоры анализ анализы книги книга рецензия рецензии пересказ пересказы разбор разборы комментарий комментарии конспект конспекты саммари путеводитель справочник учебник пособие тетрадь вопросы ответы экзамен лекция лекции эссе критика биография заметки материалы словарь глоссарий энциклопедия атлас сценарий пьеса радиоспектакль аудиоспектакль пародия фанфик сиквел приквел спинофф
+    книжное книжный книжная книжные обозрение обозрения литература литературный литературная литературное критический критическая критическое отзыв отзывы очерк очерки статья статьи реферат сочинение изложение содержание обсуждение аннотация хрестоматия дайджест шпаргалка
   ].freeze
   SERIES_DISQUALIFYING_WORDS = (
     NON_NARRATOR_CREDIT_WORDS.to_a + COMPACT_DISQUALIFYING_PHRASES + ADAPTATION_DISQUALIFYING_WORDS + UNLABELED_SUPPLEMENT_DISQUALIFYING_WORDS + LOCALIZED_PARTIAL_CONTENT_WORDS + %w[
@@ -2169,7 +2184,7 @@ class ReleaseScorer
     :LEGACY_BRACKETED_NARRATOR_CREDIT, :BRACKETED_NARRATOR_CREDIT, :NON_NARRATOR_CREDIT_WORDS,
     :SERIES_LEADING_CONTINUATION_WORDS,
     :CONTINUATION_ARROW_CHARS, :CONTINUATION_SYMBOL_CHARS_NO_SLASH, :CONTINUATION_SYMBOLS, :CONTINUATION_SYMBOLS_PATTERN, :CONTINUATION_SYMBOL_TOKENS, :SERIES_GAP_TOKEN_PATTERN,
-    :COLLECTION_HEAD_WORDS, :COLLECTION_TAIL_WORDS, :COLLECTION_DISQUALIFYING_PHRASES, :DISQUALIFYING_PHRASES, :COMPACT_TECHNICAL_QUALIFIERS, :COMPOUND_DERIVATIVE_PREFIXES, :COMPACT_TECHNICAL_SUFFIXES, :COMPOUND_DERIVATIVE_SUFFIXES, :UNAMBIGUOUS_COMPOUND_DERIVATIVE_SUFFIXES,
+    :COLLECTION_HEAD_WORDS, :COLLECTION_TAIL_WORDS, :COLLECTION_DISQUALIFYING_PHRASES, :DISQUALIFYING_PHRASES, :COMPACT_TECHNICAL_QUALIFIERS, :COMPOUND_DERIVATIVE_PREFIXES, :COMPACT_TECHNICAL_SUFFIXES, :COMPOUND_DERIVATIVE_SUFFIXES, :UNAMBIGUOUS_COMPOUND_DERIVATIVE_SUFFIXES, :CYRILLIC_DISQUALIFYING_STEMS,
     :FULL_CAST_PHRASES, :FULL_CAST_COMPACT_WORDS, :EMPTY_SET,
     :COMPACT_DISQUALIFYING_PHRASES, :ADAPTATION_DISQUALIFYING_WORDS, :UNLABELED_SUPPLEMENT_DISQUALIFYING_WORDS, :LOCALIZED_PARTIAL_CONTENT_WORDS, :EXPLICIT_NARRATOR_DISQUALIFYING_WORDS,
     :SERIES_DISQUALIFYING_WORDS,
@@ -2483,11 +2498,9 @@ class ReleaseScorer
     noise_tokens = explicitly_abridged ? legacy_ignorable_release_tokens : ignorable_release_tokens
     return true if phrase_forms.all? { |form| leftover_title_tokens(form, noise_tokens: noise_tokens).any? }
 
-    unless explicitly_abridged
-      number_status = exposed_post_title_number_status(unwrap_non_year_four_digit_brackets(cleaned), raw_title: raw_title)
-      return true if number_status == :hard_conflict
-      return true if number_status == :conflict && legacy_extra_title_words?(raw_title)
-    end
+    number_status = exposed_post_title_number_status(unwrap_non_year_four_digit_brackets(cleaned), raw_title: raw_title)
+    return true if number_status == :hard_conflict
+    return true if !explicitly_abridged && number_status == :conflict && legacy_extra_title_words?(raw_title)
 
     false
   end
@@ -7840,6 +7853,9 @@ class ReleaseScorer
     folded = word.ascii_only? ? word : ActiveSupport::Inflector.transliterate(word).downcase
     return true if exact_disqualifying_word?(word, disallowed_words)
     return true if folded != word && exact_disqualifying_word?(folded, disallowed_words)
+    return true if word.match?(/\A\p{Cyrillic}+\z/) &&
+      disallowed_words.include?("обзор") &&
+      CYRILLIC_DISQUALIFYING_STEMS.any? { |stem| word.start_with?(stem) }
     return false if folded.length < 5
 
     return true if matches_unambiguous_derivative_suffix?(folded, disallowed_words)

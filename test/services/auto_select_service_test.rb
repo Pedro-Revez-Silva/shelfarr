@@ -3980,6 +3980,121 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     end
   end
 
+  test "refreshes pre-upgrade stored approvals for sequels and rejects localized criticism bare tags during fallback selection" do
+    SettingsService.set(:auto_select_confidence_threshold, 90)
+    SettingsService.set(:auto_select_min_seeders, 1)
+    SettingsService.set(:audiobook_approved_formats, [])
+    SettingsService.set(:audiobook_rejected_formats, [])
+    SettingsService.set(:audiobook_preferred_formats, [])
+    SettingsService.set(:audiobook_min_file_size, "")
+    SettingsService.set(:audiobook_max_file_size, "")
+
+    hobbit = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook)
+    request = Request.create!(book: hobbit, user: @user, status: :searching, language: "en")
+
+    stale_sequel = request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English 64–128kbps #2 M4B",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 100,
+      magnet_url: "magnet:?xt=urn:btih:stalesequelapproval",
+      confidence_score: 100,
+      detected_language: "en",
+      score_breakdown: {
+        "title" => 100,
+        "author" => 100,
+        "language" => 100,
+        "format" => 100,
+        "health" => 100,
+        "auto_select_allowed" => true,
+        "file_size_adjustment" => 0,
+        "file_size_status" => "unknown"
+      }
+    )
+    stale_ru_review = request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English [Книжное Обозрение] M4B",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 100,
+      magnet_url: "magnet:?xt=urn:btih:stalerureview",
+      confidence_score: 100,
+      detected_language: "en",
+      score_breakdown: {
+        "title" => 100,
+        "author" => 100,
+        "language" => 100,
+        "format" => 100,
+        "health" => 100,
+        "auto_select_allowed" => false,
+        "file_size_adjustment" => 0,
+        "file_size_status" => "unknown"
+      }
+    )
+    stale_de_criticism = request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English [Literaturkritik Kompakt] M4B",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 100,
+      magnet_url: "magnet:?xt=urn:btih:staledecriticism",
+      confidence_score: 100,
+      detected_language: "en",
+      score_breakdown: {
+        "title" => 100,
+        "author" => 100,
+        "language" => 100,
+        "format" => 100,
+        "health" => 100,
+        "auto_select_allowed" => false,
+        "file_size_adjustment" => 0,
+        "file_size_status" => "unknown"
+      }
+    )
+    valid_audiobook = request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English [Rob Inglis] M4B",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 25,
+      magnet_url: "magnet:?xt=urn:btih:validrobinglis",
+      confidence_score: 99,
+      detected_language: "en",
+      score_breakdown: {
+        "title" => 100,
+        "author" => 100,
+        "language" => 100,
+        "format" => 100,
+        "health" => 90,
+        "auto_select_allowed" => false,
+        "file_size_adjustment" => 0,
+        "file_size_status" => "unknown"
+      }
+    )
+
+    assert_enqueued_with(job: DownloadJob) do
+      outcome = request.send(:attempt_next_candidate!, failure_reason: "tracker error")
+      assert_equal :selected_next, outcome
+    end
+
+    assert_equal false, stale_sequel.reload.score_breakdown["auto_select_allowed"]
+    assert_equal ReleaseScorer::SCORE_VERSION, stale_sequel.score_breakdown["scorer_version"]
+    assert_equal 0, stale_sequel.score_breakdown["title"]
+    assert_not stale_sequel.selected?
+
+    assert_equal false, stale_ru_review.reload.score_breakdown["auto_select_allowed"]
+    assert_equal ReleaseScorer::SCORE_VERSION, stale_ru_review.score_breakdown["scorer_version"]
+    assert_not stale_ru_review.selected?
+
+    assert_equal false, stale_de_criticism.reload.score_breakdown["auto_select_allowed"]
+    assert_equal ReleaseScorer::SCORE_VERSION, stale_de_criticism.score_breakdown["scorer_version"]
+    assert_not stale_de_criticism.selected?
+
+    assert_equal true, valid_audiobook.reload.score_breakdown["auto_select_allowed"]
+    assert valid_audiobook.selected?
+  end
+
   def sized_ebook_result(size_bytes:, magnet_url:, download_url: nil, seeders: 20)
     create_search_result(
       title: "The Pending Ebook - Another Author English EPUB",

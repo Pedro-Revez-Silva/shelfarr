@@ -104,7 +104,7 @@ class AutoSelectService
   end
 
   def stale_auto_select_eligibility?(breakdown)
-    breakdown_value(breakdown, "auto_select_allowed") == false &&
+    (!breakdown_value(breakdown, "auto_select_allowed").nil? || !breakdown_value(breakdown, "title").nil?) &&
       breakdown_value(breakdown, "scorer_version").to_i < ReleaseScorer::SCORE_VERSION
   end
 
