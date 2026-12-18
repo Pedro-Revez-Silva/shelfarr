@@ -133,16 +133,26 @@ class AutoSelectService
   def find_matching_results
     blocked_hashes = @request.blocked_torrent_info_hashes
     blocked_guids = @request.blocked_release_guids
-    @request.search_results
+    candidates = @request.search_results
       .pending
       .not_blocklisted
       .auto_selectable(@confidence_threshold)
       .matches_language(@requested_language)
       .best_first
-      .reject { |result| @failed_refresh_ids&.include?(result.id) }
-      .select(&:auto_select_allowed_by_preferences?)
-      .reject { |result| ReleaseScorer.extra_title_words?(result, @request) }
-      .reject { |result| previously_failed?(result, blocked_hashes, blocked_guids) }
+
+    candidates.each_with_object([]) do |result, eligible|
+      eligible << result if result_eligible_for_auto_select?(result, blocked_hashes, blocked_guids)
+    rescue StandardError => e
+      Rails.logger.error "[AutoSelectService] Failed evaluating result ##{result.id}: #{e.class}: #{e.message}"
+    end
+  end
+
+  def result_eligible_for_auto_select?(result, blocked_hashes, blocked_guids)
+    return false if @failed_refresh_ids&.include?(result.id)
+    return false unless result.auto_select_allowed_by_preferences?
+    return false if ReleaseScorer.extra_title_words?(result, @request)
+
+    !previously_failed?(result, blocked_hashes, blocked_guids)
   end
 
   def previously_failed?(result, blocked_hashes, blocked_guids)

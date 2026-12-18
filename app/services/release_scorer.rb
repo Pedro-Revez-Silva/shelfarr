@@ -1318,6 +1318,8 @@ class ReleaseScorer
     takeaway takeaways keytakeaway keytakeaways thematic worldbuilding soundscape soundscapes mixtape mixtapes playlist playlists devotional devotionals affirmation affirmations webinar webinars seminar seminars symposium briefing briefings exegesis deconstruction asmr binaural
     midterm midterms scholarly whitepaper whitepapers pamphlet pamphlets brochure brochures booklet booklets leaflet leaflets newsletter newsletters periodical periodicals editorial editorials exam exams
     debate debates resume resumes comentario comentarios analisis analise analises resena resenas resenha resenhas litteraire litteraires studienfuhrer arbeitsbuch ubungsbuch uebungsbuch rezension rezensionen handbuch kompendium recensione recensioni studiegids werkboek commentaar
+    besprechung besprechungen buchbesprechung buchbesprechungen literarisch literarische literarischer literarisches interpretationen studienbuch lehrbuch begleitbuch werkfuhrer werkfuehrer buchkritik lektuerehilfe einfuhrung einfuehrung
+    обзор обзоры анализ анализы книги книга рецензия рецензии пересказ пересказы разбор разборы комментарий комментарии конспект конспекты саммари путеводитель справочник учебник пособие тетрадь вопросы ответы экзамен лекция лекции эссе критика биография заметки материалы словарь глоссарий энциклопедия атлас сценарий пьеса радиоспектакль аудиоспектакль пародия фанфик сиквел приквел спинофф
   ].freeze
   FULL_CAST_PHRASES = [ %w[full cast] ].to_set.freeze
   FULL_CAST_COMPACT_WORDS = %w[fullcast].to_set.freeze
@@ -1473,6 +1475,8 @@ class ReleaseScorer
     takeaway takeaways keytakeaway keytakeaways thematic worldbuilding soundscape soundscapes mixtape mixtapes playlist playlists devotional devotionals affirmation affirmations webinar webinars seminar seminars symposium briefing briefings exegesis deconstruction asmr binaural
     midterm midterms scholarly whitepaper whitepapers pamphlet pamphlets brochure brochures booklet booklets leaflet leaflets newsletter newsletters periodical periodicals editorial editorials exam exams
     debate debates resume resumes comentario comentarios analisis analise analises resena resenas resenha resenhas litteraire litteraires studienfuhrer arbeitsbuch ubungsbuch uebungsbuch rezension rezensionen handbuch kompendium recensione recensioni studiegids werkboek commentaar
+    besprechung besprechungen buchbesprechung buchbesprechungen literarisch literarische literarischer literarisches interpretationen studienbuch lehrbuch begleitbuch werkfuhrer werkfuehrer buchkritik lektuerehilfe einfuhrung einfuehrung
+    обзор обзоры анализ анализы книги книга рецензия рецензии пересказ пересказы разбор разборы комментарий комментарии конспект конспекты саммари путеводитель справочник учебник пособие тетрадь вопросы ответы экзамен лекция лекции эссе критика биография заметки материалы словарь глоссарий энциклопедия атлас сценарий пьеса радиоспектакль аудиоспектакль пародия фанфик сиквел приквел спинофф
   ].freeze
   SERIES_DISQUALIFYING_WORDS = (
     NON_NARRATOR_CREDIT_WORDS.to_a + COMPACT_DISQUALIFYING_PHRASES + ADAPTATION_DISQUALIFYING_WORDS + UNLABELED_SUPPLEMENT_DISQUALIFYING_WORDS + LOCALIZED_PARTIAL_CONTENT_WORDS + %w[
@@ -1569,6 +1573,7 @@ class ReleaseScorer
       fiche fiches cahier cahiers reponses biographie glossaire encyclopedie letterario letteraria
       analisi saggio saggi quaderno esercizi domande risposte glossario manuale manuali
       riassunti dettagliato dettagliata samenvattingen oefeningen vragen antwoorden handboek
+      краткий краткое краткая рабочая тест тесты дневник карта карты продолжение
     ]
   ).to_set.freeze
   NAME_PARTICLES = %w[de del della da di du la le van von der den ter st st. ste ste.].to_set.freeze
@@ -2361,8 +2366,16 @@ class ReleaseScorer
   end
 
   def exact_title_phrase_match?(release_form, book_tokens, short_title:, respect_apostrophe_boundaries: true)
-    release_form.phrase_matches(book_tokens, short_title: short_title, respect_boundaries: respect_apostrophe_boundaries).any? do |end_index|
-      !SequenceMarker.leading_sequel_numeral?(release_form.tokens[end_index..], after_phrase: book_tokens)
+    matches = release_form.phrase_matches(book_tokens, short_title: short_title, respect_boundaries: respect_apostrophe_boundaries)
+    return false if matches.empty?
+
+    tokens = release_form.tokens
+    skip_bitrate, skip_lang, skip_release_tag = sequel_skip_tables(tokens)
+    phrase_explicit_vol = book_tokens.each_cons(2).any? { |w, num| w == SequenceMarker::NEUTRAL_MARKER && num.match?(/\A\d+\z/) }
+    after_phrase_stub = phrase_explicit_vol ? [ SequenceMarker::NEUTRAL_MARKER, "1" ] : []
+    token_cache = {}
+    matches.any? do |end_index|
+      !linear_leading_sequel_at?(tokens, end_index, nil, skip_bitrate, skip_lang, skip_release_tag, after_phrase_stub, token_cache)
     end
   end
 
@@ -2387,16 +2400,16 @@ class ReleaseScorer
   # The author credit is not part of the title, so initials cannot finish a
   # marker ("The Red Book C. G. Jung").
   def prepared_release_title
-    @prepared_release_title ||= mask_validated_audiobook_bitrate_ranges(
-      without_audiobook_file_count(
-        strip_sequel_release_metadata(
+    @prepared_release_title ||= without_audiobook_file_count(
+      strip_sequel_release_metadata(
+        mask_validated_audiobook_bitrate_ranges(
           strip_author_credit(
             @search_result.title.to_s,
             author: @book.author,
             protected_title: @book.title
-          ),
-          preserve_title: @book.title
-        )
+          )
+        ),
+        preserve_title: @book.title
       )
     )
   end
@@ -2570,10 +2583,7 @@ class ReleaseScorer
     end
   end
 
-  def linear_phrase_sequel_conflict?(phrase, host)
-    return false if phrase.empty? || phrase.length > host.length
-
-    short = phrase.join(" ").length < 4
+  def sequel_skip_tables(host)
     n = host.length
     skip_bitrate = Array.new(n + 1) { |i| i }
     (n - 2).downto(0) do |i|
@@ -2587,6 +2597,15 @@ class ReleaseScorer
       skip_lang[i] = skip_lang[i + 1] if SEQUEL_LANGUAGE_TAG_WORDS.include?(host[i])
       skip_release_tag[i] = skip_release_tag[i + 1] if SEQUEL_RELEASE_TAG_WORDS.include?(host[i])
     end
+    [ skip_bitrate, skip_lang, skip_release_tag ]
+  end
+
+  def linear_phrase_sequel_conflict?(phrase, host)
+    return false if phrase.empty? || phrase.length > host.length
+
+    short = phrase.join(" ").length < 4
+    n = host.length
+    skip_bitrate, skip_lang, skip_release_tag = sequel_skip_tables(host)
 
     phrase_explicit_vol = phrase.each_cons(2).any? { |w, num| w == SequenceMarker::NEUTRAL_MARKER && num.match?(/\A\d+\z/) }
     after_phrase_stub = phrase_explicit_vol ? [ SequenceMarker::NEUTRAL_MARKER, "1" ] : []
@@ -6751,6 +6770,12 @@ class ReleaseScorer
 
     if audiobook_bitrate_range_allowed? && !entry[:negative] && entry[:frac].nil? && !series_position_ends.include?(entry[:span].end) &&
         (range_match = tail.match(BITRATE_RANGE_FOLLOWER))
+      win_start = [ entry[:span].begin - 32, 0 ].max
+      win_start += 1 while win_start < entry[:span].begin && (neutralized.getbyte(win_start) & 0xC0) == 0x80
+      raw_before = neutralized.byteslice(win_start...entry[:span].begin)
+      before_entry = protected_spans ? mask_spans_in_slice(raw_before, protected_spans, offset: win_start) : raw_before
+      return false if before_entry.match?(BITRATE_SEQUENCE_PRECEDER)
+
       lower = entry[:whole].to_i
       upper = TitleKey.normalize_decimal_digits(range_match[:upper]).to_i
       return valid_bitrate_range?(lower, upper)

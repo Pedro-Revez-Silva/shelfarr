@@ -2745,6 +2745,9 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English [Debate Brief] M4B",
       "J. R. R. Tolkien - The Hobbit English [R\u00E9sum\u00E9 D\u00E9taill\u00E9] M4B",
       "J. R. R. Tolkien - The Hobbit English [Comentario Literario] M4B",
+      "J. R. R. Tolkien - The Hobbit English [\u041E\u0431\u0437\u043E\u0440 \u041A\u043D\u0438\u0433\u0438] M4B",
+      "J. R. R. Tolkien - The Hobbit English [Literarische Besprechung] M4B",
+      "J. R. R. Tolkien - The Hobbit English [#64\u2013128kbps] M4B",
       "J. R. R. Tolkien - The Hobbit English [128~192kbps] [Retail] EPUB",
       "J. R. R. Tolkien - The Hobbit English [Unabridged] [CDs 2-9 of 9] MP3",
       "J. R. R. Tolkien - The Hobbit English [JOhn SMith] M4B",
@@ -3709,6 +3712,50 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
         "search_penalty" => 3
       }
     )
+    stale_russian_review = audio_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English [\u041E\u0431\u0437\u043E\u0440 \u041A\u043D\u0438\u0433\u0438] M4B",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 26,
+      magnet_url: "magnet:?xt=urn:btih:stalerussianreview",
+      confidence_score: 96,
+      detected_language: "en",
+      score_breakdown: {
+        "title" => 100,
+        "author" => 100,
+        "language" => 100,
+        "format" => 100,
+        "health" => 90,
+        "auto_select_allowed" => false,
+        "file_size_adjustment" => 0,
+        "file_size_status" => "unknown",
+        "search_attempt" => "title_only",
+        "search_penalty" => 3
+      }
+    )
+    stale_hash_bitrate = audio_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English [#64\u2013128kbps] M4B",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 26,
+      magnet_url: "magnet:?xt=urn:btih:stalehashbitrate",
+      confidence_score: 96,
+      detected_language: "en",
+      score_breakdown: {
+        "title" => 100,
+        "author" => 100,
+        "language" => 100,
+        "format" => 100,
+        "health" => 90,
+        "auto_select_allowed" => false,
+        "file_size_adjustment" => 0,
+        "file_size_status" => "unknown",
+        "search_attempt" => "title_only",
+        "search_penalty" => 3
+      }
+    )
     stale_epub_bitrate = audio_request.search_results.create!(
       guid: SecureRandom.uuid,
       title: "J. R. R. Tolkien - The Hobbit English [128~192kbps] [Retail] EPUB",
@@ -3767,6 +3814,8 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     assert_equal false, stale_key_takeaways.reload.score_breakdown["auto_select_allowed"]
     assert_equal false, stale_scholarly.reload.score_breakdown["auto_select_allowed"]
     assert_equal false, stale_debate_brief.reload.score_breakdown["auto_select_allowed"]
+    assert_equal false, stale_russian_review.reload.score_breakdown["auto_select_allowed"]
+    assert_equal false, stale_hash_bitrate.reload.score_breakdown["auto_select_allowed"]
     assert_equal false, stale_epub_bitrate.reload.score_breakdown["auto_select_allowed"]
 
     cd_set_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", series: nil, narrator: nil, book_type: :audiobook)
@@ -3893,6 +3942,42 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       end
     end
     SettingsService.set(:audiobook_max_file_size, "")
+
+    eval_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", series: nil, narrator: nil, book_type: :audiobook)
+    eval_request = Request.create!(book: eval_book, user: @user, status: :searching, language: "en")
+    eval_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English [Andy Serkis] M4B",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 30,
+      magnet_url: "magnet:?xt=urn:btih:evalbroken",
+      confidence_score: 99,
+      detected_language: "en",
+      score_breakdown: {}
+    )
+    eval_good = eval_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English [Rob Inglis] M4B",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 25,
+      magnet_url: "magnet:?xt=urn:btih:evalgood",
+      confidence_score: 99,
+      detected_language: "en",
+      score_breakdown: { "auto_select_allowed" => false }
+    )
+    ReleaseParserService.stub(:parse, lambda { |title, **kwargs|
+      raise Regexp::TimeoutError, "simulated eval parser timeout" if title.include?("Andy Serkis")
+
+      original_parse.call(title, **kwargs)
+    }) do
+      assert_enqueued_with(job: DownloadJob) do
+        selection = AutoSelectService.call(eval_request)
+        assert selection.success?, selection.reason.to_s
+        assert_equal eval_good, selection.search_result
+      end
+    end
   end
 
   def sized_ebook_result(size_bytes:, magnet_url:, download_url: nil, seeders: 20)
