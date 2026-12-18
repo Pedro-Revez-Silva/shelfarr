@@ -2294,7 +2294,7 @@ class ReleaseScorer
   /ix
   SINGLE_FILE_STRUCTURE_TAG = /\b(?:single|one|1)[\s\-_]?file\b/i
   MULTI_FILE_STRUCTURE_TAG = /\bmulti[\s\-_]?file\b/i
-  NARRATOR_CONJUNCTION = /[\s._-]+(?:(?i:and|plus|with|featuring|feat\.?|ft\.?|alongside|including|und|et|en|og|och|oraz))[\s._-]+|\s+(?-i:y|e)\s+/
+  NARRATOR_CONJUNCTION = /[\s._-]+(?:(?i:and|plus|with|featuring|feat\.?|ft\.?|alongside|including|und|et|en|og|och|oraz|mit|avec|con))[\s._-]+|\s+(?-i:y|e)\s+/
   ILLUSTRATOR_CONJUNCTION = /[,;]\s*(?:(?:(?i:and|und|et|en|og|och|oraz|&)|(?-i:y|e))\s+)?|\s+(?:(?i:and|und|et|en|og|och|oraz|&)|(?-i:y|e))\s+/
   LEADING_SERIES_ARTICLE = /\A(?:the|a|an)\s+/i
   BRACKET_DELIMITER_PATTERN = /[\(\[\)\]\uFF08\uFF09\uFF3B\uFF3D]/
@@ -5901,6 +5901,8 @@ class ReleaseScorer
     expected_series_position = recorded_series_position_tuple
     series_span_texts = recorded_series_span_texts
     metadata_span_texts = series_span_texts + [ @book.narrator, @book.author ].compact_blank
+    series_span_phrases = normalized_span_phrases_for_texts(series_span_texts)
+    metadata_span_phrases = normalized_span_phrases_for_texts(metadata_span_texts)
     segments = trailer_segments_with_offsets(cleaned_trailer)
     inherited_series = false
     series_gap_state = nil
@@ -5931,8 +5933,8 @@ class ReleaseScorer
       next false if any_form_has_numbered_partial_chapter?(segment_forms, metadata_phrases: sorted_metadata_phrases, trailer: true)
 
       segment_numbers = extract_segment_numbers(neutralized)
-      series_spans = series_span_texts.any? ? merge_spans(phrase_spans_for_texts(neutralized, series_span_texts)) : []
-      metadata_spans = metadata_span_texts.any? ? merge_spans(phrase_spans_for_texts(neutralized, metadata_span_texts)) : []
+      series_spans = series_span_phrases.any? ? merge_spans(phrase_spans_for_phrases(neutralized, series_span_phrases)) : []
+      metadata_spans = metadata_span_phrases.any? ? merge_spans(phrase_spans_for_phrases(neutralized, metadata_span_phrases)) : []
       inline_offsets = inline_series_number_offsets(neutralized, series_spans)
       year_led_metadata_segment = dangling_marker_token.present? &&
         !SERIES_SEQUENCE_UNIT_WORDS.include?(dangling_marker_token) &&
@@ -7579,7 +7581,8 @@ class ReleaseScorer
   def plausible_explicit_name_part?(token, disallowed:)
     joined = token.downcase.gsub(SEQUENCE_TOKEN_PUNCTUATION, "")
     return false if joined.empty?
-    return false if disqualifying_word?(joined, disallowed) ||
+    return false if NARRATOR_WORK_INTRO_VERBS.include?(joined) ||
+      disqualifying_word?(joined, disallowed) ||
       compact_sequence_marker_token?(joined) ||
       RELEASE_STOPWORDS.include?(joined) ||
       EXPLICIT_NARRATOR_NOISE_WORDS.include?(joined) ||
@@ -7996,6 +7999,7 @@ class ReleaseScorer
 
   def coauthor_abbreviation_index
     @coauthor_abbreviation_index ||= begin
+      compact_exact_keys = Set.new
       exact_keys = Set.new
       first_initial_keys = Set.new
       multi_first_initial_keys = Set.new
@@ -8005,11 +8009,13 @@ class ReleaseScorer
 
         surname = parts.last.downcase
         initials = parts[0...-1].map { |part| part[0].downcase }
-        exact_keys.add([ initials.join, surname ])
+        joined = initials.join
+        compact_exact_keys.add("#{joined}#{surname}")
+        exact_keys.add([ joined, surname ])
         first_initial_keys.add([ initials.first, surname ])
         multi_first_initial_keys.add([ initials.first, surname ]) if initials.size > 1
       end
-      [ exact_keys, first_initial_keys, multi_first_initial_keys ]
+      [ compact_exact_keys, exact_keys, first_initial_keys, multi_first_initial_keys ]
     end
   end
 
@@ -8019,22 +8025,16 @@ class ReleaseScorer
     trimmed = segment.to_s.strip
     return false if trimmed.empty?
 
-    exact_keys, first_initial_keys, multi_first_initial_keys = coauthor_abbreviation_index
+    compact_exact_keys, exact_keys, first_initial_keys, multi_first_initial_keys = coauthor_abbreviation_index
     return false if exact_keys.empty?
 
-    tokens = trimmed.scan(/[[:alpha:]]+/).map(&:downcase)
-    return false if tokens.empty?
-
-    if tokens.size == 1
-      word = tokens.first
-      return false if word.bytesize < 3
-
-      max_prefix = [ 4, word.bytesize - 2 ].min
-      1.upto(max_prefix) do |prefix_len|
-        return true if exact_keys.include?([ word.byteslice(0, prefix_len), word.byteslice(prefix_len..) ])
-      end
-      return false
+    if trimmed.match?(/\A[[:alpha:]\s._]+\z/)
+      compact = trimmed.gsub(/[\s._]+/, "").downcase
+      return true if compact_exact_keys.include?(compact)
     end
+
+    tokens = trimmed.scan(/[[:alpha:]]+/).map(&:downcase)
+    return false if tokens.size < 2
 
     surname = tokens.last
     given = tokens[0...-1]
@@ -8043,8 +8043,6 @@ class ReleaseScorer
       return true if exact_keys.include?([ joined, surname ])
       return true if given.length >= 2 && first_initial_keys.include?([ given.first, surname ])
       return true if given.length == 1 && multi_first_initial_keys.include?([ given.first, surname ])
-    elsif given.length == 1 && given.first.length.between?(2, 4)
-      return true if exact_keys.include?([ given.first, surname ])
     end
     false
   end
@@ -8318,6 +8316,7 @@ class ReleaseScorer
         unless compact_benign_tail?(prefix_down, raw_tail: prefix, suffixes: COMPACT_BROAD_SERIES_AFFIXES) ||
             compact_all_metadata_tail?(prefix_down, prefix) ||
             compact_upper_roman_word_excluded?(roman.downcase + tail_down, roman + tail) ||
+            (roman == "I" && compact_single_i_ordinary_word?(roman.downcase + tail_down, roman + tail)) ||
             compact_allowed_series_tail?(tail_down, tail, suffixes: COMPACT_BROAD_SERIES_AFFIXES)
           return true
         end
@@ -9216,9 +9215,14 @@ class ReleaseScorer
       if remainders.any?
         best = nil
         remainders.each do |rem_down, rem_raw|
+          rem_allow_imprint = rem_down.match?(/\A\d/) || (
+            rem_raw && raw_rest_orig && rem_raw.bytesize < raw_rest_orig.bytesize &&
+            raw_rest_orig.getbyte(raw_rest_orig.bytesize - rem_raw.bytesize - 1).between?(97, 122) &&
+            rem_raw.getbyte(0).between?(65, 90)
+          )
           status = classify_compact_series_rest(
             rem_down, rem_raw,
-            expected: expected, series_forms: series_forms, affixes: affixes, allow_match: allow_match, depth: depth + 1, skip_intervening: true, allow_imprint: false
+            expected: expected, series_forms: series_forms, affixes: affixes, allow_match: allow_match, depth: depth + 1, skip_intervening: true, allow_imprint: rem_allow_imprint
           )
           return :conflict if status == :conflict
           best = :match if status == :match
@@ -9403,6 +9407,7 @@ class ReleaseScorer
 
     pos_tuple = parse_compact_single_position(rest, allow_large_roman: u2.present?)
     return :conflict if pos_tuple.nil? && compact_sequence_number_suffix?(rest)
+    return :conflict if pos_tuple.nil? && compact_warning_prefix_before_alpha_position?(raw_rest, raw_rest_orig)
     if pos_tuple.nil? && allow_imprint && depth < 3
       if (imprint_match = raw_rest.match(COMPACT_SERIES_IMPRINT_POSITION_PATTERN))
         imprint = imprint_match[:imprint]
@@ -9434,9 +9439,6 @@ class ReleaseScorer
           )
           return :conflict if imprint_status == :conflict
         end
-      end
-      if compact_warning_prefix_before_alpha_position?(raw_rest, raw_rest_orig)
-        return :conflict
       end
       if raw_rest_orig && raw_rest_orig.bytesize == raw_rest.bytesize && raw_rest_orig.match?(/\A[A-Za-z0-9]+\z/)
         idx = 2
@@ -9487,6 +9489,7 @@ class ReleaseScorer
                 expected: expected, series_forms: series_forms, affixes: affixes, allow_match: false, depth: depth + 1, allow_imprint: false
               )
               return :conflict if alpha_status == :conflict
+              break if alpha_status == :matched_non_benign || alpha_status == :match
             end
           end
           idx += 1
@@ -11148,8 +11151,20 @@ class ReleaseScorer
   COMPACT_COLLECTION_COUNT_ALT = (COLLECTION_CARDINAL_COUNT_WORDS + %w[dozen dozens several multiple many]).join("|").freeze
   COMPACT_COLLECTION_QUAL_ALT = "other|more|bonus|extra|additional|short|selected|collected|complete|uncollected|unpublished|unfinished|unseen|unreleased|second|third|fourth|fifth|new|rare|lost|early|deleted|missing|forgotten|hidden|secret|untold|classic|original"
   COMPACT_COLLECTION_QUAL_SET = COMPACT_COLLECTION_QUAL_ALT.split("|").to_set.freeze
-  COMPACT_COLLECTION_PLURAL_NOUN_ALT = "stories|tales|works|novellas|novelettes|novels|books|pieces|essays|poems|adventures|mysteries|chronicles|volumes|parts|fables|writings|plays|scripts|comics|letters|sketches|fragments|excerpts|diaries|journals|memoirs|interviews|manuscripts|poetry|fiction|parables|myths|legends|vignettes"
-  COMPACT_COLLECTION_SINGULAR_NOUN_ALT = "novella|novelette|novel|story|tale|book|work|volume|part|adventure|mystery|chronicle|piece|essay|poem|fable|letter|sketch|fragment|excerpt|diary|journal|memoir|interview|manuscript|poetry|fiction|parable|myth|legend|vignette"
+  NARRATOR_WORK_INTRO_VERBS = %w[reads presents performs narrates recites interprets].to_set.freeze
+  COMPACT_COLLECTION_NOUN_PAIRS = [
+    %w[story stories], %w[tale tales], %w[work works], %w[novella novellas], %w[novelette novelettes],
+    %w[novel novels], %w[book books], %w[piece pieces], %w[essay essays], %w[poem poems],
+    %w[adventure adventures], %w[mystery mysteries], %w[chronicle chronicles], %w[volume volumes],
+    %w[part parts], %w[fable fables], %w[writing writings], %w[serial serials], %w[text texts],
+    %w[play plays], %w[script scripts], %w[comic comics], %w[letter letters], %w[sketch sketches],
+    %w[fragment fragments], %w[excerpt excerpts], %w[diary diaries], %w[journal journals],
+    %w[memoir memoirs], %w[interview interviews], %w[manuscript manuscripts], %w[parable parables],
+    %w[myth myths], %w[legend legends], %w[vignette vignettes]
+  ].freeze
+  COMPACT_COLLECTION_UNCOUNTABLE_NOUNS = %w[poetry fiction].freeze
+  COMPACT_COLLECTION_PLURAL_NOUN_ALT = (COMPACT_COLLECTION_NOUN_PAIRS.map(&:last) + COMPACT_COLLECTION_UNCOUNTABLE_NOUNS).join("|").freeze
+  COMPACT_COLLECTION_SINGULAR_NOUN_ALT = (COMPACT_COLLECTION_NOUN_PAIRS.map(&:first) + COMPACT_COLLECTION_UNCOUNTABLE_NOUNS).join("|").freeze
   COMPACT_COLLECTION_ADDITION_PATTERN = /
     (?:
       (?:
@@ -11170,8 +11185,8 @@ class ReleaseScorer
   TERMINAL_ONE_FILE_BRACKETED_TAG = /\A[\(\[]\s*(?:(?<digits>\p{Nd}{4})|(?:audiobook\s+)?zip)\s*[\)\]]\z/i
   UNCORROBORATED_COMPACT_SERIES_GROUP_PATTERN = /\A(?<prefix>[A-Za-z]{3,})(?<num>0\d{1,3}|[1-9]\d{0,2})(?<tail>[A-Za-z]{3,}[A-Za-z0-9]*)\z/
   COMPACT_MULTI_UPPER_ROMAN_ALT = (COMPACT_STRICT_UPPER_ROMAN.to_a + %w[IV VI XL]).uniq.sort_by { |r| -r.bytesize }.join("|")
-  UNCORROBORATED_COMPACT_ROMAN_SERIES_GROUP_PATTERN = /\A(?<prefix>(?:[A-Z][a-z]+){1,8})(?<roman>#{COMPACT_MULTI_UPPER_ROMAN_ALT}|V|X)(?<tail>(?:A[A-Z][a-z]|[A-Z][a-z])[A-Za-z0-9]*)\z/
-  COMPACT_ACRONYM_IMPRINT_ROMAN_TAIL = /\A(?:(?:#{COMPACT_MULTI_UPPER_ROMAN_ALT})(?:A[A-Z][a-z]|[A-Z][a-z]|\d|\z)|[VX](?:A[A-Z][a-z]|[A-Z][a-z]|\d))/
+  UNCORROBORATED_COMPACT_ROMAN_SERIES_GROUP_PATTERN = /\A(?<prefix>(?:[A-Z][a-z]+){1,8})(?<roman>#{COMPACT_MULTI_UPPER_ROMAN_ALT}|I|V|X)(?<tail>(?:A[A-Z][a-z]|[A-Z][a-z])[A-Za-z0-9]*)\z/
+  COMPACT_ACRONYM_IMPRINT_ROMAN_TAIL = /\A(?:(?:#{COMPACT_MULTI_UPPER_ROMAN_ALT})(?:A[A-Z][a-z]|[A-Z][a-z]|\d|\z)|[IVX](?:A[A-Z][a-z]|[A-Z][a-z]|\d))/
   COMPACT_ACRONYM_TERMINAL_VX_EXCLUSIONS = %w[
     max mix tax fax box fox hex sex wax lux vex rex fix six dix pix nix pax aux sfx vfx mkv wav mov flv div rev dev nav suv pov gov lov nov
   ].to_set.freeze
@@ -11944,9 +11959,12 @@ class ReleaseScorer
     end.reject(&:empty?).uniq
   end
 
+  def normalized_span_phrases_for_texts(texts)
+    texts.flat_map { |text| TitleKey.new(SequenceMarker.neutralize(text.to_s)).forms.map(&:split) }.reject(&:empty?).uniq
+  end
+
   def phrase_spans_for_texts(source, texts)
-    wanted_phrases = texts.flat_map { |text| TitleKey.new(SequenceMarker.neutralize(text.to_s)).forms.map(&:split) }.reject(&:empty?).uniq
-    phrase_spans_for_phrases(source, wanted_phrases)
+    phrase_spans_for_phrases(source, normalized_span_phrases_for_texts(texts))
   end
 
   def phrase_spans_for_phrases(source, wanted_phrases)
