@@ -2502,6 +2502,7 @@ class ReleaseScorer
     return false unless comparable_titles.any? { |title| exact_normalized_title_match?(title, respect_apostrophe_boundaries: false) }
 
     raw_title = normalize_raw_release_title(@search_result.title)
+    return true if conflicting_file_extension_for_book_type?(raw_title)
     return true if unprotected_audio_format_cue_for_non_audiobook?(raw_title)
     return true if unprotected_ebook_format_cue_for_audiobook?(raw_title)
 
@@ -5062,6 +5063,9 @@ class ReleaseScorer
       end
 
       match = trimmed_window.match(SINGLE_TRAILING_BOOK_EXTENSION)
+      if match && !compatible_trailing_extension?(match[0])
+        match = nil
+      end
       kind = :ext if match
       unless match
         match = trimmed_window.match(SINGLE_TRAILING_USENET_SUFFIX)
@@ -7851,17 +7855,28 @@ class ReleaseScorer
           next unless rest.start_with?(comp)
 
           target = pos + comp.bytesize
-          dp[target] |= ((states & 0b0101) << 1) | (states & 0b1010)
+          dp[target] |= ((states & 0b0101_0101) << 1) | (states & 0b1010_1010)
         end
-        COLLECTION_MULTIPLICITY_COMPONENTS.each do |comp|
+        COLLECTION_QUANTIFIER_COMPONENTS.each do |comp|
           next unless rest.start_with?(comp)
 
           target = pos + comp.bytesize
-          dp[target] |= ((states & 0b0011) << 2) | (states & 0b1100)
+          dp[target] |= ((states & 0b0011_0011) << 2) | (states & 0b1100_1100)
+        end
+        COLLECTION_CONTAINER_COMPONENTS.each do |comp|
+          next unless rest.start_with?(comp)
+
+          target = pos + comp.bytesize
+          dp[target] |= ((states & 0b0000_1111) << 4) | (states & 0b1111_0000)
+        end
+        COLLECTION_NEUTRAL_MODIFIERS.each do |comp|
+          next unless rest.start_with?(comp)
+
+          dp[pos + comp.bytesize] |= states
         end
         if (range_match = rest.match(COLLECTION_RANGE_TOKEN))
           target = pos + range_match[0].bytesize
-          dp[target] |= ((states & 0b0011) << 2) | (states & 0b1100)
+          dp[target] |= ((states & 0b0011_0011) << 2) | (states & 0b1100_1100)
         end
         if (digit_match = rest.match(COLLECTION_DIGIT_TOKEN))
           dp[pos + digit_match[0].bytesize] |= states
@@ -7869,7 +7884,7 @@ class ReleaseScorer
       end
       pos += 1
     end
-    (dp[len] & 0b1000).positive?
+    (dp[len] & 0b1110_1000).positive?
   end
 
   def compact_comic_label_token?(token)
@@ -7877,10 +7892,25 @@ class ReleaseScorer
     return false unless down.bytesize.between?(2, 31) && down.match?(/\A[a-z0-9]+\z/)
     return true if UNAMBIGUOUS_COMIC_LABEL_AFFIXES.any? { |affix| down.start_with?(affix) || down.end_with?(affix) }
 
-    core = @book.audiobook? ? COMIC_LABEL_CORE_COMPONENTS : COMIC_LABEL_CORE_WITH_CBR_COMPONENTS
+    if @book.audiobook?
+      return true if compact_format_label_token?(
+        down,
+        core_components: COMIC_LABEL_CORE_COMPONENTS,
+        modifier_components: EBOOK_LABEL_MODIFIER_COMPONENTS,
+        extra_modifier_pattern: AUDIO_LABEL_QUALITY_TOKEN
+      )
+
+      return down.include?("cbr") && compact_format_label_token?(
+        down,
+        core_components: COMIC_SCAN_CBR_QUALIFIERS,
+        modifier_components: COMIC_CBR_AUDIOBOOK_MODIFIERS,
+        extra_modifier_pattern: AUDIO_LABEL_QUALITY_TOKEN
+      )
+    end
+
     compact_format_label_token?(
       down,
-      core_components: core,
+      core_components: COMIC_LABEL_CORE_WITH_CBR_COMPONENTS,
       modifier_components: EBOOK_LABEL_MODIFIER_COMPONENTS,
       extra_modifier_pattern: AUDIO_LABEL_QUALITY_TOKEN
     )
@@ -8350,6 +8380,8 @@ class ReleaseScorer
   ].freeze
   COMIC_LABEL_CORE_COMPONENTS = %w[cbz cb7 cbt comic comics manga].freeze
   COMIC_LABEL_CORE_WITH_CBR_COMPONENTS = (COMIC_LABEL_CORE_COMPONENTS + %w[cbr]).freeze
+  COMIC_SCAN_CBR_QUALIFIERS = %w[scan scanned scans scanner comic comics manga graphic c2c noads].freeze
+  COMIC_CBR_AUDIOBOOK_MODIFIERS = %w[cbr digital retail proper repack rip rips web hq hd raw].freeze
   COMPACT_COLLECTION_AFFIXES = %w[
     trilogy trilogies duology duologies tetralogy tetralogies quadrilogy quadrilogies
     quartet quartets pentalogy hexalogy heptalogy octology
@@ -8360,13 +8392,22 @@ class ReleaseScorer
     volume volumes vol vols story stories tale tales works edition editions
     audiobook audiobooks ebook ebooks comic comics issue issues
   ].freeze
-  COLLECTION_MULTIPLICITY_COMPONENTS = %w[
-    complete collected collection collections full whole entire all
-    pack packs set sets bundle bundles box boxed mega multi super
+  COLLECTION_QUANTIFIER_COMPONENTS = %w[
+    complete collected full whole entire all mega multi super
     two three four five six seven eight nine ten dozen double triple quad
   ].freeze
-  COLLECTION_RANGE_TOKEN = /\A\d{1,2}(?:to|thru|through)\d{1,2}/
+  COLLECTION_CONTAINER_COMPONENTS = %w[
+    collection collections pack packs set sets bundle bundles box boxed
+  ].freeze
+  COLLECTION_NEUTRAL_MODIFIERS = %w[
+    retail proper repack deluxe special digital web hq hd unabridged abridged
+    english german french spanish epub pdf mobi azw3 m4b mp3 flac cbz cbr
+  ].freeze
+  COLLECTION_RANGE_TOKEN = /\A\d{1,2}(?:to|thru|through|and|und|et|en|og|och|oraz)\d{1,2}/
   COLLECTION_DIGIT_TOKEN = /\A\d{1,2}/
+  EBOOK_FILE_EXTENSIONS = %w[epub pdf mobi azw azw3 fb2 djvu kfx kf8].to_set.freeze
+  COMIC_FILE_EXTENSIONS = %w[cbz cbr cb7 cbt].to_set.freeze
+  MEDIUM_FILE_EXTENSION_PATTERN = /\.(?<ext>#{(AUDIO_FILE_EXTENSIONS.to_a + EBOOK_FILE_EXTENSIONS.to_a + COMIC_FILE_EXTENSIONS.to_a).uniq.join("|")})(?![[:alnum:]])/i
   AUDIO_LABEL_CORE_COMPONENTS = (
     AUDIO_FILE_EXTENSIONS.to_a +
     %w[ac3 dts vbr kbps kbit kbits khz audio audiobook audiobooks audible unabr cdrip lossless podcast vorbis heaac]
@@ -8394,7 +8435,7 @@ class ReleaseScorer
       SCENE_GROUP_CHAIN_QUALIFIERS.to_a -
       AUDIO_LABEL_CORE_COMPONENTS -
       %w[cbr cbz] +
-      %w[true scan scanned ocr fixed reflowable layout converted conv drm nodrm drmfree pro retail proper repack rip rips web hq hd digital book books edition ed]
+      %w[true scan scanned scans scanner raw ocr fixed reflowable layout converted conv drm nodrm drmfree pro retail proper repack rip rips web hq hd digital book books edition ed]
     ).select { |tok| tok.match?(/\A[a-z0-9]{2,}\z/) } -
     EBOOK_LABEL_CORE_COMPONENTS
   ).uniq.freeze
@@ -8418,6 +8459,49 @@ class ReleaseScorer
     )
     (?![[:alnum:]])
   /ix
+
+  def compatible_trailing_extension?(ext_text)
+    ext = ext_text.to_s.delete_prefix(".").downcase
+    return true if ext == "zip"
+
+    extension_matches_book_type?(ext)
+  end
+
+  def extension_matches_book_type?(ext)
+    if @book.audiobook?
+      AUDIO_FILE_EXTENSIONS.include?(ext)
+    elsif @book.ebook?
+      EBOOK_FILE_EXTENSIONS.include?(ext)
+    elsif @book.comicbook?
+      COMIC_FILE_EXTENSIONS.include?(ext)
+    else
+      true
+    end
+  end
+
+  def conflicting_file_extension_for_book_type?(raw_title)
+    return false unless @book.audiobook? || @book.ebook? || @book.comicbook?
+    return false unless MEDIUM_FILE_EXTENSION_PATTERN.match?(raw_title)
+
+    protected_spans = merge_spans(protected_metadata_spans(raw_title))
+    span_index = 0
+    found = false
+    raw_title.scan(MEDIUM_FILE_EXTENSION_PATTERN) do
+      match = Regexp.last_match
+      ext = match[:ext].downcase
+      next if extension_matches_book_type?(ext)
+
+      span_start, span_end = match.byteoffset(0)
+      span = span_start...span_end
+      span_index += 1 while span_index < protected_spans.length && protected_spans[span_index].end <= span.begin
+      next if span_index < protected_spans.length && spans_overlap?(span, protected_spans[span_index])
+      next if ext == "cbr" && @book.audiobook? && raw_title.byteslice(0...span_start).match?(BARE_AUDIO_BITRATE_SUFFIX)
+
+      found = true
+      break
+    end
+    found
+  end
 
   def unprotected_ebook_format_cue_for_audiobook?(raw_title)
     return false unless @book.audiobook? && @parsed[:format] != :audiobook
