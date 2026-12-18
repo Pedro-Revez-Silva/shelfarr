@@ -5664,6 +5664,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       Discworld1stEdition02 DiscworldFirstEdition02 DiscworldRetail02 Discworld2ndEdition02
       Discworld2ndCollectorsEdition02 Discworld2ndRevisedAndUpdated02 Discworld1stedvol02 Discworld1stedbook02
       Discworld2024Edition02 Discworld2024Retail02 Discworld128kbps02 Discworld44kHz02 Discworld24bit96kHz02
+      Discworld2ndAnniversayEdition02 Discworld2ndAnniversary02 Discworld128kbps022024 Discworld128kbps20241stEd02
       Discworld01Part2320kHz Discworld01Part2999kHz Discworld01Part299kbps Discworld01Part2123kbps
     ].each_with_index do |bad_audio, idx|
       req = Request.create!(book: discworld1_audio, user: @user, status: :searching, language: "en")
@@ -5709,6 +5710,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       Discworld44kHz Discworld88kHz Discworld01FLAC24bit96kHz
       DiscworldFirstEdition01 Discworld2ndEdition01 DiscworldRetail01 Discworld1stEdition01
       Discworld2ndCollectorsEdition01 Discworld2ndEdVol01 Discworld2024Edition01 Discworld128kbps01 Discworld24bit96kHz01
+      Discworld2ndAnniversayEdition01 Discworld2ndAnniversary01 Discworld128kbps012024 Discworld128kbps20241stEd01
     ].each_with_index do |ok_audio, idx|
       req = Request.create!(book: discworld1_audio, user: @user, status: :searching, language: "en")
       ok_row = req.search_results.create!(

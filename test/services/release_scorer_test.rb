@@ -8063,6 +8063,9 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       Discworld2ndCollectorsEdition01 Discworld2ndRevisedAndUpdated01 Discworld2ndEdVol01 Discworld2ndedvol01
       Discworld2024Edition01 Discworld2024Retail01 Discworld128kbps01 Discworld44kHz01 Discworld24bit96kHz01
       Discworld20241stEdition01 Discworld2024128kbps01 Discworld2024128kbps Discworld128kbps2024
+      Discworld2ndAnniversayEdition01 Discworld2ndAnniversary01 DiscworldAnniversayEdition01 DiscworldAnniversaryEdition01
+      Discworld2ndReprint01 Discworld2ndReissue01
+      Discworld128kbps012024 Discworld128kbps20241stEd01 Discworld24bit96kHz012024 Discworld128kbps20241stEd
     ].each do |audio_ok_group|
       audio_res = SearchResult.new(title: "Terry Pratchett - The Colour of Magic English M4B-#{audio_ok_group}-xpost.zip", seeders: 25)
       assert_equal false, ReleaseScorer.extra_title_words?(audio_res, discworld_audio_req), "audio #{audio_ok_group}"
@@ -8083,6 +8086,9 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       Discworld2ndCollectorsEdition02 Discworld2ndRevisedAndUpdated02 Discworld1stedvol02 Discworld1stedbook02
       Discworld2024Edition02 Discworld2024Retail02 Discworld128kbps02 Discworld44kHz02 Discworld24bit96kHz02
       Discworld20241stEdition02 Discworld2024128kbps02
+      Discworld2ndAnniversayEdition02 Discworld2ndAnniversary02 DiscworldAnniversayEdition02 DiscworldAnniversaryEdition02
+      Discworld2ndReprint02 Discworld2ndReissue02
+      Discworld128kbps022024 Discworld128kbps20241stEd02 Discworld24bit96kHz022024 Discworld128kbps22024
       Discworld01Part2320kHz Discworld01Part2999kHz Discworld01Vol2999kHz Discworld01Disc2999kHz
       Discworld01Part299kbps Discworld01Part2123kbps
       Discworld01EN384k2024Part2 Discworld01EN128k2024ToV02 Discworld01EN1411k2024Part2 Discworld01128k2024ToV02
@@ -8342,6 +8348,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     mp3_ok = SearchResult.new(title: "Terry Pratchett - The Colour of Magic English M4B-MP3Discworld01-xpost.zip", seeders: 25)
     assert_equal false, ReleaseScorer.extra_title_words?(mp3_ok, noseries_audio_req)
     assert_equal true, ReleaseScorer.score(mp3_ok, noseries_audio_req).breakdown[:auto_select_allowed]
+    assert_empty ReleaseScorer::COMPACT_ORDINAL_EDITION_HEADS - ReleaseScorer::COMPACT_BENIGN_SERIES_AFFIXES
   end
 
   test "allows revised and expanded edition notes with conjunctions while keeping annotated notes manual" do
