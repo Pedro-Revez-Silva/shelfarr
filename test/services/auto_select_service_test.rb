@@ -5673,6 +5673,8 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       DiscworldTwoTheLightFantastic DiscworldBOOKIINEWEDITION DiscworldVFIINEWEDITION
       DiscworldBOOKIIIEQUALRITES DiscworldBOOKIILARGEPRINT DiscworldIITHELIGHTFANTASTIC DiscworldSIXTHELIGHTFANTASTIC
       DiscworldIIILLUSTRATED DiscworldSIXTHEN02 BOOKVSOURCERY DiscworldBOOKVSOURCERY BOOKVLARGEPRINT BOOKILARGEPRINT DiscworldIVMORT DiscworldVIWYRDSISTERS
+      DiscworldFRIITHELIGHTFANTASTIC DiscworldFRIIIEQUALRITES DiscworldFRIILARGEPRINT DiscworldVIETNAMESE02
+      RETAILBOOKVSOURCERY RETAILBOOKIILARGEPRINT DISCWORLDBOOKVSOURCERY DISCWORLDBOOKIIIEQUALRITES
       BookIINewEdition PartIINewEdition BookTwoTheLightFantastic
       Discworld01Part2320kHz Discworld01Part2999kHz Discworld01Part299kbps Discworld01Part2123kbps
     ].each_with_index do |bad_audio, idx|
@@ -5725,6 +5727,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       DiscworldPTVol01 DiscworldDutch01 DiscworldCollectors01 DiscworldAudiobooks01 DiscworldEditions01 DiscworldFRI DiscworldFRONE
       DiscworldPTSpecial01 DiscworldPTStereo01 DiscworldVFI DiscworldDEFINITIVE01 DiscworldSIXTHEDITION01
       DiscworldIILLUSTRATED DiscworldIITALIAN DiscworldSIXTHEN01
+      DiscworldFRIVOLOUS DiscworldDEVICE DiscworldENVIED DiscworldVIETNAMESE01 DiscworldVIE01 RETAILFILED REVOLVER INVOLVED REVOLVING
     ].each_with_index do |ok_audio, idx|
       req = Request.create!(book: discworld1_audio, user: @user, status: :searching, language: "en")
       ok_row = req.search_results.create!(
@@ -5809,6 +5812,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       MP3Discworld01To02 MP3Discworld1of3
       Camp3of4 Camp3To4 Swamp3of4
       BookIINewEdition PartIINewEdition BookTwoTheLightFantastic BOOKVSOURCERY BOOKVLARGEPRINT BOOKILARGEPRINT
+      RETAILBOOKVSOURCERY RETAILBOOKIILARGEPRINT DISCWORLDBOOKVSOURCERY DISCWORLDBOOKIIIEQUALRITES DISCWORLDVOLIIIEQUALRITES
       Discworld01Part244kHz Discworld01Vol288kHz Discworld01Disc244kHz
       Discworld01Part2320kHz Discworld01Part2999kHz Discworld01Vol2999kHz Discworld01Disc2999kHz
       Discworld01Part299kbps Discworld01Part2123kbps
@@ -5849,6 +5853,8 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       DiscworldTwoTheLightFantastic DiscworldBOOKIINEWEDITION DiscworldVFIINEWEDITION
       DiscworldBOOKIIIEQUALRITES DiscworldBOOKIILARGEPRINT DiscworldIITHELIGHTFANTASTIC DiscworldSIXTHELIGHTFANTASTIC
       DiscworldIIILLUSTRATED DiscworldSIXTHEN02 BOOKVSOURCERY DiscworldBOOKVSOURCERY DiscworldIVMORT DiscworldVIWYRDSISTERS
+      DiscworldFRIITHELIGHTFANTASTIC DiscworldFRIIIEQUALRITES DiscworldFRIILARGEPRINT
+      RETAILBOOKVSOURCERY RETAILBOOKIILARGEPRINT DISCWORLDBOOKVSOURCERY DISCWORLDBOOKIIIEQUALRITES
     ].each_with_index do |bad_prov, idx|
       req_prov = Request.create!(book: noseries_audio, user: @user, status: :searching, language: "en")
       bad_prov_row = req_prov.search_results.create!(
@@ -5883,6 +5889,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       DiscworldPTVol01 DiscworldDutch01 DiscworldCollectors01 DiscworldFRI DiscworldFRONE
       DiscworldPTSpecial01 DiscworldPTStereo01 DiscworldVFI DiscworldDEFINITIVE01 DiscworldSIXTHEDITION01
       DiscworldIILLUSTRATED DiscworldIITALIAN DiscworldSIXTHEN01
+      DiscworldFRIVOLOUS DiscworldDEVICE DiscworldENVIED DiscworldVIETNAMESE01 DiscworldVIE01 RETAILFILED REVOLVER INVOLVED REVOLVING
     ].each_with_index do |ok_prov, idx|
       req_prov = Request.create!(book: noseries_audio, user: @user, status: :searching, language: "en")
       ok_prov_row = req_prov.search_results.create!(
@@ -5909,6 +5916,22 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
         assert selection.success?, ok_prov
         assert_equal ok_prov_row, selection.search_result, ok_prov
       end
+    end
+
+    discworld6_audio = Book.create!(title: "Wyrd Sisters", author: "Terry Pratchett", series: "Discworld", series_position: "6", book_type: :audiobook)
+    %w[DiscworldVIETNAMESE02 DiscworldVIE02 DiscworldVIETNAMESE01].each_with_index do |bad_dw6, idx|
+      req_dw6 = Request.create!(book: discworld6_audio, user: @user, status: :searching, language: "en")
+      bad_dw6_row = req_dw6.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: "Terry Pratchett - Wyrd Sisters English M4B-#{bad_dw6}-xpost.zip",
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 100,
+        magnet_url: "magnet:?xt=urn:btih:dw6bad#{idx}"
+      )
+      bad_dw6_row.update_columns(confidence_score: 100, score_breakdown: { "title" => 100, "auto_select_allowed" => false })
+      selection = AutoSelectService.call(req_dw6)
+      assert_not selection.success?, bad_dw6
     end
   end
 

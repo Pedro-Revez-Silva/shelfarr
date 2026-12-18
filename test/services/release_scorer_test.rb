@@ -8076,7 +8076,9 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       DiscworldIILLUSTRATED DiscworldIITALIAN DiscworldBOOKIILLUSTRATED DiscworldBOOKIITALIAN
       DiscworldSIXTHEN01 DiscworldVIDEO DiscworldVINTAGE DiscworldIVORY FILED PARTICLE VOLCANO
       DiscworldDutch01 DiscworldDUTCH01 DiscworldCollectors01 DiscworldAudiobooks01 DiscworldEditions01
-      DiscworldFRI DiscworldFRONE DiscworldENONE DiscworldFRIVOLOUS DiscworldDEVIL DiscworldFRONT
+      DiscworldFRI DiscworldFRONE DiscworldENONE DiscworldFRIVOLOUS DiscworldDEVICE DiscworldDIVINE DiscworldENVIED DiscworldDEVIL DiscworldFRONT
+      DiscworldVIETNAMESE01 DiscworldVIE01 DiscworldVIETNAMESE RETAILFILED RETAILVOL128KBPSENGLISH
+      REVOLVER INVOLVED REVOLVING PROVOLONE SCRAPBOOKING DISCWORLDVIDEO DISCWORLDBOOKVIDEO DISCWORD
     ].each do |audio_ok_group|
       audio_res = SearchResult.new(title: "Terry Pratchett - The Colour of Magic English M4B-#{audio_ok_group}-xpost.zip", seeders: 25)
       assert_equal false, ReleaseScorer.extra_title_words?(audio_res, discworld_audio_req), "audio #{audio_ok_group}"
@@ -8113,7 +8115,11 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       DiscworldBOOKIIIEQUALRITES DiscworldBOOKIILARGEPRINT DiscworldIITHELIGHTFANTASTIC DiscworldVFIILARGEPRINT
       DiscworldIIILLUSTRATED DiscworldBOOKIIILLUSTRATED
       DiscworldSIXTHEN02 DiscworldSIXTHFR02 DiscworldSIXTHDE02
+      DiscworldFRIITHELIGHTFANTASTIC DiscworldFRIIIEQUALRITES DiscworldFRIILARGEPRINT DiscworldSIXTHFRIITHELIGHTFANTASTIC
+      DiscworldVIETNAMESE02 DiscworldVIE02
       BOOKVSOURCERY DiscworldBOOKVSOURCERY BOOKVLARGEPRINT DiscworldBOOKVLARGEPRINT BOOKILARGEPRINT
+      RETAILBOOKVSOURCERY RETAILBOOKIILARGEPRINT 128KBPSBOOKVSOURCERY BOOKVSOURCERYRETAIL
+      DISCWORLDBOOKVSOURCERY DISCWORLDBOOKIIIEQUALRITES DISCWORLDBOOKIILARGEPRINT DISCWORLDVOLUMEVSOURCERY DISCWORLDVOLIIIEQUALRITES
       DiscworldIVMORT DiscworldVIWYRDSISTERS
       BookIINewEdition PartIINewEdition BookTwoTheLightFantastic BOOKIIIEQUALRITES BOOKIILARGEPRINT
       DiscworldDEFINITIVE02 DiscworldSIXTHEDITION02 DiscworldFOURTHEDITION02 DiscworldEIGHTHEDITION02 DiscworldTENTHEDITION02 DiscworldFOURTEENTHEDITION02
@@ -8369,6 +8375,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       Camp3of4 Camp3To4 Swamp3of4 Camp03of4 MP3of4
       BookIINewEdition PartIINewEdition BookTwoTheLightFantastic Book2NewEdition BOOKIIIEQUALRITES BOOKIILARGEPRINT
       BOOKVSOURCERY DiscworldBOOKVSOURCERY BOOKVLARGEPRINT BOOKILARGEPRINT
+      RETAILBOOKVSOURCERY RETAILBOOKIILARGEPRINT 128KBPSBOOKVSOURCERY BOOKVSOURCERYRETAIL
+      DISCWORLDBOOKVSOURCERY DISCWORLDBOOKIIIEQUALRITES DISCWORLDBOOKIILARGEPRINT DISCWORLDVOLUMEVSOURCERY DISCWORLDVOLIIIEQUALRITES
       Discworld01Part244kHz Discworld01Vol288kHz Discworld01Disc244kHz Discworld01Part299kHz
       Discworld01Part2320kHz Discworld01Part2999kHz Discworld01Vol2999kHz Discworld01Disc2999kHz
       Discworld01Part299kbps Discworld01Part2123kbps
@@ -8377,9 +8385,40 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       assert_equal true, ReleaseScorer.extra_title_words?(res, noseries_audio_req), bad_noseries
       assert_equal false, ReleaseScorer.score(res, noseries_audio_req).breakdown[:auto_select_allowed], bad_noseries
     end
-    mp3_ok = SearchResult.new(title: "Terry Pratchett - The Colour of Magic English M4B-MP3Discworld01-xpost.zip", seeders: 25)
-    assert_equal false, ReleaseScorer.extra_title_words?(mp3_ok, noseries_audio_req)
-    assert_equal true, ReleaseScorer.score(mp3_ok, noseries_audio_req).breakdown[:auto_select_allowed]
+    %w[
+      MP3Discworld01 RETAILFILED RETAILVOL128KBPSENGLISH
+      REVOLVER INVOLVED REVOLVING PROVOLONE SCRAPBOOKING DISCWORLDVIDEO DISCWORLDBOOKVIDEO
+      FILED PARTICLE VOLCANO DISCWORD
+    ].each do |ok_noseries|
+      ok_res = SearchResult.new(title: "Terry Pratchett - The Colour of Magic English M4B-#{ok_noseries}-xpost.zip", seeders: 25)
+      assert_equal false, ReleaseScorer.extra_title_words?(ok_res, noseries_audio_req), ok_noseries
+      assert_equal true, ReleaseScorer.score(ok_res, noseries_audio_req).breakdown[:auto_select_allowed], ok_noseries
+    end
+
+    discworld6_ebook = Book.create!(title: "Wyrd Sisters", author: "Terry Pratchett", series: "Discworld", series_position: "6", book_type: :ebook)
+    discworld6_ebook_req = Request.create!(book: discworld6_ebook, user: @user, status: :pending, language: "en")
+    discworld6_audio = Book.create!(title: "Wyrd Sisters", author: "Terry Pratchett", series: "Discworld", series_position: "6", book_type: :audiobook)
+    discworld6_audio_req = Request.create!(book: discworld6_audio, user: @user, status: :pending, language: "en")
+    %w[DiscworldVIETNAMESE02 DiscworldVIE02 DiscworldVIETNAMESE01 DiscworldVietnamese02].each do |bad_dw6|
+      eb_res = SearchResult.new(title: "Terry Pratchett - Wyrd Sisters English EPUB-#{bad_dw6}-xpost.zip", seeders: 25)
+      assert_equal true, ReleaseScorer.extra_title_words?(eb_res, discworld6_ebook_req), "dw6 ebook #{bad_dw6}"
+      assert_equal false, ReleaseScorer.score(eb_res, discworld6_ebook_req).breakdown[:auto_select_allowed], "dw6 ebook #{bad_dw6}"
+      au_res = SearchResult.new(title: "Terry Pratchett - Wyrd Sisters English M4B-#{bad_dw6}-xpost.zip", seeders: 25)
+      assert_equal true, ReleaseScorer.extra_title_words?(au_res, discworld6_audio_req), "dw6 audio #{bad_dw6}"
+      assert_equal false, ReleaseScorer.score(au_res, discworld6_audio_req).breakdown[:auto_select_allowed], "dw6 audio #{bad_dw6}"
+    end
+    dw6_ok_eb = SearchResult.new(title: "Terry Pratchett - Wyrd Sisters English EPUB-DiscworldVIETNAMESE-xpost.zip", seeders: 25)
+    assert_equal false, ReleaseScorer.extra_title_words?(dw6_ok_eb, discworld6_ebook_req)
+    assert_equal true, ReleaseScorer.score(dw6_ok_eb, discworld6_ebook_req).breakdown[:auto_select_allowed]
+    dw6_ok_au = SearchResult.new(title: "Terry Pratchett - Wyrd Sisters English M4B-DiscworldVIETNAMESE-xpost.zip", seeders: 25)
+    assert_equal false, ReleaseScorer.extra_title_words?(dw6_ok_au, discworld6_audio_req)
+    assert_equal true, ReleaseScorer.score(dw6_ok_au, discworld6_audio_req).breakdown[:auto_select_allowed]
+
+    discworld2_ebook = Book.create!(title: "The Light Fantastic", author: "Terry Pratchett", series: "Discworld", series_position: "2", book_type: :ebook)
+    discworld2_ebook_req = Request.create!(book: discworld2_ebook, user: @user, status: :pending, language: "en")
+    dw2_ok = SearchResult.new(title: "Terry Pratchett - The Light Fantastic English EPUB-DiscworldVIETNAMESE02-xpost.zip", seeders: 25)
+    assert_equal false, ReleaseScorer.extra_title_words?(dw2_ok, discworld2_ebook_req)
+    assert_equal true, ReleaseScorer.score(dw2_ok, discworld2_ebook_req).breakdown[:auto_select_allowed]
     assert_empty ReleaseScorer::COMPACT_ORDINAL_EDITION_HEADS - ReleaseScorer::COMPACT_BENIGN_SERIES_AFFIXES
 
     discworld_ebook_fr = Request.create!(book: discworld_ebook, user: @user, status: :pending, language: "fr")
