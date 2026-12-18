@@ -8106,8 +8106,10 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       DiscworldPTSpecial02 DiscworldPTStereo02 DiscworldPts1to2 DiscworldVFII DiscworldVFIIRETAIL
       DiscworldVFII1stEdition DiscworldVFII2ndEdition DiscworldVFII2024 DiscworldVFII128kbps DiscworldVFIIEN
       DiscworldBOOKTWONEWEDITION DiscworldBookTwoNewEdition DiscworldTWONEWEDITION DiscworldTWOBOOKS
-      DiscworldTwoTheLightFantastic DiscworldSixTheLightFantastic
+      DiscworldTwoTheLightFantastic DiscworldSixTheLightFantastic DiscworldSIXTHELIGHTFANTASTIC
       DiscworldBOOKIINEWEDITION DiscworldVFIINEWEDITION DiscworldIINEWEDITION
+      DiscworldBOOKIIIEQUALRITES DiscworldBOOKIILARGEPRINT DiscworldIITHELIGHTFANTASTIC DiscworldVFIILARGEPRINT
+      BookIINewEdition PartIINewEdition BookTwoTheLightFantastic BOOKIIIEQUALRITES BOOKIILARGEPRINT
       DiscworldDEFINITIVE02 DiscworldSIXTHEDITION02 DiscworldFOURTHEDITION02 DiscworldEIGHTHEDITION02 DiscworldTENTHEDITION02 DiscworldFOURTEENTHEDITION02
       DiscworldDutch02 DiscworldDutchCh01 DiscworldDutCh01 DiscworldCollectors02 DiscworldAudiobooks02 DiscworldEditions02
       DiscworldFRII DiscworldFRTWO DiscworldFRITOII DiscworldFRONEANDTWO DiscworldFRIPART2
@@ -8359,6 +8361,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       DiscworldPart2of3 DiscworldVol2of3 Discworld01Part2 Discworld01To02
       MP3Discworld01To02 MP3Discworld1of3 Discworld0144100HzTo02
       Camp3of4 Camp3To4 Swamp3of4 Camp03of4 MP3of4
+      BookIINewEdition PartIINewEdition BookTwoTheLightFantastic Book2NewEdition BOOKIIIEQUALRITES BOOKIILARGEPRINT
       Discworld01Part244kHz Discworld01Vol288kHz Discworld01Disc244kHz Discworld01Part299kHz
       Discworld01Part2320kHz Discworld01Part2999kHz Discworld01Vol2999kHz Discworld01Disc2999kHz
       Discworld01Part299kbps Discworld01Part2123kbps
@@ -8386,7 +8389,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
 
     wyrd = Book.create!(title: "Wyrd Sisters", author: "Terry Pratchett", series: "Discworld", series_position: "6", book_type: :audiobook)
     wyrd_req = Request.create!(book: wyrd, user: @user, status: :pending, language: "en")
-    %w[DiscworldSIXTHEDITION02 DiscworldSixthEdition02 DiscworldSIXTHEDITION01 DiscworldBOOKTWONEWEDITION DiscworldTWONEWEDITION DiscworldTWOBOOKS DiscworldTwoTheLightFantastic DiscworldBOOKIINEWEDITION DiscworldVFIINEWEDITION].each do |bad_wyrd|
+    %w[DiscworldSIXTHEDITION02 DiscworldSixthEdition02 DiscworldSIXTHEDITION01 DiscworldBOOKTWONEWEDITION DiscworldTWONEWEDITION DiscworldTWOBOOKS DiscworldTwoTheLightFantastic DiscworldBOOKIINEWEDITION DiscworldVFIINEWEDITION DiscworldBOOKIIIEQUALRITES DiscworldBOOKIILARGEPRINT].each do |bad_wyrd|
       res = SearchResult.new(title: "Terry Pratchett - Wyrd Sisters English M4B-#{bad_wyrd}-xpost.zip", seeders: 25)
       assert_equal true, ReleaseScorer.extra_title_words?(res, wyrd_req), bad_wyrd
       assert_equal false, ReleaseScorer.score(res, wyrd_req).breakdown[:auto_select_allowed], bad_wyrd
