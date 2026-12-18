@@ -7170,6 +7170,48 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
         assert_equal good_row, selection.search_result, bad_title
       end
     end
+
+    smith_audio = Book.create!(title: "Mort", author: "Terry Pratchett", narrator: "Jane Smith-Jones", book_type: :audiobook)
+    [
+      [ mort4_book, "Terry Pratchett - Mort English EPUB-DiscworldRemasteredMP304-xpost.epub", "Terry Pratchett - Mort English EPUB" ],
+      [ mort4_book, "Terry Pratchett - Mort English EPUB-RemasteredMP3Discworld04-xpost.epub", "Terry Pratchett - Mort English EPUB" ],
+      [ mort4_book, "Terry Pratchett - Mort English EPUB-DiscworldBBCFLAC04-xpost.epub", "Terry Pratchett - Mort English EPUB" ],
+      [ mort4_book, "Terry Pratchett - Mort English EPUB-DiscworldBBCFLACIV-xpost.epub", "Terry Pratchett - Mort English EPUB" ],
+      [ mort4_audio, "Terry Pratchett - Mort English M4B-DiscworldRemasteredEPUB04-xpost.m4b", "Terry Pratchett - Mort English M4B" ],
+      [ mort4_audio, "Terry Pratchett - Mort English M4B-DiscworldBBCEPUBIV-xpost.m4b", "Terry Pratchett - Mort English M4B" ],
+      [ smith_audio, "Terry Pratchett - Mort (Read by J.Smith-Jones Small Gods) English M4B", "Terry Pratchett - Mort English M4B" ],
+      [ smith_audio, "Terry Pratchett - Mort (Read by J. Smith-Jones-Small-Gods) English M4B", "Terry Pratchett - Mort English M4B" ],
+      [ smith_audio, "Terry Pratchett - Mort (Read by J. Smith-Jones.Small.Gods) English M4B", "Terry Pratchett - Mort English M4B" ],
+      [ mort4_audio, "Terry Pratchett - Mort (Read by Nigel Planer Sang Small Gods) English M4B", "Terry Pratchett - Mort English M4B" ],
+      [ mort4_audio, "Terry Pratchett - Mort (Read by Cher Stars Wyrd) English M4B", "Terry Pratchett - Mort English M4B" ],
+      [ mort4_audio, "Terry Pratchett - Mort (Read by Nigel Planer-Sang-Wyrd) English M4B", "Terry Pratchett - Mort English M4B" ]
+    ].each_with_index do |(book_item, bad_title, clean_title), idx|
+      req_item = Request.create!(book: book_item, user: @user, status: :searching, language: "en")
+      bad_row = req_item.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: bad_title,
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 100,
+        magnet_url: "magnet:?xt=urn:btih:rev22bad#{idx}"
+      )
+      good_row = req_item.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: clean_title,
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 25,
+        magnet_url: "magnet:?xt=urn:btih:rev22good#{idx}"
+      )
+      bad_row.calculate_score!
+      good_row.calculate_score!
+      assert_equal false, bad_row.score_breakdown["auto_select_allowed"], bad_title
+      assert_enqueued_with(job: DownloadJob) do
+        selection = AutoSelectService.call(req_item)
+        assert selection.success?, bad_title
+        assert_equal good_row, selection.search_result, bad_title
+      end
+    end
   end
 
   def sized_ebook_result(size_bytes:, magnet_url:, download_url: nil, seeders: 20)

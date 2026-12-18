@@ -7606,20 +7606,15 @@ class ReleaseScorer
 
     last_tok_idx = tokens.length - 1
     tokens.each_with_index.any? do |token, tok_idx|
-      if token.include?("-")
-        sub_words = token.scan(/[[:alpha:]]+/)
-        if sub_words.any? { |w| w.match?(/\A[[:upper:]]/) }
-          next sub_words.each_with_index.any? do |w, sub_idx|
-            down = w.downcase
-            next false unless NARRATOR_WORK_INTRO_VERBS.include?(down)
-
-            !(tok_idx == last_tok_idx && sub_idx == sub_words.length - 1 && (tokens.length >= 2 || sub_words.length >= 2) && NARRATOR_SURNAME_VERBS.include?(down))
-          end
-        end
-      end
-
+      hyphenated = token.include?("-")
       pieces = token.scan(/[[:alpha:]]+/)
       next false if pieces.empty?
+
+      if hyphenated && pieces.length == 2 &&
+          %w[sang sung].include?(pieces.first.downcase) &&
+          pieces.all? { |w| w.match?(/\A[[:upper:]][[:lower:]]+\z/) }
+        next false
+      end
 
       pieces.each_with_index.any? do |piece, piece_idx|
         down = piece.downcase
@@ -7628,12 +7623,12 @@ class ReleaseScorer
         if NARRATOR_WORK_INTRO_VERBS.include?(down)
           !(is_last && !(is_first && is_last) && NARRATOR_SURNAME_VERBS.include?(down))
         elsif NARRATOR_AMBIGUOUS_CLAUSE_VERBS.include?(down)
-          if piece == down
-            !is_first && !is_last
-          elsif %w[sang sung].include?(down)
-            false
+          next false if is_first || is_last
+
+          if %w[sang sung].include?(down)
+            piece == down || hyphenated || tok_idx >= 2 || (tok_idx == 1 && tokens.length >= 4)
           else
-            tok_idx >= 2 && !is_last
+            true
           end
         else
           false
@@ -7653,6 +7648,12 @@ class ReleaseScorer
         node[:_end] = true
       end
       root
+    end
+  end
+
+  def corroborated_narrator_has_hyphenated_surname?
+    @corroborated_narrator_has_hyphenated_surname ||= corroborated_narrator_names.any? do |name|
+      name.match?(/[\-\u2010\u2011]/)
     end
   end
 
@@ -7688,19 +7689,52 @@ class ReleaseScorer
         end
       end
 
-      if joined.match?(/[.\-\u2010\u2011]/)
-        scanner = StringScanner.new(joined)
-        first_words = []
-        while first_words.length < 7 && scanner.scan_until(/[\p{L}\p{M}]+(?:['’‘\u201B\u2032\u02BB\u02BC][\p{L}\p{M}]+)*/)
-          first_words << scanner.matched
+      if joined.include?(".")
+        dot_scanner = StringScanner.new(joined)
+        dot_words = []
+        while dot_words.length < 7 && dot_scanner.scan_until(/[\p{L}\p{M}]+(?:['’‘\u201B\u2032\u02BB\u02BC\-\u2010\u2011][\p{L}\p{M}]+)*/)
+          dot_words << dot_scanner.matched
         end
-        if first_words.length >= 3
-          max_len = [ first_words.length - 1, 5 ].min
-          (2..max_len).each do |prefix_len|
-            prefix_tokens = normalized_person_name_tokens(first_words[0...prefix_len].join(" "))
+        if dot_words.length >= 3
+          max_dot_len = [ dot_words.length - 1, 5 ].min
+          (2..max_dot_len).each do |prefix_len|
+            prefix_tokens = normalized_person_name_tokens(dot_words[0...prefix_len].join(" "))
             next if prefix_tokens.length < 2
 
             return true if narrator_abbreviation_lookup_keys(prefix_tokens).any? { |key| abbr_keys.include?(key) }
+          end
+        end
+      end
+
+      if joined.match?(/[.\-\u2010\u2011]/)
+        scanner = StringScanner.new(joined)
+        first_words = []
+        hyphen_after = []
+        while first_words.length < 7 && scanner.scan_until(/[\p{L}\p{M}]+(?:['’‘\u201B\u2032\u02BB\u02BC][\p{L}\p{M}]+)*/)
+          first_words << scanner.matched
+          next_slice = joined.byteslice(scanner.pos, 3)
+          hyphen_after << (next_slice&.match?(/\A[\-\u2010\u2011]/) == true)
+        end
+        if first_words.length >= 3
+          check_hyphen_surname = corroborated_narrator_has_hyphenated_surname?
+          max_len = [ first_words.length - 1, 5 ].min
+          (2..max_len).each do |prefix_len|
+            prefix_tokens = normalized_person_name_tokens(first_words[0...prefix_len].join(" "))
+            if prefix_tokens.length >= 2 && narrator_abbreviation_lookup_keys(prefix_tokens).any? { |key| abbr_keys.include?(key) }
+              return true
+            end
+
+            next unless check_hyphen_surname
+
+            surname_end = prefix_len - 1
+            while hyphen_after[surname_end] && surname_end + 1 < first_words.length - 1 && (surname_end - (prefix_len - 1)) < 2
+              surname_end += 1
+              joined_surname = first_words[(prefix_len - 1)..surname_end].join("-")
+              hyphen_prefix_tokens = normalized_person_name_tokens((first_words[0...(prefix_len - 1)] + [ joined_surname ]).join(" "))
+              next if hyphen_prefix_tokens.length < 2
+
+              return true if narrator_abbreviation_lookup_keys(hyphen_prefix_tokens).any? { |key| abbr_keys.include?(key) }
+            end
           end
         end
       end
@@ -9410,8 +9444,10 @@ class ReleaseScorer
     len = rest.bytesize
     return [] if len.zero? || len > 31
 
+    incompatible = compact_book_incompatible_format_suffixes
     reachable = Array.new(len + 1, false)
     has_next = Array.new(len + 1, false)
+    incompatible_at = Array.new(len + 1, false)
     reachable[0] = true
     pos = 0
     while pos < len
@@ -9420,6 +9456,7 @@ class ReleaseScorer
         cur_raw = raw_rest.byteslice(pos..)
         if (ord_step = compact_ordinal_edition_prefix_len(cur_down, cur_raw, prefixes: prefixes))
           reachable[pos + ord_step] = true
+          incompatible_at[pos + ord_step] ||= incompatible_at[pos]
           has_next[pos] = true
         end
         longest_prefix_len = nil
@@ -9443,13 +9480,16 @@ class ReleaseScorer
             end
 
             next_pos = pos + word.bytesize
+            step_bad = incompatible_at[pos] || incompatible.include?(word) || compact_conflicting_medium_token?(word)
             reachable[next_pos] = true
+            incompatible_at[next_pos] ||= step_bad
             has_next[pos] = true
             after_word = cur_down.byteslice(word.bytesize..)
             if after_word.start_with?("and") && after_word.bytesize > 3
               after_and = after_word.byteslice(3..)
               if prefixes.any? { |w2| after_and.start_with?(w2) && after_and.bytesize > w2.bytesize }
                 reachable[next_pos + 3] = true
+                incompatible_at[next_pos + 3] ||= step_bad
                 has_next[next_pos] = true
               end
             end
@@ -9458,7 +9498,10 @@ class ReleaseScorer
         compact_leading_publisher_prefix_lens(cur_down, cur_raw).each do |pub_len|
           next unless pub_len < cur_down.bytesize
 
+          pub_word = cur_down.byteslice(0...pub_len)
+          pub_raw = cur_raw.byteslice(0...pub_len)
           reachable[pos + pub_len] = true
+          incompatible_at[pos + pub_len] ||= incompatible_at[pos] || compact_imprint_has_incompatible_format?(pub_word, pub_raw)
           has_next[pos] = true
         end
         if cur_down.start_with?("ed") && cur_down.bytesize > 2
@@ -9466,6 +9509,7 @@ class ReleaseScorer
           after_ed_raw = cur_raw.byteslice(2..)
           if after_ed_raw.match?(/\A\d/) || extract_compact_series_unit(after_ed_down, raw_rest: after_ed_raw).first.present?
             reachable[pos + 2] = true
+            incompatible_at[pos + 2] ||= incompatible_at[pos]
             has_next[pos] = true
           end
         end
@@ -9475,6 +9519,7 @@ class ReleaseScorer
           if (longest_prefix_len.nil? || longest_prefix_len <= 3 || lang_camel_split) &&
             compact_leading_two_letter_lang_valid?(cur_down, cur_raw, prefixes: prefixes)
             reachable[pos + 2] = true
+            incompatible_at[pos + 2] ||= incompatible_at[pos]
             has_next[pos] = true
           end
         end
@@ -9486,16 +9531,18 @@ class ReleaseScorer
     (len - 1).downto(1) do |idx|
       next unless reachable[idx] && !has_next[idx]
 
-      remainders << [ rest.byteslice(idx..), raw_rest.byteslice(idx..) ]
+      remainders << [ rest.byteslice(idx..), raw_rest.byteslice(idx..), incompatible_at[idx] ]
     end
     remainders
   end
 
   def compact_series_prefix_variants(down, raw_group, prefixes:, series_entries:)
     len = down.bytesize
-    return [ [ down, raw_group ] ] if len > 31
+    return [ [ down, raw_group, false ] ] if len > 31
 
+    incompatible = compact_book_incompatible_format_suffixes
     reachable = Array.new(len + 1, false)
+    incompatible_at = Array.new(len + 1, false)
     reachable[0] = true
     pos = 0
     while pos < len
@@ -9504,9 +9551,11 @@ class ReleaseScorer
         cur_raw = raw_group.byteslice(pos..)
         if (rev_match = cur_down.match(COMPACT_REVISION_PREFIX)) && cur_down.bytesize >= rev_match[0].bytesize + 3
           reachable[pos + rev_match[0].bytesize] = true
+          incompatible_at[pos + rev_match[0].bytesize] ||= incompatible_at[pos]
         end
         if (br_match = cur_down.match(COMPACT_BITRATE_PREFIX)) && cur_down.bytesize >= br_match[0].bytesize + 3
           reachable[pos + br_match[0].bytesize] = true
+          incompatible_at[pos + br_match[0].bytesize] ||= incompatible_at[pos]
         end
         longest_prefix_len = nil
         prefixes.each do |word|
@@ -9525,12 +9574,15 @@ class ReleaseScorer
           end
 
           next_pos = pos + word.bytesize
+          step_bad = incompatible_at[pos] || incompatible.include?(word) || compact_conflicting_medium_token?(word)
           reachable[next_pos] = true
+          incompatible_at[next_pos] ||= step_bad
           after_word = cur_down.byteslice(word.bytesize..)
           if after_word.start_with?("and") && after_word.bytesize > 3
             after_and = after_word.byteslice(3..)
             if prefixes.any? { |w2| after_and.start_with?(w2) && after_and.bytesize > w2.bytesize }
               reachable[next_pos + 3] = true
+              incompatible_at[next_pos + 3] ||= step_bad
             end
           end
         end
@@ -9547,7 +9599,10 @@ class ReleaseScorer
             else
               next_byte >= 65 && next_byte <= 90 && (starts_series || starts_prefix)
             end
-            reachable[pos + 2] = true if lang_ok
+            if lang_ok
+              reachable[pos + 2] = true
+              incompatible_at[pos + 2] ||= incompatible_at[pos]
+            end
           end
         end
       end
@@ -9558,7 +9613,7 @@ class ReleaseScorer
     0.upto(len - 1) do |idx|
       next unless reachable[idx]
 
-      variants << [ down.byteslice(idx..), raw_group.byteslice(idx..) ]
+      variants << [ down.byteslice(idx..), raw_group.byteslice(idx..), incompatible_at[idx] ]
     end
     variants
   end
@@ -9612,7 +9667,9 @@ class ReleaseScorer
 
     if !skip_intervening && compact_ordinal_edition_prefix_len(raw_rest, raw_rest_orig, prefixes: affixes)
       best = nil
-      compact_intervening_series_prefix_remainders(raw_rest, raw_rest_orig, prefixes: affixes).each do |rem_down, rem_raw|
+      compact_intervening_series_prefix_remainders(raw_rest, raw_rest_orig, prefixes: affixes).each do |rem_down, rem_raw, bad_format|
+        return :conflict if bad_format
+
         status = classify_compact_series_rest(
           rem_down, rem_raw,
           expected: expected, series_forms: series_forms, affixes: affixes, allow_match: allow_match, depth: depth + 1, skip_intervening: true
@@ -9632,7 +9689,9 @@ class ReleaseScorer
       remainders = compact_intervening_series_prefix_remainders(raw_rest, raw_rest_orig, prefixes: affixes)
       if remainders.any?
         best = nil
-        remainders.each do |rem_down, rem_raw|
+        remainders.each do |rem_down, rem_raw, bad_format|
+          return :conflict if bad_format
+
           prefix_len = raw_rest.bytesize - rem_down.bytesize
           rem_allow_imprint = allow_imprint && !(prefix_len == 3 && rem_down.start_with?("nabridged"))
           status = classify_compact_series_rest(
@@ -9816,6 +9875,8 @@ class ReleaseScorer
     end
 
     return :conflict if !starts_with_volume_unit && compact_tail_has_continuation_conflict?(raw_rest, raw_rest_orig, allow_single_range_roman: false)
+    return :conflict if compact_benign_tail?(raw_rest, raw_tail: raw_rest_orig, suffixes: affixes) &&
+      compact_tail_has_incompatible_format?(raw_rest, raw_rest_orig, suffixes: affixes)
 
     rest = strip_compact_series_suffixes(raw_rest, suffixes: affixes, raw_stem: raw_rest_orig)
     return nil if rest.empty?
@@ -9834,15 +9895,27 @@ class ReleaseScorer
         imprint_tail = imprint_match[:tail]
         raw_imprint = raw_rest_orig&.byteslice(0...imprint.bytesize)
         raw_imprint_tail = raw_rest_orig&.byteslice((imprint.bytesize + num.bytesize)..)
+        return :conflict if compact_imprint_has_incompatible_format?(imprint, raw_imprint)
         if !compact_benign_tail?(imprint, raw_tail: raw_imprint, suffixes: COMPACT_BENIGN_SERIES_AFFIXES) &&
             (disqualifying_word?(imprint, active_scene_group_disqualifying_words) ||
               disqualifying_raw_token?(raw_imprint || imprint, active_scene_group_disqualifying_words))
           return :conflict
         end
 
-        if num.length == 4 && num.match?(PUBLICATION_YEAR_TOKEN) && imprint_tail.present? &&
-            (compact_conflicting_medium_token?(imprint_tail) || compact_tail_has_incompatible_format?(imprint_tail, raw_imprint_tail, suffixes: affixes))
-          return :conflict
+        if num.length == 4 && num.match?(PUBLICATION_YEAR_TOKEN) && imprint_tail.present?
+          if compact_conflicting_medium_token?(imprint_tail) ||
+              compact_tail_has_incompatible_format?(imprint_tail, raw_imprint_tail, suffixes: affixes)
+            return :conflict
+          end
+          unless compact_benign_tail?(imprint_tail, raw_tail: raw_imprint_tail, suffixes: affixes) ||
+              compact_all_metadata_tail?(imprint_tail, raw_imprint_tail)
+            year_tail_status = classify_compact_series_rest(
+              imprint_tail, raw_imprint_tail,
+              expected: expected, series_forms: series_forms, affixes: affixes, allow_match: false, depth: depth + 1, allow_imprint: false
+            )
+            return :conflict if year_tail_status == :conflict
+            return :matched_non_benign if year_tail_status == :matched_non_benign || year_tail_status == :match
+          end
         end
         ordinal_imprint_tail = (ord = imprint_tail.match(/\A(?:st|nd|rd|th)(.*)\z/)) &&
           (ord[1].empty? || compact_allowed_series_tail?(ord[1], raw_imprint_tail&.byteslice(2..), suffixes: affixes))
@@ -9869,10 +9942,13 @@ class ReleaseScorer
           cur_b = raw_rest_orig.getbyte(idx)
           camel_boundary = prev_b.between?(97, 122) && cur_b.between?(65, 90)
           acronym_boundary = !camel_boundary &&
-            idx <= 6 &&
             prev_b.between?(65, 90) &&
             cur_b.between?(65, 90) &&
-            raw_rest_orig.byteslice(0...idx).match?(/\A[A-Z]{2,6}\z/)
+            (
+              (idx <= 6 && raw_rest_orig.byteslice(0...idx).match?(/\A[A-Z]{2,6}\z/)) ||
+              (idx > 6 && idx <= 16 && raw_rest_orig.byteslice(0...idx).match?(/\A[A-Z]+\z/) &&
+                compact_imprint_has_incompatible_format?(raw_rest.byteslice(0...idx), raw_rest_orig.byteslice(0...idx)))
+            )
           if camel_boundary || acronym_boundary
             after_alpha_down = raw_rest.byteslice(idx..)
             after_alpha_raw = raw_rest_orig.byteslice(idx..)
@@ -9905,7 +9981,9 @@ class ReleaseScorer
             end
             if alpha_candidate
               prefix_word = raw_rest.byteslice(0...idx)
-              return :conflict if disqualifying_word?(prefix_word, active_scene_group_disqualifying_words)
+              prefix_raw = raw_rest_orig.byteslice(0...idx)
+              return :conflict if disqualifying_word?(prefix_word, active_scene_group_disqualifying_words) ||
+                compact_imprint_has_incompatible_format?(prefix_word, prefix_raw)
 
               alpha_status = classify_compact_series_rest(
                 after_alpha_down, after_alpha_raw,
@@ -10014,6 +10092,38 @@ class ReleaseScorer
       found_incompatible = true if incompatible.include?(peeled)
     end
     found_incompatible
+  end
+
+  def compact_imprint_has_incompatible_format?(imprint, raw_imprint)
+    return false if imprint.nil? || imprint.empty?
+    return true if compact_conflicting_medium_token?(imprint)
+
+    incompatible = compact_book_incompatible_format_suffixes
+    return true if incompatible.include?(imprint)
+
+    cur = imprint
+    cur_raw = raw_imprint
+    4.times do
+      if (fmt = incompatible.find { |word| cur.bytesize > word.bytesize && cur.end_with?(word) })
+        start_idx = cur.bytesize - fmt.bytesize
+        raw_fmt = cur_raw&.byteslice(start_idx..)
+        if raw_fmt && ((raw_fmt == raw_fmt.upcase && raw_fmt.match?(/[A-Z]/)) ||
+            (!COMPACT_AMBIGUOUS_IMPRINT_FORMATS.include?(fmt) &&
+              cur_raw.getbyte(start_idx - 1).between?(97, 122) &&
+              cur_raw.getbyte(start_idx).between?(65, 90)))
+          return true
+        end
+      end
+
+      suffix = COMPACT_BROAD_SERIES_AFFIXES.find { |word| cur.bytesize > word.bytesize && cur.end_with?(word) }
+      break unless suffix
+
+      next_len = cur.bytesize - suffix.bytesize
+      cur = cur.byteslice(0...next_len)
+      cur_raw = cur_raw&.byteslice(0...next_len)
+      return true if incompatible.include?(cur)
+    end
+    false
   end
 
   def compact_conflicting_medium_token?(token)
@@ -11068,12 +11178,12 @@ class ReleaseScorer
     ].each do |affixes, allow_match|
       prefix_variants = compact_series_prefix_variants(down, raw_group, prefixes: affixes, series_entries: series_entries)
 
-      prefix_variants.each do |candidate, raw_candidate|
+      prefix_variants.each do |candidate, raw_candidate, bad_prefix_format|
         each_matching_compact_series_prefix(candidate) do |series_key, series_forms|
           raw_rest = candidate.byteslice(series_key.bytesize..)
           raw_rest_orig = raw_candidate.byteslice(series_key.bytesize..)
           next if raw_rest.empty?
-          return :conflict if compact_conflicting_medium_token?(raw_rest)
+          return :conflict if bad_prefix_format || compact_conflicting_medium_token?(raw_rest)
 
           status = classify_compact_series_rest(
             raw_rest, raw_rest_orig,
@@ -11751,6 +11861,8 @@ class ReleaseScorer
   ].to_set.freeze
   NARRATOR_AMBIGUOUS_CLAUSE_VERBS = %w[
     sang sung plays acts hosts stars covers covered edits records
+    brings brought features featuring featured recounts recounting recounted
+    writes writing wrote written
   ].to_set.freeze
   NARRATOR_TERMINAL_SUFFIX_PATTERN = /\A(?:jr|sr|ii|iii|iv|v|ph\.?d|m\.?d|esq)\.?\z/i
   NARRATOR_SURNAME_VERBS = %w[read reading].to_set.freeze
@@ -11790,6 +11902,7 @@ class ReleaseScorer
   COMPACT_EBOOK_INCOMPATIBLE_FORMAT_SUFFIXES = %w[m4b m4a mp3 flac aac ogg opus wav cbz cbr cb7].to_set.freeze
   COMPACT_AUDIO_INCOMPATIBLE_FORMAT_SUFFIXES = %w[epub pdf mobi azw3 azw fb2 kf8 cbz cbr cb7].to_set.freeze
   COMPACT_COMIC_INCOMPATIBLE_FORMAT_SUFFIXES = %w[epub pdf mobi azw3 azw fb2 kf8 m4b m4a mp3 flac aac ogg opus wav].to_set.freeze
+  COMPACT_AMBIGUOUS_IMPRINT_FORMATS = %w[aac ogg opus wav].to_set.freeze
   AUTHOR_CONTINUATION_BRIDGE_TOKEN = /\A(?:by|and|und|et|en|og|och|oraz|&)[\s:.\-–—]*\z/i
   AUTHOR_CONTINUATION_BYLINE_SPLIT = /[\s._]+by[\s._:]+/i
   AUTHOR_CONTINUATION_TRAILING_BYLINE = /[\s._]+by\z/i

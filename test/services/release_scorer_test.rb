@@ -24,6 +24,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     SettingsService.set(:audiobook_preferred_formats, [])
     SettingsService.set(:audiobook_prefer_single_file, false)
     SettingsService.set(:audiobook_prefer_higher_bitrate, false)
+    _ = [ ReleaseScorer, SequenceMarker ]
   end
 
   test "scores high for exact title match with correct language" do
@@ -10735,6 +10736,109 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ wok_audio_req, "Brandon Sanderson - The Way of Kings (Read by Lee Sang Min) English M4B", false ],
       [ wok_audio_req, "Brandon Sanderson - The Way of Kings (Read by Sung Kang) English M4B", false ],
       [ wok_audio_req, "Brandon Sanderson - The Way of Kings (Read by David Sung) English M4B", false ]
+    ].each do |req_item, title, expected_extra|
+      res = SearchResult.new(title: title, seeders: 25)
+      assert_equal expected_extra, ReleaseScorer.extra_title_words?(res, req_item), title
+      assert_equal !expected_extra, ReleaseScorer.score(res, req_item).breakdown[:auto_select_allowed], title
+    end
+  end
+
+  test "rejects incompatible formats before series numbers, glued hyphenated narrator prefixes, and title-cased or hyphenated narrator work clauses" do
+    SettingsService.set(:ebook_approved_formats, [])
+    SettingsService.set(:ebook_rejected_formats, [])
+    SettingsService.set(:ebook_preferred_formats, [])
+    SettingsService.set(:audiobook_approved_formats, [])
+    SettingsService.set(:audiobook_rejected_formats, [])
+    SettingsService.set(:audiobook_preferred_formats, [])
+
+    mort_ebook = Book.create!(title: "Mort", author: "Terry Pratchett", series: "Discworld", series_position: "4", book_type: :ebook)
+    mort_ebook_req = Request.create!(book: mort_ebook, user: @user, status: :pending, language: "en")
+    mort_audio = Book.create!(title: "Mort", author: "Terry Pratchett", series: "Discworld", series_position: "4", book_type: :audiobook)
+    mort_audio_req = Request.create!(book: mort_audio, user: @user, status: :pending, language: "en")
+    mort_comic = Book.create!(title: "Mort", author: "Terry Pratchett", series: "Discworld", series_position: "4", book_type: :comicbook)
+    mort_comic_req = Request.create!(book: mort_comic, user: @user, status: :pending, language: "en")
+
+    [
+      [ mort_ebook_req, "Terry Pratchett - Mort English EPUB-DiscworldRemasteredMP304-xpost.epub", true ],
+      [ mort_ebook_req, "Terry Pratchett - Mort English EPUB-Discworld2024RemasteredMP304-xpost.epub", true ],
+      [ mort_ebook_req, "Terry Pratchett - Mort English EPUB-Discworld2ndRemasteredMP304-xpost.epub", true ],
+      [ mort_ebook_req, "Terry Pratchett - Mort English EPUB-RemasteredMP3Discworld04-xpost.epub", true ],
+      [ mort_ebook_req, "Terry Pratchett - Mort English EPUB-DiscworldBBCFLAC04-xpost.epub", true ],
+      [ mort_ebook_req, "Terry Pratchett - Mort English EPUB-DiscworldBbcFlac04-xpost.epub", true ],
+      [ mort_ebook_req, "Terry Pratchett - Mort English EPUB-DiscworldBBCFLACRetail04-xpost.epub", true ],
+      [ mort_ebook_req, "Terry Pratchett - Mort English EPUB-DiscworldBBCFLACIV-xpost.epub", true ],
+      [ mort_ebook_req, "Terry Pratchett - Mort English EPUB-DiscworldBBCAACIV-xpost.epub", true ],
+      [ mort_ebook_req, "Terry Pratchett - Mort English EPUB-Discworld2024BBCFLAC04-xpost.epub", true ],
+      [ mort_ebook_req, "Terry Pratchett - Mort English EPUB-DiscworldBBC2024RemasteredMP304-xpost.epub", true ],
+      [ mort_ebook_req, "Terry Pratchett - Mort English EPUB-DiscworldRemasteredMP3-xpost.epub", true ],
+      [ mort_ebook_req, "Terry Pratchett - Mort English EPUB-DiscworldRemasteredCB704-xpost.epub", true ],
+      [ mort_ebook_req, "Terry Pratchett - Mort English EPUB-DiscworldRemasteredEPUB04-xpost.epub", false ],
+      [ mort_ebook_req, "Terry Pratchett - Mort English EPUB-DiscworldNannyOgg04-xpost.epub", false ],
+      [ mort_ebook_req, "Terry Pratchett - Mort English EPUB-DiscworldMagnumOpus04-xpost.epub", false ],
+      [ mort_audio_req, "Terry Pratchett - Mort English M4B-DiscworldRemasteredEPUB04-xpost.m4b", true ],
+      [ mort_audio_req, "Terry Pratchett - Mort English M4B-Discworld2024RemasteredEPUB04-xpost.m4b", true ],
+      [ mort_audio_req, "Terry Pratchett - Mort English M4B-Discworld2ndRemasteredEPUB04-xpost.m4b", true ],
+      [ mort_audio_req, "Terry Pratchett - Mort English M4B-RemasteredEPUBDiscworld04-xpost.m4b", true ],
+      [ mort_audio_req, "Terry Pratchett - Mort English M4B-DiscworldBBCEPUB04-xpost.m4b", true ],
+      [ mort_audio_req, "Terry Pratchett - Mort English M4B-DiscworldBbcEpub04-xpost.m4b", true ],
+      [ mort_audio_req, "Terry Pratchett - Mort English M4B-DiscworldBBCEPUBIV-xpost.m4b", true ],
+      [ mort_audio_req, "Terry Pratchett - Mort English M4B-DiscworldBBCPDFIV-xpost.m4b", true ],
+      [ mort_audio_req, "Terry Pratchett - Mort English M4B-Discworld2024BBCEPUB04-xpost.m4b", true ],
+      [ mort_audio_req, "Terry Pratchett - Mort English M4B-DiscworldBBC2024RemasteredEPUB04-xpost.m4b", true ],
+      [ mort_audio_req, "Terry Pratchett - Mort English M4B-DiscworldRemasteredKF804-xpost.m4b", true ],
+      [ mort_audio_req, "Terry Pratchett - Mort English M4B-DiscworldRemasteredMP304-xpost.m4b", false ],
+      [ mort_comic_req, "Terry Pratchett - Mort English CBZ-DiscworldRemasteredEPUB04-xpost.cbz", true ],
+      [ mort_comic_req, "Terry Pratchett - Mort English CBZ-DiscworldRemasteredMP304-xpost.cbz", true ],
+      [ mort_comic_req, "Terry Pratchett - Mort English CBZ-DiscworldRemasteredCBZ04-xpost.cbz", false ]
+    ].each do |req_item, title, expected_extra|
+      res = SearchResult.new(title: title, seeders: 25)
+      assert_equal expected_extra, ReleaseScorer.extra_title_words?(res, req_item), title
+      assert_equal !expected_extra, ReleaseScorer.score(res, req_item).breakdown[:auto_select_allowed], title
+    end
+
+    smith_book = Book.create!(title: "Mort", author: "Terry Pratchett", narrator: "Jane Smith-Jones", book_type: :audiobook)
+    smith_req = Request.create!(book: smith_book, user: @user, status: :pending, language: "en")
+    lopez_book = Book.create!(title: "Mort", author: "Terry Pratchett", narrator: "Ana Maria López-García", book_type: :audiobook)
+    lopez_req = Request.create!(book: lopez_book, user: @user, status: :pending, language: "en")
+
+    [
+      [ smith_req, "Terry Pratchett - Mort (Read by J. Smith-Jones) English M4B", false ],
+      [ smith_req, "Terry Pratchett - Mort (Read by J.Smith-Jones) English M4B", false ],
+      [ smith_req, "Terry Pratchett - Mort (Read by J.Smith-Jones Small Gods) English M4B", true ],
+      [ smith_req, "Terry Pratchett - Mort (Read by J. Smith-Jones-Small-Gods) English M4B", true ],
+      [ smith_req, "Terry Pratchett - Mort (Read by J. Smith-Jones.Small.Gods) English M4B", true ],
+      [ smith_req, "Terry Pratchett - Mort (Read by J.Smith-Jones-Small-Gods) English M4B", true ],
+      [ lopez_req, "Terry Pratchett - Mort (Read by A. M. López-García) English M4B", false ],
+      [ lopez_req, "Terry Pratchett - Mort (Read by A.M. López-García) English M4B", false ],
+      [ lopez_req, "Terry Pratchett - Mort (Read by A. M. López-García-Small-Gods) English M4B", true ],
+      [ lopez_req, "Terry Pratchett - Mort (Read by A.M.López-García.Small.Gods) English M4B", true ],
+      [ lopez_req, "Terry Pratchett - Mort (Read by A.M. López-García Small Gods) English M4B", true ]
+    ].each do |req_item, title, expected_extra|
+      res = SearchResult.new(title: title, seeders: 25)
+      assert_equal expected_extra, ReleaseScorer.extra_title_words?(res, req_item), title
+      assert_equal !expected_extra, ReleaseScorer.score(res, req_item).breakdown[:auto_select_allowed], title
+    end
+
+    [
+      [ mort_audio_req, "Terry Pratchett - Mort (Read by Nigel Planer Sang Small Gods) English M4B", true ],
+      [ mort_audio_req, "Terry Pratchett - Mort (Read by Nigel Planer Sang Wyrd) English M4B", true ],
+      [ mort_audio_req, "Terry Pratchett - Mort (Read by Cher Sang Small Gods) English M4B", true ],
+      [ mort_audio_req, "Terry Pratchett - Mort (Read by Cher Stars Wyrd) English M4B", true ],
+      [ mort_audio_req, "Terry Pratchett - Mort (Read by Cher Hosts Wyrd) English M4B", true ],
+      [ mort_audio_req, "Terry Pratchett - Mort (Read by Cher Acts Wyrd) English M4B", true ],
+      [ mort_audio_req, "Terry Pratchett - Mort (Read by Cher Edits Wyrd) English M4B", true ],
+      [ mort_audio_req, "Terry Pratchett - Mort (Read by Cher Records Wyrd) English M4B", true ],
+      [ mort_audio_req, "Terry Pratchett - Mort (Read by Cher Brings Wyrd) English M4B", true ],
+      [ mort_audio_req, "Terry Pratchett - Mort (Read by Nigel Planer Brings Small Gods) English M4B", true ],
+      [ mort_audio_req, "Terry Pratchett - Mort (Read by Nigel Planer-Sang-Wyrd) English M4B", true ],
+      [ mort_audio_req, "Terry Pratchett - Mort (Read by Planer-Sang-Wyrd) English M4B", true ],
+      [ mort_audio_req, "Terry Pratchett - Mort (Read by Nigel Planer-Stars-Wyrd) English M4B", true ],
+      [ mort_audio_req, "Terry Pratchett - Mort (Read by Planer-Hosts-Wyrd) English M4B", true ],
+      [ mort_audio_req, "Terry Pratchett - Mort (Read by Lee Sang Min) English M4B", false ],
+      [ mort_audio_req, "Terry Pratchett - Mort (Read by Lee Sang-Min) English M4B", false ],
+      [ mort_audio_req, "Terry Pratchett - Mort (Read by David Sung-Won Cho) English M4B", false ],
+      [ mort_audio_req, "Terry Pratchett - Mort (Read by John Records) English M4B", false ],
+      [ mort_audio_req, "Terry Pratchett - Mort (Read by John Stars) English M4B", false ]
     ].each do |req_item, title, expected_extra|
       res = SearchResult.new(title: title, seeders: 25)
       assert_equal expected_extra, ReleaseScorer.extra_title_words?(res, req_item), title
