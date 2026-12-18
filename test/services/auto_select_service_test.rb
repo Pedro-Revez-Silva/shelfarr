@@ -4831,6 +4831,12 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English retail-MP3LAME-xpost.zip",
       "J. R. R. Tolkien - The Hobbit English retail-MP3VBRV0-xpost.zip",
       "J. R. R. Tolkien - The Hobbit English retail-MP3Pro-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-ScannedCBZ-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-CBZDigital-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-CBZ2024-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-CBZRetail-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-RetailCBZ-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-CBZRip-xpost.zip",
       "J. R. R. Tolkien - The Hobbit English [\u0661\u0662\u0668 kbps]-xpost.zip"
     ].each_with_index do |audio_title, idx|
       ebook_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :ebook)
@@ -4875,7 +4881,13 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English retail-EPUBv2-xpost.zip",
       "J. R. R. Tolkien - The Hobbit English retail-ScannedPDF-xpost.zip",
       "J. R. R. Tolkien - The Hobbit English retail-ePubDRM-xpost.zip",
-      "J. R. R. Tolkien - The Hobbit English retail-TruePDF-xpost.zip"
+      "J. R. R. Tolkien - The Hobbit English retail-TruePDF-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-ScannedCBZ-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-CBZDigital-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-CBZ2024-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-CBZRetail-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-RetailCBZ-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-CBZRip-xpost.zip"
     ].each_with_index do |ebook_only_title, idx|
       audio_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook)
       audio_req = Request.create!(book: audio_book, user: @user, status: :searching, language: "en")
@@ -4910,7 +4922,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     SettingsService.set(:audiobook_approved_formats, [])
 
     [ [ :ebook, "EPUB" ], [ :audiobook, "M4B" ] ].each do |btype, fmt|
-      %w[Trilogy Duology TrilogyPack CompleteSaga BookPack].each_with_index do |col_label, idx|
+      %w[Trilogy Duology TrilogyPack CompleteSaga BookPack ThreeBookSet TwoBookSet BookSet3 FullSeriesPack MultiBookPack Novels1to3 Quadrilogy SeriesComplete].each_with_index do |col_label, idx|
         col_book = Book.create!(title: "The Hunger Games", author: "Suzanne Collins", series: "The Hunger Games", series_position: "1", book_type: btype)
         col_req = Request.create!(book: col_book, user: @user, status: :searching, language: "en")
         col_row = col_req.search_results.create!(

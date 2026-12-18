@@ -7629,7 +7629,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
 
     hg_ebook_series = Book.create!(title: "The Hunger Games", author: "Suzanne Collins", series: "The Hunger Games", series_position: "1", book_type: :ebook)
     hg_ebook_series_req = Request.create!(book: hg_ebook_series, user: @user, status: :pending, language: "en")
-    %w[Trilogy Duology TrilogyPack CompleteSaga BookPack].each do |col_label|
+    %w[Trilogy Duology TrilogyPack CompleteSaga BookPack ThreeBookSet TwoBookSet BookSet3 FullSeriesPack MultiBookPack Novels1to3 Quadrilogy SeriesComplete].each do |col_label|
       ebook_col = SearchResult.new(title: "Suzanne Collins - The Hunger Games English EPUB-#{col_label}-xpost.zip", seeders: 25)
       assert_equal true, ReleaseScorer.extra_title_words?(ebook_col, hg_ebook_series_req), col_label
       assert_equal false, ReleaseScorer.score(ebook_col, hg_ebook_series_req).breakdown[:auto_select_allowed], col_label
@@ -7637,6 +7637,23 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       audio_col = SearchResult.new(title: "Suzanne Collins - The Hunger Games English M4B-#{col_label}-xpost.zip", seeders: 25)
       assert_equal true, ReleaseScorer.extra_title_words?(audio_col, hg_audio_request), col_label
       assert_equal false, ReleaseScorer.score(audio_col, hg_audio_request).breakdown[:auto_select_allowed], col_label
+    end
+
+    hobbit_comic = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :comicbook)
+    hobbit_comic_req = Request.create!(book: hobbit_comic, user: @user, status: :pending, language: "en")
+    %w[ScannedCBZ CBZDigital CBZ2024 CBZRetail RetailCBZ CBZRip].each do |cbz_label|
+      cbz_title = "J. R. R. Tolkien - The Hobbit English retail-#{cbz_label}-xpost.zip"
+      ebook_cbz = SearchResult.new(title: cbz_title, seeders: 25)
+      assert_equal true, ReleaseScorer.extra_title_words?(ebook_cbz, ebook_req), "ebook #{cbz_label}"
+      assert_equal false, ReleaseScorer.score(ebook_cbz, ebook_req).breakdown[:auto_select_allowed], "ebook #{cbz_label}"
+
+      audio_cbz = SearchResult.new(title: cbz_title, seeders: 25)
+      assert_equal true, ReleaseScorer.extra_title_words?(audio_cbz, hobbit_request), "audiobook #{cbz_label}"
+      assert_equal false, ReleaseScorer.score(audio_cbz, hobbit_request).breakdown[:auto_select_allowed], "audiobook #{cbz_label}"
+
+      comic_cbz = SearchResult.new(title: cbz_title, seeders: 25)
+      assert_equal false, ReleaseScorer.extra_title_words?(comic_cbz, hobbit_comic_req), "comicbook #{cbz_label}"
+      assert_equal true, ReleaseScorer.score(comic_cbz, hobbit_comic_req).breakdown[:auto_select_allowed], "comicbook #{cbz_label}"
     end
 
     watchmen_comic = Book.create!(title: "Watchmen", author: "Alan Moore", book_type: :comicbook)

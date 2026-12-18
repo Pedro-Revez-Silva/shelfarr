@@ -7827,6 +7827,7 @@ class ReleaseScorer
     return false if allow_audio_chaptered && group_name.to_s.downcase == "chaptered"
     return true if !@book.audiobook? && compact_audio_label_token?(group_name)
     return true if !@book.ebook? && compact_ebook_label_token?(group_name)
+    return true if !@book.comicbook? && compact_comic_label_token?(group_name)
     return true if compact_collection_label_token?(group_name)
 
     compact_sequence_marker_token?(group_name) ||
@@ -7835,11 +7836,54 @@ class ReleaseScorer
 
   def compact_collection_label_token?(token)
     down = token.to_s.downcase
-    return false unless down.bytesize.between?(4, 31) && down.match?(/\A[a-z0-9]+\z/)
+    len = down.bytesize
+    return false unless len.between?(4, 31) && down.match?(/\A[a-z0-9]+\z/)
     return true if COMPACT_COLLECTION_AFFIXES.any? { |affix| down.start_with?(affix) || down.end_with?(affix) }
-    return true if down.match?(COMPACT_COLLECTION_COMPOUND_PATTERN)
 
-    false
+    dp = Array.new(len + 1, 0)
+    dp[0] = 1
+    pos = 0
+    while pos < len
+      states = dp[pos]
+      if states.positive?
+        rest = down.byteslice(pos..)
+        COLLECTION_UNIT_COMPONENTS.each do |comp|
+          next unless rest.start_with?(comp)
+
+          target = pos + comp.bytesize
+          dp[target] |= ((states & 0b0101) << 1) | (states & 0b1010)
+        end
+        COLLECTION_MULTIPLICITY_COMPONENTS.each do |comp|
+          next unless rest.start_with?(comp)
+
+          target = pos + comp.bytesize
+          dp[target] |= ((states & 0b0011) << 2) | (states & 0b1100)
+        end
+        if (range_match = rest.match(COLLECTION_RANGE_TOKEN))
+          target = pos + range_match[0].bytesize
+          dp[target] |= ((states & 0b0011) << 2) | (states & 0b1100)
+        end
+        if (digit_match = rest.match(COLLECTION_DIGIT_TOKEN))
+          dp[pos + digit_match[0].bytesize] |= states
+        end
+      end
+      pos += 1
+    end
+    (dp[len] & 0b1000).positive?
+  end
+
+  def compact_comic_label_token?(token)
+    down = token.to_s.downcase
+    return false unless down.bytesize.between?(2, 31) && down.match?(/\A[a-z0-9]+\z/)
+    return true if UNAMBIGUOUS_COMIC_LABEL_AFFIXES.any? { |affix| down.start_with?(affix) || down.end_with?(affix) }
+
+    core = @book.audiobook? ? COMIC_LABEL_CORE_COMPONENTS : COMIC_LABEL_CORE_WITH_CBR_COMPONENTS
+    compact_format_label_token?(
+      down,
+      core_components: core,
+      modifier_components: EBOOK_LABEL_MODIFIER_COMPONENTS,
+      extra_modifier_pattern: AUDIO_LABEL_QUALITY_TOKEN
+    )
   end
 
   def compact_audio_label_token?(token)
@@ -8301,11 +8345,28 @@ class ReleaseScorer
   UNAMBIGUOUS_EBOOK_LABEL_AFFIXES = %w[
     epub azw3 azw fb2 pdf djvu kfx kf8 ebook ebooks kindle kobo nook
   ].freeze
-  COMPACT_COLLECTION_AFFIXES = %w[
-    trilogy trilogies duology duologies tetralogy tetralogies quartet quartets pentalogy hexalogy heptalogy octology
-    boxset boxsets boxedset omnibus omnibuses anthology multipack megapack
+  UNAMBIGUOUS_COMIC_LABEL_AFFIXES = %w[
+    cbz cb7 cbt comicbook comicbooks graphicnovel graphicnovels
   ].freeze
-  COMPACT_COLLECTION_COMPOUND_PATTERN = /\A(?:(?:complete|collected|full|whole|entire|all|mega|multi|super)(?:sagas?|series|cycles?|collections?|sets?|packs?|bundles?|box|books?|novels?|works|stories|tales|volumes?|editions?)|\d{0,2}(?:books?|novels?|series|sagas?|volumes?|stories|tales|audiobooks?|ebooks?|box|boxed)(?:packs?|sets?|bundles?|box|collections?))\z/
+  COMIC_LABEL_CORE_COMPONENTS = %w[cbz cb7 cbt comic comics manga].freeze
+  COMIC_LABEL_CORE_WITH_CBR_COMPONENTS = (COMIC_LABEL_CORE_COMPONENTS + %w[cbr]).freeze
+  COMPACT_COLLECTION_AFFIXES = %w[
+    trilogy trilogies duology duologies tetralogy tetralogies quadrilogy quadrilogies
+    quartet quartets pentalogy hexalogy heptalogy octology
+    boxset boxsets boxedset omnibus omnibuses anthology anthologies compendium compendiums multipack megapack
+  ].freeze
+  COLLECTION_UNIT_COMPONENTS = %w[
+    book books novel novels series saga sagas cycle cycles
+    volume volumes vol vols story stories tale tales works edition editions
+    audiobook audiobooks ebook ebooks comic comics issue issues
+  ].freeze
+  COLLECTION_MULTIPLICITY_COMPONENTS = %w[
+    complete collected collection collections full whole entire all
+    pack packs set sets bundle bundles box boxed mega multi super
+    two three four five six seven eight nine ten dozen double triple quad
+  ].freeze
+  COLLECTION_RANGE_TOKEN = /\A\d{1,2}(?:to|thru|through)\d{1,2}/
+  COLLECTION_DIGIT_TOKEN = /\A\d{1,2}/
   AUDIO_LABEL_CORE_COMPONENTS = (
     AUDIO_FILE_EXTENSIONS.to_a +
     %w[ac3 dts vbr kbps kbit kbits khz audio audiobook audiobooks audible unabr cdrip lossless podcast vorbis heaac]
