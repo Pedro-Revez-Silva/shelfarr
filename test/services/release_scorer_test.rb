@@ -7384,6 +7384,20 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "Rob Inglis als Bilbo Baggins", "J. R. R. Tolkien - The Hobbit English [Rob Baggins] M4B", true ],
       [ "Rob Inglis como Bilbo Baggins", "J. R. R. Tolkien - The Hobbit English [Rob Baggins] M4B", true ],
       [ "Rob plays Bilbo", "J. R. R. Tolkien - The Hobbit English [Rob Bilbo] M4B", true ],
+      [ "rob plays bilbo", "J. R. R. Tolkien - The Hobbit English [Rob Bilbo] M4B", true ],
+      [ "Rob Plays Bilbo", "J. R. R. Tolkien - The Hobbit English [Rob Bilbo] M4B", true ],
+      [ "ROB PLAYS BILBO", "J. R. R. Tolkien - The Hobbit English [Rob Bilbo] M4B", true ],
+      [ "cher plus madonna", "J. R. R. Tolkien - The Hobbit English [Cher Madonna] M4B", true ],
+      [ "Cher Plus Madonna", "J. R. R. Tolkien - The Hobbit English [Cher Madonna] M4B", true ],
+      [ "rob als bilbo", "J. R. R. Tolkien - The Hobbit English [Rob Bilbo] M4B", true ],
+      [ "rob como bilbo", "J. R. R. Tolkien - The Hobbit English [Rob Bilbo] M4B", true ],
+      [ "rob alongside bilbo", "J. R. R. Tolkien - The Hobbit English [Rob Bilbo] M4B", true ],
+      [ "Rob Inglis-Andy Serkis", "J. R. R. Tolkien - The Hobbit English [Rob Serkis] M4B", true ],
+      [ "Daniel Day-Lewis", "J. R. R. Tolkien - The Hobbit English [Daniel Day\u2010Lewis] M4B", false ],
+      [ "Daniel Day-Lewis", "J. R. R. Tolkien - The Hobbit English [Daniel Day\u2011Lewis] M4B", false ],
+      [ "John O'Connor", "J. R. R. Tolkien - The Hobbit English [John O`Connor] M4B", false ],
+      [ "John O'Connor", "J. R. R. Tolkien - The Hobbit English [John O\u00B4Connor] M4B", false ],
+      [ "John O'Connor", "J. R. R. Tolkien - The Hobbit English [John O\u2032Connor] M4B", false ],
       [ "Robert Downey Jr.", "J. R. R. Tolkien - The Hobbit English [R. Downey Jr.] M4B", false ],
       [ "Robert Downey Jr.", "J. R. R. Tolkien - The Hobbit English [Robert Downey Jr.] M4B", false ],
       [ "Robert Downey Jr.", "J. R. R. Tolkien - The Hobbit English [Robert Jr.] M4B", true ],
@@ -7507,6 +7521,23 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     end
     assert_equal false, chaptered_scorer.send(:unprotected_chaptered_token?, many_chaptered.title)
     assert_equal 1, bracket_passes
+
+    ebook_req = Request.create!(book: hobbit_ebook, user: @user, status: :pending, language: "en")
+    [
+      "J. R. R. Tolkien - The Hobbit English.wav",
+      "J. R. R. Tolkien - The Hobbit English [WAV]",
+      "J. R. R. Tolkien - The Hobbit English [ALAC]",
+      "J. R. R. Tolkien - The Hobbit English WAV-GROUP-xpost.wav",
+      "J. R. R. Tolkien - The Hobbit English [Unabr]"
+    ].each do |audio_title|
+      ebook_candidate = SearchResult.new(title: audio_title, seeders: 25)
+      assert_equal true, ReleaseScorer.extra_title_words?(ebook_candidate, ebook_req), "ebook #{audio_title}"
+      assert_equal false, ReleaseScorer.score(ebook_candidate, ebook_req).breakdown[:auto_select_allowed], "ebook #{audio_title}"
+
+      audio_candidate = SearchResult.new(title: audio_title, seeders: 25)
+      assert_equal false, ReleaseScorer.extra_title_words?(audio_candidate, hobbit_request), "audiobook #{audio_title}"
+      assert_equal true, ReleaseScorer.score(audio_candidate, hobbit_request).breakdown[:auto_select_allowed], "audiobook #{audio_title}"
+    end
   end
 
   def wind_score(size_bytes:)

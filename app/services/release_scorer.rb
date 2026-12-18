@@ -1712,9 +1712,10 @@ class ReleaseScorer
     (?<index>\p{Nd}{1,3}(?:\.\p{Nd}+)?)
     \s*\]
   /ix
+  BARE_NARRATOR_NAME_WORD = /(?:[[:alpha:]][\-\u2010\u2011][[:alpha:]]|[[:alpha:]][[:alpha:].'`´’‘\u201B\u2032\uFF07]*(?:[\-\u2010\u2011][[:alpha:].'`´’‘\u201B\u2032\uFF07][[:alpha:].'`´’‘\u201B\u2032\uFF07]+)*)/i
   BARE_BRACKETED_NARRATOR_TAG = /
     \[\s*
-    (?<names>#{NARRATOR_NAME_WORD}(?:\s+#{NARRATOR_NAME_WORD}){1,4})
+    (?<names>#{BARE_NARRATOR_NAME_WORD}(?:\s+#{BARE_NARRATOR_NAME_WORD}){1,4})
     \s*\]
   /ix
   ABRIDGED_MARKER = /(?<![[:alnum:]])(?:abridged|abr)(?![[:alnum:]])/i
@@ -2497,7 +2498,9 @@ class ReleaseScorer
     return false if @comic_issue_match
     return false unless comparable_titles.any? { |title| exact_normalized_title_match?(title, respect_apostrophe_boundaries: false) }
 
-    raw_title = @search_result.title.to_s.scrub.unicode_normalize(:nfkc)
+    raw_title = normalize_raw_release_title(@search_result.title)
+    return true if unprotected_audio_format_cue_for_non_audiobook?(raw_title)
+
     explicitly_abridged = explicitly_abridged_release?(raw_title)
     cleaned, scene_group_vetoed, wrapper_usenet = cleaned_release_title_for_extra_words(raw_title, explicitly_abridged: explicitly_abridged)
     return true if scene_group_vetoed || vetoed_trailing_scene_group?(cleaned, usenet_wrapped: wrapper_usenet)
@@ -4421,7 +4424,11 @@ class ReleaseScorer
     offsets
   end
 
-  def cleaned_release_title_for_extra_words(raw_title = @search_result.title.to_s.scrub.unicode_normalize(:nfkc), explicitly_abridged: nil, allow_legacy_narrator_words: false)
+  def normalize_raw_release_title(text)
+    text.to_s.scrub.gsub(/(\p{L})[\u00B4\u1FEF](\p{L})/, "\\1'\\2").unicode_normalize(:nfkc)
+  end
+
+  def cleaned_release_title_for_extra_words(raw_title = normalize_raw_release_title(@search_result.title), explicitly_abridged: nil, allow_legacy_narrator_words: false)
     explicitly_abridged = explicitly_abridged_release?(raw_title) if explicitly_abridged.nil?
     before_raw_narrator = raw_title
     raw_title = strip_bracketed_narrator_credits(raw_title, legacy: explicitly_abridged, allow_legacy_narrator_words: allow_legacy_narrator_words)
@@ -8195,14 +8202,40 @@ class ReleaseScorer
     with as by feat featuring ft vs versus
     mit avec con com met med
     for from of the in on at to into or
-    read narrated voiced performed adapted directed produced edited translated illustrated presented introduced hosted
-    narrator narrators reader readers voice voices cast author authors editor editors translator translators illustrator illustrators adapter director producer host
+    plus alongside plays playing played als como comme come som jako
+    starring introducing joining joined
+    read reads narrated narrates voiced voices performed performs adapted directed produced edited translated illustrated presented presents introduced hosted hosts
+    speaks speaking spoken tells telling told
+    narrator narrators reader readers voice cast author authors editor editors translator translators illustrator illustrators adapter director producer host
+    role character additional various ensemble troupe
+    foreword afterword introduction preface epilogue prologue commentary interview interviewer
     full unabridged abridged dramatized dramatization audio audiobook edition
   ].to_set.freeze
   PERSON_NAME_WORD_TOKEN = /[\p{L}\p{M}]+(?:['\-\u2010\u2011][\p{L}\p{M}]+)*/
   PERSON_NAME_STRIP_JOINERS = /['\-\u2010\u2011\p{M}]/
   PLAUSIBLE_SINGLE_NARRATOR_CREDIT = /\A[\p{L}\p{M}\s.'\-\u2010\u2011]+\z/
   ELIDED_NAME_PARTICLE_WORD = /\A[[:lower:]]{1,2}'[[:upper:]]/
+  AUDIO_ONLY_RELEASE_NOISE_WORDS = %w[chaptered unabr wav alac].freeze
+  UNPROTECTED_AUDIO_ONLY_CUE = /(?<![[:alnum:]])(?:wav|alac|unabr|wma|aax|m4b|m4a|mp3|flac|ogg|aac)(?![[:alnum:]])/i
+
+  def unprotected_audio_format_cue_for_non_audiobook?(raw_title)
+    return false if @book.audiobook?
+    return false unless UNPROTECTED_AUDIO_ONLY_CUE.match?(raw_title)
+
+    protected_spans = merge_spans(protected_metadata_spans(raw_title))
+    span_index = 0
+    found = false
+    raw_title.scan(UNPROTECTED_AUDIO_ONLY_CUE) do
+      span_start, span_end = Regexp.last_match.byteoffset(0)
+      span = span_start...span_end
+      span_index += 1 while span_index < protected_spans.length && protected_spans[span_index].end <= span.begin
+      next if span_index < protected_spans.length && spans_overlap?(span, protected_spans[span_index])
+
+      found = true
+      break
+    end
+    found
+  end
 
   def normalize_narrator_nfc(text)
     str = text.to_s
@@ -8212,7 +8245,7 @@ class ReleaseScorer
   def plausible_bare_narrator_name?(names)
     return false if recorded_series_matches_segment?(names)
 
-    normalized_names = normalize_narrator_nfc(names).tr(SOURCE_SPAN_APOSTROPHES, "'")
+    normalized_names = normalize_narrator_nfc(names).tr(SOURCE_SPAN_APOSTROPHES, "'").tr("\u2010\u2011", "-")
     return false unless plausible_person_name_tokens?(
       normalized_names.split,
       require_title_case: true,
@@ -8367,13 +8400,14 @@ class ReleaseScorer
       individual_names.each do |recorded|
         next unless plausible_single_narrator_credit?(recorded)
 
-        add_narrator_abbreviation_keys(abbr_keys, normalized_person_name_tokens(recorded))
+        tokens, allow_drop_mids = normalized_person_name_tokens_with_flags(recorded)
+        add_narrator_abbreviation_keys(abbr_keys, tokens, allow_drop_mids: allow_drop_mids)
       end
       [ phrase_set, abbr_keys ]
     end
   end
 
-  def add_narrator_abbreviation_keys(abbr_keys, tokens)
+  def add_narrator_abbreviation_keys(abbr_keys, tokens, allow_drop_mids: true)
     return if tokens.length < 2 || tokens.length > 5
     return if NARRATOR_SUFFIX_TOKENS.include?(tokens.last)
 
@@ -8385,7 +8419,7 @@ class ReleaseScorer
       abbr_keys << [ :no_mid, first_tag, first, last ]
       abbr_keys << [ :no_mid, :full_init, first[0], last ] if first.length > 1
     else
-      if first.length > 1 && (mids.length == 1 || mids.all? { |mid| mid.length == 1 })
+      if allow_drop_mids && first.length > 1 && (mids.length == 1 || mids.all? { |mid| mid.length == 1 })
         abbr_keys << [ :drop_mids, :full, first, last ]
         abbr_keys << [ :drop_mids, :full_init, first[0], last ]
       end
@@ -8449,9 +8483,15 @@ class ReleaseScorer
   end
 
   def normalized_person_name_tokens(text)
+    normalized_person_name_tokens_with_flags(text).first
+  end
+
+  def normalized_person_name_tokens_with_flags(text)
     raw_str = normalize_narrator_nfc(text).tr(SOURCE_SPAN_APOSTROPHES, "'")
     raw_tokens = raw_str.scan(PERSON_NAME_WORD_TOKEN)
-    return [] if raw_tokens.empty?
+    return [ [], true ] if raw_tokens.empty?
+
+    allow_drop_mids = raw_tokens.length < 3 || raw_tokens[1...-1].none? { |tok| tok.match?(/[\-\u2010\u2011]/) }
 
     has_lower = raw_str.match?(/[[:lower:]]/)
     expanded = raw_tokens.each_with_index.flat_map do |tok, idx|
@@ -8463,10 +8503,12 @@ class ReleaseScorer
     end
 
     cleaned = expanded.map { |tok| tok.downcase.gsub(PERSON_NAME_STRIP_JOINERS, "") }.reject(&:empty?)
-    return collapse_compound_surname(cleaned) if cleaned.any? { |token| !token.ascii_only? && ActiveSupport::Inflector.transliterate(token).delete("?").empty? }
+    if cleaned.any? { |token| !token.ascii_only? && ActiveSupport::Inflector.transliterate(token).delete("?").empty? }
+      return [ collapse_compound_surname(cleaned), allow_drop_mids ]
+    end
 
     transliterated = cleaned.map { |token| ActiveSupport::Inflector.transliterate(token).gsub(/[^a-z]/, "") }.reject(&:empty?)
-    collapse_compound_surname(transliterated)
+    [ collapse_compound_surname(transliterated), allow_drop_mids ]
   end
 
   def collapse_compound_surname(tokens)
@@ -9219,7 +9261,9 @@ class ReleaseScorer
   def ignorable_release_tokens
     @ignorable_release_tokens ||= begin
       tokens = (RELEASE_NOISE_WORDS + ReleaseParserService.language_tokens).to_set
-      tokens.delete("chaptered") unless @parsed[:format] == :audiobook || @book.audiobook?
+      unless @book.audiobook?
+        AUDIO_ONLY_RELEASE_NOISE_WORDS.each { |word| tokens.delete(word) }
+      end
       tokens
     end
   end

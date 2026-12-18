@@ -4622,6 +4622,15 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       [ "Rob Inglis plays Bilbo Baggins", "J. R. R. Tolkien - The Hobbit English [Rob Baggins] M4B" ],
       [ "Rob Inglis als Bilbo Baggins", "J. R. R. Tolkien - The Hobbit English [Rob Baggins] M4B" ],
       [ "Rob Inglis como Bilbo Baggins", "J. R. R. Tolkien - The Hobbit English [Rob Baggins] M4B" ],
+      [ "rob plays bilbo", "J. R. R. Tolkien - The Hobbit English [Rob Bilbo] M4B" ],
+      [ "Rob Plays Bilbo", "J. R. R. Tolkien - The Hobbit English [Rob Bilbo] M4B" ],
+      [ "ROB PLAYS BILBO", "J. R. R. Tolkien - The Hobbit English [Rob Bilbo] M4B" ],
+      [ "cher plus madonna", "J. R. R. Tolkien - The Hobbit English [Cher Madonna] M4B" ],
+      [ "Cher Plus Madonna", "J. R. R. Tolkien - The Hobbit English [Cher Madonna] M4B" ],
+      [ "rob als bilbo", "J. R. R. Tolkien - The Hobbit English [Rob Bilbo] M4B" ],
+      [ "rob como bilbo", "J. R. R. Tolkien - The Hobbit English [Rob Bilbo] M4B" ],
+      [ "rob alongside bilbo", "J. R. R. Tolkien - The Hobbit English [Rob Bilbo] M4B" ],
+      [ "Rob Inglis-Andy Serkis", "J. R. R. Tolkien - The Hobbit English [Rob Serkis] M4B" ],
       [ "Rob Inglis as Bilbo Baggins", "J. R. R. Tolkien - The Hobbit English [Rob Baggins] M4B" ],
       [ "Rob Inglis (Bilbo Baggins)", "J. R. R. Tolkien - The Hobbit English [Rob Baggins] M4B" ]
     ].each_with_index do |(narrator_value, bad_title), idx|
@@ -4774,6 +4783,45 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
         assert good_row.reload.selected?, "#{source_kind} #{good_title}"
       end
     end
+
+    SettingsService.set(:ebook_approved_formats, [ "epub" ])
+    [
+      "J. R. R. Tolkien - The Hobbit English.wav",
+      "J. R. R. Tolkien - The Hobbit English [WAV]",
+      "J. R. R. Tolkien - The Hobbit English [ALAC]",
+      "J. R. R. Tolkien - The Hobbit English WAV-GROUP-xpost.wav"
+    ].each_with_index do |audio_title, idx|
+      ebook_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :ebook)
+      ebook_req = Request.create!(book: ebook_book, user: @user, status: :searching, language: "en")
+      audio_row = ebook_req.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: audio_title,
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 100,
+        magnet_url: "magnet:?xt=urn:btih:ebookaudio#{idx}",
+        confidence_score: 95,
+        detected_language: "en",
+        score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 50, "health" => 100, "auto_select_allowed" => false }
+      )
+      epub_row = ebook_req.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: "J. R. R. Tolkien - The Hobbit English EPUB",
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 25,
+        magnet_url: "magnet:?xt=urn:btih:ebookepub#{idx}",
+        confidence_score: 91,
+        detected_language: "en",
+        score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 90, "auto_select_allowed" => true }
+      )
+      assert_enqueued_with(job: DownloadJob) do
+        assert_equal :selected_next, ebook_req.send(:attempt_next_candidate!, failure_reason: "tracker error")
+      end
+      assert_equal false, audio_row.reload.score_breakdown["auto_select_allowed"], audio_title
+      assert epub_row.reload.selected?, audio_title
+    end
+    SettingsService.set(:ebook_approved_formats, [])
   end
 
   def sized_ebook_result(size_bytes:, magnet_url:, download_url: nil, seeders: 20)
