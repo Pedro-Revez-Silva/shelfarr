@@ -1242,7 +1242,7 @@ class ReleaseScorer
     COMPACT_TECHNICAL_QUALIFIERS +
     %w[
       books book radio bbc
-      illustrated revised expanded updated remastered anniversary anniversay collectors collector
+      illustrated illustrations revised expanded updated remastered anniversary anniversay collectors collector
       commemorative definitive extended restored uncut uncensored
       hardcover paperback signed limited special
     ]
@@ -1584,6 +1584,8 @@ class ReleaseScorer
       diary diaries journal journals memoir memoirs manifesto handbook guidebook playbook blueprint roadmap
       almanac primer treasury essays poems poetry confessions reflections meditations conversations
       memories visions echoes fellowship cycle universe chronology novels books works
+      novella novellas novelette novelettes novel pieces piece tale stories plays scripts
+      anthologies compendiums omnibuses
       game games search searches party parties dice sticker stickers
       recipe recipes cocktail cocktails calendar calendars planner planners notebook notebooks
       memory match matches matching vision echo poem confession reflection meditation conversation
@@ -1816,8 +1818,11 @@ class ReleaseScorer
   COMPACT_SINGLE_LARGE_ROMAN = %w[l c d m cd dc].to_set.freeze
   COMPACT_STRICT_UPPER_ROMAN = %w[
     II III VII VIII IX XI XII XIII XIV XV XVI XVII XVIII XIX XX
+    XXI XXII XXIII XXIV XXV XXVI XXVII XXVIII XXIX XXX
+    XXXI XXXII XXXIII XXXIV XXXV XXXVI XXXVII XXXVIII XXXIX
+    XLI XLII XLIII XLIV XLV XLVI XLVII XLVIII XLIX
   ].to_set.freeze
-  COMPACT_UNAMBIGUOUS_UPPER_ROMAN = (COMPACT_STRICT_UPPER_ROMAN + %w[IV VI]).freeze
+  COMPACT_UNAMBIGUOUS_UPPER_ROMAN = (COMPACT_STRICT_UPPER_ROMAN + %w[IV VI XL]).freeze
   COMPACT_UPPER_ROMAN_WORD_EXCLUSIONS = %w[
     video videos vintage vinyl visual vision visions victory victorious viking vikings
     violin vital vivid visit visitor visitors viper vigor virtue virtuous virus vista vixen
@@ -1829,11 +1834,14 @@ class ReleaseScorer
     velvet vortex voyage voyages
     index info ink inn indie inside insider insight island islands image images
     icon icons idea ideas intro inner xray xrays
-    illustration illustrations illustrator illustrators illusion illusions
+    illustration illustrations illustrator illustrators illusion illusions xlarge
   ].to_set.freeze
   COMPACT_STRONG_UPPER_ROMAN_UNITS = %w[
     book books bk bks volume volumes vol vols tome tomes tomo tomos
     livre livres libro libros livro livros
+  ].to_set.freeze
+  COMPACT_SINGLE_LOWER_ROMAN_PARTIAL_UNITS = %w[
+    chapter chapters episode episodes season seasons
   ].to_set.freeze
   COMPACT_STRONG_UPPER_ROMAN_UNITS_BY_BYTE = {
     98 => %w[books book bks bk],
@@ -8035,6 +8043,7 @@ class ReleaseScorer
         sub_raw = raw.byteslice(pos..)
         sub_down = down.byteslice(pos..)
         return true if compact_leading_subdivision?(sub_down, sub_raw)
+        return true if compact_collection_label_token?(sub_raw || sub_down)
 
         alpha_parsed = extract_leading_alpha_position(sub_raw, allow_large_roman: false)
         if alpha_parsed && alpha_parsed[1].present? &&
@@ -8161,7 +8170,7 @@ class ReleaseScorer
     len = down.bytesize
     return false unless len.between?(4, 31) && down.match?(/\A[a-z0-9]+\z/)
     return true if COMPACT_COLLECTION_AFFIXES.any? { |affix| down.start_with?(affix) || down.end_with?(affix) }
-    return true if down.match?(COMPACT_COLLECTION_ADDITION_PATTERN)
+    return true if compact_collection_addition_match?(token.to_s, down)
 
     dp = Array.new(len + 1, 0)
     dp[0] = 1
@@ -8214,6 +8223,49 @@ class ReleaseScorer
       pos += 1
     end
     (dp[len] & 0b1110_1000).positive?
+  end
+
+  def compact_collection_addition_match?(raw, down)
+    pos = 0
+    len = down.bytesize
+    while pos < len && (m = down.match(COMPACT_COLLECTION_ADDITION_PATTERN, pos))
+      start_pos = m.begin(0)
+      end_pos = m.end(0)
+      pos = start_pos + 1
+
+      left_ok = if start_pos.zero?
+        true
+      else
+        prev_byte = raw.getbyte(start_pos - 1)
+        start_byte = raw.getbyte(start_pos)
+        if !start_byte.between?(48, 57) && (prev_byte.between?(48, 57) || (prev_byte.between?(97, 122) && start_byte.between?(65, 90)))
+          true
+        else
+          before_down = down.byteslice(0...start_pos)
+          COMPACT_COLLECTION_ADDITION_LEFT_CONNECTORS.any? do |conn|
+            next false unless before_down.end_with?(conn)
+
+            conn_start = start_pos - conn.bytesize
+            next true if conn_start.zero?
+
+            c_prev = raw.getbyte(conn_start - 1)
+            c_start = raw.getbyte(conn_start)
+            c_prev.between?(48, 57) || (c_prev.between?(97, 122) && c_start.between?(65, 90))
+          end
+        end
+      end
+      next unless left_ok
+
+      after_down = down.byteslice(end_pos..)
+      after_raw = raw.byteslice(end_pos..)
+      right_ok = after_down.empty? ||
+        after_raw.getbyte(0).between?(48, 57) ||
+        (raw.getbyte(end_pos - 1).between?(97, 122) && after_raw.getbyte(0).between?(65, 90)) ||
+        compact_benign_tail?(after_down, raw_tail: after_raw, suffixes: COMPACT_BROAD_SERIES_AFFIXES) ||
+        compact_all_metadata_tail?(after_down, after_raw)
+      return true if right_ok
+    end
+    false
   end
 
   def compact_comic_label_token?(token)
@@ -8863,7 +8915,7 @@ class ReleaseScorer
       raw_after_unit,
       allow_large_roman: unit_prefix.present?,
       allow_single_upper_roman_tail: unit_prefix.present? && COMPACT_STRONG_UPPER_ROMAN_UNITS.include?(unit_prefix),
-      allow_lower_roman: unit_prefix.present? && COMPACT_STRONG_UPPER_ROMAN_UNITS.include?(unit_prefix),
+      allow_lower_roman: true,
       allow_single_lower_roman_tail: unit_prefix.present? && COMPACT_STRONG_UPPER_ROMAN_UNITS.include?(unit_prefix),
       allow_lower_cardinal_tail: true
     ))
@@ -9260,6 +9312,7 @@ class ReleaseScorer
           allow_single_range_roman: allow_single_range_roman
         )
         return true if compact_leading_subdivision?(sub_down, sub_raw)
+        return true if compact_collection_label_token?(sub_raw || sub_down)
 
         rate_len = if (bm = sub_down.match(COMPACT_LEADING_BITRATE_METADATA)) && bm[0].bytesize < sub_down.bytesize
           bm[0].bytesize
@@ -9380,7 +9433,7 @@ class ReleaseScorer
         compact_all_metadata_tail?(tail_down, tail_raw, single_letter_roman: prefix.bytesize == 1) ||
         compact_benign_tail?(tail_down, raw_tail: tail_raw, suffixes: COMPACT_BROAD_SERIES_AFFIXES) ||
         (tail_raw.match?(/\A[a-z]{2,}/) &&
-          pos.first <= 20 &&
+          (allow_large_roman || pos.first <= 49) &&
           (allow_single_roman || COMPACT_UNAMBIGUOUS_UPPER_ROMAN.include?(prefix.upcase)) &&
           !COMPACT_UPPER_ROMAN_WORD_EXCLUSIONS.include?(rest_down.sub(/\d+\z/, "")) &&
           !rest_down.match?(/\A(?:ver|version)\d/))
@@ -9449,9 +9502,9 @@ class ReleaseScorer
           compact_all_metadata_tail?(tail_down, raw_tail, single_letter_roman: roman.bytesize == 1) ||
           compact_benign_tail?(tail_down, raw_tail: raw_tail, suffixes: COMPACT_BROAD_SERIES_AFFIXES) ||
           compact_tail_has_continuation_conflict?(tail_down, raw_tail, check_range: check_range) ||
-          (full_roman_pos.present? && full_roman_pos.first <= 20)
+          full_roman_pos.present?
         if keep_full
-          kept_full_before_lower = full_roman_pos.present? && full_roman_pos.first <= 20
+          kept_full_before_lower = full_roman_pos.present?
         else
           raw_tail = popped_raw
           roman = roman[0...-1]
@@ -9460,6 +9513,7 @@ class ReleaseScorer
 
       unless roman.empty?
         upper_fallback = nil
+        saw_valid_longer_roman = false
         max_prefix = roman.bytesize < 15 ? roman.bytesize : 15
         max_prefix.downto(1) do |k|
           prefix = roman.byteslice(0...k)
@@ -9485,15 +9539,15 @@ class ReleaseScorer
             (kept_full_before_lower && k == roman.bytesize && split_raw_tail.match?(/\A[a-z]{2,}/))
           return [ pos, split_tail, split_raw_tail ] if regular_delimited
 
-          if upper_fallback.nil? && split_raw_tail.match?(/\A[A-Z]{2,}[A-Z0-9]*\z/)
+          if upper_fallback.nil? && !saw_valid_longer_roman && split_raw_tail.match?(/\A[A-Z]{2,}[A-Z0-9]*\z/)
             blocked_upper_word = COMPACT_UPPER_ROMAN_WORD_EXCLUSIONS.include?(down.sub(/\d+\z/, "")) ||
               down.match?(/\A(?:ver|version)\d/)
             upper_roman_delimited = if blocked_upper_word
               false
             elsif allow_single_upper_roman_tail
-              pos.first <= 20
+              allow_large_roman || pos.first <= 49
             elsif allow_large_roman || allow_upper_roman_tail
-              prefix.bytesize >= 2 && pos.first <= 20
+              prefix.bytesize >= 2 && (allow_large_roman || pos.first <= 49)
             elsif allow_bare_upper_roman_tail
               COMPACT_UNAMBIGUOUS_UPPER_ROMAN.include?(prefix)
             else
@@ -9501,6 +9555,7 @@ class ReleaseScorer
             end
             upper_fallback = [ pos, split_tail, split_raw_tail ] if upper_roman_delimited
           end
+          saw_valid_longer_roman = true if prefix.bytesize >= 2 && !COMPACT_UPPER_ROMAN_WORD_EXCLUSIONS.include?(down.sub(/\d+\z/, ""))
         end
         return upper_fallback if upper_fallback
       end
@@ -9518,6 +9573,7 @@ class ReleaseScorer
       return nil if roman.empty?
 
       lower_fallback = nil
+      saw_valid_longer_lower_roman = false
       max_prefix = roman.bytesize < 15 ? roman.bytesize : 15
       max_prefix.downto(1) do |k|
         next if title_case_roman && k == 1
@@ -9529,7 +9585,7 @@ class ReleaseScorer
         split_raw_tail = "#{roman.byteslice(k..)}#{raw_tail}"
         split_tail = split_raw_tail.downcase
         if split_raw_tail.empty?
-          return [ pos, split_tail, split_raw_tail ] if allow_lower_roman || (title_case_roman && prefix.bytesize >= 2)
+          return [ pos, split_tail, split_raw_tail ] if (allow_lower_roman && (allow_single_lower_roman_tail || prefix.bytesize >= 2)) || (title_case_roman && prefix.bytesize >= 2)
 
           next
         end
@@ -9538,7 +9594,7 @@ class ReleaseScorer
         next if split_raw_tail.match?(/\A\d+\z/) && !split_raw_tail.match?(PUBLICATION_YEAR_TOKEN)
         next if compact_viable_affix_prefix?(down, raw_str, min_bytesize: prefix.bytesize)
 
-        if !allow_lower_roman && !title_case_roman
+        if (!allow_lower_roman && !title_case_roman) || (allow_lower_roman && !allow_single_lower_roman_tail && !title_case_roman && prefix.bytesize == 1)
           next if COMPACT_UPPER_ROMAN_WORD_EXCLUSIONS.include?(down.sub(/\d+\z/, ""))
           next unless prefix.bytesize >= 2 || pos.first <= 20
 
@@ -9557,15 +9613,16 @@ class ReleaseScorer
           compact_benign_tail?(split_tail, raw_tail: split_raw_tail, suffixes: COMPACT_BROAD_SERIES_AFFIXES)
         return [ pos, split_tail, split_raw_tail ] if regular_delimited
 
-        if allow_lower_roman && lower_fallback.nil? && split_raw_tail.match?(/\A[a-z]{2,}[a-z0-9]*\z/)
+        if allow_lower_roman && lower_fallback.nil? && !saw_valid_longer_lower_roman && split_raw_tail.match?(/\A[a-z]{2,}[a-z0-9]*\z/)
           blocked_word = COMPACT_UPPER_ROMAN_WORD_EXCLUSIONS.include?(down.sub(/\d+\z/, "")) ||
             down.match?(/\A(?:ver|version)\d/)
           lower_roman_delimited = !blocked_word &&
-            pos.first <= 20 &&
-            (allow_single_lower_roman_tail ||
-              ((allow_single_upper_roman_tail || allow_large_roman || allow_upper_roman_tail) && prefix.bytesize >= 2))
+            (allow_large_roman || pos.first <= 49) &&
+            (allow_single_lower_roman_tail || prefix.bytesize >= 2) &&
+            (!title_case_roman || COMPACT_STRICT_UPPER_ROMAN.include?(prefix.upcase))
           lower_fallback = [ pos, split_tail, split_raw_tail ] if lower_roman_delimited
         end
+        saw_valid_longer_lower_roman = true if prefix.bytesize >= 2 && !COMPACT_UPPER_ROMAN_WORD_EXCLUSIONS.include?(down.sub(/\d+\z/, ""))
       end
       return lower_fallback if lower_fallback
     end
@@ -9693,7 +9750,7 @@ class ReleaseScorer
           allow_large_roman: false,
           allow_upper_roman_tail: true,
           allow_single_upper_roman_tail: COMPACT_STRONG_UPPER_ROMAN_UNITS.include?(prefix),
-          allow_lower_roman: COMPACT_STRONG_UPPER_ROMAN_UNITS.include?(prefix),
+          allow_lower_roman: true,
           allow_single_lower_roman_tail: COMPACT_STRONG_UPPER_ROMAN_UNITS.include?(prefix),
           allow_lower_cardinal_tail: true
         ).present?
@@ -9721,8 +9778,8 @@ class ReleaseScorer
             allow_large_roman: false,
             allow_upper_roman_tail: true,
             allow_single_upper_roman_tail: COMPACT_STRONG_UPPER_ROMAN_UNITS.include?(prefix),
-            allow_lower_roman: COMPACT_STRONG_UPPER_ROMAN_UNITS.include?(prefix),
-            allow_single_lower_roman_tail: COMPACT_STRONG_UPPER_ROMAN_UNITS.include?(prefix),
+            allow_lower_roman: true,
+            allow_single_lower_roman_tail: COMPACT_STRONG_UPPER_ROMAN_UNITS.include?(prefix) || COMPACT_SINGLE_LOWER_ROMAN_PARTIAL_UNITS.include?(prefix),
             allow_lower_cardinal_tail: true
           ).present?)
     end
@@ -10161,7 +10218,7 @@ class ReleaseScorer
   ].freeze
   COMPACT_BENIGN_EDITION_AFFIXES = (
     %w[
-      illustrated revised expanded updated remastered anniversary anniversay collectors collector
+      illustrated illustrations revised expanded updated remastered anniversary anniversay collectors collector
       commemorative definitive extended restored uncut uncensored
       hardcover paperback digital signed limited edition editions printing reissue reissues reprint reprints
       first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth
@@ -10265,9 +10322,20 @@ class ReleaseScorer
     quartet quartets pentalogy hexalogy heptalogy octology
     boxset boxsets boxedset omnibus omnibuses anthology anthologies compendium compendiums multipack megapack
   ].freeze
-  COMPACT_COLLECTION_ADDITION_PATTERN = /(?:other|more|bonus|extra|additional|short|selected|collected|complete)(?:stories|tales|works|novels|novellas|books|pieces|essays|poems|adventures|mysteries|chronicles|volumes|parts)/
+  COMPACT_COLLECTION_ADDITION_PATTERN = /(?:(?:other|more|bonus|extra|additional|short|selected|collected|complete|two|three|four|five|six|seven|eight|nine|ten|dozen|several|multiple|many|[2-9]|[1-9]\d)(?:stories|tales|works|novellas|novelettes|novels|books|pieces|essays|poems|adventures|mysteries|chronicles|volumes|parts)|(?:other|bonus|extra|additional|another)(?:novella|novelette|novel|story|tale|book|piece|essay|poem))/
+  COMPACT_COLLECTION_ADDITION_LEFT_CONNECTORS = %w[and plus with und och oraz].freeze
+  COLLECTION_PHRASE_MODIFIERS = (
+    (ENGLISH_CARDINAL_WORDS.to_a - %w[one]) +
+    %w[other more bonus extra additional short selected collected complete several multiple many various assorted all both dozen]
+  ).to_set.freeze
+  COLLECTION_PHRASE_NOUNS = %w[
+    stories story tales tale works work novels novel novellas novella novelettes novelette
+    books book pieces piece essays essay poems poem adventures mysteries chronicles
+    volumes volume vols parts part plays play scripts script comics comic issues issue
+    chapters chapter editions edition ebooks audiobooks anthologies collections sets packs bundles
+  ].to_set.freeze
   COLLECTION_UNIT_COMPONENTS = %w[
-    book books bk bks novel novels series saga sagas cycle cycles
+    book books bk bks novel novels novella novellas series saga sagas cycle cycles
     volume volumes vol vols part parts pt pts tome tomes story stories tale tales works edition editions
     audiobook audiobooks ebook ebooks comic comics issue issues
   ].freeze
@@ -10283,12 +10351,12 @@ class ReleaseScorer
     english german french spanish epub pdf mobi azw3 m4b mp3 flac cbz cbr
   ].freeze
   COLLECTION_NUMBER_ATOM = "(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten|xv|xiv|xiii|xii|xi|ix|x|viii|vii|vi|iv|v|iii|ii|i)"
-  COLLECTION_LIST_UNIT_PREFIX = "(?:books?|bks?|novels?|volumes?|vols?|parts?|pts?|tomes?|stories|story|tales?|issues?|discs?|cds?|ebooks?|audiobooks?|comics?)"
+  COLLECTION_LIST_UNIT_PREFIX = "(?:books?|bks?|novels?|novellas?|volumes?|vols?|parts?|pts?|tomes?|stories|story|tales?|issues?|discs?|cds?|ebooks?|audiobooks?|comics?)"
   COLLECTION_LIST_CONNECTOR = "(?:to|thru|through|and|plus|with|und|et|en|og|och|oraz)"
   COLLECTION_RANGE_TOKEN = /\A#{COLLECTION_NUMBER_ATOM}(?:#{COLLECTION_LIST_CONNECTOR}#{COLLECTION_LIST_UNIT_PREFIX}?#{COLLECTION_NUMBER_ATOM})+/
   EXACT_COLLECTION_RANGE_TOKEN = /\A#{COLLECTION_NUMBER_ATOM}(?:#{COLLECTION_LIST_CONNECTOR}#{COLLECTION_LIST_UNIT_PREFIX}?#{COLLECTION_NUMBER_ATOM})+\z/
   COMPACT_LEADING_DIGIT_RANGE_CONTINUATION = /\A(?:#{COMPACT_RANGE_OR_PARTIAL_CONNECTORS.join("|")})(?:#{COLLECTION_LIST_UNIT_PREFIX}|v|t|no)?(?<digits>\d+)/
-  COLLECTION_COUNT_PLURAL_UNIT = /\A(?:[2-9]|[1-9]\d)(?:books|novels|volumes|vols|stories|tales|works|editions|audiobooks|ebooks|comics|issues|parts|tomes|discs|cds)/
+  COLLECTION_COUNT_PLURAL_UNIT = /\A(?:[2-9]|[1-9]\d)(?:books|novels|novellas|volumes|vols|stories|tales|works|editions|audiobooks|ebooks|comics|issues|parts|tomes|discs|cds)/
   COLLECTION_PHRASE_TOKEN = /\A(?:(?:set|pack|box|bundle|collection)of(?:two|three|four|five|six|seven|eight|nine|ten|dozen|[2-9]|[1-9]\d)|(?:two|three|four|five|six|seven|eight|nine|ten|all|[2-9]|[1-9]\d)in(?:one|1))/
   COLLECTION_DIGIT_TOKEN = /\A\d{1,2}/
   EBOOK_FILE_EXTENSIONS = %w[epub pdf mobi azw azw3 fb2 djvu kfx kf8].to_set.freeze
@@ -10896,6 +10964,7 @@ class ReleaseScorer
     raw_text = raw_tokens.join(" ")
     raw_words = raw_text.downcase.scan(/[[:alpha:]]+/)
     return false if contains_sequence_marker?(raw_text, raw_tokens, raw_words)
+    return false if collection_phrase_segment?(raw_tokens)
     return false if contains_disqualifying_phrase?(all_words, disallowed_words)
     return false if joined_words.any? { |word| disqualifying_word?(word, disallowed_words) }
     return false if content_words.any? { |word| disqualifying_raw_token?(word, disallowed_words) }
@@ -10908,6 +10977,16 @@ class ReleaseScorer
         RELEASE_STOPWORDS.include?(part) ||
         RELEASE_NOISE_WORDS_SET.include?(part) ||
         SequenceMarker::MARKER_WORDS.include?(part)
+    end
+  end
+
+  def collection_phrase_segment?(raw_tokens)
+    words = raw_tokens.flat_map { |token| token.downcase.scan(/[[:alpha:]\d]+/) }
+    return false if words.length < 2
+
+    words.each_cons(2).any? do |left, right|
+      (COLLECTION_PHRASE_MODIFIERS.include?(left) || left.match?(/\A(?:[2-9]|[1-9]\d+)\z/)) &&
+        COLLECTION_PHRASE_NOUNS.include?(right)
     end
   end
 

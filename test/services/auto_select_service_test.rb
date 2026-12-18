@@ -5757,6 +5757,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       BookVault bookvault mybookvault thebookvault retailbookvault MyBookVault TheBookVault BookVibe bookvibe BOOKVIBE
       AndIllustrated WithIllustrations booksixthedition bookfourthedition
       BookIllustrations bookillustrations bookishclub BookishClub
+      MotherBookshop MotherBookshelf motherbookshop motherbookshelf MOTHERBOOKSHOP MOTHERBOOKSHELF
       Discworld01Android Discworld01android Discworld01ANDROID
     ].each_with_index do |ok_audio, idx|
       req = Request.create!(book: discworld1_audio, user: @user, status: :searching, language: "en")
@@ -5979,6 +5980,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       BookVault bookvault mybookvault thebookvault retailbookvault MyBookVault TheBookVault BookVibe bookvibe BOOKVIBE
       AndIllustrated WithIllustrations booksixthedition bookfourthedition
       BookIllustrations bookillustrations bookishclub BookishClub
+      MotherBookshop MotherBookshelf motherbookshop motherbookshelf MOTHERBOOKSHOP MOTHERBOOKSHELF
       Discworld01Android Discworld01android Discworld01ANDROID
     ].each_with_index do |ok_prov, idx|
       req_prov = Request.create!(book: noseries_audio, user: @user, status: :searching, language: "en")
@@ -6041,7 +6043,13 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       end
     end
 
-    %w[DiscworldBook2 DiscworldVolII DiscworldVolV DiscworldVol999 DiscworldIvMort DiscworldIiTheLightFantastic DiscworldivMort DiscworldiiTheLightFantastic discworldbookfourmort discworldbookfivesourcery].each_with_index do |bad_po, idx|
+    %w[
+      DiscworldBook2 DiscworldVolII DiscworldVolV DiscworldVol999 DiscworldIvMort DiscworldIiTheLightFantastic
+      DiscworldivMort DiscworldiiTheLightFantastic Discworldivmort Discworldiithelightfantastic Discworldxxijingo
+      chapteriithejourney chapterivthejourney chapteriiithebeginning
+      AndTwoBooks AndTwoNovels AndTwoStories AndTwoNovellas TwoNovellas ThreeNovellas Discworld01TwoNovellas
+      discworldbookfourmort discworldbookfivesourcery
+    ].each_with_index do |bad_po, idx|
       req_po = Request.create!(book: noseries_audio, user: @user, status: :searching, language: "en")
       bad_po_row = req_po.search_results.create!(
         guid: SecureRandom.uuid,
@@ -6066,6 +6074,66 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
         selection = AutoSelectService.call(req_po)
         assert selection.success?, bad_po
         assert_equal good_po_row, selection.search_result, bad_po
+      end
+    end
+
+    discworld20_ebook = Book.create!(title: "Hogfather", author: "Terry Pratchett", series: "Discworld", series_position: "20", book_type: :ebook)
+    %w[DiscworldXXIjingo DiscworldXXIJINGO DiscworldXXIJingo].each_with_index do |bad_dw20, idx|
+      req_dw20 = Request.create!(book: discworld20_ebook, user: @user, status: :searching, language: "en")
+      bad_row = req_dw20.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: "Terry Pratchett - Hogfather English EPUB-#{bad_dw20}-xpost.zip",
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 100,
+        magnet_url: "magnet:?xt=urn:btih:dw20bad#{idx}"
+      )
+      good_row = req_dw20.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: "Terry Pratchett - Hogfather English EPUB",
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 25,
+        magnet_url: "magnet:?xt=urn:btih:dw20good#{idx}"
+      )
+      bad_row.update_columns(confidence_score: 100, score_breakdown: { "title" => 100, "auto_select_allowed" => false })
+      good_row.calculate_score!
+      assert_enqueued_with(job: DownloadJob) do
+        selection = AutoSelectService.call(req_dw20)
+        assert selection.success?, bad_dw20
+        assert_equal good_row, selection.search_result, bad_dw20
+      end
+    end
+
+    noseries_ebook = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", book_type: :ebook)
+    [
+      "Terry Pratchett - The Colour of Magic (Illustrated by Josh Kirby and Two Novellas) English EPUB",
+      "Terry Pratchett - The Colour of Magic (Illustrated by Josh Kirby, Other Novellas) English EPUB",
+      "Terry Pratchett - The Colour of Magic Illustrated by Josh Kirby and Other Novellas English EPUB"
+    ].each_with_index do |bad_illus_title, idx|
+      req_ic = Request.create!(book: noseries_ebook, user: @user, status: :searching, language: "en")
+      bad_row = req_ic.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: bad_illus_title,
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 100,
+        magnet_url: "magnet:?xt=urn:btih:icbad#{idx}"
+      )
+      good_row = req_ic.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: "Terry Pratchett - The Colour of Magic English EPUB",
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 25,
+        magnet_url: "magnet:?xt=urn:btih:icgood#{idx}"
+      )
+      bad_row.update_columns(confidence_score: 100, score_breakdown: { "title" => 100, "auto_select_allowed" => false })
+      good_row.calculate_score!
+      assert_enqueued_with(job: DownloadJob) do
+        selection = AutoSelectService.call(req_ic)
+        assert selection.success?, bad_illus_title
+        assert_equal good_row, selection.search_result, bad_illus_title
       end
     end
   end

@@ -8472,6 +8472,9 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       DiscworldVolsIX DiscworldVolsIXRetail DiscworldBooksIXIllustrated DiscworldVolumesIX
       DiscworldIvMort DiscworldIiTheLightFantastic DiscworldivMort DiscworldiiTheLightFantastic DiscworldivMORT DiscworldiiTHELIGHTFANTASTIC DiscworldvSOURCERY
       DiscworldIVmort DiscworldIIthelightfantastic DiscworldxxiJingo DiscworldxxiJINGO Discworldtwothelightfantastic Discworldfourmort
+      Discworldivmort Discworldiithelightfantastic Discworldxxijingo
+      chapteriithejourney chapterivthejourney chapteriiithebeginning chaptervthejourney chapterxthejourney
+      AndTwoBooks AndTwoNovels AndTwoStories AndTwoNovellas TwoNovellas ThreeNovellas Discworld01TwoNovellas AndOtherNovella AndExtraStory
       chapteroneintroduction chapteronethebeginning AndOtherBooks AndOtherNovellas AndMoreTales AndMoreNovels Discworld01OtherBooks
       discworldbookfourmort discworldvolfourmort discworldbookfivesourcery
       booksixwyrdsisters volsixwyrdsisters bookfourmort volfourmort bookvsourcery bookxmovingpictures
@@ -8532,17 +8535,91 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       assert_equal false, ReleaseScorer.extra_title_words?(dw4_ok, discworld4_ebook_req), ok_dw4
       assert_equal true, ReleaseScorer.score(dw4_ok, discworld4_ebook_req).breakdown[:auto_select_allowed], ok_dw4
     end
+    discworld20_ebook = Book.create!(title: "Hogfather", author: "Terry Pratchett", series: "Discworld", series_position: "20", book_type: :ebook)
+    discworld20_ebook_req = Request.create!(book: discworld20_ebook, user: @user, status: :pending, language: "en")
     discworld21_ebook = Book.create!(title: "Jingo", author: "Terry Pratchett", series: "Discworld", series_position: "21", book_type: :ebook)
     discworld21_ebook_req = Request.create!(book: discworld21_ebook, user: @user, status: :pending, language: "en")
-    %w[DiscworldxxiRetail DiscworldxxiRETAIL].each do |ok_dw21|
+    %w[DiscworldXXIjingo DiscworldXXIJINGO DiscworldXXIJingo Discworldxxijingo DiscworldxxiJingo DiscworldxxiJINGO DiscworldXXIIllustrated].each do |bad_dw20|
+      dw20_bad = SearchResult.new(title: "Terry Pratchett - Hogfather English EPUB-#{bad_dw20}-xpost.zip", seeders: 25)
+      assert_equal true, ReleaseScorer.extra_title_words?(dw20_bad, discworld20_ebook_req), "dw20 #{bad_dw20}"
+      assert_equal false, ReleaseScorer.score(dw20_bad, discworld20_ebook_req).breakdown[:auto_select_allowed], "dw20 #{bad_dw20}"
+    end
+    %w[DiscworldXXIllustrated DiscworldXXIllustrations].each do |ok_dw20|
+      dw20_ok = SearchResult.new(title: "Terry Pratchett - Hogfather English EPUB-#{ok_dw20}-xpost.zip", seeders: 25)
+      assert_equal false, ReleaseScorer.extra_title_words?(dw20_ok, discworld20_ebook_req), "dw20 #{ok_dw20}"
+      assert_equal true, ReleaseScorer.score(dw20_ok, discworld20_ebook_req).breakdown[:auto_select_allowed], "dw20 #{ok_dw20}"
+    end
+    %w[DiscworldXXjingo DiscworldXXJINGO DiscworldXXJingo DiscworldXXIllustrated DiscworldXXIllustrations].each do |bad_dw21|
+      dw21_bad = SearchResult.new(title: "Terry Pratchett - Jingo English EPUB-#{bad_dw21}-xpost.zip", seeders: 25)
+      assert_equal true, ReleaseScorer.extra_title_words?(dw21_bad, discworld21_ebook_req), "dw21 #{bad_dw21}"
+      assert_equal false, ReleaseScorer.score(dw21_bad, discworld21_ebook_req).breakdown[:auto_select_allowed], "dw21 #{bad_dw21}"
+    end
+    %w[DiscworldxxiRetail DiscworldxxiRETAIL DiscworldXXIIllustrated DiscworldXXIIllustrations].each do |ok_dw21|
       dw21_ok = SearchResult.new(title: "Terry Pratchett - Jingo English EPUB-#{ok_dw21}-xpost.zip", seeders: 25)
       assert_equal false, ReleaseScorer.extra_title_words?(dw21_ok, discworld21_ebook_req), ok_dw21
       assert_equal true, ReleaseScorer.score(dw21_ok, discworld21_ebook_req).breakdown[:auto_select_allowed], ok_dw21
     end
-    %w[BookIllustrations bookillustrations bookishclub BookishClub].each do |ok_unwrapped|
+    %w[DiscworldIIllustrated DiscworldIIllustrations DiscworldIILLUSTRATIONS].each do |ok_dw1_illus|
+      dw1_ok = SearchResult.new(title: "Terry Pratchett - The Colour of Magic English EPUB-#{ok_dw1_illus}-xpost.zip", seeders: 25)
+      assert_equal false, ReleaseScorer.extra_title_words?(dw1_ok, discworld_ebook_req), "dw1 #{ok_dw1_illus}"
+      assert_equal true, ReleaseScorer.score(dw1_ok, discworld_ebook_req).breakdown[:auto_select_allowed], "dw1 #{ok_dw1_illus}"
+      dw1_unwrapped = SearchResult.new(title: "Terry Pratchett - The Colour of Magic English EPUB-#{ok_dw1_illus}", seeders: 25)
+      assert_equal false, ReleaseScorer.extra_title_words?(dw1_unwrapped, discworld_ebook_req), "dw1 unwrapped #{ok_dw1_illus}"
+      dw2_bad = SearchResult.new(title: "Terry Pratchett - The Light Fantastic English EPUB-#{ok_dw1_illus}-xpost.zip", seeders: 25)
+      assert_equal true, ReleaseScorer.extra_title_words?(dw2_bad, discworld2_ebook_req), "dw2 #{ok_dw1_illus}"
+      assert_equal false, ReleaseScorer.score(dw2_bad, discworld2_ebook_req).breakdown[:auto_select_allowed], "dw2 #{ok_dw1_illus}"
+    end
+    %w[DiscworldIIIllustrations].each do |ok_dw2_illus|
+      dw2_ok = SearchResult.new(title: "Terry Pratchett - The Light Fantastic English EPUB-#{ok_dw2_illus}-xpost.zip", seeders: 25)
+      assert_equal false, ReleaseScorer.extra_title_words?(dw2_ok, discworld2_ebook_req), "dw2 #{ok_dw2_illus}"
+      assert_equal true, ReleaseScorer.score(dw2_ok, discworld2_ebook_req).breakdown[:auto_select_allowed], "dw2 #{ok_dw2_illus}"
+      dw1_bad = SearchResult.new(title: "Terry Pratchett - The Colour of Magic English EPUB-#{ok_dw2_illus}-xpost.zip", seeders: 25)
+      assert_equal true, ReleaseScorer.extra_title_words?(dw1_bad, discworld_ebook_req), "dw1 #{ok_dw2_illus}"
+      assert_equal false, ReleaseScorer.score(dw1_bad, discworld_ebook_req).breakdown[:auto_select_allowed], "dw1 #{ok_dw2_illus}"
+    end
+    %w[
+      chapteriithejourney chapterivthejourney chapteriiithebeginning chaptervthejourney chapterxthejourney
+      AndTwoBooks AndTwoNovels AndTwoStories AndTwoNovellas TwoNovellas ThreeNovellas Discworld01TwoNovellas
+      AndOtherNovella AndExtraStory
+    ].each do |bad_nometa|
+      nometa_bad = SearchResult.new(title: "Terry Pratchett - The Colour of Magic English M4B-#{bad_nometa}-xpost.zip", seeders: 25)
+      assert_equal true, ReleaseScorer.extra_title_words?(nometa_bad, noseries_audio_req), "nometa #{bad_nometa}"
+      assert_equal false, ReleaseScorer.score(nometa_bad, noseries_audio_req).breakdown[:auto_select_allowed], "nometa #{bad_nometa}"
+    end
+    %w[
+      BookIllustrations bookillustrations bookishclub BookishClub
+      MotherBookshop MotherBookshelf motherbookshop motherbookshelf MOTHERBOOKSHOP MOTHERBOOKSHELF
+      OtherBookshop MoreBookstore BrotherBooks Acme2024Books
+    ].each do |ok_unwrapped|
       unwrapped_res = SearchResult.new(title: "Terry Pratchett - The Colour of Magic English M4B-#{ok_unwrapped}", seeders: 25)
       assert_equal false, ReleaseScorer.extra_title_words?(unwrapped_res, noseries_audio_req), ok_unwrapped
       assert_equal true, ReleaseScorer.score(unwrapped_res, noseries_audio_req).breakdown[:auto_select_allowed], ok_unwrapped
+      wrapped_res = SearchResult.new(title: "Terry Pratchett - The Colour of Magic English M4B-#{ok_unwrapped}-xpost.zip", seeders: 25)
+      assert_equal false, ReleaseScorer.extra_title_words?(wrapped_res, noseries_audio_req), "wrapped #{ok_unwrapped}"
+      assert_equal true, ReleaseScorer.score(wrapped_res, noseries_audio_req).breakdown[:auto_select_allowed], "wrapped #{ok_unwrapped}"
+    end
+    noseries_ebook = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", book_type: :ebook)
+    noseries_ebook_req = Request.create!(book: noseries_ebook, user: @user, status: :pending, language: "en")
+    [
+      "Terry Pratchett - The Colour of Magic (Illustrated by Josh Kirby and Two Novellas) English EPUB",
+      "Terry Pratchett - The Colour of Magic (Illustrated by Josh Kirby, Other Novellas) English EPUB",
+      "Terry Pratchett - The Colour of Magic Illustrated by Josh Kirby and Other Novellas English EPUB",
+      "Terry Pratchett - The Colour of Magic Illustrated by Josh Kirby and Two Novellas English EPUB",
+      "Terry Pratchett - The Colour of Magic (Illustrated by Josh Kirby and Two Novels) English EPUB",
+      "Terry Pratchett - The Colour of Magic (Illustrated by Josh Kirby and Other Stories) English EPUB"
+    ].each do |bad_illus_coll|
+      res = SearchResult.new(title: bad_illus_coll, seeders: 25)
+      assert_equal true, ReleaseScorer.extra_title_words?(res, noseries_ebook_req), bad_illus_coll
+      assert_equal false, ReleaseScorer.score(res, noseries_ebook_req).breakdown[:auto_select_allowed], bad_illus_coll
+    end
+    [
+      "Terry Pratchett - The Colour of Magic (Illustrated by Josh Kirby and Alan Lee) English EPUB",
+      "Terry Pratchett - The Colour of Magic Illustrated by Josh Kirby and Alan Lee English EPUB",
+      "Terry Pratchett - The Colour of Magic (Illustrated by Thomas More) English EPUB"
+    ].each do |ok_illus|
+      res = SearchResult.new(title: ok_illus, seeders: 25)
+      assert_equal false, ReleaseScorer.extra_title_words?(res, noseries_ebook_req), ok_illus
+      assert_equal true, ReleaseScorer.score(res, noseries_ebook_req).breakdown[:auto_select_allowed], ok_illus
     end
     discworld9_ebook = Book.create!(title: "Eric", author: "Terry Pratchett", series: "Discworld", series_position: "9", book_type: :ebook)
     discworld9_ebook_req = Request.create!(book: discworld9_ebook, user: @user, status: :pending, language: "en")
