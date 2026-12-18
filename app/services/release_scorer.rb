@@ -8180,6 +8180,9 @@ class ReleaseScorer
     end
   end
 
+  CLEAR_NARRATOR_LIST_SEPARATOR = /\s*(?:;|\/|&|\+|\||\band\b)\s*/i
+  NARRATOR_GENERATIONAL_SUFFIX = /\A(?:jr|sr|ii|iii|iv|v|phd|md)\.?\z/i
+
   def plausible_bare_narrator_name?(names)
     return false if recorded_series_matches_segment?(names)
     return false unless plausible_person_name_tokens?(
@@ -8187,7 +8190,8 @@ class ReleaseScorer
       require_title_case: true,
       max_content_words: 3,
       disallowed_words: active_non_bare_narrator_words,
-      count_hyphen_parts: true
+      count_hyphen_parts: true,
+      allow_compact_initials: true
     )
 
     corroborated_narrator_match?(names)
@@ -8198,8 +8202,9 @@ class ReleaseScorer
       exact_names = []
       individual_names = []
       if @book.narrator.present?
-        exact_names << @book.narrator.to_s.strip
-        individual_names.concat(split_narrator_individual_entries(@book.narrator))
+        ex, ind = partition_narrator_entries(@book.narrator)
+        exact_names.concat(ex)
+        individual_names.concat(ind)
       end
       if @search_result.respond_to?(:provider_payload) && @search_result.provider_payload.is_a?(Hash)
         payload = @search_result.provider_payload
@@ -8208,11 +8213,12 @@ class ReleaseScorer
           text = entry.is_a?(Hash) ? (entry["name"] || entry[:name] || entry["fullName"] || entry[:fullName]) : entry
           next unless text.present?
 
-          exact_names << text.to_s.strip
-          individual_names.concat(split_narrator_individual_entries(text))
+          ex, ind = partition_narrator_entries(text)
+          exact_names.concat(ex)
+          individual_names.concat(ind)
         end
       end
-      [ (exact_names + individual_names).reject(&:empty?).uniq, individual_names.reject(&:empty?).uniq ]
+      [ exact_names.reject(&:empty?).uniq, individual_names.reject(&:empty?).uniq ]
     end
   end
 
@@ -8253,29 +8259,51 @@ class ReleaseScorer
   end
 
   def split_narrator_entries(raw)
-    text = raw.to_s.strip
-    return [] if text.empty?
-
-    ([ text ] + split_narrator_individual_entries(text)).uniq
+    exact_entries, _individual_entries = partition_narrator_entries(raw)
+    exact_entries
   end
 
-  def split_narrator_individual_entries(raw)
+  def partition_narrator_entries(raw)
     text = raw.to_s.strip
-    return [] if text.empty?
+    return [ [], [] ] if text.empty?
 
-    parts = text.split(/\s*(?:,|;|\/|&|\band\b)\s*/i).map(&:strip).reject(&:empty?)
-    return parts.uniq if parts.length >= 2 && parts.all? { |part| standalone_narrator_entry_part?(part) }
+    exact_entries = [ text ]
+    individual_entries = []
 
-    [ text ]
+    segments = text.split(CLEAR_NARRATOR_LIST_SEPARATOR).map do |seg|
+      seg.sub(/\A[\s,]+/, "").sub(/[\s,]+\z/, "")
+    end.reject(&:empty?)
+
+    segments.each do |seg|
+      exact_entries << seg
+      if seg.include?(",")
+        comma_parts = seg.split(/\s*,\s*/).map(&:strip).reject(&:empty?)
+        if resolved_comma_narrator_list?(comma_parts)
+          exact_entries.concat(comma_parts)
+          individual_entries.concat(comma_parts)
+        end
+      else
+        individual_entries << seg
+      end
+    end
+
+    [ exact_entries.uniq, individual_entries.uniq ]
+  end
+
+  def resolved_comma_narrator_list?(comma_parts)
+    return false if comma_parts.length < 2
+    return true if comma_parts.all? { |part| standalone_narrator_entry_part?(part) }
+
+    comma_parts.length >= 3 &&
+      comma_parts.none? { |part| part.match?(NARRATOR_GENERATIONAL_SUFFIX) } &&
+      comma_parts.count { |part| standalone_narrator_entry_part?(part) } >= 2
   end
 
   def standalone_narrator_entry_part?(part)
-    return false unless part.match?(/\A[[:upper:]]/)
-
     words = part.split
     return false if words.length < 2
 
-    words.count { |word| !NAME_PARTICLES.include?(word.downcase) && word.match?(/\A[[:upper:]]/) } >= 2
+    words.count { |word| word.match?(/[[:alpha:]]/) && !NAME_PARTICLES.include?(word.downcase.delete(".")) } >= 2
   end
 
   def corroborated_narrator_index
@@ -8294,7 +8322,7 @@ class ReleaseScorer
   end
 
   def add_narrator_abbreviation_keys(abbr_keys, tokens)
-    return if tokens.length < 2
+    return if tokens.length < 2 || tokens.length > 5
 
     first = tokens.first
     mids = tokens[1...-1]
@@ -8303,11 +8331,11 @@ class ReleaseScorer
     if mids.empty?
       abbr_keys << [ :no_mid, first_tag, first, last ]
       abbr_keys << [ :no_mid, :full_init, first[0], last ] if first.length > 1
-      abbr_keys << [ :compact_inits, first, last ] if first.length == 2
     else
-      abbr_keys << [ :drop_mids, first_tag, first, last ]
-      abbr_keys << [ :drop_mids, :full_init, first[0], last ] if first.length > 1
-      abbr_keys << [ :expanded_inits, tokens[0...-1].map { |tok| tok[0] }.join, last ]
+      if first.length > 1
+        abbr_keys << [ :drop_mids, :full, first, last ]
+        abbr_keys << [ :drop_mids, :full_init, first[0], last ]
+      end
       mid_inits = mids.map { |mid| mid[0] }
       abbr_keys << [ :exact_mids, first_tag, first, mids, last ]
       abbr_keys << [ :exact_mids, :full_init, first[0], mids, last ] if first.length > 1
@@ -8343,21 +8371,17 @@ class ReleaseScorer
       if first.length == 1
         keys << [ :no_mid, :init, first, last ]
         keys << [ :no_mid, :full_init, first, last ]
-        keys << [ :drop_mids, :init, first, last ]
         keys << [ :drop_mids, :full_init, first, last ]
       else
         keys << [ :no_mid, :full, first, last ]
         keys << [ :no_mid, :init, first[0], last ]
         keys << [ :drop_mids, :full, first, last ]
-        keys << [ :drop_mids, :init, first[0], last ]
-        keys << [ :expanded_inits, first, last ] if first.length == 2
       end
     else
-      keys << [ :compact_inits, tokens[0...-1].map { |tok| tok[0] }.join, last ]
       first_pairs = first.length == 1 ? [ [ :init, first ], [ :full_init, first ] ] : [ [ :full, first ], [ :init, first[0] ] ]
       if mids.all? { |mid| mid.length == 1 }
+        keys << (first.length > 1 ? [ :no_mid, :full, first, last ] : [ :no_mid, :full_init, first, last ])
         first_pairs.each do |tag, fk|
-          keys << [ :no_mid, tag, fk, last ]
           keys << [ :mid_inits, tag, fk, mids, last ]
         end
       else
@@ -8372,11 +8396,23 @@ class ReleaseScorer
   end
 
   def normalized_person_name_tokens(text)
-    raw = text.to_s.downcase
-    tokens = raw.scan(/[[:alpha:]]+/)
-    return tokens if tokens.any? { |token| !token.ascii_only? && ActiveSupport::Inflector.transliterate(token).delete("?").empty? }
+    raw_str = text.to_s
+    raw_tokens = raw_str.scan(/[[:alpha:]]+/)
+    return [] if raw_tokens.empty?
 
-    ActiveSupport::Inflector.transliterate(raw).scan(/[a-z]+/)
+    has_lower = raw_str.match?(/[[:lower:]]/)
+    expanded = raw_tokens.each_with_index.flat_map do |tok, idx|
+      if has_lower && idx.zero? && raw_tokens.length >= 2 && tok.match?(/\A[[:upper:]]{2,3}\z/)
+        tok.chars
+      else
+        [ tok ]
+      end
+    end
+
+    downcased = expanded.map(&:downcase)
+    return downcased if downcased.any? { |token| !token.ascii_only? && ActiveSupport::Inflector.transliterate(token).delete("?").empty? }
+
+    downcased.flat_map { |token| ActiveSupport::Inflector.transliterate(token).scan(/[a-z]+/) }
   end
 
   def recorded_series_matches_segment?(segment)
@@ -8385,7 +8421,7 @@ class ReleaseScorer
     phrase_spans_for_texts(segment, recorded_series_span_texts).any?
   end
 
-  def plausible_person_name_tokens?(raw_tokens, require_title_case:, max_content_words:, disallowed_words:, count_hyphen_parts: false, reject_languages: true)
+  def plausible_person_name_tokens?(raw_tokens, require_title_case:, max_content_words:, disallowed_words:, count_hyphen_parts: false, reject_languages: true, allow_compact_initials: false)
     return false unless raw_tokens.length.between?(2, 5)
 
     content_words = []
@@ -8401,6 +8437,14 @@ class ReleaseScorer
 
       if !require_title_case && index.zero? && downcased == "an" && raw_tokens.length == 2
         leading_article = true
+        next
+      end
+
+      if allow_compact_initials && index.zero? &&
+          token.match?(/\A[[:upper:]]{2,3}\z/) &&
+          !disqualifying_word?(downcased, disallowed_words) &&
+          !RELEASE_NOISE_WORDS_SET.include?(downcased) &&
+          !SequenceMarker::MARKER_WORDS.include?(downcased)
         next
       end
 

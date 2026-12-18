@@ -4609,6 +4609,98 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     end
     assert_equal false, jej_conflict.reload.score_breakdown["auto_select_allowed"]
     assert jej_valid.reload.selected?
+
+    [
+      [ "AJ Beckles", "J. R. R. Tolkien - The Hobbit English [A.Q. Beckles] M4B" ],
+      [ "Andrew Lewis Smith", "J. R. R. Tolkien - The Hobbit English [Al Smith] M4B" ],
+      [ "Al Smith", "J. R. R. Tolkien - The Hobbit English [Alice Lee Smith] M4B" ],
+      [ "Rob Inglis; Andy Serkis; Cher", "J. R. R. Tolkien - The Hobbit English [Rob Cher] M4B" ],
+      [ "Rob Inglis and Cher", "J. R. R. Tolkien - The Hobbit English [Rob Cher] M4B" ]
+    ].each_with_index do |(narrator_value, bad_title), idx|
+      bad_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", narrator: narrator_value, book_type: :audiobook)
+      bad_req = Request.create!(book: bad_book, user: @user, status: :searching, language: "en")
+      bad_row = bad_req.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: bad_title,
+        indexer: "TestIndexer",
+        status: :pending,
+        download_url: "http://example.com/bad-narr-#{idx}.nzb",
+        confidence_score: 100,
+        detected_language: "en",
+        score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 100, "auto_select_allowed" => false }
+      )
+      assert_no_enqueued_jobs(only: DownloadJob) do
+        assert_equal :exhausted, bad_req.send(:attempt_next_candidate!, failure_reason: "tracker error")
+      end
+      assert_equal false, bad_row.reload.score_breakdown["auto_select_allowed"], bad_title
+
+      prov_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", narrator: nil, book_type: :audiobook)
+      prov_req = Request.create!(book: prov_book, user: @user, status: :searching, language: "en")
+      prov_row = prov_req.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: bad_title,
+        indexer: "TestIndexer",
+        status: :pending,
+        download_url: "http://example.com/bad-narr-prov-#{idx}.nzb",
+        provider_payload: { "narrators" => [ narrator_value ] },
+        confidence_score: 100,
+        detected_language: "en",
+        score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 100, "auto_select_allowed" => false }
+      )
+      assert_no_enqueued_jobs(only: DownloadJob) do
+        assert_equal :exhausted, prov_req.send(:attempt_next_candidate!, failure_reason: "tracker error")
+      end
+      assert_equal false, prov_row.reload.score_breakdown["auto_select_allowed"], "provider #{bad_title}"
+    end
+
+    lower_list_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", narrator: "rob inglis, andy serkis", book_type: :audiobook)
+    lower_list_req = Request.create!(book: lower_list_book, user: @user, status: :searching, language: "en")
+    fabricated_top = lower_list_req.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English [Rob Serkis] M4B",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 100,
+      magnet_url: "magnet:?xt=urn:btih:robserkistop",
+      confidence_score: 100,
+      detected_language: "en",
+      score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 100, "auto_select_allowed" => false }
+    )
+    real_second = lower_list_req.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English [Rob Inglis] M4B",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 25,
+      magnet_url: "magnet:?xt=urn:btih:robinglissecond",
+      confidence_score: 99,
+      detected_language: "en",
+      score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 90, "auto_select_allowed" => false }
+    )
+    assert_enqueued_with(job: DownloadJob) do
+      assert_equal :selected_next, lower_list_req.send(:attempt_next_candidate!, failure_reason: "tracker error")
+    end
+    assert_equal false, fabricated_top.reload.score_breakdown["auto_select_allowed"]
+    assert real_second.reload.selected?
+
+    prov_compact_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", narrator: nil, book_type: :audiobook)
+    prov_compact_req = Request.create!(book: prov_compact_book, user: @user, status: :searching, language: "en")
+    prov_compact_row = prov_compact_req.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English [AJ Beckles] M4B",
+      indexer: "TestIndexer",
+      status: :pending,
+      download_url: "http://example.com/aj-beckles-prov.nzb",
+      provider_payload: { "narrators" => [ "A.J. Beckles" ] },
+      confidence_score: 100,
+      detected_language: "en",
+      score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 100, "auto_select_allowed" => false }
+    )
+    assert_enqueued_with(job: DownloadJob) do
+      assert_equal :selected_next, prov_compact_req.send(:attempt_next_candidate!, failure_reason: "tracker error")
+    end
+    assert_equal true, prov_compact_row.reload.score_breakdown["auto_select_allowed"]
+    assert prov_compact_row.selected?
   end
 
   def sized_ebook_result(size_bytes:, magnet_url:, download_url: nil, seeders: 20)

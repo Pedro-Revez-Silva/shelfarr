@@ -7165,6 +7165,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     [
       [ "J. R. R. Tolkien - The Hobbit English [María Elena].M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit English [de la Cruz].M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [de Elena].M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit English [de la Cruz María Elena].M4B", false ]
     ].each do |title, expected_extra|
       candidate = SearchResult.new(title: title, seeders: 25)
@@ -7308,6 +7309,70 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     assert_equal true, ReleaseScorer.extra_title_words?(mj_provider_bad, hobbit_request)
     assert_equal false, ReleaseScorer.score(mj_provider_bad, hobbit_request).breakdown[:auto_select_allowed]
 
+    [
+      [ "AJ Beckles", "J. R. R. Tolkien - The Hobbit English [A.Q. Beckles] M4B", true ],
+      [ "AJ Beckles", "J. R. R. Tolkien - The Hobbit English [A. Beckles] M4B", true ],
+      [ "AJ Beckles", "J. R. R. Tolkien - The Hobbit English [Andrew Beckles] M4B", true ],
+      [ "AJ Beckles", "J. R. R. Tolkien - The Hobbit English [Al Beckles] M4B", true ],
+      [ "AJ Beckles", "J. R. R. Tolkien - The Hobbit English [Andrew Quinn Beckles] M4B", true ],
+      [ "AJ Beckles", "J. R. R. Tolkien - The Hobbit English [A.J. Beckles] M4B", false ],
+      [ "AJ Beckles", "J. R. R. Tolkien - The Hobbit English [AJ Beckles] M4B", false ],
+      [ "AJ Beckles", "J. R. R. Tolkien - The Hobbit English [Andrew John Beckles] M4B", false ],
+      [ "A.J. Beckles", "J. R. R. Tolkien - The Hobbit English [AJ Beckles] M4B", false ],
+      [ "A.J. Beckles", "J. R. R. Tolkien - The Hobbit English [A.Q. Beckles] M4B", true ],
+      [ "A.Q. Beckles", "J. R. R. Tolkien - The Hobbit English [AJ Beckles] M4B", true ],
+      [ "A. Beckles", "J. R. R. Tolkien - The Hobbit English [AJ Beckles] M4B", true ],
+      [ "Andrew John Beckles", "J. R. R. Tolkien - The Hobbit English [AJ Beckles] M4B", false ],
+      [ "Charles David Smith", "J. R. R. Tolkien - The Hobbit English [CD Smith] M4B", true ],
+      [ "Andrew Lewis Smith", "J. R. R. Tolkien - The Hobbit English [Al Smith] M4B", true ],
+      [ "Al Smith", "J. R. R. Tolkien - The Hobbit English [Andrew Lewis Smith] M4B", true ],
+      [ "Al Smith", "J. R. R. Tolkien - The Hobbit English [Alice Lee Smith] M4B", true ],
+      [ "Alice Lee Smith", "J. R. R. Tolkien - The Hobbit English [Al Smith] M4B", true ],
+      [ "Al Smith", "J. R. R. Tolkien - The Hobbit English [A. Smith] M4B", false ],
+      [ "A. Smith", "J. R. R. Tolkien - The Hobbit English [Al Smith] M4B", false ],
+      [ "AL SMITH", "J. R. R. Tolkien - The Hobbit English [Al Smith] M4B", false ],
+      [ "AL SMITH", "J. R. R. Tolkien - The Hobbit English [Alice Lee Smith] M4B", true ],
+      [ "rob inglis, andy serkis", "J. R. R. Tolkien - The Hobbit English [Rob Serkis] M4B", true ],
+      [ "rob inglis, andy serkis", "J. R. R. Tolkien - The Hobbit English [Rob Inglis] M4B", false ],
+      [ "rob inglis, andy serkis", "J. R. R. Tolkien - The Hobbit English [Andy Serkis] M4B", false ],
+      [ "Rob Inglis; Andy Serkis; Cher", "J. R. R. Tolkien - The Hobbit English [Rob Cher] M4B", true ],
+      [ "Rob Inglis; Andy Serkis; Cher", "J. R. R. Tolkien - The Hobbit English [Rob Inglis] M4B", false ],
+      [ "Rob Inglis; Andy Serkis; Cher", "J. R. R. Tolkien - The Hobbit English [Andy Serkis] M4B", false ],
+      [ "Rob Inglis and Cher", "J. R. R. Tolkien - The Hobbit English [Rob Cher] M4B", true ],
+      [ "Rob Inglis and Cher", "J. R. R. Tolkien - The Hobbit English [Rob Inglis] M4B", false ],
+      [ "Rob Inglis, Andy Serkis, Cher", "J. R. R. Tolkien - The Hobbit English [Rob Cher] M4B", true ],
+      [ "Rob Inglis, Andy Serkis, Cher", "J. R. R. Tolkien - The Hobbit English [Rob Inglis] M4B", false ],
+      [ "Rob Inglis, Andy Serkis, Cher", "J. R. R. Tolkien - The Hobbit English [Andy Serkis] M4B", false ],
+      [ "Rob Inglis, Andy Serkis, and Cher", "J. R. R. Tolkien - The Hobbit English [Rob Cher] M4B", true ],
+      [ "Rob Inglis, Andy Serkis, and Cher", "J. R. R. Tolkien - The Hobbit English [Rob Inglis] M4B", false ],
+      [ "Rob Inglis, Cher", "J. R. R. Tolkien - The Hobbit English [Rob Cher] M4B", true ]
+    ].each do |recorded_narrator, title, expected_extra|
+      narr_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", narrator: recorded_narrator, book_type: :audiobook)
+      narr_request = Request.create!(book: narr_book, user: @user, status: :pending, language: "en")
+      book_candidate = SearchResult.new(title: title, download_url: "http://example.com/narr.nzb", seeders: nil)
+      book_score = ReleaseScorer.score(book_candidate, narr_request)
+      assert_equal expected_extra, ReleaseScorer.extra_title_words?(book_candidate, narr_request), "book=#{recorded_narrator} title=#{title}"
+      assert_equal !expected_extra, book_score.breakdown[:auto_select_allowed], "book=#{recorded_narrator} title=#{title}"
+
+      provider_candidate = SearchResult.new(
+        title: title,
+        download_url: "http://example.com/narr-prov.nzb",
+        seeders: nil,
+        provider_payload: { "narrators" => [ recorded_narrator ] }
+      )
+      provider_score = ReleaseScorer.score(provider_candidate, hobbit_request)
+      assert_equal expected_extra, ReleaseScorer.extra_title_words?(provider_candidate, hobbit_request), "provider=#{recorded_narrator} title=#{title}"
+      assert_equal !expected_extra, provider_score.breakdown[:auto_select_allowed], "provider=#{recorded_narrator} title=#{title}"
+    end
+
+    uncorroborated_compact = SearchResult.new(
+      title: "J. R. R. Tolkien - The Hobbit English [AJ Beckles] M4B",
+      download_url: "http://example.com/uncorroborated-compact.nzb",
+      seeders: nil
+    )
+    assert_equal true, ReleaseScorer.extra_title_words?(uncorroborated_compact, hobbit_request)
+    assert_equal false, ReleaseScorer.score(uncorroborated_compact, hobbit_request).breakdown[:auto_select_allowed]
+
     plausible_res = SearchResult.new(
       title: "J. R. R. Tolkien - The Hobbit English M4B",
       provider_payload: { "narrators" => shared_narrators },
@@ -7332,7 +7397,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       assert_equal false, plausible_scorer.send(:plausible_bare_narrator_name?, candidate_name)
     end
     assert_equal field_count, plausible_corrob_calls
-    assert_equal field_count * 5, key_lookups
+    assert_equal field_count * 4, key_lookups
 
     many_chaptered = SearchResult.new(
       title: "J. R. R. Tolkien - The Hobbit English #{'Chaptered ' * 2048}M4B",
