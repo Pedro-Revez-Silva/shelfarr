@@ -7972,6 +7972,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       DiscworldV02 DiscworldV01toV02 DiscworldV01andV02 DiscworldV01toV02Retail Discworld01toV02
       Discworld01RetailPart2 Discworld01ENtoV02 Discworld012024Part2 Discworld01EN2024Part2
       Discworld01ENGLISHPART2 Discworld01ENGLISHTOV02 Discworld01FRENCHPART2 Discworld01DELUXEPART2
+      Discworld01FRandV02 Discworld01ITandV02 Discworld01FRAND02 Discworld01ITAND02
       DiscworldIIEN2024toV03 DiscworldIVRETAILPART2
       DiscworldVol022024 Discworld022024 DiscworldVol021999
       DiscworldVol022024English Discworld022024Retail DiscworldVol029999
@@ -8005,7 +8006,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       DiscworldBk01 DiscworldBk1 DiscworldBkOne DiscworldIllustrated DiscworldILLUSTRATED DiscworldVIP
       DiscworldVIDEO DiscworldCLASSIC DiscworldLIMITED DiscworldVINTAGE
       DiscworldV01 DiscworldV1 Discworldv01 Discworld01V02 Discworld01ENv2 Discworld01ENv02
-      Discworld012024 Discworld012024Retail Discworld01EN2024 Discworld01EN2024Retail
+      Discworld012024 Discworld012024Retail Discworld01EN2024 Discworld01EN2024Retail DiscworldOneEN2024
       DiscworldIV02 DiscworldIv02 DiscworldIV02Retail
       Discworld0001 Discworld0001English DiscworldIEN DiscworldOneEN DiscworldBookIEN
       DiscworldT01 DiscworldLivre01 DiscworldBand01 DiscworldTeil01
@@ -8030,6 +8031,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       Discworld01EN2304kbps Discworld01EN3072kbpsRetail
       Discworld01EN128k Discworld01EN128kRetail Discworld01EN192kRetail
       Discworld01EN384k Discworld01EN384kretail Discworld01EN448k Discworld01EN512k
+      Discworld01EN384k2024 Discworld01en384k2024 Discworld01en384k Discworld01En512K Discworld01en128khq
       Discworld01EN1411k Discworld01EN1536k Discworld01EN2304k
       Discworld01EN128khq Discworld01EN128khd
       Discworld01EN128kretail Discworld01EN128kunabridged Discworld01EN128kenglish Discworld01EN128kproper
@@ -8050,6 +8052,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       Discworld02384kbpsEN Discworld02512kbps DiscworldVol02384kbps
       Discworld01128kbpsPart2 Discworld01128kbpsTo02 Discworld01128kPart2
       Discworld01EN1536kPart2 Discworld01EN1411kToV02 Discworld011536kPart2 Discworld011411kTo02
+      Discworld01EN384k2024Part2 Discworld01EN128k2024ToV02 Discworld01EN1411k2024Part2 Discworld01128k2024ToV02
+      Discworld01en384k2024Part2 Discworld01en384kPart2 Discworld01en128 Discworld02en384k
       DiscworldIIEN1536kbpsPart2 Discworld01EN128
       Discworld02128kEN Discworld02192kEN Discworld02128kFR Discworld02128kv2 Discworld02128kretail
       DiscworldIIunabridged Discworld01DiscAandBReissue
@@ -8168,7 +8172,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     light_fantastic_audio_req = Request.create!(book: light_fantastic_audio, user: @user, status: :pending, language: "en")
     %w[
       DiscworldIIenglish DiscworldIIretail DiscworldIIillustrated DiscworldIIREISSUE
-      DiscworldV02 DiscworldII2024Retail DiscworldII2024EN
+      DiscworldV02 DiscworldII2024Retail DiscworldII2024EN DiscworldIIEN2024
       DiscworldVol022024 Discworld022024 DiscworldVol021999
     ].each do |ok_pos2|
       res = SearchResult.new(title: "Terry Pratchett - The Light Fantastic English EPUB-#{ok_pos2}-xpost.zip", seeders: 25)
@@ -8205,7 +8209,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     mort_iv02 = SearchResult.new(title: "Terry Pratchett - Mort English EPUB-DiscworldIV02-xpost.zip", seeders: 25)
     assert_equal true, ReleaseScorer.extra_title_words?(mort_iv02, mort_req)
     assert_equal false, ReleaseScorer.score(mort_iv02, mort_req).breakdown[:auto_select_allowed]
-    %w[DiscworldIV2024 DiscworldIV2024Retail DiscworldIV2024English DiscworldIVEN2024Retail].each do |mort_ok|
+    %w[DiscworldIV2024 DiscworldIV2024Retail DiscworldIV2024English DiscworldIVEN2024 DiscworldIVDE2024 DiscworldIVEN2024Retail].each do |mort_ok|
       mort_res = SearchResult.new(title: "Terry Pratchett - Mort English EPUB-#{mort_ok}-xpost.zip", seeders: 25)
       assert_equal false, ReleaseScorer.extra_title_words?(mort_res, mort_req), mort_ok
       assert_equal true, ReleaseScorer.score(mort_res, mort_req).breakdown[:auto_select_allowed], mort_ok

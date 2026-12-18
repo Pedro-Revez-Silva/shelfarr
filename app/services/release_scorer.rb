@@ -8416,6 +8416,7 @@ class ReleaseScorer
       first_byte = after_k_raw&.getbyte(0)
       if (first_byte && first_byte >= 65 && first_byte <= 90) ||
         after_k_down.match?(/\A(?:ver|rev|v)\d/) ||
+        compact_leading_year_tail?(after_k_raw) ||
         compact_leading_range_continuation?(after_k_down, after_k_raw) ||
         compact_leading_subdivision?(after_k_down, after_k_raw) ||
         COMPACT_BROAD_SERIES_AFFIXES.any? { |w| after_k_down.start_with?(w) }
@@ -8428,6 +8429,14 @@ class ReleaseScorer
     end
     if (rm = cur_down.match(/\A(?:ver|rev|v)\d+/)) && rm[0].bytesize < cur_down.bytesize
       return rm[0].bytesize
+    end
+    if cur_raw && cur_raw.bytesize > 2 && cur_raw.match?(COMPACT_LEADING_UPPER_LANG)
+      rem_lang_down = cur_down.byteslice(2..)
+      rem_lang_raw = cur_raw.byteslice(2..)
+      if compact_leading_range_continuation?(rem_lang_down, rem_lang_raw) ||
+        compact_leading_subdivision?(rem_lang_down, rem_lang_raw)
+        return 2
+      end
     end
     word = COMPACT_BROAD_SERIES_AFFIXES.find do |w|
       next false unless cur_down.start_with?(w) && cur_down.bytesize > w.bytesize
@@ -8473,7 +8482,7 @@ class ReleaseScorer
         !after_num.match?(COMPACT_LEADING_TECH_UNIT) &&
         !(after_num.start_with?("k") && COMPACT_SUPPORTED_SHORT_BITRATES.include?(matched_digits))
       unless raw_tail&.match?(/\A(?:EN|DE)(?i:(?:ver|rev|v)\d)/) || lang_year
-        rate_digits = raw_tail&.match?(/\A(?:EN|DE)\d/) ? matched_digits : nil
+        rate_digits = raw_tail&.match?(/\A(?:EN|DE)\d/i) ? matched_digits : nil
         return true unless compact_direct_tech_tail?(after_num, raw_after_num, digits: rate_digits)
       end
     end
@@ -8658,9 +8667,10 @@ class ReleaseScorer
 
           if (alpha_parsed = extract_leading_alpha_position(raw_after_unit, allow_large_roman: unit_prefix.present?))
             pos_tuple, alpha_tail, alpha_tail_raw = alpha_parsed
+            alpha_lang_year_tail = alpha_tail_raw&.match?(/\A(?:EN|DE)(?:1[4-9]\d{2}|20\d{2})\z/)
             if alpha_tail.present? && (
               compact_tail_has_continuation_conflict?(alpha_tail, alpha_tail_raw) ||
-              compact_sequence_number_suffix?(after_unit)
+              (!alpha_lang_year_tail && compact_sequence_number_suffix?(after_unit))
             )
               return :conflict
             end
@@ -9195,7 +9205,7 @@ class ReleaseScorer
   ).uniq.sort_by { |w| -w.bytesize }.freeze
   COMPACT_UPPERCASE_LANGUAGE_SUFFIX = /(?<=\d)(?-i:EN|NL|DE|FR|ES|IT|PT|RU|PL|CZ|BG)(?:(?i:ver|rev|v)\d+)?\z/
   COMPACT_UPPERCASE_TWO_LETTER_LANG = /(?-i:EN|NL|DE|FR|ES|IT|PT|RU|PL|CZ|BG)\z/
-  COMPACT_DIRECT_TECH_UNIT_PREFIX = /\A(?:kbps|khz|kbit|hz|bit|bits|dpi|ppi|px|pixels?|fps|mb|gb|kb|k\d)(?![a-z])/i
+  COMPACT_DIRECT_TECH_UNIT_PREFIX = /\A(?:kbps|khz|kbit|hz|bit|bits|dpi|ppi|px|pixels?|fps|mb|gb|kb)(?![a-z])/i
   COMPACT_SUPPORTED_SHORT_BITRATES = %w[
     3072 2304 1536 1411 1024 768 640 512 448 384 320 256 224 192 160 128 112 96 80 64 56 48 32
   ].to_set.freeze
