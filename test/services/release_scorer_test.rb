@@ -7958,7 +7958,14 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       Book2EN Vol2EN Ch01Pt01 Ch1Ch2 Ch1Part1 Ch2Pt1 Book2PartA Book2PartB Book2PartAandPartB
       Book2PartAandB Ch1PtAandB Ch01a Ch01b Part1A Part1B PartAandB BookIPartAandB
       Book2VF Book2VFF Book2SWE Book2FIN Book2DAN Book2NOR Book2HUN
+      BookIIEN BkIIEN BookIIVF BkIIVF BookIIFirstEdition BookTwoFirstEdition
       Discworld02 DiscworldBook2 Discworld02Illustrated Discworld1to3
+      DiscworldChapter1 DiscworldTrack1 DiscworldEpisode1 DiscworldCh1of5
+      Discworld0002 DiscworldBk0002 Discworld0002English DiscworldT0002
+      Discworld01to02Reissue Discworld01to02OCR Discworld01to02NewEdition
+      Discworld01Ch01a Discworld01Part1A DiscworldItoIIReissue DiscworldOneToTwoReissue
+      DiscworldIPart1A DiscworldICh01a
+      DiscworldIIEN DiscworldTwoEN DiscworldBookIIEN DiscworldSEVEN
       DiscworldBkII DiscworldBkIandBkII DiscworldBk2Pt1 DiscworldBook1Part1
       Discworld02Disk1 Discworld02File1
       DiscworldT02 DiscworldLivre02 DiscworldBand02 DiscworldTeil02
@@ -7981,6 +7988,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
 
     %w[
       Discworld01 DiscworldBook1 DiscworldBook1Illustrated RetailDiscworld01
+      Discworld0001 Discworld0001English DiscworldIEN DiscworldOneEN DiscworldBookIEN
       DiscworldT01 DiscworldLivre01 DiscworldBand01 DiscworldTeil01
       Discworld01FirstEdition Discworld01UKEdition Discworld01VF
       Discworld01EN DiscworldIv2 Discworld01v2 Discworld01English Discworld01HQ
@@ -8034,8 +8042,38 @@ class ReleaseScorerTest < ActiveSupport::TestCase
         )
         assert_equal false, ReleaseScorer.extra_title_words?(ok_prov, prov_req), "provider ok #{btype} pos=#{pos_val}"
         assert_equal true, ReleaseScorer.score(ok_prov, prov_req).breakdown[:auto_select_allowed], "provider ok #{btype} pos=#{pos_val}"
+
+        %w[Discworld0002 DiscworldIIEN].each do |extra_prov_bad|
+          bad_extra = SearchResult.new(
+            title: "Terry Pratchett - [Discworld 01] - The Colour of Magic English #{fmt}-#{extra_prov_bad}-xpost.zip",
+            seeders: 25,
+            provider_payload: prov_payload
+          )
+          assert_equal true, ReleaseScorer.extra_title_words?(bad_extra, prov_req), "provider #{extra_prov_bad} #{btype} pos=#{pos_val}"
+          assert_equal false, ReleaseScorer.score(bad_extra, prov_req).breakdown[:auto_select_allowed], "provider #{extra_prov_bad} #{btype} pos=#{pos_val}"
+        end
       end
     end
+
+    fjall_ebook = Book.create!(title: "The Ice Princess", author: "Camilla Läckberg", series: "Fjällbacka", series_position: "1", book_type: :ebook)
+    fjall_req = Request.create!(book: fjall_ebook, user: @user, status: :pending, language: "en")
+    fjall_bad = SearchResult.new(title: "Camilla Läckberg - The Ice Princess English EPUB-Fjallbacka02-xpost.zip", seeders: 25)
+    assert_equal true, ReleaseScorer.extra_title_words?(fjall_bad, fjall_req)
+    assert_equal false, ReleaseScorer.score(fjall_bad, fjall_req).breakdown[:auto_select_allowed]
+    fjall_ok = SearchResult.new(title: "Camilla Läckberg - The Ice Princess English EPUB-Fjallbacka01-xpost.zip", seeders: 25)
+    assert_equal false, ReleaseScorer.extra_title_words?(fjall_ok, fjall_req)
+    assert_equal true, ReleaseScorer.score(fjall_ok, fjall_req).breakdown[:auto_select_allowed]
+
+    fjall_blank = Book.create!(title: "The Ice Princess", author: "Camilla Läckberg", series: nil, series_position: nil, book_type: :ebook)
+    fjall_blank_req = Request.create!(book: fjall_blank, user: @user, status: :pending, language: "en")
+    fjall_prov = { "series" => { "name" => "Fjällbacka" } }
+    fjall_prov_bad = SearchResult.new(
+      title: "Camilla Läckberg - [Fjallbacka 01] - The Ice Princess English EPUB-Fjallbacka02-xpost.zip",
+      seeders: 25,
+      provider_payload: fjall_prov
+    )
+    assert_equal true, ReleaseScorer.extra_title_words?(fjall_prov_bad, fjall_blank_req)
+    assert_equal false, ReleaseScorer.score(fjall_prov_bad, fjall_blank_req).breakdown[:auto_select_allowed]
 
     no_pos_ebook = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", series: "Discworld", series_position: nil, book_type: :ebook)
     no_pos_ebook_req = Request.create!(book: no_pos_ebook, user: @user, status: :pending, language: "en")

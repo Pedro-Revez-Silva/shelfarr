@@ -5216,8 +5216,14 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
         Book2Part1 Vol2Part1 Vol1Vol2
         Book2EN Vol2EN Ch01Pt01 Ch1Ch2 Ch1Part1 Ch2Pt1 Book2PartA Book2PartB
         Book2PartAandB Ch1PtAandB Ch01a Ch01b Part1A Part1B
+        BookIIEN BkIIEN
         Book2Illustrated Book2Revised RevisedBook2 IllustratedVol2 ExpandedBook2
         Discworld02 DiscworldBkII DiscworldBkIandBkII DiscworldBk2Pt1
+        DiscworldChapter1 DiscworldTrack1 DiscworldEpisode1 DiscworldCh1of5
+        Discworld0002 DiscworldBk0002 Discworld0002English
+        Discworld01to02Reissue Discworld01to02OCR Discworld01to02NewEdition
+        Discworld01Ch01a Discworld01Part1A
+        DiscworldIIEN DiscworldTwoEN
         Discworld02Disk1 Discworld02File1
         DiscworldT02 DiscworldLivre02 DiscworldBand02 DiscworldTeil02
         Discworld02FirstEdition Discworld02SecondEdition Discworld02UKEdition
@@ -5359,6 +5365,37 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
         assert prov_good.selected?, "provider #{btype} pos=#{pos_val}"
       end
     end
+
+    fjall_book = Book.create!(title: "The Ice Princess", author: "Camilla Läckberg", series: "Fjällbacka", series_position: "1", book_type: :ebook)
+    fjall_req = Request.create!(book: fjall_book, user: @user, status: :searching, language: "en")
+    fjall_bad = fjall_req.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "Camilla Läckberg - The Ice Princess English EPUB-Fjallbacka02-xpost.zip",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 100,
+      magnet_url: "magnet:?xt=urn:btih:fjallbad",
+      confidence_score: 100,
+      detected_language: "en",
+      score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 100, "auto_select_allowed" => false }
+    )
+    fjall_good = fjall_req.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "Camilla Läckberg - The Ice Princess English EPUB-Fjallbacka01-xpost.zip",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 25,
+      magnet_url: "magnet:?xt=urn:btih:fjallgood",
+      confidence_score: 99,
+      detected_language: "en",
+      score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 90, "auto_select_allowed" => true }
+    )
+    assert_enqueued_with(job: DownloadJob) do
+      assert_equal :selected_next, fjall_req.send(:attempt_next_candidate!, failure_reason: "tracker error")
+    end
+    assert_equal false, fjall_bad.reload.score_breakdown["auto_select_allowed"]
+    assert_equal true, fjall_good.reload.score_breakdown["auto_select_allowed"]
+    assert fjall_good.selected?
   end
 
   test "rejects resolution-qualified CBR comics and selects mixed-separator CBR audio during auto-select and fallback" do
