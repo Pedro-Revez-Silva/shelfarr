@@ -5682,11 +5682,14 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       Discworld01WithBookOfStories Discworld01AndBookOfShadows Discworld01WithBookWyrdSisters
       DiscworldVolIvMort DiscworldVolIiTheLightFantastic Discworld01ToIvMort DiscworldIvMort DiscworldIiTheLightFantastic DiscworldivMort DiscworldiiTheLightFantastic
       DiscworldivMORT DiscworldiiTHELIGHTFANTASTIC DiscworldvSOURCERY
+      DiscworldIVmort DiscworldIIthelightfantastic DiscworldxxiJingo DiscworldxxiJINGO Discworldtwothelightfantastic Discworldfourmort
       discworld01tovsourcery discworld01throughvsourcery discworld01toxmovingpictures
       discworld01tofourmort discworld01throughfivesourcery discworld01totwothelight
       discworldbookfourmort discworldvolfourmort discworldbookfivesourcery
       booksixwyrdsisters volsixwyrdsisters bookfourmort volfourmort bookvsourcery bookxmovingpictures
+      chapteroneintroduction chapteronethebeginning
       AndOtherStories andotherstories ANDOTHERSTORIES Discworld01OtherStories
+      AndOtherBooks AndOtherNovellas AndMoreTales AndMoreNovels Discworld01OtherBooks
       discworldvandotherstories discworldvandmort DiscworldvAndMort Dune1WITHILLUSTRATIONSANDMORT
       DiscworldiAndOtherStories discworldiandmort
       discworldvolvsourcery discworldbookvsourcery discworldbookxmovingpictures
@@ -5753,6 +5756,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       Discworld01WITHILLUSTRATIONS Discworld01WITHILLUSTRATIONSEN
       BookVault bookvault mybookvault thebookvault retailbookvault MyBookVault TheBookVault BookVibe bookvibe BOOKVIBE
       AndIllustrated WithIllustrations booksixthedition bookfourthedition
+      BookIllustrations bookillustrations bookishclub BookishClub
       Discworld01Android Discworld01android Discworld01ANDROID
     ].each_with_index do |ok_audio, idx|
       req = Request.create!(book: discworld1_audio, user: @user, status: :searching, language: "en")
@@ -5862,7 +5866,9 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       discworld01tofourmort discworld01throughfivesourcery discworld01totwothelight
       discworldbookfourmort discworldvolfourmort discworldbookfivesourcery
       booksixwyrdsisters volsixwyrdsisters bookfourmort volfourmort bookvsourcery bookxmovingpictures
+      chapteroneintroduction chapteronethebeginning
       AndOtherStories andotherstories ANDOTHERSTORIES Discworld01OtherStories
+      AndOtherBooks AndOtherNovellas AndMoreTales AndMoreNovels Discworld01OtherBooks
       discworldvandotherstories discworldvandmort DiscworldvAndMort Dune1WITHILLUSTRATIONSANDMORT
       discworldvolvsourcery discworldbookvsourcery discworldbookxmovingpictures
       DiscworldVolIvMort DiscworldVolIiTheLightFantastic Discworld01ToIvMort
@@ -5917,11 +5923,14 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       Discworld01WithBookOfStories Discworld01AndBookOfShadows Discworld01WithBookWyrdSisters
       DiscworldVolIvMort DiscworldVolIiTheLightFantastic Discworld01ToIvMort DiscworldIvMort DiscworldIiTheLightFantastic DiscworldivMort DiscworldiiTheLightFantastic
       DiscworldivMORT DiscworldiiTHELIGHTFANTASTIC DiscworldvSOURCERY
+      DiscworldIVmort DiscworldIIthelightfantastic DiscworldxxiJingo DiscworldxxiJINGO Discworldtwothelightfantastic Discworldfourmort
       discworld01tovsourcery discworld01throughvsourcery discworld01toxmovingpictures
       discworld01tofourmort discworld01throughfivesourcery discworld01totwothelight
       discworldbookfourmort discworldvolfourmort discworldbookfivesourcery
       booksixwyrdsisters volsixwyrdsisters bookfourmort volfourmort bookvsourcery bookxmovingpictures
+      chapteroneintroduction chapteronethebeginning
       AndOtherStories andotherstories ANDOTHERSTORIES Discworld01OtherStories
+      AndOtherBooks AndOtherNovellas AndMoreTales AndMoreNovels Discworld01OtherBooks
       discworldvandotherstories discworldvandmort DiscworldvAndMort Dune1WITHILLUSTRATIONSANDMORT
       DiscworldiAndOtherStories discworldiandmort
       discworldvolvsourcery discworldbookvsourcery discworldbookxmovingpictures
@@ -5969,6 +5978,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       Discworld01WITHILLUSTRATIONS Discworld01WITHILLUSTRATIONSEN
       BookVault bookvault mybookvault thebookvault retailbookvault MyBookVault TheBookVault BookVibe bookvibe BOOKVIBE
       AndIllustrated WithIllustrations booksixthedition bookfourthedition
+      BookIllustrations bookillustrations bookishclub BookishClub
       Discworld01Android Discworld01android Discworld01ANDROID
     ].each_with_index do |ok_prov, idx|
       req_prov = Request.create!(book: noseries_audio, user: @user, status: :searching, language: "en")

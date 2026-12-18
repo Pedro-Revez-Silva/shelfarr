@@ -8083,7 +8083,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       Discworld01WITHILLUSTRATIONS Discworld01WITHILLUSTRATIONSEN Discworld01WITHILLUSTRATIONSHQ Discworld01WithIllustrated Discworld01WithRetail Discworld01Without
       Booking Bookish Volition BookVault bookvault mybookvault thebookvault retailbookvault MyBookVault TheBookVault BookVibe bookvibe BOOKVIBE DiscworldVolIvory DiscworldIvory DiscworldVideo DiscworldVintage Discworld01ToIvory Discworld01ToVault DiscworldVandal revolver involved scrapbooking provolone
       discworldoneandretail discworldoneandillustrated discworldvandretail discworldvandillustrated discworldbookfourthedition discworldbooksixthedition discworldbooksecondedition
-      AndIllustrated WithIllustrations booksixthedition bookfourthedition bookink discworld01tofourthedition DiscworldinEnglish
+      AndIllustrated WithIllustrations booksixthedition bookfourthedition bookink discworld01tofourthedition
+      BookIllustrations bookillustrations bookishclub BookishClub DiscworldImportant DiscworldIVory DiscworldVIdeo Discworldfourthedition Discworldsixthedition Discworldtender DiscworldinEnglish
       REVOLVER REVOLVERS INVOLVED INVOLVING INVOLVEMENT DEVOLVING PROVOLONE NONVOLITIONAL SCRAPBOOKING DISCWORLDVIDEO DISCWORLDBOOKVIDEO DISCWORD
       SCRAPBOOKING2024 INVOLVED2024 PROVOLONE2024 REVOLVERRETAIL REVOLVING2024 INVOLVEMENTRETAIL
     ].each do |audio_ok_group|
@@ -8128,11 +8129,17 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       Discworld01toivMort Discworld01tovSourcery Discworld01andiiTheLight discworld01toivmort discworld01toiiiequalrites discworld01toxxiJingo discworld01throughxxv
       Discworld01ToIvMort Discworld01ToXxiJingo Discworld01ToIv DiscworldVolIvMort DiscworldVolIiTheLightFantastic DiscworldIvMort DiscworldIiTheLightFantastic DiscworldivMort DiscworldiiTheLightFantastic
       DiscworldivMORT DiscworldiiTHELIGHTFANTASTIC DiscworldvSOURCERY
+      DiscworldIVmort DiscworldIIthelightfantastic DiscworldIIIllustrated DiscworldxxiJingo DiscworldxxiJINGO DiscworldxxJingo
+      Discworldtwothelightfantastic Discworldfourmort
+      chapteroneintroduction chapteronethebeginning parttwothejourney
+      AndOtherBooks AndOtherNovellas AndMoreTales AndMoreNovels Discworld01OtherBooks
       discworld01tovsourcery discworld01throughvsourcery discworld01toxmovingpictures
       discworld01tofourmort discworld01throughfivesourcery discworld01totwothelight
       discworldbookfourmort discworldvolfourmort discworldbookfivesourcery
       booksixwyrdsisters volsixwyrdsisters bookfourmort volfourmort bookvsourcery bookxmovingpictures
+      chapteroneintroduction chapteronethebeginning parttwothejourney
       AndOtherStories andotherstories ANDOTHERSTORIES Discworld01OtherStories Discworld01OtherStoriesRetail
+      AndOtherBooks AndOtherNovellas AndMoreTales AndMoreNovels Discworld01OtherBooks
       discworldvandotherstories discworldvandmort DiscworldvAndMort DiscworldVAndMort
       Discworld01AndTheLightFantastic Discworld01AndWyrdSisters Discworld01AndMort Discworld01Andmort Discworld01andmort Discworld01ANDMORT Discworld01PlusMort Discworld01RetailAndMort DiscworldIAndMort DiscworldOneAndMort
       DiscworldiAndOtherStories discworldiandmort discworldiandii discworlditoiv discworldithroughxxvi discworldonetotwentyone
@@ -8418,7 +8425,9 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       discworld01tofourmort discworld01throughfivesourcery discworld01totwothelight
       discworldbookfourmort discworldvolfourmort discworldbookfivesourcery
       booksixwyrdsisters volsixwyrdsisters bookfourmort volfourmort bookvsourcery bookxmovingpictures
+      chapteroneintroduction chapteronethebeginning parttwothejourney
       AndOtherStories andotherstories ANDOTHERSTORIES Discworld01OtherStories Discworld01OtherStoriesRetail
+      AndOtherBooks AndOtherNovellas AndMoreTales AndMoreNovels Discworld01OtherBooks
       discworldvandotherstories discworldvandmort DiscworldvAndMort DiscworldVAndMort
       discworldvolvsourcery discworldbookvsourcery discworldbookxmovingpictures DiscworldVolVSourcery DiscworldBookVSourcery DiscworldBookXMovingPictures DISCWORLDBOOKXMOVINGPICTURES
       discworldvoliiTheLightFantastic discworldvoliithelightfantastic discworldbookivmort DiscworldVoliiTheLightFantastic bookivmort
@@ -8446,6 +8455,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       Discworld01WITHILLUSTRATIONS Discworld01WITHILLUSTRATIONSEN Discworld01WITHILLUSTRATIONSHQ Discworld01Without
       discworldoneandretail discworldoneandillustrated discworldvandretail discworldvandillustrated discworldbookfourthedition discworldbooksixthedition discworldbooksecondedition
       AndIllustrated WithIllustrations booksixthedition bookfourthedition bookink discworld01tofourthedition
+      BookIllustrations bookillustrations bookishclub BookishClub DiscworldImportant DiscworldIVory DiscworldVIdeo Discworldfourthedition Discworldsixthedition Discworldtender
       EDITOR MONITOR VISITOR CAPITOL BARITONE DONEWITH ALONEWITH STONEAND CORIANDER
       REVOLVER REVOLVERS INVOLVED INVOLVING INVOLVEMENT DEVOLVING PROVOLONE NONVOLITIONAL SCRAPBOOKING DISCWORLDVIDEO DISCWORLDBOOKVIDEO
       SCRAPBOOKING2024 INVOLVED2024 PROVOLONE2024 REVOLVERRETAIL REVOLVING2024 INVOLVEMENTRETAIL
@@ -8461,6 +8471,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       DiscworldBook2 DiscworldVolII DiscworldVolV DiscworldVol999 Discworld02
       DiscworldVolsIX DiscworldVolsIXRetail DiscworldBooksIXIllustrated DiscworldVolumesIX
       DiscworldIvMort DiscworldIiTheLightFantastic DiscworldivMort DiscworldiiTheLightFantastic DiscworldivMORT DiscworldiiTHELIGHTFANTASTIC DiscworldvSOURCERY
+      DiscworldIVmort DiscworldIIthelightfantastic DiscworldxxiJingo DiscworldxxiJINGO Discworldtwothelightfantastic Discworldfourmort
+      chapteroneintroduction chapteronethebeginning AndOtherBooks AndOtherNovellas AndMoreTales AndMoreNovels Discworld01OtherBooks
       discworldbookfourmort discworldvolfourmort discworldbookfivesourcery
       booksixwyrdsisters volsixwyrdsisters bookfourmort volfourmort bookvsourcery bookxmovingpictures
       AndOtherStories Discworld01OtherStories
@@ -8510,12 +8522,27 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     dw2_ok = SearchResult.new(title: "Terry Pratchett - The Light Fantastic English EPUB-DiscworldVIETNAMESE02-xpost.zip", seeders: 25)
     assert_equal false, ReleaseScorer.extra_title_words?(dw2_ok, discworld2_ebook_req)
     assert_equal true, ReleaseScorer.score(dw2_ok, discworld2_ebook_req).breakdown[:auto_select_allowed]
+    dw2_illus = SearchResult.new(title: "Terry Pratchett - The Light Fantastic English EPUB-DiscworldIIIllustrated-xpost.zip", seeders: 25)
+    assert_equal false, ReleaseScorer.extra_title_words?(dw2_illus, discworld2_ebook_req)
+    assert_equal true, ReleaseScorer.score(dw2_illus, discworld2_ebook_req).breakdown[:auto_select_allowed]
     discworld4_ebook = Book.create!(title: "Mort", author: "Terry Pratchett", series: "Discworld", series_position: "4", book_type: :ebook)
     discworld4_ebook_req = Request.create!(book: discworld4_ebook, user: @user, status: :pending, language: "en")
-    %w[DiscworldivRetail DiscworldIvRetail DiscworldIVRetail DiscworldivRETAIL].each do |ok_dw4|
+    %w[DiscworldivRetail DiscworldIvRetail DiscworldIVRetail DiscworldivRETAIL DiscworldIVretail].each do |ok_dw4|
       dw4_ok = SearchResult.new(title: "Terry Pratchett - Mort English EPUB-#{ok_dw4}-xpost.zip", seeders: 25)
       assert_equal false, ReleaseScorer.extra_title_words?(dw4_ok, discworld4_ebook_req), ok_dw4
       assert_equal true, ReleaseScorer.score(dw4_ok, discworld4_ebook_req).breakdown[:auto_select_allowed], ok_dw4
+    end
+    discworld21_ebook = Book.create!(title: "Jingo", author: "Terry Pratchett", series: "Discworld", series_position: "21", book_type: :ebook)
+    discworld21_ebook_req = Request.create!(book: discworld21_ebook, user: @user, status: :pending, language: "en")
+    %w[DiscworldxxiRetail DiscworldxxiRETAIL].each do |ok_dw21|
+      dw21_ok = SearchResult.new(title: "Terry Pratchett - Jingo English EPUB-#{ok_dw21}-xpost.zip", seeders: 25)
+      assert_equal false, ReleaseScorer.extra_title_words?(dw21_ok, discworld21_ebook_req), ok_dw21
+      assert_equal true, ReleaseScorer.score(dw21_ok, discworld21_ebook_req).breakdown[:auto_select_allowed], ok_dw21
+    end
+    %w[BookIllustrations bookillustrations bookishclub BookishClub].each do |ok_unwrapped|
+      unwrapped_res = SearchResult.new(title: "Terry Pratchett - The Colour of Magic English M4B-#{ok_unwrapped}", seeders: 25)
+      assert_equal false, ReleaseScorer.extra_title_words?(unwrapped_res, noseries_audio_req), ok_unwrapped
+      assert_equal true, ReleaseScorer.score(unwrapped_res, noseries_audio_req).breakdown[:auto_select_allowed], ok_unwrapped
     end
     discworld9_ebook = Book.create!(title: "Eric", author: "Terry Pratchett", series: "Discworld", series_position: "9", book_type: :ebook)
     discworld9_ebook_req = Request.create!(book: discworld9_ebook, user: @user, status: :pending, language: "en")
