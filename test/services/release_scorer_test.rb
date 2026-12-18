@@ -7977,6 +7977,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       Discworld01FrEditionPart2 Discworld01frEditionToV02 Discworld01FrAACPart2 Discworld01ItAnniversaryPart2
       Discworld01frv2Part2 Discworld01frv2ToV02 Discworld01frrev2Part2 Discworld01frhqPart2
       Discworld01r2Part2 Discworld01R2ToV02
+      Discworld1stEdition01To02 Discworld01Retail1of3
       Discworld2024Part2 Discworld2024ToV02 DiscworldRetailPart2 DiscworldENPart2
       Discworld01FrRetailPart2 Discworld01Fr2024Part2
       DiscworldIIen DiscworldTwoen DiscworldIIenRetail DiscworldTwoenRetail DiscworldIIfr2024
@@ -8047,6 +8048,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       Discworld01128kEN Discworld01128kfr Discworld128kEN Discworld128kfr Discworld128kfr2024
       Discworld128ken2024 Discworld128kde2024 Discworld128ken2024Retail Discworld128kbpsen2024
       Discworld1411ken2024 Discworld1536kde2024 Discworld2304ken2024Retail Discworld3072kbpsen2024
+      Discworld0144100Hzen2024 Discworld0148000Hzde2024 Discworld011411ken2024 Discworld01128kde2024
       Discworld0144100Hz Discworld44100Hz
       Discworld01r2128k Discworld012024128k Discworld128kbg Discworld1536k
       Discworld128kv2 Discworld01384kbpsEN
@@ -8079,7 +8081,9 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       Discworld128ken2024Part2 Discworld128kde2024ToV02 Discworld128kbpsen2024Part2 Discworld128ken02
       Discworld1411ken2024Part2 Discworld1536kde2024ToV02 Discworld3072kbpsen02
       Discworld01Part264kbps Discworld01Vol264kbps Discworld2024Part296kbps
+      Discworld01Part216bit Discworld01Vol224bit Discworld01Part216bit44100Hz Discworld01Part224bit96kHz
       Discworld0244100Hz Discworld01Part0244100Hz Discworld44100HzPart2
+      Discworld0244100Hzen2024 Discworld0144100Hzen2024Part2 Discworld01128kde2024To02 Discworld01128kde02
       Discworld2024Part02128k Discworld2024Vol02128k Discworld01RetailBook02128k Discworld01Part02128kfr
       Discworld01To02128kbpsMP3fr Discworld01To02128kbpsfr Discworld2024To02128kbps
       Discworld01r2128kPart2 Discworld01R2128kToV02 Discworld012024128kPart2 Discworld012024128kToV02
@@ -8306,11 +8310,17 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       score = ReleaseScorer.score(res, noseries_audio_req)
       assert_kind_of Integer, score.total, grp
     end
-    %w[DiscworldPart2of3 DiscworldVol2of3 Discworld01Part2 Discworld01To02].each do |bad_noseries|
+    %w[
+      DiscworldPart2of3 DiscworldVol2of3 Discworld01Part2 Discworld01To02
+      MP3Discworld01To02 MP3Discworld1of3 Discworld0144100HzTo02
+    ].each do |bad_noseries|
       res = SearchResult.new(title: "Terry Pratchett - The Colour of Magic English M4B-#{bad_noseries}-xpost.zip", seeders: 25)
       assert_equal true, ReleaseScorer.extra_title_words?(res, noseries_audio_req), bad_noseries
       assert_equal false, ReleaseScorer.score(res, noseries_audio_req).breakdown[:auto_select_allowed], bad_noseries
     end
+    mp3_ok = SearchResult.new(title: "Terry Pratchett - The Colour of Magic English M4B-MP3Discworld01-xpost.zip", seeders: 25)
+    assert_equal false, ReleaseScorer.extra_title_words?(mp3_ok, noseries_audio_req)
+    assert_equal true, ReleaseScorer.score(mp3_ok, noseries_audio_req).breakdown[:auto_select_allowed]
   end
 
   test "allows revised and expanded edition notes with conjunctions while keeping annotated notes manual" do

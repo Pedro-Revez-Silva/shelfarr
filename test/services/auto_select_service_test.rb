@@ -5600,7 +5600,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       Discworld01FrAndV02 Discworld01frandV02 Discworld01itAND02 Discworld01frPart2
       Discworld01FrEditionPart2 Discworld01frEditionToV02 Discworld01FrAACPart2 Discworld01ItAnniversaryPart2
       Discworld01frv2Part2 Discworld01frv2ToV02 Discworld01frrev2Part2 Discworld01frhqPart2
-      Discworld01r2Part2 Discworld01R2ToV02
+      Discworld01r2Part2 Discworld01R2ToV02 Discworld1stEdition01To02 Discworld01Retail1of3
       Discworld01FrRetailPart2 Discworld01Fr2024Part2
       DiscworldIIen DiscworldTwoen DiscworldIIenRetail DiscworldTwoenRetail DiscworldIIfr2024
       DiscworldIIenhq DiscworldTwoenuk
@@ -5644,7 +5644,8 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       Discworld128ken2024Part2 Discworld128kde2024ToV02
       Discworld1411ken2024Part2 Discworld1536kde2024ToV02 Discworld3072kbpsen02
       Discworld01Part264kbps Discworld01Vol264kbps Discworld2024Part296kbps
-      Discworld0244100Hz Discworld01Part0244100Hz
+      Discworld01Part216bit Discworld01Vol224bit Discworld01Part216bit44100Hz Discworld01Part224bit96kHz
+      Discworld0244100Hz Discworld01Part0244100Hz Discworld0244100Hzen2024 Discworld0144100Hzen2024Part2
       Discworld2024Part02128k Discworld2024Vol02128k Discworld01RetailBook02128k Discworld01Part02128kfr
       Discworld01To02128kbpsMP3fr Discworld01To02128kbpsfr Discworld2024To02128kbps
       Discworld01r2128kPart2 Discworld01R2128kToV02 Discworld012024128kPart2 Discworld012024128kToV02
@@ -5696,6 +5697,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       Discworld01EN448kbps Discworld01EN448kbpsRetail Discworld01EN2304kbps Discworld01EN3072kbpsRetail
       Discworld128kfr Discworld128kfr2024 Discworld128ken2024 Discworld128kde2024
       Discworld1411ken2024 Discworld1536kde2024 Discworld2304ken2024Retail Discworld3072kbpsen2024
+      Discworld0144100Hzen2024 Discworld0148000Hzde2024 Discworld011411ken2024 Discworld01128kde2024
       Discworld0144100Hz Discworld44100Hz Discworld01r2128k Discworld012024128k
     ].each_with_index do |ok_audio, idx|
       req = Request.create!(book: discworld1_audio, user: @user, status: :searching, language: "en")
@@ -5776,7 +5778,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       assert_equal second_row, selection.search_result
     end
 
-    %w[DiscworldPart2of3 DiscworldVol2of3 Discworld01Part2 Discworld01To02].each_with_index do |bad_ns, idx|
+    %w[DiscworldPart2of3 DiscworldVol2of3 Discworld01Part2 Discworld01To02 MP3Discworld01To02 MP3Discworld1of3].each_with_index do |bad_ns, idx|
       req_ns = Request.create!(book: noseries_audio, user: @user, status: :searching, language: "en")
       bad_ns_row = req_ns.search_results.create!(
         guid: SecureRandom.uuid,

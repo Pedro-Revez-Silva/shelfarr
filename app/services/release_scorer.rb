@@ -7925,14 +7925,37 @@ class ReleaseScorer
     return false unless raw.bytesize.between?(5, 31) && raw.match?(/\A[A-Za-z0-9]+\z/)
 
     down = raw.downcase
-    if (m = raw.match(/\A([A-Za-z]{2,})(\d+)(.+)\z/))
-      digits = m[2]
-      raw_tail = m[3]
-      tail = raw_tail.downcase
-      if !digits.start_with?("0") && compact_direct_tech_tail?(tail, raw_tail, digits: digits)
-        return compact_tail_has_continuation_conflict?("#{digits}#{tail}", "#{digits}#{raw_tail}", allow_lowercase_lang_year: true)
+    len = raw.bytesize
+    scan_pos = 0
+    while scan_pos < len
+      byte = raw.getbyte(scan_pos)
+      if byte >= 48 && byte <= 57
+        start_pos = scan_pos
+        scan_pos += 1 while scan_pos < len && (b = raw.getbyte(scan_pos)) >= 48 && b <= 57
+        end_pos = scan_pos
+        if start_pos >= 2 && end_pos < len
+          digits = down.byteslice(start_pos...end_pos)
+          raw_tail = raw.byteslice(end_pos..)
+          tail = down.byteslice(end_pos..)
+          is_codec_digit = (start_pos >= 2 && down.byteslice(start_pos - 2, 2 + digits.bytesize).match?(/\A(?:mp3|m4|fb2|cb7)\z/)) ||
+            (start_pos >= 3 && down.byteslice(start_pos - 3, 3 + digits.bytesize) == "azw3")
+          is_ordinal = tail.match?(/\A(?:st|nd|rd|th)(?![a-z])/)
+          unless is_codec_digit || is_ordinal
+            if (br_offset = compact_split_trailing_rate_offset(digits, tail, raw_tail)) && br_offset.positive?
+              raw_tail = raw.byteslice((start_pos + br_offset)..)
+              tail = down.byteslice((start_pos + br_offset)..)
+              digits = digits.byteslice(0...br_offset)
+            end
+            if !digits.start_with?("0") && compact_direct_tech_tail?(tail, raw_tail, digits: digits)
+              return true if compact_tail_has_continuation_conflict?("#{digits}#{tail}", "#{digits}#{raw_tail}", allow_lowercase_lang_year: true)
+            elsif compact_tail_has_continuation_conflict?(tail, raw_tail)
+              return true
+            end
+          end
+        end
+      else
+        scan_pos += 1
       end
-      return true if compact_tail_has_continuation_conflict?(tail, raw_tail)
     end
 
     if (rm = down.match(COMPACT_EMBEDDED_EXPLICIT_RATIO_OR_RANGE)) && rm.byteoffset(0).first >= 2
@@ -7946,7 +7969,6 @@ class ReleaseScorer
     end
 
     pos = 2
-    len = raw.bytesize
     while pos < len
       byte = raw.getbyte(pos)
       prev_byte = raw.getbyte(pos - 1)
@@ -8457,7 +8479,7 @@ class ReleaseScorer
 
   def compact_bitrate_unit_tail?(tail, raw_tail)
     return false if tail.nil? || tail.empty?
-    return true if tail.match?(/\A(?:kbps|kbit|khz|hz|k(?![a-z]))/i)
+    return true if tail.match?(/\A(?:kbps|kbit|khz|hz|bits?|k(?![a-z]))/i)
 
     if tail.start_with?("k") && tail.bytesize > 1
       after_down = tail.byteslice(1..)
@@ -8472,7 +8494,13 @@ class ReleaseScorer
   def compact_split_trailing_rate_offset(digits, tail, raw_tail)
     return nil unless compact_bitrate_unit_tail?(tail, raw_tail)
 
-    pattern = tail.match?(/\Ahz/i) ? COMPACT_DIGITS_END_WITH_SAMPLE_RATE : COMPACT_DIGITS_END_WITH_STANDARD_BITRATE
+    pattern = if tail.match?(/\Ahz/i)
+      COMPACT_DIGITS_END_WITH_SAMPLE_RATE
+    elsif tail.match?(/\Abits?/i)
+      COMPACT_DIGITS_END_WITH_BIT_DEPTH
+    else
+      COMPACT_DIGITS_END_WITH_STANDARD_BITRATE
+    end
     br_m = digits.match(pattern)
     br_m&.byteoffset(0)&.first
   end
@@ -8574,19 +8602,29 @@ class ReleaseScorer
     return false if tail.nil? || tail.empty?
 
     len = tail.bytesize
-    reachable = Array.new(len + 1, false)
-    reachable[0] = true
+    reachable = Array.new(len + 1, 0)
+    reachable[0] = allow_lowercase_lang_year ? 2 : 1
     pos = 0
     while pos < len
-      if reachable[pos]
+      state = reachable[pos]
+      if state.positive?
         sub_down = tail.byteslice(pos..)
         sub_raw = raw_tail&.byteslice(pos..)
-        return true if check_range && compact_leading_range_continuation?(sub_down, sub_raw, allow_lowercase_lang_year: allow_lowercase_lang_year)
+        lang_year_ok = (state & 2) != 0
+        return true if check_range && compact_leading_range_continuation?(sub_down, sub_raw, allow_lowercase_lang_year: lang_year_ok)
         return true if compact_leading_subdivision?(sub_down, sub_raw)
 
+        rate_len = if (bm = sub_down.match(COMPACT_LEADING_BITRATE_METADATA)) && bm[0].bytesize < sub_down.bytesize
+          bm[0].bytesize
+        elsif (sm = sub_down.match(COMPACT_LEADING_SHORT_BITRATE)) && sm[0].bytesize < sub_down.bytesize
+          sm[0].bytesize
+        end
         compact_leading_metadata_steps(sub_down, sub_raw).each do |step|
           next_pos = pos + step
-          reachable[next_pos] = true if next_pos < len
+          next unless next_pos < len
+
+          next_state = (lang_year_ok || step == rate_len) ? 2 : 1
+          reachable[next_pos] |= next_state
         end
       end
       pos += 1
@@ -9402,6 +9440,7 @@ class ReleaseScorer
   ).uniq.sort_by { |w| -w.bytesize }.freeze
   COMPACT_DIGITS_END_WITH_STANDARD_BITRATE = /(?:#{COMPACT_SUPPORTED_SHORT_BITRATE_PATTERN})\z/
   COMPACT_DIGITS_END_WITH_SAMPLE_RATE = /(?:#{COMPACT_STANDARD_SAMPLE_RATE_PATTERN})\z/
+  COMPACT_DIGITS_END_WITH_BIT_DEPTH = /(?:32|24|16|8)\z/
   COMPACT_EMBEDDED_EXPLICIT_RATIO_OR_RANGE = /(?:parts?|pts?|vols?|volumes?|books?|bks?|ch(?:aps?|apters?)?|eps?|episodes?|discs?|disks?|tapes?|tracks?|sides?|tomes?|tomos?|bands?|teils?)\d+(?:of|de|van|von|sur|di|to|thru|through|and|plus|with|bis|und|tot|en)\d+/
   COMPACT_EMBEDDED_PARTIAL_UNIT_DIGITS = /(?:parts?|chapters?|chaps?|episodes?|tracks?|discs?|disks?|tapes?|cassettes?|reels?|sides?)(\d+.*)\z/
   COMPACT_TAIL_TECH_BEFORE_LANG = /(?:kbps|khz|kbit|hz|bit|bits|(?:#{COMPACT_SUPPORTED_SHORT_BITRATE_PATTERN})k|mp3|m4b|m4a|flac|aac|ogg|opus|wav|epub|pdf|mobi|azw3|hq|hd|sd|lq|retail|repack|proper|unabridged|unabr|v\d+|rev\d+|ver\d+)\z/
