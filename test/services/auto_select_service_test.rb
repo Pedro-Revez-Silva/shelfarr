@@ -2740,6 +2740,8 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English [Reader Response] M4B",
       "J. R. R. Tolkien - The Hobbit English [Key Takeaways] M4B",
       "J. R. R. Tolkien - The Hobbit English [Thematic Exploration] M4B",
+      "[English] J. R. R. Tolkien - The Hobbit [Scholarly Article] M4B",
+      "J. R. R. Tolkien - The Hobbit English [Midterm Exam] M4B",
       "J. R. R. Tolkien - The Hobbit English [128~192kbps] [Retail] EPUB",
       "J. R. R. Tolkien - The Hobbit English [Unabridged] [CDs 2-9 of 9] MP3",
       "J. R. R. Tolkien - The Hobbit English [JOhn SMith] M4B",
@@ -3660,6 +3662,28 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
         "search_penalty" => 3
       }
     )
+    stale_scholarly = audio_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "[English] J. R. R. Tolkien - The Hobbit [Scholarly Article] M4B",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 26,
+      magnet_url: "magnet:?xt=urn:btih:stalescholarly",
+      confidence_score: 96,
+      detected_language: "en",
+      score_breakdown: {
+        "title" => 100,
+        "author" => 100,
+        "language" => 100,
+        "format" => 100,
+        "health" => 90,
+        "auto_select_allowed" => false,
+        "file_size_adjustment" => 0,
+        "file_size_status" => "unknown",
+        "search_attempt" => "title_only",
+        "search_penalty" => 3
+      }
+    )
     stale_epub_bitrate = audio_request.search_results.create!(
       guid: SecureRandom.uuid,
       title: "J. R. R. Tolkien - The Hobbit English [128~192kbps] [Retail] EPUB",
@@ -3716,6 +3740,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     assert_equal false, stale_reading_group.reload.score_breakdown["auto_select_allowed"]
     assert_equal false, stale_character_profiles.reload.score_breakdown["auto_select_allowed"]
     assert_equal false, stale_key_takeaways.reload.score_breakdown["auto_select_allowed"]
+    assert_equal false, stale_scholarly.reload.score_breakdown["auto_select_allowed"]
     assert_equal false, stale_epub_bitrate.reload.score_breakdown["auto_select_allowed"]
 
     cd_set_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", series: nil, narrator: nil, book_type: :audiobook)
@@ -3806,26 +3831,29 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     isolated_request = Request.create!(book: isolated_book, user: @user, status: :searching, language: "en")
     bad_stale = isolated_request.search_results.create!(
       guid: SecureRandom.uuid,
-      title: "J. R. R. Tolkien - The Hobbit English [Broken Stale] M4B",
-      indexer: "TestIndexer",
-      status: :pending,
-      seeders: 30,
-      magnet_url: "magnet:?xt=urn:btih:brokenstale",
-      confidence_score: 99,
-      detected_language: "en",
-      score_breakdown: { "auto_select_allowed" => false }
-    )
-    good_stale = isolated_request.search_results.create!(
-      guid: SecureRandom.uuid,
       title: "J. R. R. Tolkien - The Hobbit English [Andy Serkis] M4B",
       indexer: "TestIndexer",
       status: :pending,
+      seeders: 30,
+      size_bytes: 80.megabytes,
+      magnet_url: "magnet:?xt=urn:btih:brokenstale",
+      confidence_score: 99,
+      detected_language: "en",
+      score_breakdown: { "auto_select_allowed" => true, "file_size_adjustment" => 0, "file_size_status" => "within" }
+    )
+    good_stale = isolated_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English [Rob Inglis] M4B",
+      indexer: "TestIndexer",
+      status: :pending,
       seeders: 25,
+      size_bytes: 10.megabytes,
       magnet_url: "magnet:?xt=urn:btih:goodstale",
       confidence_score: 99,
       detected_language: "en",
       score_breakdown: { "auto_select_allowed" => false }
     )
+    SettingsService.set(:audiobook_max_file_size, "20MB")
     original_score = ReleaseScorer.method(:score)
     ReleaseScorer.stub(:score, lambda { |result, req|
       raise Regexp::TimeoutError, "simulated timeout" if result.id == bad_stale.id
@@ -3838,6 +3866,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
         assert_equal good_stale, selection.search_result
       end
     end
+    SettingsService.set(:audiobook_max_file_size, "")
   end
 
   def sized_ebook_result(size_bytes:, magnet_url:, download_url: nil, seeders: 20)

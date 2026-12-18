@@ -6546,6 +6546,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit English [Reader Response] M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Key Takeaways] M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Thematic Exploration] M4B", true ],
+      [ "[English] J. R. R. Tolkien - The Hobbit [Scholarly Article] M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [Midterm Exam] M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit English [128~192kbps] [Retail] EPUB", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Trivia Night] M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Coloring Pages] M4B", true ],
@@ -6603,10 +6605,32 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{title} #{score.breakdown.inspect}"
     end
 
-    book_num_bitrate = SearchResult.new(title: "J. R. R. Tolkien - The Hobbit Book 64 - 128kbps M4B", seeders: 25)
-    book_num_bitrate_score = ReleaseScorer.score(book_num_bitrate, audio_request)
-    assert_equal 0, book_num_bitrate_score.breakdown[:title]
-    assert_equal false, book_num_bitrate_score.breakdown[:auto_select_allowed]
+    [
+      "J. R. R. Tolkien - The Hobbit Book 64 - 128kbps M4B",
+      "J. R. R. Tolkien - The Hobbit Book 64-128kbps M4B",
+      "J. R. R. Tolkien - The Hobbit Book 64\u2013128kbps M4B",
+      "J. R. R. Tolkien - The Hobbit Book 64~128kbps M4B",
+      "J. R. R. Tolkien - The Hobbit Book 64 -128kbps M4B"
+    ].each do |title|
+      book_num_bitrate = SearchResult.new(title: title, seeders: 25)
+      book_num_bitrate_score = ReleaseScorer.score(book_num_bitrate, audio_request)
+      assert_equal 0, book_num_bitrate_score.breakdown[:title], title
+      assert_equal false, book_num_bitrate_score.breakdown[:auto_select_allowed], title
+    end
+
+    leading_codec_range = SearchResult.new(
+      title: "MP3 to FLAC J. R. R. Tolkien - The Hobbit English [640\u2013900kbps]",
+      seeders: 25
+    )
+    leading_codec_score = ReleaseScorer.score(leading_codec_range, audio_request)
+    assert_equal false, ReleaseScorer.extra_title_words?(leading_codec_range, audio_request)
+    assert_equal true, leading_codec_score.breakdown[:auto_select_allowed]
+
+    unicode_codec_window = SearchResult.new(
+      title: "J. R. R. Tolkien - The Hobbit English [Illustrated by #{"Agust\u00EDn de la Pe\u00F1a " * 12}] MP3 to FLAC [640\u2013900kbps]",
+      seeders: 25
+    )
+    assert_nothing_raised { ReleaseScorer.score(unicode_codec_window, audio_request) }
 
     scorer = ReleaseScorer.new(SearchResult.new(title: "The Hobbit", seeders: 25), audio_request)
     [

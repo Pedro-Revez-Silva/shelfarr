@@ -28,6 +28,7 @@ class AutoSelectService
   end
 
   def call
+    @failed_refresh_ids = Set.new
     refresh_stale_scores!
     matching_results = find_matching_results
     candidates = matching_results.select(&:downloadable?)
@@ -72,6 +73,7 @@ class AutoSelectService
     @request.search_results.pending.not_blocklisted.find_each do |result|
       refresh_result_score_if_stale!(result, check_file_size: check_file_size)
     rescue StandardError => e
+      @failed_refresh_ids << result.id
       Rails.logger.error "[AutoSelectService] Failed refreshing stale score for result ##{result.id}: #{e.class}: #{e.message}"
     end
   end
@@ -138,6 +140,7 @@ class AutoSelectService
       .matches_language(@requested_language)
       .best_first
       .select(&:auto_select_allowed_by_preferences?)
+      .reject { |result| @failed_refresh_ids&.include?(result.id) }
       .reject { |result| ReleaseScorer.extra_title_words?(result, @request) }
       .reject { |result| previously_failed?(result, blocked_hashes, blocked_guids) }
   end
