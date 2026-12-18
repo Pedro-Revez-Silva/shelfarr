@@ -8183,9 +8183,9 @@ class ReleaseScorer
   CLEAR_NARRATOR_LIST_SEPARATOR = /
     \s*\n+\s*
     |
-    \s*[;\uFF1B\u061B\/\\\uFF0F\u2044&\uFF06+\uFF0B|\uFF5C\u2022\u2023\u25E6\u2043\u2219\u00B7\u30FB\u3001]\s*
+    \s*[;\uFF1B\u061B\/\\\uFF0F\u2044&\uFF06+\uFF0B|\uFF5C\u2022\u2023\u25E6\u2043\u2219\u00B7\u30FB\u3001\u2012-\u2015]\s*
     |
-    \s+[\-\u2010-\u2015]\s+
+    \s+[\-\u2010\u2011]\s+
     |
     (?:[,\uFF0C]\s*|\s+)(?:(?i:and|und|et|en|og|och|oraz)|(?-i:y|e|и))\s+
   /x
@@ -8199,14 +8199,22 @@ class ReleaseScorer
     narrator narrators reader readers voice voices cast author authors editor editors translator translators illustrator illustrators adapter director producer host
     full unabridged abridged dramatized dramatization audio audiobook edition
   ].to_set.freeze
-  PERSON_NAME_WORD_TOKEN = /[[:alpha:]]+(?:['\-\u2010-\u2015][[:alpha:]]+)*/
-  PERSON_NAME_STRIP_JOINERS = /['\-\u2010-\u2015]/
-  PLAUSIBLE_SINGLE_NARRATOR_CREDIT = /\A[\p{L}\p{M}\s.'\-\u2010-\u2015]+\z/
+  PERSON_NAME_WORD_TOKEN = /[\p{L}\p{M}]+(?:['\-\u2010\u2011][\p{L}\p{M}]+)*/
+  PERSON_NAME_STRIP_JOINERS = /['\-\u2010\u2011\p{M}]/
+  PLAUSIBLE_SINGLE_NARRATOR_CREDIT = /\A[\p{L}\p{M}\s.'\-\u2010\u2011]+\z/
+  ELIDED_NAME_PARTICLE_WORD = /\A[[:lower:]]{1,2}'[[:upper:]]/
+
+  def normalize_narrator_nfc(text)
+    str = text.to_s
+    str.encoding == Encoding::UTF_8 && str.valid_encoding? ? str.unicode_normalize(:nfc) : str
+  end
 
   def plausible_bare_narrator_name?(names)
     return false if recorded_series_matches_segment?(names)
+
+    normalized_names = normalize_narrator_nfc(names).tr(SOURCE_SPAN_APOSTROPHES, "'")
     return false unless plausible_person_name_tokens?(
-      names.to_s.split,
+      normalized_names.split,
       require_title_case: true,
       max_content_words: 3,
       disallowed_words: active_non_bare_narrator_words,
@@ -8214,7 +8222,7 @@ class ReleaseScorer
       allow_compact_initials: true
     )
 
-    corroborated_narrator_match?(names)
+    corroborated_narrator_match?(normalized_names)
   end
 
   def corroborated_narrator_entries
@@ -8246,8 +8254,14 @@ class ReleaseScorer
     corroborated_narrator_entries.first
   end
 
+  def whole_narrator_phrase_lists
+    return [] if @book.narrator.blank?
+
+    @whole_narrator_phrase_lists ||= TitleKey.new(SequenceMarker.neutralize(@book.narrator.to_s)).forms.map(&:split).reject(&:empty?).uniq
+  end
+
   def recorded_narrator_phrase_lists
-    @recorded_narrator_phrase_lists ||= phrase_lists_for(@book.narrator).uniq
+    whole_narrator_phrase_lists
   end
 
   def corroborated_series_names
@@ -8279,7 +8293,7 @@ class ReleaseScorer
   end
 
   def partition_narrator_entries(raw)
-    text = raw.to_s.gsub(/[\r\n\u0085\u2028\u2029\v\f]+/, "\n").gsub(/[\p{Zs}\t]+/, " ").strip
+    text = normalize_narrator_nfc(raw).gsub(/[\r\n\u0085\u2028\u2029\v\f]+/, "\n").gsub(/[\p{Zs}\t]+/, " ").strip
     return [ [], [] ] if text.empty?
 
     exact_entries = [ text ]
@@ -8327,14 +8341,19 @@ class ReleaseScorer
   end
 
   def plausible_single_narrator_credit?(text)
-    normalized = text.to_s.tr(SOURCE_SPAN_APOSTROPHES, "'").strip
+    normalized = normalize_narrator_nfc(text).tr(SOURCE_SPAN_APOSTROPHES, "'").strip
     return false if normalized.empty?
     return false unless normalized.match?(PLAUSIBLE_SINGLE_NARRATOR_CREDIT)
 
     raw_words = normalized.scan(PERSON_NAME_WORD_TOKEN)
     return false if raw_words.length < 2
 
-    raw_words.none? { |word| NARRATOR_CREDIT_NON_NAME_WORDS.include?(word.downcase) }
+    has_upper = normalized.match?(/[[:upper:]]/)
+    raw_words.none? do |word|
+      down = word.downcase
+      NARRATOR_CREDIT_NON_NAME_WORDS.include?(down) ||
+        (has_upper && word.match?(/\A[[:lower:]]/) && !NAME_PARTICLES.include?(down) && !NARRATOR_SUFFIX_TOKENS.include?(down) && !word.match?(ELIDED_NAME_PARTICLE_WORD))
+    end
   end
 
   def corroborated_narrator_index
@@ -8366,7 +8385,7 @@ class ReleaseScorer
       abbr_keys << [ :no_mid, first_tag, first, last ]
       abbr_keys << [ :no_mid, :full_init, first[0], last ] if first.length > 1
     else
-      if first.length > 1
+      if first.length > 1 && (mids.length == 1 || mids.all? { |mid| mid.length == 1 })
         abbr_keys << [ :drop_mids, :full, first, last ]
         abbr_keys << [ :drop_mids, :full_init, first[0], last ]
       end
@@ -8430,7 +8449,7 @@ class ReleaseScorer
   end
 
   def normalized_person_name_tokens(text)
-    raw_str = text.to_s.tr(SOURCE_SPAN_APOSTROPHES, "'")
+    raw_str = normalize_narrator_nfc(text).tr(SOURCE_SPAN_APOSTROPHES, "'")
     raw_tokens = raw_str.scan(PERSON_NAME_WORD_TOKEN)
     return [] if raw_tokens.empty?
 
@@ -8487,6 +8506,10 @@ class ReleaseScorer
 
       if !require_title_case && index.zero? && downcased == "an" && raw_tokens.length == 2
         leading_article = true
+        next
+      end
+
+      if allow_compact_initials && index == raw_tokens.length - 1 && index >= 2 && token.match?(/\A(?:Jr|Sr|Esq)\.\z/)
         next
       end
 
@@ -9243,7 +9266,7 @@ class ReleaseScorer
   end
 
   def supplemental_metadata_phrase_lists
-    [ @book.series_position, @book.narrator ].flat_map { |text| phrase_lists_for(text) }
+    phrase_lists_for(@book.series_position) + whole_narrator_phrase_lists
   end
 
   def phrase_lists_for(text)
