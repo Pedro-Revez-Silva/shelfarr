@@ -1825,12 +1825,23 @@ class ReleaseScorer
     view views viewer vigil vigilant vignette vine vines vineyard violence violent virgin
     virgins visa viscount visor vitality ivory ivories ivy
     vibe vibes vice vices vial vials vicar vicars vandal vandals vandalism
+    vault vaults voice voices verse verses value values valid vanguard venture ventures
+    velvet vortex voyage voyages
   ].to_set.freeze
   COMPACT_STRONG_UPPER_ROMAN_UNITS = %w[
     book books bk bks volume volumes vol vols tome tomes tomo tomos
     livre livres libro libros livro livros
   ].to_set.freeze
-  COMPACT_STRONG_UPPER_ROMAN_UNITS_DESC = COMPACT_STRONG_UPPER_ROMAN_UNITS.sort_by { |w| -w.bytesize }.freeze
+  COMPACT_STRONG_UPPER_ROMAN_UNITS_BY_BYTE = {
+    98 => %w[books book bks bk],
+    108 => %w[livres livre libros libro livros livro],
+    116 => %w[tomes tome tomos tomo],
+    118 => %w[volumes volume vols vol]
+  }.freeze
+  COMPACT_CARDINAL_WORD_CONTINUATIONS = %w[
+    oneness onerous twofold threefold fourfold fivefold
+    tennis tent tents tender tension tenet tenor tenant tend tense
+  ].to_set.freeze
   COMPACT_AMBIGUOUS_RANGE_CONNECTORS = %w[de en di do et sur].to_set.freeze
   COMPACT_NAMED_LIST_CONNECTORS = %w[and plus with und och oraz].to_set.freeze
   COMPACT_EMBEDDED_ALPHA_CONNECTORS = %w[through thru plus with and to].freeze
@@ -8039,33 +8050,33 @@ class ReleaseScorer
     len = down.bytesize
     pos = 3
     while pos < len - 1
-      sub_down = down.byteslice(pos..)
-      conn = COMPACT_EMBEDDED_ALPHA_CONNECTORS.find do |c|
-        sub_down.start_with?(c) && sub_down.bytesize > c.bytesize
-      end
-      if conn
-        before_down = down.byteslice(0...pos)
-        before_raw = raw.byteslice(0...pos)
-        matched_roman = COMPACT_EMBEDDED_ROMAN_PREFIX_ENDS.find do |r|
-          before_down.end_with?(r) && before_down.bytesize >= r.bytesize + 2 &&
-            !(r == "i" && before_down.end_with?("cori"))
+      b = down.getbyte(pos)
+      if b == 97 || b == 112 || b == 116 || b == 119
+        sub_down = down.byteslice(pos..)
+        conn = COMPACT_EMBEDDED_ALPHA_CONNECTORS.find do |c|
+          sub_down.start_with?(c) && sub_down.bytesize > c.bytesize
         end
-        matched_cardinal = matched_roman.nil? && COMPACT_CARDINAL_WORDS_DESC.find do |w|
-          before_down.end_with?(w) && before_down.bytesize >= w.bytesize + 2 &&
-            !(w == "one" && COMPACT_CARDINAL_ONE_WHOLE_WORDS.include?(before_down))
-        end
-        if matched_roman || matched_cardinal
-          sub_raw = raw.byteslice(pos..)
-          is_named_conn = conn == "and" || conn == "plus" || conn == "with"
-          allow_named = is_named_conn && (
-            (matched_roman.present? && (matched_roman != "v" || before_raw.getbyte(before_raw.bytesize - 1) == 86)) ||
-            matched_cardinal.present?
-          )
-          return true if compact_leading_range_continuation?(
-            sub_down, sub_raw,
-            allow_single_range_roman: true,
-            allow_named_list: allow_named
-          )
+        if conn
+          before_down = down.byteslice(0...pos)
+          matched_roman = COMPACT_EMBEDDED_ROMAN_PREFIX_ENDS.find do |r|
+            before_down.end_with?(r) && before_down.bytesize >= r.bytesize + 2 &&
+              !(r == "i" && before_down.end_with?("cori")) &&
+              !(r == "v" && down.match?(/vandal(?:s|ism)?\z/))
+          end
+          matched_cardinal = matched_roman.nil? && COMPACT_CARDINAL_WORDS_DESC.find do |w|
+            before_down.end_with?(w) && before_down.bytesize >= w.bytesize + 2 &&
+              !(w == "one" && COMPACT_CARDINAL_ONE_WHOLE_WORDS.include?(before_down))
+          end
+          if matched_roman || matched_cardinal
+            sub_raw = raw.byteslice(pos..)
+            is_named_conn = conn == "and" || conn == "plus" || conn == "with"
+            allow_named = is_named_conn && (matched_roman.present? || matched_cardinal.present?)
+            return true if compact_leading_range_continuation?(
+              sub_down, sub_raw,
+              allow_single_range_roman: true,
+              allow_named_list: allow_named
+            )
+          end
         end
       end
       pos += 1
@@ -8075,11 +8086,16 @@ class ReleaseScorer
 
   def compact_embedded_strong_unit_at?(down, raw, pos)
     len = down.bytesize
-    COMPACT_STRONG_UPPER_ROMAN_UNITS_DESC.any? do |unit|
+    units = COMPACT_STRONG_UPPER_ROMAN_UNITS_BY_BYTE[down.getbyte(pos)]
+    return false unless units
+
+    next_byte = down.getbyte(pos + 1)
+    units.any? do |unit|
       after_pos = pos + unit.bytesize
-      next false unless after_pos < len
+      next false unless after_pos < len && next_byte == unit.getbyte(1)
       next false unless down.byteslice(pos, unit.bytesize) == unit
       next false if (unit == "book" || unit == "books") && pos >= 5 && down.byteslice(pos - 5, 5) == "audio"
+      next false if unit.end_with?("s") && down.byteslice((after_pos - 1)..).match?(/\A(?:six|seven|second|special|signed|spanish|swedish)/)
 
       after_down = down.byteslice(after_pos..)
       after_raw = raw.byteslice(after_pos..)
@@ -8977,6 +8993,7 @@ class ReleaseScorer
   def extract_compact_series_unit(rest, raw_rest: nil)
     unit_prefix = COMPACT_SERIES_VOLUME_UNIT_PREFIXES.find do |unit|
       next false unless rest.start_with?(unit) && rest.bytesize > unit.bytesize
+      next false if unit.end_with?("s") && rest.byteslice((unit.bytesize - 1)..).match?(/\A(?:six|seven|second|special|signed|spanish|swedish)/)
 
       after_unit = rest.delete_prefix(unit)
       if unit == "no" || unit == "t" || unit == "v"
@@ -9290,7 +9307,11 @@ class ReleaseScorer
         allow_lower_roman: unit.present? && COMPACT_STRONG_UPPER_ROMAN_UNITS.include?(unit)
       ).present?
       if ((allow_single_range_roman && unambiguous_conn) || unit.present?) &&
-        compact_leading_cased_roman_endpoint?(rest_down, rest_raw, allow_large_roman: unit.present?)
+        compact_leading_cased_roman_endpoint?(
+          rest_down, rest_raw,
+          allow_large_roman: unit.present?,
+          allow_single_roman: (allow_single_range_roman && unambiguous_conn) || (unit.present? && COMPACT_STRONG_UPPER_ROMAN_UNITS.include?(unit))
+        )
         return true
       end
       if allow_single_range_roman && allow_named_list && COMPACT_NAMED_LIST_CONNECTORS.include?(conn)
@@ -9307,7 +9328,7 @@ class ReleaseScorer
     false
   end
 
-  def compact_leading_cased_roman_endpoint?(rest_down, rest_raw, allow_large_roman:)
+  def compact_leading_cased_roman_endpoint?(rest_down, rest_raw, allow_large_roman:, allow_single_roman: false)
     return false unless (m = rest_raw.match(/\A([IVXLCDMivxlcdm]+)(.*)\z/))
 
     roman = m[1]
@@ -9337,8 +9358,9 @@ class ReleaseScorer
         compact_benign_tail?(tail_down, raw_tail: tail_raw, suffixes: COMPACT_BROAD_SERIES_AFFIXES) ||
         (tail_raw.match?(/\A[a-z]{2,}/) &&
           pos.first <= 20 &&
-          COMPACT_UNAMBIGUOUS_UPPER_ROMAN.include?(prefix.upcase) &&
-          !COMPACT_UPPER_ROMAN_WORD_EXCLUSIONS.include?(rest_down.sub(/\d+\z/, "")))
+          (allow_single_roman || COMPACT_UNAMBIGUOUS_UPPER_ROMAN.include?(prefix.upcase)) &&
+          !COMPACT_UPPER_ROMAN_WORD_EXCLUSIONS.include?(rest_down.sub(/\d+\z/, "")) &&
+          !rest_down.match?(/\A(?:ver|version)\d/))
     end
     false
   end
@@ -9377,7 +9399,10 @@ class ReleaseScorer
         (next_byte >= 65 && next_byte <= 90) ||
         compact_tail_has_continuation_conflict?(tail, raw_tail, check_range: check_range) ||
         compact_all_metadata_tail?(tail, raw_tail) ||
-        compact_benign_tail?(tail, raw_tail: raw_tail, suffixes: COMPACT_BROAD_SERIES_AFFIXES)
+        compact_benign_tail?(tail, raw_tail: raw_tail, suffixes: COMPACT_BROAD_SERIES_AFFIXES) ||
+        (allow_single_lower_roman_tail &&
+          raw_tail.match?(/\A[a-z]{2,}/) &&
+          !COMPACT_CARDINAL_WORD_CONTINUATIONS.include?(down.sub(/\d+\z/, "")))
       return [ [ COMPACT_CARDINAL_TO_INT[word] ], tail, raw_tail ] if delimited
     end
 
@@ -9476,7 +9501,10 @@ class ReleaseScorer
         if !allow_lower_roman && !title_case_roman
           next unless pos.first <= 20 && !COMPACT_UPPER_ROMAN_WORD_EXCLUSIONS.include?(down.sub(/\d+\z/, ""))
 
-          return [ pos, split_tail, split_raw_tail ] if compact_tail_has_continuation_conflict?(split_tail, split_raw_tail, check_range: check_range)
+          if split_raw_tail.match?(/\A[A-Z][a-z]/) ||
+            compact_tail_has_continuation_conflict?(split_tail, split_raw_tail, check_range: check_range)
+            return [ pos, split_tail, split_raw_tail ]
+          end
           next
         end
 
@@ -9605,6 +9633,7 @@ class ReleaseScorer
 
     if COMPACT_SHORT_ABBREV_PREFIXES.any? do |prefix|
       next false unless candidate.start_with?(prefix) && candidate.bytesize > prefix.bytesize
+      next false if prefix.end_with?("s") && candidate.byteslice((prefix.bytesize - 1)..).match?(/\A(?:six|seven|second|special|signed|spanish|swedish)/)
 
       rest = candidate.delete_prefix(prefix)
       next true if compact_leading_sequence_digits?(rest)
@@ -9630,6 +9659,7 @@ class ReleaseScorer
 
     COMPACT_SEQUENCE_PREFIXES.any? do |prefix|
       next false unless candidate.start_with?(prefix) && candidate.bytesize > prefix.bytesize
+      next false if prefix.end_with?("s") && candidate.byteslice((prefix.bytesize - 1)..).match?(/\A(?:six|seven|second|special|signed|spanish|swedish)/)
 
       rest = candidate.delete_prefix(prefix)
       raw_after = raw_candidate ? raw_candidate.byteslice(prefix.bytesize..) : nil

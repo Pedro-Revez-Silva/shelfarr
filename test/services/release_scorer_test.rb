@@ -8081,8 +8081,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       Discworld01Retail Discworld01Illustrated Discworld01RevisedAndUpdated Discworld01AndIllustrated Discworld01AndRetail Discworld01AndRevisedAndUpdated Discworld01AndSecondEdition
       Discworld01Android Discworld01android Discworld01ANDROID Discworld01WithIllustrations Discworld01WithIllustrationsEN Discworld01WithIllustrationsHQ
       Discworld01WITHILLUSTRATIONS Discworld01WITHILLUSTRATIONSEN Discworld01WITHILLUSTRATIONSHQ Discworld01WithIllustrated Discworld01WithRetail Discworld01Without
-      Booking Bookish Volition BookVault bookvault BookVibe bookvibe BOOKVIBE DiscworldVolIvory DiscworldIvory DiscworldVideo DiscworldVintage Discworld01ToIvory DiscworldVandal revolver involved scrapbooking provolone
-      discworldoneandretail discworldoneandillustrated
+      Booking Bookish Volition BookVault bookvault mybookvault thebookvault retailbookvault MyBookVault TheBookVault BookVibe bookvibe BOOKVIBE DiscworldVolIvory DiscworldIvory DiscworldVideo DiscworldVintage Discworld01ToIvory Discworld01ToVault DiscworldVandal revolver involved scrapbooking provolone
+      discworldoneandretail discworldoneandillustrated discworldvandretail discworldvandillustrated discworldbookfourthedition discworldbooksixthedition discworldbooksecondedition DiscworldinEnglish
       REVOLVER REVOLVERS INVOLVED INVOLVING INVOLVEMENT DEVOLVING PROVOLONE NONVOLITIONAL SCRAPBOOKING DISCWORLDVIDEO DISCWORLDBOOKVIDEO DISCWORD
       SCRAPBOOKING2024 INVOLVED2024 PROVOLONE2024 REVOLVERRETAIL REVOLVING2024 INVOLVEMENTRETAIL
     ].each do |audio_ok_group|
@@ -8125,13 +8125,16 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       Discworld01TOIVMORT Discworld01ANDVIWYRDSISTERS Discworld01TOIVLARGEPRINT
       Discworld01TOVSOURCERY Discworld01THRUVSOURCERY Discworld01ANDVFINAL Discworld01TOXMOVINGPICTURES
       Discworld01toivMort Discworld01tovSourcery Discworld01andiiTheLight discworld01toivmort discworld01toiiiequalrites discworld01toxxiJingo discworld01throughxxv
-      Discworld01ToIvMort Discworld01ToXxiJingo Discworld01ToIv DiscworldVolIvMort DiscworldVolIiTheLightFantastic DiscworldIvMort DiscworldIiTheLightFantastic
+      Discworld01ToIvMort Discworld01ToXxiJingo Discworld01ToIv DiscworldVolIvMort DiscworldVolIiTheLightFantastic DiscworldIvMort DiscworldIiTheLightFantastic DiscworldivMort DiscworldiiTheLightFantastic
+      discworld01tovsourcery discworld01throughvsourcery discworld01toxmovingpictures
+      discworldbookfourmort discworldvolfourmort discworldbookfivesourcery
+      discworldvandotherstories discworldvandmort DiscworldvAndMort DiscworldVAndMort
       Discworld01AndTheLightFantastic Discworld01AndWyrdSisters Discworld01AndMort Discworld01Andmort Discworld01andmort Discworld01ANDMORT Discworld01PlusMort Discworld01RetailAndMort DiscworldIAndMort DiscworldOneAndMort
       DiscworldiAndOtherStories discworldiandmort discworldiandii discworlditoiv discworldithroughxxvi discworldonetotwentyone
       discworldvthroughvi discworldvthruvi discworldvthroughx discworldoneandotherstories discworldoneandmort
       discworldvolvsourcery discworldbookvsourcery discworldbookxmovingpictures DiscworldBookXMovingPictures DISCWORLDBOOKXMOVINGPICTURES
       Discworld01WithMort Discworld01WithWyrdSisters Discworld01WithOtherStories Discworld01With02
-      Discworld01WithBookOfStories Discworld01AndBookOfShadows Discworld01WithBookWyrdSisters Discworld01WithIllustrationsAndMort Discworld01WITHILLUSTRATIONSANDMORT
+      Discworld01WithBookOfStories Discworld01AndBookOfShadows Discworld01WithBookWyrdSisters Discworld01WithIllustrationsAndMort Dune1WITHILLUSTRATIONSANDMORT
       discworldvoliiTheLightFantastic discworldvoliithelightfantastic discworldbookivmort DiscworldVoliiTheLightFantastic
       DiscworldVIETNAMESE02 DiscworldVIE02
       BOOKVSOURCERY DiscworldBOOKVSOURCERY BOOKVLARGEPRINT DiscworldBOOKVLARGEPRINT BOOKILARGEPRINT
@@ -8406,9 +8409,12 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       DiscworldIAndMort DiscworldOneAndMort DiscworldIAndII DiscworldIThroughIV DiscworldOneToFour discworldonetofour discworldithroughiv
       DiscworldiAndOtherStories discworldiandmort discworldiandii discworlditoiv discworldithroughxxvi discworldithroughxxv discworldonetotwentyone discworldonetotwenty
       discworldvthroughvi discworldvthruvi discworldvthroughx discworldoneandotherstories discworldoneandmort
+      discworld01tovsourcery discworld01throughvsourcery discworld01toxmovingpictures
+      discworldbookfourmort discworldvolfourmort discworldbookfivesourcery
+      discworldvandotherstories discworldvandmort DiscworldvAndMort DiscworldVAndMort
       discworldvolvsourcery discworldbookvsourcery discworldbookxmovingpictures DiscworldVolVSourcery DiscworldBookVSourcery DiscworldBookXMovingPictures DISCWORLDBOOKXMOVINGPICTURES
       discworldvoliiTheLightFantastic discworldvoliithelightfantastic discworldbookivmort DiscworldVoliiTheLightFantastic bookivmort
-      Discworld01WITHILLUSTRATIONSANDMORT
+      Dune1WITHILLUSTRATIONSANDMORT
       RETAILBOOKVSOURCERY RETAILBOOKIILARGEPRINT 128KBPSBOOKVSOURCERY BOOKVSOURCERYRETAIL
       DISCWORLDBOOKVSOURCERY DISCWORLDBOOKIIIEQUALRITES DISCWORLDBOOKIILARGEPRINT DISCWORLDVOLUMEVSOURCERY DISCWORLDVOLIIIEQUALRITES
       DISCWORLDBKVSOURCERY DISCWORLDTOMOIILARGEPRINT DISCWORLDVOLVSOURCERY DISCWORLDVOLIVMORT DISCWORLDVOLVIWYRDSISTERS
@@ -8426,11 +8432,11 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     %w[
       MP3Discworld01 RETAILFILED RETAILVOL128KBPSENGLISH DISCWORLDVOL128KBPSENGLISH DISCWORLDVOL2024 DISCWORLDBK2024
       discworldvol2024 discworldbk2024 discworldvol128kbpsenglish NODE1 SAGA2
-      Booking Bookish Volition BookVault bookvault BookVibe bookvibe BOOKVIBE DiscworldVolIvory revolver involved scrapbooking provolone
+      Booking Bookish Volition BookVault bookvault mybookvault thebookvault retailbookvault MyBookVault TheBookVault BookVibe bookvibe BOOKVIBE DiscworldVolIvory revolver involved scrapbooking provolone
       DiscworldIAndIllustrated DiscworldiAndIllustrated DiscworldOneAndRetail DiscworldIceAndFire DiscworldInAndOut
       Discworld01Android Discworld01android Discworld01ANDROID Discworld01WithIllustrations Discworld01WithIllustrationsEN Discworld01WithIllustrationsHQ
       Discworld01WITHILLUSTRATIONS Discworld01WITHILLUSTRATIONSEN Discworld01WITHILLUSTRATIONSHQ Discworld01Without
-      discworldoneandretail discworldoneandillustrated
+      discworldoneandretail discworldoneandillustrated discworldvandretail discworldvandillustrated discworldbookfourthedition discworldbooksixthedition discworldbooksecondedition
       EDITOR MONITOR VISITOR CAPITOL BARITONE DONEWITH ALONEWITH STONEAND CORIANDER
       REVOLVER REVOLVERS INVOLVED INVOLVING INVOLVEMENT DEVOLVING PROVOLONE NONVOLITIONAL SCRAPBOOKING DISCWORLDVIDEO DISCWORLDBOOKVIDEO
       SCRAPBOOKING2024 INVOLVED2024 PROVOLONE2024 REVOLVERRETAIL REVOLVING2024 INVOLVEMENTRETAIL
@@ -8444,7 +8450,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     provider_only_payload = { "series" => { "name" => "Discworld" } }
     %w[
       DiscworldBook2 DiscworldVolII DiscworldVolV DiscworldVol999 Discworld02
-      DiscworldIvMort DiscworldIiTheLightFantastic
+      DiscworldIvMort DiscworldIiTheLightFantastic DiscworldivMort DiscworldiiTheLightFantastic
+      discworldbookfourmort discworldvolfourmort discworldbookfivesourcery
       discworldvolvsourcery discworldbookvsourcery discworldbookxmovingpictures
     ].each do |bad_prov_only|
       prov_res = SearchResult.new(
@@ -8477,7 +8484,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       assert_equal true, ReleaseScorer.extra_title_words?(au_res, discworld6_audio_req), "dw6 audio #{bad_dw6}"
       assert_equal false, ReleaseScorer.score(au_res, discworld6_audio_req).breakdown[:auto_select_allowed], "dw6 audio #{bad_dw6}"
     end
-    %w[DiscworldVIETNAMESE DiscworldBookVIEnglish DiscworldBOOKVIENGLISH DiscworldBookVIEdition].each do |ok_dw6|
+    %w[DiscworldVIETNAMESE DiscworldBookVIEnglish DiscworldBOOKVIENGLISH DiscworldBookVIEdition discworldbooksix discworldvolsix].each do |ok_dw6|
       dw6_ok_eb = SearchResult.new(title: "Terry Pratchett - Wyrd Sisters English EPUB-#{ok_dw6}-xpost.zip", seeders: 25)
       assert_equal false, ReleaseScorer.extra_title_words?(dw6_ok_eb, discworld6_ebook_req), "dw6 ebook #{ok_dw6}"
       assert_equal true, ReleaseScorer.score(dw6_ok_eb, discworld6_ebook_req).breakdown[:auto_select_allowed], "dw6 ebook #{ok_dw6}"
@@ -8491,6 +8498,13 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     dw2_ok = SearchResult.new(title: "Terry Pratchett - The Light Fantastic English EPUB-DiscworldVIETNAMESE02-xpost.zip", seeders: 25)
     assert_equal false, ReleaseScorer.extra_title_words?(dw2_ok, discworld2_ebook_req)
     assert_equal true, ReleaseScorer.score(dw2_ok, discworld2_ebook_req).breakdown[:auto_select_allowed]
+    discworld4_ebook = Book.create!(title: "Mort", author: "Terry Pratchett", series: "Discworld", series_position: "4", book_type: :ebook)
+    discworld4_ebook_req = Request.create!(book: discworld4_ebook, user: @user, status: :pending, language: "en")
+    %w[DiscworldivRetail DiscworldIvRetail DiscworldIVRetail].each do |ok_dw4|
+      dw4_ok = SearchResult.new(title: "Terry Pratchett - Mort English EPUB-#{ok_dw4}-xpost.zip", seeders: 25)
+      assert_equal false, ReleaseScorer.extra_title_words?(dw4_ok, discworld4_ebook_req), ok_dw4
+      assert_equal true, ReleaseScorer.score(dw4_ok, discworld4_ebook_req).breakdown[:auto_select_allowed], ok_dw4
+    end
     assert_empty ReleaseScorer::COMPACT_ORDINAL_EDITION_HEADS - ReleaseScorer::COMPACT_BENIGN_SERIES_AFFIXES
 
     discworld_ebook_fr = Request.create!(book: discworld_ebook, user: @user, status: :pending, language: "fr")
