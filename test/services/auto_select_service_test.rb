@@ -5117,6 +5117,212 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     end
   end
 
+  test "selects Usenet file-indexed releases with matching recorded series tags while rejecting conflicting positions" do
+    SettingsService.set(:auto_select_enabled, true)
+    SettingsService.set(:auto_select_confidence_threshold, 90)
+    SettingsService.set(:auto_select_min_seeders, 1)
+    SettingsService.set(:ebook_approved_formats, [])
+    SettingsService.set(:ebook_rejected_formats, [])
+    SettingsService.set(:ebook_preferred_formats, [])
+    SettingsService.set(:audiobook_approved_formats, [])
+    SettingsService.set(:audiobook_rejected_formats, [])
+    SettingsService.set(:audiobook_preferred_formats, [])
+
+    [ [ :ebook, "EPUB" ], [ :audiobook, "M4B" ] ].each do |btype, fmt|
+      [
+        "[2/3] - \"Terry Pratchett - [Discworld 01] - The Colour of Magic English #{fmt}\"",
+        "[1/3] - \"Terry Pratchett - The Colour of Magic (Discworld 01) English #{fmt}\""
+      ].each_with_index do |indexed_title, idx|
+        book = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", series: "Discworld", series_position: "1", book_type: btype)
+        req = Request.create!(book: book, user: @user, status: :searching, language: "en")
+        indexed_row = req.search_results.create!(
+          guid: SecureRandom.uuid,
+          title: indexed_title,
+          indexer: "TestIndexer",
+          status: :pending,
+          seeders: 100,
+          magnet_url: "magnet:?xt=urn:btih:usenetseriesok#{btype}#{idx}",
+          confidence_score: 100,
+          detected_language: "en",
+          score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 100, "auto_select_allowed" => true }
+        )
+        plain_row = req.search_results.create!(
+          guid: SecureRandom.uuid,
+          title: "Terry Pratchett - The Colour of Magic English #{fmt}",
+          indexer: "TestIndexer",
+          status: :pending,
+          seeders: 25,
+          magnet_url: "magnet:?xt=urn:btih:usenetseriesplain#{btype}#{idx}",
+          confidence_score: 99,
+          detected_language: "en",
+          score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 90, "auto_select_allowed" => true }
+        )
+        assert_enqueued_with(job: DownloadJob) do
+          assert_equal :selected_next, req.send(:attempt_next_candidate!, failure_reason: "tracker error")
+        end
+        assert_equal true, indexed_row.reload.score_breakdown["auto_select_allowed"], "#{btype} #{indexed_title}"
+        assert indexed_row.selected?, "#{btype} #{indexed_title}"
+        refute plain_row.reload.selected?, "#{btype} #{indexed_title}"
+      end
+
+      bad_book = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", series: "Discworld", series_position: "1", book_type: btype)
+      bad_req = Request.create!(book: bad_book, user: @user, status: :searching, language: "en")
+      bad_row = bad_req.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: "[2/3] - \"Terry Pratchett - [Discworld 02] - The Colour of Magic English #{fmt}\"",
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 100,
+        magnet_url: "magnet:?xt=urn:btih:usenetseriesbad#{btype}",
+        confidence_score: 100,
+        detected_language: "en",
+        score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 100, "auto_select_allowed" => false }
+      )
+      good_row = bad_req.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: "Terry Pratchett - The Colour of Magic English #{fmt}",
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 25,
+        magnet_url: "magnet:?xt=urn:btih:usenetseriesgood#{btype}",
+        confidence_score: 99,
+        detected_language: "en",
+        score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 90, "auto_select_allowed" => true }
+      )
+      assert_enqueued_with(job: DownloadJob) do
+        assert_equal :selected_next, bad_req.send(:attempt_next_candidate!, failure_reason: "tracker error")
+      end
+      assert_equal false, bad_row.reload.score_breakdown["auto_select_allowed"], "#{btype} contradictory series"
+      assert good_row.reload.selected?, "#{btype} contradictory series"
+    end
+  end
+
+  test "rejects repeated-unit and plus-list compact collection labels during auto-select and fallback" do
+    SettingsService.set(:auto_select_enabled, true)
+    SettingsService.set(:auto_select_confidence_threshold, 90)
+    SettingsService.set(:auto_select_min_seeders, 1)
+    SettingsService.set(:ebook_approved_formats, [])
+    SettingsService.set(:ebook_rejected_formats, [])
+    SettingsService.set(:ebook_preferred_formats, [])
+    SettingsService.set(:audiobook_approved_formats, [])
+    SettingsService.set(:audiobook_rejected_formats, [])
+    SettingsService.set(:audiobook_preferred_formats, [])
+
+    [ [ :ebook, "EPUB" ], [ :audiobook, "M4B" ] ].each do |btype, fmt|
+      %w[Book1andBook2 BookOneAndBookTwo Vol1andVol2 Books1Plus2].each_with_index do |col_label, idx|
+        book = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", series: "Discworld", series_position: "1", book_type: btype)
+        req = Request.create!(book: book, user: @user, status: :searching, language: "en")
+        bad_row = req.search_results.create!(
+          guid: SecureRandom.uuid,
+          title: "Terry Pratchett - The Colour of Magic English #{fmt}-#{col_label}-xpost.zip",
+          indexer: "TestIndexer",
+          status: :pending,
+          seeders: 100,
+          magnet_url: "magnet:?xt=urn:btih:repcolbad#{btype}#{idx}",
+          confidence_score: 100,
+          detected_language: "en",
+          score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 100, "auto_select_allowed" => false }
+        )
+        good_row = req.search_results.create!(
+          guid: SecureRandom.uuid,
+          title: "Terry Pratchett - The Colour of Magic English #{fmt}",
+          indexer: "TestIndexer",
+          status: :pending,
+          seeders: 25,
+          magnet_url: "magnet:?xt=urn:btih:repcolgood#{btype}#{idx}",
+          confidence_score: 99,
+          detected_language: "en",
+          score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 90, "auto_select_allowed" => true }
+        )
+        assert_enqueued_with(job: DownloadJob) do
+          assert_equal :selected_next, req.send(:attempt_next_candidate!, failure_reason: "tracker error")
+        end
+        assert_equal false, bad_row.reload.score_breakdown["auto_select_allowed"], "#{btype} #{col_label}"
+        assert good_row.reload.selected?, "#{btype} #{col_label}"
+      end
+    end
+  end
+
+  test "rejects resolution-qualified CBR comics and selects mixed-separator CBR audio during auto-select and fallback" do
+    SettingsService.set(:auto_select_enabled, true)
+    SettingsService.set(:auto_select_confidence_threshold, 90)
+    SettingsService.set(:auto_select_min_seeders, 1)
+    SettingsService.set(:audiobook_approved_formats, [ "m4b" ])
+    SettingsService.set(:audiobook_rejected_formats, [])
+    SettingsService.set(:audiobook_preferred_formats, [])
+
+    %w[CBR300dpi CBR600dpi CBRFullColor300dpi].each_with_index do |comic_label, idx|
+      book = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", series: "Discworld", series_position: "1", book_type: :audiobook)
+      req = Request.create!(book: book, user: @user, status: :searching, language: "en")
+      bad_comic = req.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: "Terry Pratchett - The Colour of Magic English retail-#{comic_label}-xpost.zip",
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 100,
+        magnet_url: "magnet:?xt=urn:btih:dpiAudioBad#{idx}",
+        confidence_score: 95,
+        detected_language: "en",
+        score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 50, "health" => 100, "auto_select_allowed" => false }
+      )
+      good_audio = req.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: "Terry Pratchett - The Colour of Magic English M4B",
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 25,
+        magnet_url: "magnet:?xt=urn:btih:dpiAudioGood#{idx}",
+        confidence_score: 91,
+        detected_language: "en",
+        score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 90, "search_penalty" => -8, "auto_select_allowed" => true }
+      )
+      assert_enqueued_with(job: DownloadJob) do
+        assert_equal :selected_next, req.send(:attempt_next_candidate!, failure_reason: "tracker error")
+      end
+      assert_equal false, bad_comic.reload.score_breakdown["auto_select_allowed"], comic_label
+      assert good_audio.reload.selected?, comic_label
+    end
+
+    [
+      "Terry Pratchett - The Colour of Magic English M4B.CBR 128kbps.m4b",
+      "Terry Pratchett - The Colour of Magic English M4B.CBR-128kbps.m4b",
+      "Terry Pratchett - The Colour of Magic English M4B.CBR_64kbps.m4b",
+      "Terry Pratchett - The Colour of Magic English M4B.128kbps.CBR [Unabridged].m4b"
+    ].each_with_index do |valid_cbr_title, idx|
+      book = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", series: "Discworld", series_position: "1", book_type: :audiobook)
+      req = Request.create!(book: book, user: @user, status: :searching, language: "en")
+      cbr_row = req.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: valid_cbr_title,
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 100,
+        magnet_url: "magnet:?xt=urn:btih:mixedCbrGood#{idx}",
+        confidence_score: 100,
+        detected_language: "en",
+        score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 100, "auto_select_allowed" => true }
+      )
+      plain_row = req.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: "Terry Pratchett - The Colour of Magic English M4B",
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 25,
+        magnet_url: "magnet:?xt=urn:btih:mixedCbrPlain#{idx}",
+        confidence_score: 99,
+        detected_language: "en",
+        score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 90, "auto_select_allowed" => true }
+      )
+      assert_enqueued_with(job: DownloadJob) do
+        assert_equal :selected_next, req.send(:attempt_next_candidate!, failure_reason: "tracker error")
+      end
+      assert_equal true, cbr_row.reload.score_breakdown["auto_select_allowed"], valid_cbr_title
+      assert cbr_row.selected?, valid_cbr_title
+      refute plain_row.reload.selected?, valid_cbr_title
+    end
+    SettingsService.set(:audiobook_approved_formats, [])
+  end
+
   def sized_ebook_result(size_bytes:, magnet_url:, download_url: nil, seeders: 20)
     create_search_result(
       title: "The Pending Ebook - Another Author English EPUB",

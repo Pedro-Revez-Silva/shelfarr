@@ -7782,6 +7782,142 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     end
   end
 
+  test "allows Usenet file index alongside matching recorded series tag while rejecting conflicting series positions" do
+    SettingsService.set(:ebook_approved_formats, [])
+    SettingsService.set(:ebook_rejected_formats, [])
+    SettingsService.set(:ebook_preferred_formats, [])
+    discworld_ebook = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", series: "Discworld", series_position: "1", book_type: :ebook)
+    discworld_ebook_req = Request.create!(book: discworld_ebook, user: @user, status: :pending, language: "en")
+    discworld_audio = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", series: "Discworld", series_position: "1", book_type: :audiobook)
+    discworld_audio_req = Request.create!(book: discworld_audio, user: @user, status: :pending, language: "en")
+
+    [
+      "[2/3] - \"Terry Pratchett - [Discworld 01] - The Colour of Magic English EPUB\"",
+      "[1/3] - \"Terry Pratchett - The Colour of Magic (Discworld 01) English EPUB\"",
+      "[2/3] - 'Terry Pratchett - [Discworld 01] - The Colour of Magic English EPUB'",
+      "[2/3] - \u201cTerry Pratchett - [Discworld 01] - The Colour of Magic English EPUB\u201d",
+      "[1/3] - \"Terry Pratchett - The Colour of Magic [Discworld 01] English EPUB\" (retail)",
+      "[2024-03-15] Terry Pratchett - [Discworld 01] - The Colour of Magic English EPUB"
+    ].each do |ok_title|
+      ebook_res = SearchResult.new(title: ok_title, seeders: 25)
+      assert_equal false, ReleaseScorer.extra_title_words?(ebook_res, discworld_ebook_req), "ebook #{ok_title}"
+      assert_equal true, ReleaseScorer.score(ebook_res, discworld_ebook_req).breakdown[:auto_select_allowed], "ebook #{ok_title}"
+
+      audio_title = ok_title.sub("EPUB", "M4B")
+      audio_res = SearchResult.new(title: audio_title, seeders: 25)
+      assert_equal false, ReleaseScorer.extra_title_words?(audio_res, discworld_audio_req), "audio #{audio_title}"
+      assert_equal true, ReleaseScorer.score(audio_res, discworld_audio_req).breakdown[:auto_select_allowed], "audio #{audio_title}"
+    end
+
+    [
+      "[2/3] - \"Terry Pratchett - [Discworld 02] - The Colour of Magic English EPUB\"",
+      "[1/3] - \"Terry Pratchett - The Colour of Magic (Discworld 02) English EPUB\"",
+      "[2/3] - \"[#2] Terry Pratchett - [Discworld 01] - The Colour of Magic English EPUB\""
+    ].each do |bad_title|
+      ebook_res = SearchResult.new(title: bad_title, seeders: 25)
+      assert_equal true, ReleaseScorer.extra_title_words?(ebook_res, discworld_ebook_req), "ebook #{bad_title}"
+      assert_equal false, ReleaseScorer.score(ebook_res, discworld_ebook_req).breakdown[:auto_select_allowed], "ebook #{bad_title}"
+
+      audio_title = bad_title.sub("EPUB", "M4B")
+      audio_res = SearchResult.new(title: audio_title, seeders: 25)
+      assert_equal true, ReleaseScorer.extra_title_words?(audio_res, discworld_audio_req), "audio #{audio_title}"
+      assert_equal false, ReleaseScorer.score(audio_res, discworld_audio_req).breakdown[:auto_select_allowed], "audio #{audio_title}"
+    end
+  end
+
+  test "rejects repeated-unit and plus-list compact collection scene groups while preserving numbered groups" do
+    SettingsService.set(:ebook_approved_formats, [])
+    SettingsService.set(:ebook_rejected_formats, [])
+    SettingsService.set(:ebook_preferred_formats, [])
+    discworld_ebook = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", series: "Discworld", series_position: "1", book_type: :ebook)
+    discworld_ebook_req = Request.create!(book: discworld_ebook, user: @user, status: :pending, language: "en")
+    discworld_audio = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", series: "Discworld", series_position: "1", book_type: :audiobook)
+    discworld_audio_req = Request.create!(book: discworld_audio, user: @user, status: :pending, language: "en")
+
+    %w[
+      Book1andBook2 BookOneAndBookTwo Vol1andVol2 Books1Plus2
+      Book1PlusBook2 Part1AndPart2 Tome1EtTome2
+    ].each do |col_label|
+      ebook_res = SearchResult.new(title: "Terry Pratchett - The Colour of Magic English EPUB-#{col_label}-xpost.zip", seeders: 25)
+      assert_equal true, ReleaseScorer.extra_title_words?(ebook_res, discworld_ebook_req), "ebook #{col_label}"
+      assert_equal false, ReleaseScorer.score(ebook_res, discworld_ebook_req).breakdown[:auto_select_allowed], "ebook #{col_label}"
+
+      audio_res = SearchResult.new(title: "Terry Pratchett - The Colour of Magic English M4B-#{col_label}-xpost.zip", seeders: 25)
+      assert_equal true, ReleaseScorer.extra_title_words?(audio_res, discworld_audio_req), "audio #{col_label}"
+      assert_equal false, ReleaseScorer.score(audio_res, discworld_audio_req).breakdown[:auto_select_allowed], "audio #{col_label}"
+    end
+
+    %w[NODE1 SAGA2].each do |ok_group|
+      ebook_res = SearchResult.new(title: "Terry Pratchett - The Colour of Magic English EPUB-#{ok_group}-xpost.zip", seeders: 25)
+      assert_equal false, ReleaseScorer.extra_title_words?(ebook_res, discworld_ebook_req), "ebook #{ok_group}"
+      assert_equal true, ReleaseScorer.score(ebook_res, discworld_ebook_req).breakdown[:auto_select_allowed], "ebook #{ok_group}"
+
+      audio_res = SearchResult.new(title: "Terry Pratchett - The Colour of Magic English M4B-#{ok_group}-xpost.zip", seeders: 25)
+      assert_equal false, ReleaseScorer.extra_title_words?(audio_res, discworld_audio_req), "audio #{ok_group}"
+      assert_equal true, ReleaseScorer.score(audio_res, discworld_audio_req).breakdown[:auto_select_allowed], "audio #{ok_group}"
+    end
+  end
+
+  test "rejects resolution-qualified CBR comic labels on audiobooks and accepts mixed-separator interior CBR audio" do
+    SettingsService.set(:ebook_approved_formats, [])
+    SettingsService.set(:ebook_rejected_formats, [])
+    SettingsService.set(:ebook_preferred_formats, [])
+    discworld_ebook = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", series: "Discworld", series_position: "1", book_type: :ebook)
+    discworld_ebook_req = Request.create!(book: discworld_ebook, user: @user, status: :pending, language: "en")
+    discworld_audio = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", series: "Discworld", series_position: "1", book_type: :audiobook)
+    discworld_audio_req = Request.create!(book: discworld_audio, user: @user, status: :pending, language: "en")
+    discworld_comic = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", book_type: :comicbook)
+    discworld_comic_req = Request.create!(book: discworld_comic, user: @user, status: :pending, language: "en")
+
+    %w[CBR300dpi CBR600dpi CBRFullColor300dpi CBRColor CBRGrayscale CBR300ppi].each do |comic_label|
+      title = "Terry Pratchett - The Colour of Magic English retail-#{comic_label}-xpost.zip"
+      audio_res = SearchResult.new(title: title, seeders: 25)
+      assert_equal true, ReleaseScorer.extra_title_words?(audio_res, discworld_audio_req), "audio #{comic_label}"
+      assert_equal false, ReleaseScorer.score(audio_res, discworld_audio_req).breakdown[:auto_select_allowed], "audio #{comic_label}"
+
+      ebook_res = SearchResult.new(title: title, seeders: 25)
+      assert_equal true, ReleaseScorer.extra_title_words?(ebook_res, discworld_ebook_req), "ebook #{comic_label}"
+      assert_equal false, ReleaseScorer.score(ebook_res, discworld_ebook_req).breakdown[:auto_select_allowed], "ebook #{comic_label}"
+
+      comic_res = SearchResult.new(title: title, seeders: 25)
+      assert_equal false, ReleaseScorer.extra_title_words?(comic_res, discworld_comic_req), "comic #{comic_label}"
+      assert_equal true, ReleaseScorer.score(comic_res, discworld_comic_req).breakdown[:auto_select_allowed], "comic #{comic_label}"
+    end
+
+    %w[CBR128kbps CBR128].each do |audio_cbr_label|
+      res = SearchResult.new(title: "Terry Pratchett - The Colour of Magic English retail-#{audio_cbr_label}-xpost.zip", seeders: 25)
+      assert_equal false, ReleaseScorer.extra_title_words?(res, discworld_audio_req), audio_cbr_label
+      assert_equal true, ReleaseScorer.score(res, discworld_audio_req).breakdown[:auto_select_allowed], audio_cbr_label
+    end
+
+    [
+      "Terry Pratchett - The Colour of Magic English M4B.CBR 128kbps.m4b",
+      "Terry Pratchett - The Colour of Magic English M4B.CBR-128kbps.m4b",
+      "Terry Pratchett - The Colour of Magic English M4B.CBR_64kbps.m4b",
+      "Terry Pratchett - The Colour of Magic English M4B.128kbps.CBR [Unabridged].m4b",
+      "Terry Pratchett - The Colour of Magic English M4B.CBR [128kbps].m4b",
+      "Terry Pratchett - The Colour of Magic English M4B.128kbps.CBR-NODE [Unabridged].m4b",
+      "Terry Pratchett - The Colour of Magic English M4B.CBR-128.m4b",
+      "Terry Pratchett - The Colour of Magic English M4B.128.CBR-NODE.zip"
+    ].each do |valid_cbr_audio|
+      res = SearchResult.new(title: valid_cbr_audio, seeders: 25)
+      assert_equal false, ReleaseScorer.extra_title_words?(res, discworld_audio_req), valid_cbr_audio
+      assert_equal true, ReleaseScorer.score(res, discworld_audio_req).breakdown[:auto_select_allowed], valid_cbr_audio
+    end
+
+    [
+      "Terry Pratchett - The Colour of Magic English M4B.128kbps.cbr",
+      "Terry Pratchett - The Colour of Magic English M4B.128kbps.cbr [Unabridged]",
+      "Terry Pratchett - The Colour of Magic English M4B.m4b 128kbps.cbr",
+      "Terry Pratchett - The Colour of Magic English M4B.128kbps.CBR-Book1andBook2.zip",
+      "Terry Pratchett - The Colour of Magic English M4B.128kbps.CBR-CBR300dpi.zip"
+    ].each do |bad_cbr_audio|
+      res = SearchResult.new(title: bad_cbr_audio, seeders: 25)
+      assert_equal true, ReleaseScorer.extra_title_words?(res, discworld_audio_req), bad_cbr_audio
+      assert_equal false, ReleaseScorer.score(res, discworld_audio_req).breakdown[:auto_select_allowed], bad_cbr_audio
+    end
+  end
+
   def wind_score(size_bytes:)
     ReleaseScorer.score(
       SearchResult.new(
