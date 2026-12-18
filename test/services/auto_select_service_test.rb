@@ -6378,6 +6378,67 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
         assert_equal good_row, selection.search_result, bad_title
       end
     end
+
+    [
+      [ np1_book, "Terry Pratchett - The Colour of Magic (Read by Nigel Planer and Jim Dale) English M4B-NODE (2024)" ],
+      [ np1_book, "Terry Pratchett - The Colour of Magic (Read by Nigel Planer and Jim Dale) English M4B-NODE [2024]" ],
+      [ np1_book, "Terry Pratchett - The Colour of Magic (Read by Nigel Planer and Jim Dale) English M4B-NODE 128 kbps" ],
+      [ plain_audio, "Terry Pratchett - The Colour of Magic English M4B-NODE 1 file" ],
+      [ plain_audio, "Terry Pratchett - The Colour of Magic English M4B-NODE 1file" ],
+      [ plain_audio, "Terry Pratchett - The Colour of Magic English M4B-NODE 1-file" ]
+    ].each_with_index do |(book_item, ok_title), idx|
+      req_item = Request.create!(book: book_item, user: @user, status: :searching, language: "en")
+      ok_row = req_item.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: ok_title,
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 100,
+        magnet_url: "magnet:?xt=urn:btih:rev11ok#{idx}"
+      )
+      ok_row.update_columns(confidence_score: 99, score_breakdown: { "title" => 100, "auto_select_allowed" => true })
+      assert_enqueued_with(job: DownloadJob) do
+        selection = AutoSelectService.call(req_item)
+        assert selection.success?, ok_title
+        assert_equal ok_row, selection.search_result, ok_title
+      end
+    end
+
+    [
+      [ two_narr_book, "Terry Pratchett - The Colour of Magic (Read by Nigel Planer.et.Small Gods) English M4B-NODE-xpost.zip", "Terry Pratchett - The Colour of Magic English M4B" ],
+      [ plain_ebook, "Terry Pratchett - The Colour of Magic Illustrated by Small Gods - Terry Pratchett English EPUB", "Terry Pratchett - The Colour of Magic English EPUB" ],
+      [ plain_audio, "Terry Pratchett - The Colour of Magic English M4B-andafinalstory-xpost.zip", "Terry Pratchett - The Colour of Magic English M4B" ],
+      [ discworld2_ebook, "Terry Pratchett - The Light Fantastic English EPUB-DiscworldVikingIVMort-xpost.zip", "Terry Pratchett - The Light Fantastic English EPUB" ],
+      [ discworld2_ebook, "Terry Pratchett - The Light Fantastic English EPUB-DiscworldPenguin04Retail-xpost.zip", "Terry Pratchett - The Light Fantastic English EPUB" ],
+      [ plain_ebook, "Terry Pratchett - The Colour of Magic English EPUB-Otherworld01Bitten-xpost.zip", "Terry Pratchett - The Colour of Magic English EPUB" ],
+      [ plain_ebook, "Terry Pratchett - The Colour of Magic English EPUB-Discworld0004Mort-xpost.zip", "Terry Pratchett - The Colour of Magic English EPUB" ],
+      [ plain_ebook, "Terry Pratchett - The Colour of Magic English EPUB-DiscworldIVMort-xpost.zip", "Terry Pratchett - The Colour of Magic English EPUB" ]
+    ].each_with_index do |(book_item, bad_title, clean_title), idx|
+      req_item = Request.create!(book: book_item, user: @user, status: :searching, language: "en")
+      bad_row = req_item.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: bad_title,
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 100,
+        magnet_url: "magnet:?xt=urn:btih:rev11bad#{idx}"
+      )
+      good_row = req_item.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: clean_title,
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 25,
+        magnet_url: "magnet:?xt=urn:btih:rev11good#{idx}"
+      )
+      bad_row.update_columns(confidence_score: 99, score_breakdown: { "title" => 100, "auto_select_allowed" => false })
+      good_row.calculate_score!
+      assert_enqueued_with(job: DownloadJob) do
+        selection = AutoSelectService.call(req_item)
+        assert selection.success?, bad_title
+        assert_equal good_row, selection.search_result, bad_title
+      end
+    end
   end
 
   def sized_ebook_result(size_bytes:, magnet_url:, download_url: nil, seeders: 20)

@@ -2294,7 +2294,7 @@ class ReleaseScorer
   /ix
   SINGLE_FILE_STRUCTURE_TAG = /\b(?:single|one|1)[\s\-_]?file\b/i
   MULTI_FILE_STRUCTURE_TAG = /\bmulti[\s\-_]?file\b/i
-  NARRATOR_CONJUNCTION = /\s+(?:(?i:and|und|et|en|og|och|oraz)|(?-i:y|e))\s+|[\s._-]+(?i:and|und|och|oraz)[\s._-]+/
+  NARRATOR_CONJUNCTION = /\s+(?:(?i:and|und|et|en|og|och|oraz)|(?-i:y|e))\s+|[\s._-]+(?i:and|und|et|en|og|och|oraz)[\s._-]+/
   ILLUSTRATOR_CONJUNCTION = /[,;]\s*(?:(?:(?i:and|und|et|en|og|och|oraz|&)|(?-i:y|e))\s+)?|\s+(?:(?i:and|und|et|en|og|och|oraz|&)|(?-i:y|e))\s+/
   LEADING_SERIES_ARTICLE = /\A(?:the|a|an)\s+/i
   BRACKET_DELIMITER_PATTERN = /[\(\[\)\]\uFF08\uFF09\uFF3B\uFF3D]/
@@ -2651,8 +2651,16 @@ class ReleaseScorer
   def legacy_narrator_eligible_on_base?
     return @legacy_narrator_eligible_on_base unless @legacy_narrator_eligible_on_base.nil?
 
-    raw_title = normalize_raw_release_title(@search_result.title)
-    cleaned = strip_author_credit(raw_title, author: @book.author, protected_title: @book.title)
+    cleaned = without_audiobook_file_count(
+      SequenceMarker.without_recognised_metadata(
+        SequenceMarker.without_author_credit(
+          @search_result.title.to_s,
+          author: @book.author,
+          protected_title: @book.title
+        ),
+        preserve_title: @book.title
+      )
+    )
     cleaned = strip_matches_outside_spans(cleaned, BRACKETED_ARCHIVE_TAG)
     cleaned = strip_matches_outside_spans(cleaned, TRAILING_ZIP_EXTENSION)
     cleaned = strip_matches_outside_spans(cleaned, LEGACY_TRAILING_SCENE_GROUP)
@@ -4988,7 +4996,17 @@ class ReleaseScorer
   def strip_standalone_audiobook_one_file_count(source)
     return source unless @parsed[:format] == :audiobook
 
-    strip_standalone_file_structure_tags(source, ReleaseParserService::ONE_FILE_COUNT_PATTERN, replacement: " chaptered ", reject_range_preceder: true, allow_closed_media_unit: true, validate_file_tail: true)
+    strip_standalone_file_structure_tags(
+      source,
+      ReleaseParserService::ONE_FILE_COUNT_PATTERN,
+      replacement: ->(match) {
+        tail = match.post_match.strip.gsub(/\A["']+|["']+\z/, "").strip
+        tail.empty? || tail.match?(/\A[\(\[]\s*\d{4}\s*[\)\]]\z/) || tail.match?(/\A\d{2,4}\s*kbps\z/i) ? " " : " chaptered "
+      },
+      reject_range_preceder: true,
+      allow_closed_media_unit: true,
+      validate_file_tail: true
+    )
   end
 
   def multiple_unprotected_clocks?(source, sorted_spans = nil)
@@ -7795,7 +7813,7 @@ class ReleaseScorer
         next match[0]
       end
 
-      if %w[, ;].include?(match[:boundary].strip)
+      if %w[, ; - – —].include?(match[:boundary].strip)
         if overcap_author_continuation_at?(source, match.byteoffset(0).last) ||
             (!author_matches_segment?(match[:names].to_s.strip) && author_continuation_at?(source, match.byteoffset(0).last))
           vetoed = true
@@ -8101,25 +8119,43 @@ class ReleaseScorer
 
   def uncorroborated_compact_series_group?(group_name)
     raw = group_name.to_s
-    m = raw.match(UNCORROBORATED_COMPACT_SERIES_GROUP_PATTERN)
-    return false unless m
+    if (m = raw.match(UNCORROBORATED_COMPACT_SERIES_GROUP_PATTERN))
+      prefix_down = m[:prefix].downcase
+      num = m[:num]
+      tail = m[:tail]
+      tail_down = tail.downcase
+      unless (prefix_down == "azw" && num == "3") ||
+          (num.length == 4 && num.match?(PUBLICATION_YEAR_TOKEN)) ||
+          compact_benign_tail?(prefix_down, raw_tail: m[:prefix], suffixes: COMPACT_BROAD_SERIES_AFFIXES) ||
+          compact_all_metadata_tail?(prefix_down, m[:prefix]) ||
+          compact_uncorroborated_numeric_tail_allowed?(num, tail_down, tail)
+        return true
+      end
+    end
 
-    prefix_down = m[:prefix].downcase
-    return false if prefix_down == "azw" && m[:num] == "3"
-    return false if compact_benign_tail?(prefix_down, raw_tail: m[:prefix], suffixes: COMPACT_BROAD_SERIES_AFFIXES) ||
-      compact_all_metadata_tail?(prefix_down, m[:prefix])
+    if (rm = raw.match(UNCORROBORATED_COMPACT_ROMAN_SERIES_GROUP_PATTERN))
+      prefix_down = rm[:prefix].downcase
+      tail = rm[:tail]
+      tail_down = tail.downcase
+      unless compact_benign_tail?(prefix_down, raw_tail: rm[:prefix], suffixes: COMPACT_BROAD_SERIES_AFFIXES) ||
+          compact_all_metadata_tail?(prefix_down, rm[:prefix]) ||
+          compact_allowed_series_tail?(tail_down, tail, suffixes: COMPACT_BROAD_SERIES_AFFIXES)
+        return true
+      end
+    end
 
-    tail_down = m[:tail].downcase
+    false
+  end
+
+  def compact_uncorroborated_numeric_tail_allowed?(num, tail_down, raw_tail)
     if (ord = tail_down.match(/\A(?:st|nd|rd|th)(.*)\z/))
       rem = ord[1]
-      return false if rem.empty? ||
-        compact_benign_tail?(rem, raw_tail: m[:tail].byteslice(2..), suffixes: COMPACT_BROAD_SERIES_AFFIXES) ||
-        compact_all_metadata_tail?(rem, m[:tail].byteslice(2..))
+      return true if rem.empty? ||
+        compact_allowed_series_tail?(rem, raw_tail.byteslice(2..), suffixes: COMPACT_BROAD_SERIES_AFFIXES)
     end
-    return false if tail_down.start_with?("bit", "kbps", "khz", "hz") ||
-      compact_allowed_series_tail?(tail_down, m[:tail], suffixes: COMPACT_BROAD_SERIES_AFFIXES)
+    return true if !num.start_with?("0") && compact_direct_tech_tail?(tail_down, raw_tail, digits: num)
 
-    true
+    compact_allowed_series_tail?(tail_down, raw_tail, suffixes: COMPACT_BROAD_SERIES_AFFIXES)
   end
 
   def compact_embedded_partial_or_range_token?(group_name)
@@ -8477,7 +8513,7 @@ class ReleaseScorer
         if mixed_case
           next unless raw.getbyte(after_conn_pos).between?(65, 90)
         else
-          next unless m[:article] == "an" || COMPACT_COLLECTION_QUAL_SET.include?(m[:mod])
+          next unless m[:article].present? || COMPACT_COLLECTION_QUAL_SET.include?(m[:mod])
         end
       end
 
@@ -8891,7 +8927,7 @@ class ReleaseScorer
             after_short = cur_down.byteslice(word.bytesize..)
             next unless camel_split ||
               prefixes.any? { |w2| after_short.start_with?(w2) && after_short.bytesize > w2.bytesize } ||
-              series_entries.any? { |series_key, _| after_short.start_with?(series_key) && after_short.bytesize > series_key.bytesize }
+              compact_series_prefix_match?(after_short)
           end
 
           next_pos = pos + word.bytesize
@@ -8910,7 +8946,7 @@ class ReleaseScorer
           next_byte = after_lang_raw.getbyte(0)
           lang_camel_split = cur_raw.getbyte(1) >= 97 && cur_raw.getbyte(1) <= 122 && next_byte >= 65 && next_byte <= 90
           if longest_prefix_len.nil? || longest_prefix_len <= 3 || lang_camel_split
-            starts_series = series_entries.any? { |series_key, _| after_lang_down.start_with?(series_key) && after_lang_down.bytesize > series_key.bytesize }
+            starts_series = compact_series_prefix_match?(after_lang_down)
             starts_prefix = prefixes.any? { |word| after_lang_down.start_with?(word) && after_lang_down.bytesize > word.bytesize }
             lang_ok = if cur_raw.match?(COMPACT_LEADING_UPPER_LANG)
               starts_series || starts_prefix || (next_byte >= 48 && next_byte <= 57) || after_lang_raw.match?(/\A[A-Z][a-z]/)
@@ -9190,6 +9226,27 @@ class ReleaseScorer
 
     pos_tuple = parse_compact_single_position(rest, allow_large_roman: u2.present?)
     return :conflict if pos_tuple.nil? && compact_sequence_number_suffix?(rest)
+    if pos_tuple.nil? && depth < 2 && (imprint_match = raw_rest.match(COMPACT_SERIES_IMPRINT_POSITION_PATTERN))
+      imprint = imprint_match[:imprint]
+      num = imprint_match[:num]
+      imprint_tail = imprint_match[:tail]
+      raw_imprint_tail = raw_rest_orig&.byteslice((imprint.bytesize + num.bytesize)..)
+      ordinal_imprint_tail = (ord = imprint_tail.match(/\A(?:st|nd|rd|th)(.*)\z/)) &&
+        (ord[1].empty? || compact_allowed_series_tail?(ord[1], raw_imprint_tail&.byteslice(2..), suffixes: affixes))
+      unless (imprint == "azw" && num == "3") ||
+          imprint.end_with?("ver", "rev") ||
+          (imprint.end_with?("v", "r") && num.length == 1 && !num.start_with?("0")) ||
+          (num.length == 4 && num.match?(PUBLICATION_YEAR_TOKEN)) ||
+          ordinal_imprint_tail ||
+          compact_direct_tech_tail?(imprint_tail, raw_imprint_tail, digits: num)
+        after_imprint_down = raw_rest.byteslice(imprint.bytesize..)
+        after_imprint_raw = raw_rest_orig ? raw_rest_orig.byteslice(imprint.bytesize..) : after_imprint_down
+        return classify_compact_series_rest(
+          after_imprint_down, after_imprint_raw,
+          expected: expected, series_forms: series_forms, affixes: affixes, allow_match: allow_match, depth: depth + 1
+        )
+      end
+    end
     return nil if pos_tuple.nil?
 
     if expected.nil?
@@ -9961,7 +10018,10 @@ class ReleaseScorer
       end
       after_prefix = down.byteslice(prefix.bytesize..)
       after_raw = raw_str&.byteslice(prefix.bytesize..)
-      if after_prefix.match?(/\A\d/) || extract_compact_series_unit(after_prefix, raw_rest: after_raw).first.present?
+      if after_prefix.match?(/\A\d/) ||
+          extract_compact_series_unit(after_prefix, raw_rest: after_raw).first.present? ||
+          extract_leading_alpha_position(after_raw || after_prefix, allow_large_roman: false, allow_bare_vx_roman_tail: true, allow_lower_roman: true, allow_lower_cardinal_tail: true).present? ||
+          parse_compact_single_position(after_prefix, allow_large_roman: false).present?
         lens << prefix.bytesize
       end
       COMPACT_PUBLISHER_OR_GROUP_TAILS.each do |pub_tail|
@@ -10072,6 +10132,40 @@ class ReleaseScorer
     end
   end
 
+  def compact_corroborated_series_index
+    @compact_corroborated_series_index ||= begin
+      by_key = {}
+      compact_corroborated_series_entries.each do |series_key, series_forms|
+        by_key[series_key] = by_key.key?(series_key) ? (by_key[series_key] | series_forms) : series_forms
+      end
+      lengths = by_key.keys.map(&:bytesize).uniq.sort.freeze
+      [ by_key.freeze, lengths ]
+    end
+  end
+
+  def each_matching_compact_series_prefix(candidate)
+    by_key, lengths = compact_corroborated_series_index
+    cand_len = candidate.bytesize
+    lengths.each do |key_len|
+      break if key_len >= cand_len
+
+      key = candidate.byteslice(0, key_len)
+      forms = by_key[key]
+      yield key, forms if forms
+    end
+  end
+
+  def compact_series_prefix_match?(candidate)
+    by_key, lengths = compact_corroborated_series_index
+    cand_len = candidate.bytesize
+    lengths.each do |key_len|
+      break if key_len >= cand_len
+
+      return true if by_key.key?(candidate.byteslice(0, key_len))
+    end
+    false
+  end
+
   def classify_compact_series_group(group_name)
     series_entries = compact_corroborated_series_entries
     return nil if series_entries.empty?
@@ -10089,10 +10183,8 @@ class ReleaseScorer
       prefix_variants = compact_series_prefix_variants(down, raw_group, prefixes: affixes, series_entries: series_entries)
 
       prefix_variants.each do |candidate, raw_candidate|
-        series_entries.each do |series_key, series_forms|
-          next unless candidate.start_with?(series_key) && candidate.bytesize > series_key.bytesize
-
-          raw_rest = candidate.delete_prefix(series_key)
+        each_matching_compact_series_prefix(candidate) do |series_key, series_forms|
+          raw_rest = candidate.byteslice(series_key.bytesize..)
           raw_rest_orig = raw_candidate.byteslice(series_key.bytesize..)
           next if raw_rest.empty?
 
@@ -10775,7 +10867,9 @@ class ReleaseScorer
   COMPACT_COLLECTION_ADDITION_LEFT_CONNECTORS = %w[and plus with und och oraz].freeze
   COMPACT_COLLECTION_CONNECTED_PLURAL_PATTERN = /(?:and|plus|with|und|och|oraz)(?:#{COMPACT_COLLECTION_PLURAL_NOUN_ALT}|#{COMPACT_COLLECTION_SINGULAR_NOUN_ALT})/
   COMPACT_COLLECTION_CONNECTED_QUALIFIED_PATTERN = /(?<conn>and|plus|with|und|och|oraz)(?<article>an?|the|one|1)?(?<mod>#{COMPACT_COLLECTION_QUAL_ALT}|[a-z]{3,16})(?:#{COMPACT_COLLECTION_PLURAL_NOUN_ALT}|#{COMPACT_COLLECTION_SINGULAR_NOUN_ALT})/
-  UNCORROBORATED_COMPACT_SERIES_GROUP_PATTERN = /\A(?<prefix>[A-Za-z]{3,})(?<num>0\d{1,2}|[1-9]\d?)(?<tail>[A-Za-z]{3,}[A-Za-z0-9]*)\z/
+  UNCORROBORATED_COMPACT_SERIES_GROUP_PATTERN = /\A(?<prefix>[A-Za-z]{3,})(?<num>0\d{1,3}|[1-9]\d{0,2})(?<tail>[A-Za-z]{3,}[A-Za-z0-9]*)\z/
+  UNCORROBORATED_COMPACT_ROMAN_SERIES_GROUP_PATTERN = /\A(?<prefix>[A-Z][a-z]{2,})(?<roman>#{(COMPACT_STRICT_UPPER_ROMAN.to_a + %w[IV VI]).uniq.sort_by { |r| -r.bytesize }.join('|')})(?<tail>[A-Z][a-z]{2,}[A-Za-z0-9]*)\z/
+  COMPACT_SERIES_IMPRINT_POSITION_PATTERN = /\A(?<imprint>[a-z]{3,20})(?<num>0\d{1,3}|[1-9]\d{0,2})(?<tail>[a-z0-9]*)\z/
   COMPACT_COLLECTION_TRAILING_WORDS = %w[included including inside bonus extra free].freeze
   COLLECTION_PHRASE_LEADING_MODIFIERS = (
     COLLECTION_CARDINAL_COUNT_WORDS +
