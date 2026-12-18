@@ -8002,6 +8002,10 @@ class ReleaseScorer
     while pos < len
       byte = raw.getbyte(pos)
       prev_byte = raw.getbyte(pos - 1)
+      down_byte = down.getbyte(pos)
+      if down_byte == 98 || down_byte == 108 || down_byte == 116 || down_byte == 118
+        return true if compact_embedded_unit_digits_at?(down, raw, pos)
+      end
       if byte >= 65 && byte <= 90
         if !(prev_byte >= 65 && prev_byte <= 90)
           sub_raw = raw.byteslice(pos..)
@@ -8018,6 +8022,21 @@ class ReleaseScorer
     false
   end
 
+  def compact_embedded_unit_digits_at?(down, raw, pos)
+    len = down.bytesize
+    COMPACT_STRONG_UPPER_ROMAN_UNITS_DESC.any? do |unit|
+      after_pos = pos + unit.bytesize
+      next false unless after_pos < len
+
+      digit_byte = down.getbyte(after_pos)
+      next false unless digit_byte >= 48 && digit_byte <= 57
+      next false unless down.byteslice(pos, unit.bytesize) == unit
+      next false if (unit == "book" || unit == "books") && pos >= 5 && down.byteslice(pos - 5, 5) == "audio"
+
+      compact_leading_sequence_digits?(down.byteslice(after_pos..), raw.byteslice(after_pos..))
+    end
+  end
+
   def compact_embedded_upper_unit_marker?(down, pos, sub_down, sub_raw)
     COMPACT_STRONG_UPPER_ROMAN_UNITS_DESC.any? do |unit|
       next false unless sub_down.start_with?(unit) && sub_down.bytesize > unit.bytesize
@@ -8031,13 +8050,12 @@ class ReleaseScorer
         (pos >= 3 && down.byteslice(pos - 3, 3) == "pro" && compact_ordinary_word_tail_excluded?(after_down, after_raw, /\Aone/))
       )
 
-      compact_leading_sequence_digits?(after_down, after_raw) ||
-        extract_leading_alpha_position(
-          after_raw,
-          allow_large_roman: false,
-          allow_upper_roman_tail: true,
-          allow_single_upper_roman_tail: true
-        ).present?
+      extract_leading_alpha_position(
+        after_raw,
+        allow_large_roman: false,
+        allow_upper_roman_tail: true,
+        allow_single_upper_roman_tail: true
+      ).present?
     end
   end
 
@@ -9199,6 +9217,48 @@ class ReleaseScorer
         allow_single_upper_roman_tail: (allow_single_range_roman && unambiguous_conn) || (unit.present? && COMPACT_STRONG_UPPER_ROMAN_UNITS.include?(unit)),
         allow_bare_upper_roman_tail: unambiguous_conn
       ).present?
+      if ((allow_single_range_roman && unambiguous_conn) || unit.present?) &&
+        compact_leading_lower_roman_endpoint?(rest_down, rest_raw, allow_large_roman: unit.present?)
+        return true
+      end
+      if allow_single_range_roman && (conn == "and" || conn == "plus" || conn == "und" || conn == "och" || conn == "oraz") && unit.nil?
+        conn_raw = effective_raw.byteslice(0, conn.bytesize)
+        boundary_ok = rest_raw.match?(/\A[A-Z][A-Za-z]/) || (conn_raw == conn && rest_raw.match?(/\A[a-z]{3,}/))
+        if boundary_ok &&
+          !compact_benign_tail?(rest_down, raw_tail: rest_raw, suffixes: COMPACT_BROAD_SERIES_AFFIXES) &&
+          !compact_all_metadata_tail?(rest_down, rest_raw)
+          return true
+        end
+      end
+    end
+    false
+  end
+
+  def compact_leading_lower_roman_endpoint?(rest_down, rest_raw, allow_large_roman:)
+    return false unless (m = rest_raw.match(/\A([ivxlcdm]+)(.*)\z/))
+
+    roman = m[1]
+    raw_tail = m[2]
+    max_prefix = roman.bytesize < 15 ? roman.bytesize : 15
+    max_prefix.downto(1) do |k|
+      prefix = roman.byteslice(0...k)
+      pos = parse_compact_single_position(prefix, allow_large_roman: allow_large_roman)
+      next unless pos && (allow_large_roman || pos.first <= 20)
+
+      tail_raw = "#{roman.byteslice(k..)}#{raw_tail}"
+      return true if tail_raw.empty?
+      next if tail_raw.bytesize == 1
+      next if compact_viable_affix_prefix?(rest_down, rest_raw, min_bytesize: prefix.bytesize)
+
+      tail_down = tail_raw.downcase
+      return true if tail_raw.match?(/\A[A-Z]/) ||
+        compact_leading_year_tail?(tail_raw) ||
+        compact_leading_tech_tail?(tail_down, tail_raw) ||
+        compact_all_metadata_tail?(tail_down, tail_raw, single_letter_roman: prefix.bytesize == 1) ||
+        compact_benign_tail?(tail_down, raw_tail: tail_raw, suffixes: COMPACT_BROAD_SERIES_AFFIXES) ||
+        (tail_raw.match?(/\A[a-z]{2,}/) &&
+          COMPACT_UNAMBIGUOUS_UPPER_ROMAN.include?(prefix.upcase) &&
+          !COMPACT_UPPER_ROMAN_WORD_EXCLUSIONS.include?(rest_down.sub(/\d+\z/, "")))
     end
     false
   end
