@@ -5641,6 +5641,9 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       Discworld02128kfr Discworld02128ken Discworld02128kfrRetail DiscworldII128kfr
       DiscworldII128kbg DiscworldII128kbgRetail DiscworldII2024fr DiscworldIIMP3fr DiscworldIIM4Bfr
       Discworld128kfr2024Part2 Discworld128kfr2024ToV02 Discworld128kbpsfr2024Part2 Discworld128kbpsfr2024ToV02
+      Discworld128ken2024Part2 Discworld128kde2024ToV02
+      Discworld2024Part02128k Discworld2024Vol02128k Discworld01RetailBook02128k Discworld01Part02128kfr
+      Discworld01To02128kbpsMP3fr Discworld01To02128kbpsfr Discworld2024To02128kbps
       Discworld01r2128kPart2 Discworld01R2128kToV02 Discworld012024128kPart2 Discworld012024128kToV02
       Discworld01128kfrPart2 Discworld01128kfrToV02 Discworld01128kitPart2
       Discworld01r2Part2 Discworld01R2ToV02
@@ -5688,7 +5691,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       Discworld01EN384k2024 Discworld01en384k Discworld01En512K Discworld01en128khq
       Discworld01EN1411k Discworld01EN1536k Discworld01EN2304k Discworld01EN128khq Discworld01EN128khd
       Discworld01EN448kbps Discworld01EN448kbpsRetail Discworld01EN2304kbps Discworld01EN3072kbpsRetail
-      Discworld128kfr Discworld128kfr2024 Discworld01r2128k Discworld012024128k
+      Discworld128kfr Discworld128kfr2024 Discworld128ken2024 Discworld128kde2024 Discworld01r2128k Discworld012024128k
     ].each_with_index do |ok_audio, idx|
       req = Request.create!(book: discworld1_audio, user: @user, status: :searching, language: "en")
       ok_row = req.search_results.create!(
@@ -5740,6 +5743,32 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       selection = AutoSelectService.call(req_gb)
       assert selection.success?
       assert_equal good_gb, selection.search_result
+    end
+
+    noseries_audio = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", book_type: :audiobook)
+    req_noseries = Request.create!(book: noseries_audio, user: @user, status: :searching, language: "en")
+    first_row = req_noseries.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "Terry Pratchett - The Colour of Magic English M4B-Chapter128kEnglish-xpost.zip",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 100,
+      magnet_url: "magnet:?xt=urn:btih:noseriesch128"
+    )
+    second_row = req_noseries.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "Terry Pratchett - The Colour of Magic English M4B",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 25,
+      magnet_url: "magnet:?xt=urn:btih:noseriesclean"
+    )
+    first_row.calculate_score!
+    second_row.calculate_score!
+    assert_enqueued_with(job: DownloadJob) do
+      selection = AutoSelectService.call(req_noseries)
+      assert selection.success?
+      assert_equal second_row, selection.search_result
     end
   end
 
