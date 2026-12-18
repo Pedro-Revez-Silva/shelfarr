@@ -5594,6 +5594,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     %w[
       DiscworldIIenglish DiscworldIIREISSUE DiscworldV02
       DiscworldV01toV02 DiscworldV01andV02 DiscworldV01toV02Retail Discworld01toV02
+      Discworld01RetailPart2 Discworld01ENtoV02 DiscworldVol022024English Discworld022024Retail
       DiscworldIV2024Retail DiscworldII2024EN DiscworldIIpart2Retail DiscworldIIpartTwoReissue
       DiscworldBkIIReissue DiscworldBkTwoReissue
       Discworld01PartTwoReissue Discworld01ChIIReissue
@@ -5625,7 +5626,11 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     end
 
     discworld1_audio = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", series: "Discworld", series_position: "1", book_type: :audiobook)
-    %w[Discworld02128kbpsEN Discworld02128kEN Discworld02128kFR Discworld01DiscAandBReissue].each_with_index do |bad_audio, idx|
+    %w[
+      Discworld02128kbpsEN Discworld02128kEN Discworld02128kFR
+      Discworld02384kbpsEN Discworld02512kbps DiscworldVol02384kbps
+      Discworld01128kbpsPart2 Discworld01128kbpsTo02 Discworld01DiscAandBReissue
+    ].each_with_index do |bad_audio, idx|
       req = Request.create!(book: discworld1_audio, user: @user, status: :searching, language: "en")
       bad_row = req.search_results.create!(
         guid: SecureRandom.uuid,
@@ -5655,7 +5660,9 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     %w[
       Discworld0164kbpsRetail Discworld0196kbpsv2 Discworld128kbpsEN Discworld128kbpsRetail
       Discworld448kbpsEN Discworld448kbpsRetail Discworld01128kEN Discworld128kEN
-      Discworld01EN128k Discworld01EN128kRetail Discworld01EN448kbps Discworld01EN448kbpsRetail
+      Discworld01EN128k Discworld01EN128kRetail Discworld01EN128kretail Discworld01EN128kunabridged
+      Discworld01EN128kenglish Discworld01EN128kproper
+      Discworld01EN448kbps Discworld01EN448kbpsRetail Discworld01EN2304kbps Discworld01EN3072kbpsRetail
     ].each_with_index do |ok_audio, idx|
       req = Request.create!(book: discworld1_audio, user: @user, status: :searching, language: "en")
       ok_row = req.search_results.create!(

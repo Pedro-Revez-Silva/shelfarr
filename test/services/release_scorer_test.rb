@@ -7970,6 +7970,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       DiscworldIIReissue DiscworldIIOCR DiscworldIINewEdition DiscworldII1stEdition DiscworldTwoReissue
       DiscworldIIenglish DiscworldIIretail DiscworldIIillustrated DiscworldIIREISSUE DiscworldIIreissue DiscworldIIILLUSTRATED
       DiscworldV02 DiscworldV01toV02 DiscworldV01andV02 DiscworldV01toV02Retail Discworld01toV02
+      Discworld01RetailPart2 Discworld01ENtoV02 Discworld012024Part2 Discworld01EN2024Part2
+      DiscworldVol022024English Discworld022024Retail DiscworldVol029999
       DiscworldIV2024Retail DiscworldIV2024English DiscworldII2024Retail DiscworldII2024EN
       DiscworldIIpart2Retail DiscworldIIpart2Reissue DiscworldIIpartTwoReissue
       DiscworldBkIIReissue DiscworldVolIIReissue DiscworldBkVReissue DiscworldBkTwoReissue DiscworldVolumeTwoReissue
@@ -8000,6 +8002,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       DiscworldBk01 DiscworldBk1 DiscworldBkOne DiscworldIllustrated DiscworldILLUSTRATED DiscworldVIP
       DiscworldVIDEO DiscworldCLASSIC DiscworldLIMITED DiscworldVINTAGE
       DiscworldV01 DiscworldV1 Discworldv01 Discworld01V02 Discworld01ENv2 Discworld01ENv02
+      Discworld012024Retail Discworld01EN2024Retail
       DiscworldIV02 DiscworldIv02 DiscworldIV02Retail
       Discworld0001 Discworld0001English DiscworldIEN DiscworldOneEN DiscworldBookIEN
       DiscworldT01 DiscworldLivre01 DiscworldBand01 DiscworldTeil01
@@ -8021,8 +8024,10 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       Discworld0164kbpsRetail Discworld0196kbpsv2 Discworld01128kbpsEN
       Discworld01MP3128kbps Discworld01MP364kbps
       Discworld01EN128kbps Discworld01EN128kbpsRetail Discworld01EN448kbps Discworld01EN448kbpsRetail
+      Discworld01EN2304kbps Discworld01EN3072kbpsRetail
       Discworld01EN128k Discworld01EN128kRetail Discworld01EN192kRetail
-      Discworld01128kEN Discworld128kEN Discworld128kv2
+      Discworld01EN128kretail Discworld01EN128kunabridged Discworld01EN128kenglish Discworld01EN128kproper
+      Discworld01128kEN Discworld128kEN Discworld128kv2 Discworld01384kbpsEN
       Discworld01MP320kbps Discworld01FLAC24bit96kHz
       Discworld64kbps Discworld128kbps Discworld448kbps
       Discworld128kbpsEN Discworld128kbpsRetail Discworld448kbpsEN Discworld448kbpsRetail
@@ -8036,9 +8041,11 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       Discworld02MP3128kbps Discworld02MP364kbps Discworld02MP324kbps
       Discworld0264kbps Discworld0296kbps
       Discworld02128kbpsEN Discworld02192kbpsEN
-      Discworld02128kEN Discworld02192kEN Discworld02128kFR Discworld02128kv2
+      Discworld02384kbpsEN Discworld02512kbps DiscworldVol02384kbps
+      Discworld01128kbpsPart2 Discworld01128kbpsTo02 Discworld01128kPart2
+      Discworld02128kEN Discworld02192kEN Discworld02128kFR Discworld02128kv2 Discworld02128kretail
       DiscworldIIunabridged Discworld01DiscAandBReissue
-      Discworld02EN128kbps Discworld02EN128k Discworld02MP320kbps Discworld02FLAC24bit96kHz
+      Discworld02EN128kbps Discworld02EN128k Discworld02EN2304kbps Discworld02MP320kbps Discworld02FLAC24bit96kHz
     ].each do |audio_bad_group|
       audio_res = SearchResult.new(title: "Terry Pratchett - The Colour of Magic English M4B-#{audio_bad_group}-xpost.zip", seeders: 25)
       assert_equal true, ReleaseScorer.extra_title_words?(audio_res, discworld_audio_req), "audio #{audio_bad_group}"
@@ -8191,7 +8198,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       assert_equal false, ReleaseScorer.extra_title_words?(mort_res, mort_req), mort_ok
       assert_equal true, ReleaseScorer.score(mort_res, mort_req).breakdown[:auto_select_allowed], mort_ok
     end
-    %w[DiscworldIV2024Part2 DiscworldIV2024part2Retail DiscworldIV2024toV05 DiscworldIV2024andV05].each do |mort_bad|
+    %w[DiscworldIV2024Part2 DiscworldIV2024part2Retail DiscworldIV2024RetailPart2 DiscworldIV2024RetailtoV05 DiscworldIV2024toV05 DiscworldIV2024andV05].each do |mort_bad|
       mort_res = SearchResult.new(title: "Terry Pratchett - Mort English EPUB-#{mort_bad}-xpost.zip", seeders: 25)
       assert_equal true, ReleaseScorer.extra_title_words?(mort_res, mort_req), mort_bad
       assert_equal false, ReleaseScorer.score(mort_res, mort_req).breakdown[:auto_select_allowed], mort_bad
