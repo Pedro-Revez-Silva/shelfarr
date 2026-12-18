@@ -8068,6 +8068,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       Discworld128kbps012024 Discworld128kbps20241stEd01 Discworld24bit96kHz012024 Discworld128kbps20241stEd
       Discworld202424bit96kHz64kbps01 Discworld202424bit96kHz64kbps
       DiscworldENFLAC01 DiscworldENM4B01 DiscworldENMP301 DiscworldENRETAIL01 DiscworldENFLAC DiscworldDEPOSIT
+      DiscworldITAAC01 DiscworldDEUNABRIDGED01 DiscworldenFLAC01 DiscworldFRE01 DiscworldITA01
+      ENDiscworld01 RetailENDiscworld01 ENRetailDiscworld01 ENFLACDiscworld01 ENDiscworld ENDGAME
     ].each do |audio_ok_group|
       audio_res = SearchResult.new(title: "Terry Pratchett - The Colour of Magic English M4B-#{audio_ok_group}-xpost.zip", seeders: 25)
       assert_equal false, ReleaseScorer.extra_title_words?(audio_res, discworld_audio_req), "audio #{audio_ok_group}"
@@ -8093,6 +8095,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       Discworld128kbps022024 Discworld128kbps20241stEd02 Discworld24bit96kHz022024 Discworld128kbps22024
       Discworld202424bit96kHz64kbps02
       DiscworldENFLAC02 DiscworldENM4B02 DiscworldENMP302 DiscworldENRETAIL02 DiscworldITFLAC02 DiscworldENVOL02
+      DiscworldITAAC02 DiscworldDEUNABRIDGED02 DiscworldenFLAC02 DiscworldFRE02 DiscworldITA02
+      ENDiscworld02 RetailENDiscworld02 ENRetailDiscworld02 ENFLACDiscworld02 ENDISCWORLD02 enDiscworld02
       Discworld01Part2320kHz Discworld01Part2999kHz Discworld01Vol2999kHz Discworld01Disc2999kHz
       Discworld01Part299kbps Discworld01Part2123kbps
       Discworld01EN384k2024Part2 Discworld01EN128k2024ToV02 Discworld01EN1411k2024Part2 Discworld01128k2024ToV02
@@ -8353,6 +8357,18 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     assert_equal false, ReleaseScorer.extra_title_words?(mp3_ok, noseries_audio_req)
     assert_equal true, ReleaseScorer.score(mp3_ok, noseries_audio_req).breakdown[:auto_select_allowed]
     assert_empty ReleaseScorer::COMPACT_ORDINAL_EDITION_HEADS - ReleaseScorer::COMPACT_BENIGN_SERIES_AFFIXES
+
+    discworld_ebook_fr = Request.create!(book: discworld_ebook, user: @user, status: :pending, language: "fr")
+    %w[DiscworldFREPUB02 DiscworldESPDF02 FREPUBDiscworld02 ESPDFDiscworld02].each do |bad_ebook_group|
+      ebook_res = SearchResult.new(title: "Terry Pratchett - The Colour of Magic French EPUB-#{bad_ebook_group}-xpost.zip", seeders: 25)
+      assert_equal true, ReleaseScorer.extra_title_words?(ebook_res, discworld_ebook_fr), bad_ebook_group
+      assert_equal false, ReleaseScorer.score(ebook_res, discworld_ebook_fr).breakdown[:auto_select_allowed], bad_ebook_group
+    end
+    %w[DiscworldFREPUB01 DiscworldESPDF01 FREPUBDiscworld01 ESPDFDiscworld01 DiscworldFREPUB].each do |ok_ebook_group|
+      ebook_res = SearchResult.new(title: "Terry Pratchett - The Colour of Magic French EPUB-#{ok_ebook_group}-xpost.zip", seeders: 25)
+      assert_equal false, ReleaseScorer.extra_title_words?(ebook_res, discworld_ebook_fr), ok_ebook_group
+      assert_equal true, ReleaseScorer.score(ebook_res, discworld_ebook_fr).breakdown[:auto_select_allowed], ok_ebook_group
+    end
   end
 
   test "allows revised and expanded edition notes with conjunctions while keeping annotated notes manual" do

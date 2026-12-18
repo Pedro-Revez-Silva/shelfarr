@@ -8291,57 +8291,132 @@ class ReleaseScorer
     nil
   end
 
-  def strip_compact_intervening_series_prefixes(rest, raw_rest, prefixes:)
-    current = rest
-    raw_current = raw_rest
-    16.times do
-      if (ord_step = compact_ordinal_edition_prefix_len(current, raw_current, prefixes: prefixes))
-        current = current.byteslice(ord_step..)
-        raw_current = raw_current.byteslice(ord_step..)
-        next
-      end
-      prefix = prefixes.find do |word|
-        current.start_with?(word) && current.bytesize > word.bytesize
-      end
-      if prefix
-        next_stem = current.delete_prefix(prefix)
-        next_raw = raw_current.byteslice(prefix.bytesize..)
-        if next_stem.start_with?("and") && next_stem.bytesize > 3
-          after_and = next_stem.delete_prefix("and")
-          if prefixes.any? { |word| after_and.start_with?(word) && after_and.bytesize > word.bytesize }
-            next_stem = after_and
-            next_raw = next_raw.byteslice(3..)
+  def compact_intervening_series_prefix_remainders(rest, raw_rest, prefixes:)
+    len = rest.bytesize
+    return [] if len.zero? || len > 31
+
+    reachable = Array.new(len + 1, false)
+    has_next = Array.new(len + 1, false)
+    reachable[0] = true
+    pos = 0
+    while pos < len
+      if reachable[pos]
+        cur_down = rest.byteslice(pos..)
+        cur_raw = raw_rest.byteslice(pos..)
+        if (ord_step = compact_ordinal_edition_prefix_len(cur_down, cur_raw, prefixes: prefixes))
+          reachable[pos + ord_step] = true
+          has_next[pos] = true
+        end
+        prefixes.each do |word|
+          next unless cur_down.start_with?(word) && cur_down.bytesize > word.bytesize
+
+          next_pos = pos + word.bytesize
+          reachable[next_pos] = true
+          has_next[pos] = true
+          after_word = cur_down.byteslice(word.bytesize..)
+          if after_word.start_with?("and") && after_word.bytesize > 3
+            after_and = after_word.byteslice(3..)
+            if prefixes.any? { |w2| after_and.start_with?(w2) && after_and.bytesize > w2.bytesize }
+              reachable[next_pos + 3] = true
+              has_next[next_pos] = true
+            end
           end
         end
-        current = next_stem
-        raw_current = next_raw
-        next
-      end
-      if current.start_with?("ed") && current.bytesize > 2
-        after_ed_down = current.byteslice(2..)
-        after_ed_raw = raw_current.byteslice(2..)
-        if after_ed_raw.match?(/\A\d/) || extract_compact_series_unit(after_ed_down, raw_rest: after_ed_raw).first.present?
-          current = after_ed_down
-          raw_current = after_ed_raw
-          next
+        if cur_down.start_with?("ed") && cur_down.bytesize > 2
+          after_ed_down = cur_down.byteslice(2..)
+          after_ed_raw = cur_raw.byteslice(2..)
+          if after_ed_raw.match?(/\A\d/) || extract_compact_series_unit(after_ed_down, raw_rest: after_ed_raw).first.present?
+            reachable[pos + 2] = true
+            has_next[pos] = true
+          end
+        end
+        if cur_down.bytesize > 2 && cur_down.match?(COMPACT_TWO_LETTER_LANG_PREFIX)
+          after_lang_down = cur_down.byteslice(2..)
+          after_lang_raw = cur_raw.byteslice(2..)
+          next_byte = after_lang_raw.getbyte(0)
+          lang_ok = if cur_raw.match?(COMPACT_LEADING_UPPER_LANG)
+            (next_byte >= 48 && next_byte <= 57) ||
+              after_lang_raw.match?(/\A[A-Z][a-z]/) ||
+              prefixes.any? { |word| after_lang_down.start_with?(word) } ||
+              extract_compact_series_unit(after_lang_down, raw_rest: after_lang_raw).first.present?
+          else
+            next_byte >= 65 && next_byte <= 90 && (
+              prefixes.any? { |word| after_lang_down.start_with?(word) } ||
+              extract_compact_series_unit(after_lang_down, raw_rest: after_lang_raw).first.present?
+            )
+          end
+          if lang_ok
+            reachable[pos + 2] = true
+            has_next[pos] = true
+          end
         end
       end
-      if raw_current.bytesize > 2 && raw_current.match?(COMPACT_LEADING_UPPER_LANG)
-        after_lang_down = current.byteslice(2..)
-        after_lang = raw_current.byteslice(2..)
-        next_byte = after_lang.getbyte(0)
-        if (next_byte >= 48 && next_byte <= 57) ||
-          after_lang.match?(/\A[A-Z][a-z]/) ||
-          prefixes.any? { |word| after_lang_down.start_with?(word) } ||
-          extract_compact_series_unit(after_lang_down, raw_rest: after_lang).first.present?
-          current = after_lang_down
-          raw_current = after_lang
-          next
-        end
-      end
-      break
+      pos += 1
     end
-    [ current, raw_current ]
+
+    remainders = []
+    (len - 1).downto(1) do |idx|
+      next unless reachable[idx] && !has_next[idx]
+
+      remainders << [ rest.byteslice(idx..), raw_rest.byteslice(idx..) ]
+    end
+    remainders
+  end
+
+  def compact_series_prefix_variants(down, raw_group, prefixes:, series_entries:)
+    len = down.bytesize
+    return [ [ down, raw_group ] ] if len > 31
+
+    reachable = Array.new(len + 1, false)
+    reachable[0] = true
+    pos = 0
+    while pos < len
+      if reachable[pos]
+        cur_down = down.byteslice(pos..)
+        cur_raw = raw_group.byteslice(pos..)
+        if (rev_match = cur_down.match(COMPACT_REVISION_PREFIX)) && cur_down.bytesize >= rev_match[0].bytesize + 3
+          reachable[pos + rev_match[0].bytesize] = true
+        end
+        if (br_match = cur_down.match(COMPACT_BITRATE_PREFIX)) && cur_down.bytesize >= br_match[0].bytesize + 3
+          reachable[pos + br_match[0].bytesize] = true
+        end
+        prefixes.each do |word|
+          next unless cur_down.start_with?(word) && cur_down.bytesize > word.bytesize
+
+          next_pos = pos + word.bytesize
+          reachable[next_pos] = true
+          after_word = cur_down.byteslice(word.bytesize..)
+          if after_word.start_with?("and") && after_word.bytesize > 3
+            after_and = after_word.byteslice(3..)
+            if prefixes.any? { |w2| after_and.start_with?(w2) && after_and.bytesize > w2.bytesize }
+              reachable[next_pos + 3] = true
+            end
+          end
+        end
+        if cur_down.bytesize > 2 && cur_down.match?(COMPACT_TWO_LETTER_LANG_PREFIX)
+          after_lang_down = cur_down.byteslice(2..)
+          after_lang_raw = cur_raw.byteslice(2..)
+          next_byte = after_lang_raw.getbyte(0)
+          starts_series = series_entries.any? { |series_key, _| after_lang_down.start_with?(series_key) && after_lang_down.bytesize > series_key.bytesize }
+          starts_prefix = prefixes.any? { |word| after_lang_down.start_with?(word) && after_lang_down.bytesize > word.bytesize }
+          lang_ok = if cur_raw.match?(COMPACT_LEADING_UPPER_LANG)
+            starts_series || starts_prefix || (next_byte >= 48 && next_byte <= 57) || after_lang_raw.match?(/\A[A-Z][a-z]/)
+          else
+            next_byte >= 65 && next_byte <= 90 && (starts_series || starts_prefix)
+          end
+          reachable[pos + 2] = true if lang_ok
+        end
+      end
+      pos += 1
+    end
+
+    variants = []
+    0.upto(len - 1) do |idx|
+      next unless reachable[idx]
+
+      variants << [ down.byteslice(idx..), raw_group.byteslice(idx..) ]
+    end
+    variants
   end
 
   def extract_compact_leading_tech_remainder(digits, tail, raw_tail)
@@ -8387,13 +8462,22 @@ class ReleaseScorer
     end
   end
 
-  def classify_compact_series_rest(raw_rest, raw_rest_orig, expected:, series_forms:, affixes:, allow_match:, depth: 0)
+  def classify_compact_series_rest(raw_rest, raw_rest_orig, expected:, series_forms:, affixes:, allow_match:, depth: 0, skip_intervening: false)
     return nil if raw_rest.empty?
     return :conflict if depth >= 16
 
-    if compact_ordinal_edition_prefix_len(raw_rest, raw_rest_orig, prefixes: affixes)
-      raw_rest, raw_rest_orig = strip_compact_intervening_series_prefixes(raw_rest, raw_rest_orig, prefixes: affixes)
-      return nil if raw_rest.empty?
+    if !skip_intervening && compact_ordinal_edition_prefix_len(raw_rest, raw_rest_orig, prefixes: affixes)
+      best = nil
+      compact_intervening_series_prefix_remainders(raw_rest, raw_rest_orig, prefixes: affixes).each do |rem_down, rem_raw|
+        status = classify_compact_series_rest(
+          rem_down, rem_raw,
+          expected: expected, series_forms: series_forms, affixes: affixes, allow_match: allow_match, depth: depth + 1, skip_intervening: true
+        )
+        return :conflict if status == :conflict
+        best = :match if status == :match
+        best ||= status
+      end
+      return best
     end
 
     unit_prefix, after_unit = extract_compact_series_unit(raw_rest, raw_rest: raw_rest_orig)
@@ -8403,21 +8487,21 @@ class ReleaseScorer
       (u == "no" || u == "t" || u == "v") ? raw_rest.byteslice(u.bytesize..).match?(/\A\d/) : true
     end
     raw_after_unit = unit_prefix ? raw_rest_orig.byteslice(unit_prefix.bytesize..) : raw_rest_orig
-    if !starts_with_volume_unit && !after_unit.match?(/\A\d/) &&
+    if !skip_intervening && !starts_with_volume_unit && !after_unit.match?(/\A\d/) &&
       extract_leading_alpha_position(raw_after_unit, allow_large_roman: false).nil?
-      stripped_rest, stripped_raw_rest = strip_compact_intervening_series_prefixes(raw_rest, raw_rest_orig, prefixes: affixes)
-      if stripped_rest != raw_rest
-        return nil if stripped_rest.empty?
-
-        raw_rest = stripped_rest
-        raw_rest_orig = stripped_raw_rest
-        unit_prefix, after_unit = extract_compact_series_unit(raw_rest, raw_rest: raw_rest_orig)
-        starts_with_volume_unit = unit_prefix.present? || COMPACT_SERIES_VOLUME_UNIT_PREFIXES.any? do |u|
-          next false unless raw_rest.start_with?(u) && raw_rest.bytesize > u.bytesize
-
-          (u == "no" || u == "t" || u == "v") ? raw_rest.byteslice(u.bytesize..).match?(/\A\d/) : true
+      remainders = compact_intervening_series_prefix_remainders(raw_rest, raw_rest_orig, prefixes: affixes)
+      if remainders.any?
+        best = nil
+        remainders.each do |rem_down, rem_raw|
+          status = classify_compact_series_rest(
+            rem_down, rem_raw,
+            expected: expected, series_forms: series_forms, affixes: affixes, allow_match: allow_match, depth: depth + 1, skip_intervening: true
+          )
+          return :conflict if status == :conflict
+          best = :match if status == :match
+          best ||= status
         end
-        raw_after_unit = unit_prefix ? raw_rest_orig.byteslice(unit_prefix.bytesize..) : raw_rest_orig
+        return best if best
       end
     end
 
@@ -8589,34 +8673,6 @@ class ReleaseScorer
     return :conflict if expected == UNPARSEABLE_SERIES_POSITION || pos_tuple != expected
 
     allow_match ? :match : :matched_non_benign
-  end
-
-  def strip_compact_series_prefixes(stem, prefixes:)
-    current = stem
-    6.times do
-      if (rev_match = current.match(COMPACT_REVISION_PREFIX)) && current.bytesize >= rev_match[0].bytesize + 3
-        current = current.byteslice(rev_match[0].bytesize..)
-        next
-      end
-      if (br_match = current.match(COMPACT_BITRATE_PREFIX)) && current.bytesize >= br_match[0].bytesize + 3
-        current = current.byteslice(br_match[0].bytesize..)
-        next
-      end
-      prefix = prefixes.find do |word|
-        current.start_with?(word) && current.bytesize > word.bytesize
-      end
-      break unless prefix
-
-      next_stem = current.delete_prefix(prefix)
-      if next_stem.start_with?("and") && next_stem.bytesize > 3
-        after_and = next_stem.delete_prefix("and")
-        if prefixes.any? { |word| after_and.start_with?(word) && after_and.bytesize > word.bytesize }
-          next_stem = after_and
-        end
-      end
-      current = next_stem
-    end
-    current
   end
 
   def strip_compact_series_suffixes(stem, suffixes:, raw_stem: nil)
@@ -9085,12 +9141,7 @@ class ReleaseScorer
       [ COMPACT_BENIGN_SERIES_AFFIXES, true ],
       [ COMPACT_BROAD_SERIES_AFFIXES, false ]
     ].each do |affixes, allow_match|
-      prefix_variants = [ [ down, raw_group ] ]
-      stripped_prefix = strip_compact_series_prefixes(down, prefixes: affixes)
-      if stripped_prefix != down
-        raw_stripped_prefix = raw_group.byteslice((down.bytesize - stripped_prefix.bytesize)..)
-        prefix_variants << [ stripped_prefix, raw_stripped_prefix ]
-      end
+      prefix_variants = compact_series_prefix_variants(down, raw_group, prefixes: affixes, series_entries: series_entries)
 
       prefix_variants.each do |candidate, raw_candidate|
         series_entries.each do |series_key, series_forms|

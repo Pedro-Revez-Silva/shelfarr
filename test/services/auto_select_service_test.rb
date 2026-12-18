@@ -5666,6 +5666,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       Discworld2024Edition02 Discworld2024Retail02 Discworld128kbps02 Discworld44kHz02 Discworld24bit96kHz02
       Discworld2ndAnniversayEdition02 Discworld2ndAnniversary02 Discworld128kbps022024 Discworld128kbps20241stEd02
       Discworld202424bit96kHz64kbps02 DiscworldENFLAC02 DiscworldENM4B02 DiscworldENMP302 DiscworldENRETAIL02
+      DiscworldITAAC02 DiscworldDEUNABRIDGED02 DiscworldenFLAC02 ENDiscworld02 RetailENDiscworld02 ENRetailDiscworld02
       Discworld01Part2320kHz Discworld01Part2999kHz Discworld01Part299kbps Discworld01Part2123kbps
     ].each_with_index do |bad_audio, idx|
       req = Request.create!(book: discworld1_audio, user: @user, status: :searching, language: "en")
@@ -5713,6 +5714,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       Discworld2ndCollectorsEdition01 Discworld2ndEdVol01 Discworld2024Edition01 Discworld128kbps01 Discworld24bit96kHz01
       Discworld2ndAnniversayEdition01 Discworld2ndAnniversary01 Discworld128kbps012024 Discworld128kbps20241stEd01
       Discworld202424bit96kHz64kbps01 Discworld202424bit96kHz64kbps DiscworldENFLAC01 DiscworldENRETAIL01
+      DiscworldITAAC01 DiscworldDEUNABRIDGED01 DiscworldenFLAC01 ENDiscworld01 RetailENDiscworld01 ENDGAME
     ].each_with_index do |ok_audio, idx|
       req = Request.create!(book: discworld1_audio, user: @user, status: :searching, language: "en")
       ok_row = req.search_results.create!(
@@ -5829,6 +5831,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     provider_payload = { "series" => { "name" => "Discworld" } }
     %w[
       Discworld202424bit96kHz64kbps02 DiscworldENFLAC02 DiscworldENM4B02 DiscworldENMP302 DiscworldENRETAIL02
+      DiscworldITAAC02 DiscworldDEUNABRIDGED02 DiscworldenFLAC02 ENDiscworld02 RetailENDiscworld02
     ].each_with_index do |bad_prov, idx|
       req_prov = Request.create!(book: noseries_audio, user: @user, status: :searching, language: "en")
       bad_prov_row = req_prov.search_results.create!(
@@ -5859,6 +5862,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
 
     %w[
       Discworld202424bit96kHz64kbps01 DiscworldENFLAC01 DiscworldENRETAIL01
+      DiscworldITAAC01 DiscworldDEUNABRIDGED01 DiscworldenFLAC01 ENDiscworld01
     ].each_with_index do |ok_prov, idx|
       req_prov = Request.create!(book: noseries_audio, user: @user, status: :searching, language: "en")
       ok_prov_row = req_prov.search_results.create!(
