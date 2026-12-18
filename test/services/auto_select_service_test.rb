@@ -4095,6 +4095,138 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     assert valid_audiobook.selected?
   end
 
+  test "rejects localized condensation dramatization and study guide tags during fallback while preserving standalone Usenet chaptered audiobooks" do
+    SettingsService.set(:auto_select_confidence_threshold, 90)
+    SettingsService.set(:auto_select_min_seeders, 1)
+    SettingsService.set(:audiobook_approved_formats, [])
+    SettingsService.set(:audiobook_rejected_formats, [])
+    SettingsService.set(:audiobook_preferred_formats, [])
+    SettingsService.set(:audiobook_min_file_size, "")
+    SettingsService.set(:audiobook_max_file_size, "")
+    SettingsService.set(:ebook_approved_formats, [])
+    SettingsService.set(:ebook_rejected_formats, [])
+    SettingsService.set(:ebook_preferred_formats, [])
+    SettingsService.set(:ebook_min_file_size, "")
+    SettingsService.set(:ebook_max_file_size, "")
+
+    hobbit_audio = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook)
+    de_audio_request = Request.create!(book: hobbit_audio, user: @user, status: :searching, language: "de")
+    stale_de_condensed = de_audio_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit German [Kompaktfassung Deutsch] M4B",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 100,
+      magnet_url: "magnet:?xt=urn:btih:staledecondensed",
+      confidence_score: 100,
+      detected_language: "de",
+      score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 100, "auto_select_allowed" => false }
+    )
+    valid_de_audio = de_audio_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit German [David Nathan] M4B",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 25,
+      magnet_url: "magnet:?xt=urn:btih:validdeaudio",
+      confidence_score: 99,
+      detected_language: "de",
+      score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 90, "auto_select_allowed" => false }
+    )
+    assert_enqueued_with(job: DownloadJob) do
+      assert_equal :selected_next, de_audio_request.send(:attempt_next_candidate!, failure_reason: "tracker error")
+    end
+    assert_equal false, stale_de_condensed.reload.score_breakdown["auto_select_allowed"]
+    assert valid_de_audio.reload.selected?
+
+    ru_audio_request = Request.create!(book: hobbit_audio, user: @user, status: :searching, language: "ru")
+    stale_ru_drama = ru_audio_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit Russian [Звуковая Инсценировка] M4B",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 100,
+      magnet_url: "magnet:?xt=urn:btih:stalerudrama",
+      confidence_score: 100,
+      detected_language: "ru",
+      score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 100, "auto_select_allowed" => false }
+    )
+    valid_ru_audio = ru_audio_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit Russian [Владимир Левашёв] M4B",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 25,
+      magnet_url: "magnet:?xt=urn:btih:validruaudio",
+      confidence_score: 99,
+      detected_language: "ru",
+      score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 90, "auto_select_allowed" => false }
+    )
+    assert_enqueued_with(job: DownloadJob) do
+      assert_equal :selected_next, ru_audio_request.send(:attempt_next_candidate!, failure_reason: "tracker error")
+    end
+    assert_equal false, stale_ru_drama.reload.score_breakdown["auto_select_allowed"]
+    assert valid_ru_audio.reload.selected?
+
+    hobbit_ebook = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :ebook)
+    de_ebook_request = Request.create!(book: hobbit_ebook, user: @user, status: :searching, language: "de")
+    stale_de_guide = de_ebook_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit German [Lektüreschlüssel Komplett 01] EPUB",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 100,
+      magnet_url: "magnet:?xt=urn:btih:staledeguide",
+      confidence_score: 100,
+      detected_language: "de",
+      score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 100, "auto_select_allowed" => false }
+    )
+    valid_de_ebook = de_ebook_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit German [Mittelerde 01] EPUB",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 25,
+      magnet_url: "magnet:?xt=urn:btih:validdeebook",
+      confidence_score: 99,
+      detected_language: "de",
+      score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 90, "auto_select_allowed" => false }
+    )
+    assert_enqueued_with(job: DownloadJob) do
+      assert_equal :selected_next, de_ebook_request.send(:attempt_next_candidate!, failure_reason: "tracker error")
+    end
+    assert_equal false, stale_de_guide.reload.score_breakdown["auto_select_allowed"]
+    assert valid_de_ebook.reload.selected?
+
+    usenet_request = Request.create!(book: hobbit_audio, user: @user, status: :searching, language: "en")
+    usenet_partial = usenet_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English [Chapter 2] M4B",
+      indexer: "TestIndexer",
+      status: :pending,
+      download_url: "http://example.com/hobbit-chapter-2.nzb",
+      confidence_score: 100,
+      detected_language: "en",
+      score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 100, "auto_select_allowed" => false }
+    )
+    usenet_chaptered = usenet_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English Unabridged [Chaptered] M4B",
+      indexer: "TestIndexer",
+      status: :pending,
+      download_url: "http://example.com/hobbit-chaptered-format.nzb",
+      confidence_score: 100,
+      detected_language: "en",
+      score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 100, "auto_select_allowed" => true }
+    )
+    assert_enqueued_with(job: DownloadJob) do
+      assert_equal :selected_next, usenet_request.send(:attempt_next_candidate!, failure_reason: "tracker error")
+    end
+    assert_equal false, usenet_partial.reload.score_breakdown["auto_select_allowed"]
+    assert_equal true, usenet_chaptered.reload.score_breakdown["auto_select_allowed"]
+    assert usenet_chaptered.selected?
+  end
+
   def sized_ebook_result(size_bytes:, magnet_url:, download_url: nil, seeders: 20)
     create_search_result(
       title: "The Pending Ebook - Another Author English EPUB",

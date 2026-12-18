@@ -6998,6 +6998,9 @@ class ReleaseScorerTest < ActiveSupport::TestCase
   end
 
   test "rejects localized literary criticism bare tags and abridged hash-prefixed bitrate ranges while preserving valid controls" do
+    SettingsService.set(:ebook_approved_formats, [])
+    SettingsService.set(:ebook_rejected_formats, [])
+    SettingsService.set(:ebook_preferred_formats, [])
     hobbit_audio = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook)
     hobbit_request = Request.create!(book: hobbit_audio, user: @user, status: :pending, language: "en")
 
@@ -7016,6 +7019,57 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       candidate = SearchResult.new(title: title, seeders: 25)
       score = ReleaseScorer.score(candidate, hobbit_request)
       assert_equal expected_extra, ReleaseScorer.extra_title_words?(candidate, hobbit_request), title
+      assert_equal !expected_extra, score.breakdown[:auto_select_allowed], title
+    end
+
+    de_audio_request = Request.create!(book: hobbit_audio, user: @user, status: :pending, language: "de")
+    [
+      [ "J. R. R. Tolkien - The Hobbit German [Kompaktfassung Deutsch] M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit German [Hörspielfassung Komplett] M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit German [David Nathan] M4B", false ]
+    ].each do |title, expected_extra|
+      candidate = SearchResult.new(title: title, seeders: 25)
+      score = ReleaseScorer.score(candidate, de_audio_request)
+      assert_equal expected_extra, ReleaseScorer.extra_title_words?(candidate, de_audio_request), title
+      assert_equal !expected_extra, score.breakdown[:auto_select_allowed], title
+    end
+
+    ru_audio_request = Request.create!(book: hobbit_audio, user: @user, status: :pending, language: "ru")
+    [
+      [ "J. R. R. Tolkien - The Hobbit Russian [Звуковая Инсценировка] M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit Russian [Радиопостановка Полная] M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit Russian [Владимир Левашёв] M4B", false ]
+    ].each do |title, expected_extra|
+      candidate = SearchResult.new(title: title, seeders: 25)
+      score = ReleaseScorer.score(candidate, ru_audio_request)
+      assert_equal expected_extra, ReleaseScorer.extra_title_words?(candidate, ru_audio_request), title
+      assert_equal !expected_extra, score.breakdown[:auto_select_allowed], title
+    end
+
+    hobbit_ebook = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :ebook)
+    de_ebook_request = Request.create!(book: hobbit_ebook, user: @user, status: :pending, language: "de")
+    [
+      [ "J. R. R. Tolkien - The Hobbit German [Lektüreschlüssel Komplett 01] EPUB", true ],
+      [ "J. R. R. Tolkien - The Hobbit German [Mittelerde 01] EPUB", false ]
+    ].each do |title, expected_extra|
+      candidate = SearchResult.new(title: title, seeders: 25)
+      score = ReleaseScorer.score(candidate, de_ebook_request)
+      assert_equal expected_extra, ReleaseScorer.extra_title_words?(candidate, de_ebook_request), title
+      assert_equal !expected_extra, score.breakdown[:auto_select_allowed], title
+    end
+
+    [
+      [ hobbit_request, "J. R. R. Tolkien - The Hobbit English Unabridged [Chaptered] M4B", false ],
+      [ hobbit_request, "J. R. R. Tolkien - The Hobbit English Unabridged (Chaptered) M4B", false ],
+      [ hobbit_request, "J. R. R. Tolkien - The Hobbit English [Chapter 2] M4B", true ],
+      [ hobbit_request, "J. R. R. Tolkien - The Hobbit English M4B-CHAPTERED", true ],
+      [ hobbit_request, "[CHAPTERED] J. R. R. Tolkien - The Hobbit English M4B", true ],
+      [ hobbit_request, "J. R. R. Tolkien - The Hobbit [English] M4B [CHAPTERED]-xpost.m4b [retail]", true ],
+      [ Request.create!(book: hobbit_ebook, user: @user, status: :pending, language: "en"), "J. R. R. Tolkien - The Hobbit English [Chaptered] EPUB", true ]
+    ].each do |req, title, expected_extra|
+      nzb_candidate = SearchResult.new(title: title, download_url: "http://example.com/hobbit.nzb", seeders: nil)
+      score = ReleaseScorer.score(nzb_candidate, req)
+      assert_equal expected_extra, ReleaseScorer.extra_title_words?(nzb_candidate, req), title
       assert_equal !expected_extra, score.breakdown[:auto_select_allowed], title
     end
   end

@@ -1320,10 +1320,15 @@ class ReleaseScorer
     debate debates resume resumes comentario comentarios analisis analise analises resena resenas resenha resenhas litteraire litteraires studienfuhrer arbeitsbuch ubungsbuch uebungsbuch rezension rezensionen handbuch kompendium recensione recensioni studiegids werkboek commentaar
     besprechung besprechungen buchbesprechung buchbesprechungen literarisch literarische literarischer literarisches interpretationen studienbuch lehrbuch begleitbuch werkfuhrer werkfuehrer buchkritik lektuerehilfe einfuhrung einfuehrung
     kritik kritiken kompakt literatur literaturkritik kurzfassung kurzfassungen zusammenfassung zusammenfassungen inhaltsangabe inhaltsangaben kommentar kommentare analyse analysen interpretation erlauterung erlaeuterung uberblick ueberblick studienfuehrer lesefuhrer lesefuehrer lesehilfe lernhilfe lekturehilfe worterbuch woerterbuch lexikon
-    recensie recensies boekbespreking boekenbespreking bespreking besprekingen samenvatting samenvattingen literair literaire letterkundig letterkundige
-    critica criticas recension recensions chronique chroniques letteratura critico compendio riassunto sintesi sintese resumo resumos resumen resumenes
+    fassung fassungen bearbeitung bearbeitungen adaption adaptionen inszenierung inszenierungen auszug auszuge auszuege leseprobe leseproben horprobe hoerprobe horproben hoerproben begleiter begleitheft kommentarheft arbeitsheft ubungsheft uebungsheft prufungsheft pruefungsheft interpretationshilfe interpretationshilfen prufungsbuch pruefungsbuch ratgeber leitfaden spickzettel abiturwissen schulwissen pflichtlekture pflichtlektuere gesamtausgabe gesamtausgaben sammelband sammelbande sammelbaende komplettausgabe komplettausgaben lektureschlussel lektuereschluessel losungsschlussel loesungsschluessel antwortschlussel antwortschluessel textschlussel textschluessel interpretationsschlussel interpretationsschluessel
+    recensie recensies boekbespreking boekenbespreking bespreking besprekingen samenvatting samenvattingen literair literaire letterkundig letterkundige bewerking bewerkingen verkort verkorte ingekort ingekorte beknopt beknopte luisterspel uittreksel uittreksels leeswijzer leesgids studiewijzer boekverslag boekverslagen
+    critica criticas recension recensions chronique chroniques letteratura critico compendio riassunto sintesi sintese resumo resumos resumen resumenes dramatisation condense condensee abrege abregee extrait extraits resumido resumida abreviado abreviada condensado condensada dramatizado dramatizada escenificado escenificada escenificacion radiodrama audioteatro extracto extractos trecho trechos fragmento fragmentos antologia compilacion compilacao coletanea riduzione riduzioni ridotto ridotta condensato condensata abbreviato abbreviata drammatizzazione sceneggiato sceneggiati audiodramma estratto estratti guida scheda schede
     обзор обзоры анализ анализы книги книга рецензия рецензии пересказ пересказы разбор разборы комментарий комментарии конспект конспекты саммари путеводитель справочник учебник пособие тетрадь вопросы ответы экзамен лекция лекции эссе критика биография заметки материалы словарь глоссарий энциклопедия атлас сценарий пьеса радиоспектакль аудиоспектакль пародия фанфик сиквел приквел спинофф
-    книжное книжный книжная книжные обозрение обозрения литература литературный литературная литературное критический критическая критическое отзыв отзывы очерк очерки статья статьи реферат сочинение изложение содержание обсуждение аннотация хрестоматия дайджест шпаргалка
+    книжное книжный книжная книжные обозрение обозрения литература литературный литературная литературное критический критическая критическое отзыв отзывы очерк очерки статья статьи реферат сочинение изложение содержание обсуждение аннотация хрестоматия дайджест шпаргалка инсценировка инсценировки звуковая звуковой звуковое драматизация адаптация сокращенный сокращенная сокращенное радиопостановка аудиопостановка сборник фрагмент отрывок
+  ].freeze
+  UNAMBIGUOUS_COMPOUND_DERIVATIVE_PREFIXES = %w[
+    lekture lektuere studien abitur prufungs pruefungs interpretations horspiel hoerspiel
+    kompakt zusammenfass inhaltsangab buchbesprech literaturkritik textanalys werkanalys
   ].freeze
   CYRILLIC_DISQUALIFYING_STEMS = %w[
     книжн обозрен реценз критик критич литератур читател аналитич анализ
@@ -1331,6 +1336,15 @@ class ReleaseScorer
     аннотац исследован изложен содержан толкова интерпретац обсужден
     реферат сочинен монограф диссертац шпаргалк дайджест саммари
     энциклопед глоссар биограф аудиоспектакл радиоспектакл
+    инсцениров драматизац адаптац адаптиров сокращен сокращён спектакл
+    радиопостанов аудиопостанов постановк радиотеатр аудиотеатр радиопьес аудиопьес
+    звуков аудиодрам радиодрам радиоверс аудиоверс киноверс экранизац новеллизац
+    компакт сборник антолог омнибус трилог дилог тетралог
+    фрагмент отрывок отрывк ознакомител приложен дополнен бонус
+    предислов послеслов разбор кратк рабоч методич экзамен
+    викторин кроссворд головолом раскраск настольн ролев
+    подкаст интервью лекци семинар дискусс саундтрек музыкальн мюзикл либретт
+    фанфик пароди сиквел приквел спиноф компендиум словар
   ].freeze
   FULL_CAST_PHRASES = [ %w[full cast] ].to_set.freeze
   FULL_CAST_COMPACT_WORDS = %w[fullcast].to_set.freeze
@@ -1488,10 +1502,11 @@ class ReleaseScorer
     debate debates resume resumes comentario comentarios analisis analise analises resena resenas resenha resenhas litteraire litteraires studienfuhrer arbeitsbuch ubungsbuch uebungsbuch rezension rezensionen handbuch kompendium recensione recensioni studiegids werkboek commentaar
     besprechung besprechungen buchbesprechung buchbesprechungen literarisch literarische literarischer literarisches interpretationen studienbuch lehrbuch begleitbuch werkfuhrer werkfuehrer buchkritik lektuerehilfe einfuhrung einfuehrung
     kritik kritiken kompakt literatur literaturkritik kurzfassung kurzfassungen zusammenfassung zusammenfassungen inhaltsangabe inhaltsangaben kommentar kommentare analyse analysen interpretation erlauterung erlaeuterung uberblick ueberblick studienfuehrer lesefuhrer lesefuehrer lesehilfe lernhilfe lekturehilfe worterbuch woerterbuch lexikon
-    recensie recensies boekbespreking boekenbespreking bespreking besprekingen samenvatting samenvattingen literair literaire letterkundig letterkundige
-    critica criticas recension recensions chronique chroniques letteratura critico compendio riassunto sintesi sintese resumo resumos resumen resumenes
+    fassung fassungen bearbeitung bearbeitungen adaption adaptionen inszenierung inszenierungen auszug auszuge auszuege leseprobe leseproben horprobe hoerprobe horproben hoerproben begleiter begleitheft kommentarheft arbeitsheft ubungsheft uebungsheft prufungsheft pruefungsheft interpretationshilfe interpretationshilfen prufungsbuch pruefungsbuch ratgeber leitfaden spickzettel abiturwissen schulwissen pflichtlekture pflichtlektuere gesamtausgabe gesamtausgaben sammelband sammelbande sammelbaende komplettausgabe komplettausgaben lektureschlussel lektuereschluessel losungsschlussel loesungsschluessel antwortschlussel antwortschluessel textschlussel textschluessel interpretationsschlussel interpretationsschluessel
+    recensie recensies boekbespreking boekenbespreking bespreking besprekingen samenvatting samenvattingen literair literaire letterkundig letterkundige bewerking bewerkingen verkort verkorte ingekort ingekorte beknopt beknopte luisterspel uittreksel uittreksels leeswijzer leesgids studiewijzer boekverslag boekverslagen
+    critica criticas recension recensions chronique chroniques letteratura critico compendio riassunto sintesi sintese resumo resumos resumen resumenes dramatisation condense condensee abrege abregee extrait extraits resumido resumida abreviado abreviada condensado condensada dramatizado dramatizada escenificado escenificada escenificacion radiodrama audioteatro extracto extractos trecho trechos fragmento fragmentos antologia compilacion compilacao coletanea riduzione riduzioni ridotto ridotta condensato condensata abbreviato abbreviata drammatizzazione sceneggiato sceneggiati audiodramma estratto estratti guida scheda schede
     обзор обзоры анализ анализы книги книга рецензия рецензии пересказ пересказы разбор разборы комментарий комментарии конспект конспекты саммари путеводитель справочник учебник пособие тетрадь вопросы ответы экзамен лекция лекции эссе критика биография заметки материалы словарь глоссарий энциклопедия атлас сценарий пьеса радиоспектакль аудиоспектакль пародия фанфик сиквел приквел спинофф
-    книжное книжный книжная книжные обозрение обозрения литература литературный литературная литературное критический критическая критическое отзыв отзывы очерк очерки статья статьи реферат сочинение изложение содержание обсуждение аннотация хрестоматия дайджест шпаргалка
+    книжное книжный книжная книжные обозрение обозрения литература литературный литературная литературное критический критическая критическое отзыв отзывы очерк очерки статья статьи реферат сочинение изложение содержание обсуждение аннотация хрестоматия дайджест шпаргалка инсценировка инсценировки звуковая звуковой звуковое драматизация адаптация сокращенный сокращенная сокращенное радиопостановка аудиопостановка сборник фрагмент отрывок
   ].freeze
   SERIES_DISQUALIFYING_WORDS = (
     NON_NARRATOR_CREDIT_WORDS.to_a + COMPACT_DISQUALIFYING_PHRASES + ADAPTATION_DISQUALIFYING_WORDS + UNLABELED_SUPPLEMENT_DISQUALIFYING_WORDS + LOCALIZED_PARTIAL_CONTENT_WORDS + %w[
@@ -2184,7 +2199,7 @@ class ReleaseScorer
     :LEGACY_BRACKETED_NARRATOR_CREDIT, :BRACKETED_NARRATOR_CREDIT, :NON_NARRATOR_CREDIT_WORDS,
     :SERIES_LEADING_CONTINUATION_WORDS,
     :CONTINUATION_ARROW_CHARS, :CONTINUATION_SYMBOL_CHARS_NO_SLASH, :CONTINUATION_SYMBOLS, :CONTINUATION_SYMBOLS_PATTERN, :CONTINUATION_SYMBOL_TOKENS, :SERIES_GAP_TOKEN_PATTERN,
-    :COLLECTION_HEAD_WORDS, :COLLECTION_TAIL_WORDS, :COLLECTION_DISQUALIFYING_PHRASES, :DISQUALIFYING_PHRASES, :COMPACT_TECHNICAL_QUALIFIERS, :COMPOUND_DERIVATIVE_PREFIXES, :COMPACT_TECHNICAL_SUFFIXES, :COMPOUND_DERIVATIVE_SUFFIXES, :UNAMBIGUOUS_COMPOUND_DERIVATIVE_SUFFIXES, :CYRILLIC_DISQUALIFYING_STEMS,
+    :COLLECTION_HEAD_WORDS, :COLLECTION_TAIL_WORDS, :COLLECTION_DISQUALIFYING_PHRASES, :DISQUALIFYING_PHRASES, :COMPACT_TECHNICAL_QUALIFIERS, :COMPOUND_DERIVATIVE_PREFIXES, :COMPACT_TECHNICAL_SUFFIXES, :COMPOUND_DERIVATIVE_SUFFIXES, :UNAMBIGUOUS_COMPOUND_DERIVATIVE_SUFFIXES, :UNAMBIGUOUS_COMPOUND_DERIVATIVE_PREFIXES, :CYRILLIC_DISQUALIFYING_STEMS,
     :FULL_CAST_PHRASES, :FULL_CAST_COMPACT_WORDS, :EMPTY_SET,
     :COMPACT_DISQUALIFYING_PHRASES, :ADAPTATION_DISQUALIFYING_WORDS, :UNLABELED_SUPPLEMENT_DISQUALIFYING_WORDS, :LOCALIZED_PARTIAL_CONTENT_WORDS, :EXPLICIT_NARRATOR_DISQUALIFYING_WORDS,
     :SERIES_DISQUALIFYING_WORDS,
@@ -5219,9 +5234,9 @@ class ReleaseScorer
   def unprotected_chaptered_token?(source)
     return false unless source.match?(/(?<![[:alnum:]])chaptered(?![[:alnum:]])/i)
 
-    protected_spans = merge_spans(
-      protected_title_spans(source) + protected_chaptered_metadata_spans(source)
-    )
+    title_spans = merge_spans(protected_title_spans(source))
+    first_title_end = title_spans.first&.end
+    protected_spans = merge_spans(title_spans + protected_chaptered_metadata_spans(source))
     span_index = 0
     found = false
     source.scan(/(?<![[:alnum:]])chaptered(?![[:alnum:]])/i) do
@@ -5229,11 +5244,36 @@ class ReleaseScorer
       span = span_start...span_end
       span_index += 1 while span_index < protected_spans.length && protected_spans[span_index].end <= span.begin
       next if span_index < protected_spans.length && spans_overlap?(span, protected_spans[span_index])
+      next if standalone_audiobook_chaptered_tag?(source, span_start, span_end, first_title_end)
 
       found = true
       break
     end
     found
+  end
+
+  def standalone_audiobook_chaptered_tag?(source, span_start, span_end, first_title_end)
+    return false unless (@parsed[:format] == :audiobook || @book.audiobook?) && first_title_end && span_start >= first_title_end
+
+    open_pos = span_start - 1
+    open_pos -= 1 while open_pos >= 0 && source.getbyte(open_pos) == 0x20
+    return false if open_pos < first_title_end
+
+    open_byte = source.getbyte(open_pos)
+    expected_close = open_byte == 0x5B ? 0x5D : (open_byte == 0x28 ? 0x29 : nil)
+    return false unless expected_close
+
+    prev_byte = open_pos.positive? ? source.getbyte(open_pos - 1) : nil
+    return false if prev_byte && ![ 0x20, 0x09, 0x29, 0x5D ].include?(prev_byte)
+
+    close_pos = span_end
+    close_pos += 1 while close_pos < source.bytesize && source.getbyte(close_pos) == 0x20
+    return false unless close_pos < source.bytesize && source.getbyte(close_pos) == expected_close
+
+    after_close = source.byteslice((close_pos + 1)..).to_s
+    return false if after_close.match?(/\A-(?:xpost|postbot|obfuscated|scrambled|asrequested)(?![[:alnum:]])/i)
+
+    after_close.empty? || after_close.match?(/\A(?:\s|["”\(\[]|\.(?:m4b|m4a|mp3|flac|aac|ogg|opus|wma|wav|alac|zip)(?![[:alnum:]]))/i)
   end
 
   def protected_chaptered_metadata_spans(source)
@@ -7858,6 +7898,8 @@ class ReleaseScorer
       CYRILLIC_DISQUALIFYING_STEMS.any? { |stem| word.start_with?(stem) }
     return false if folded.length < 5
 
+    return true if disallowed_words.include?("kritik") &&
+      UNAMBIGUOUS_COMPOUND_DERIVATIVE_PREFIXES.any? { |prefix| folded.start_with?(prefix) && folded.bytesize >= prefix.bytesize + 3 }
     return true if matches_unambiguous_derivative_suffix?(folded, disallowed_words)
     return true if matches_prefixed_disqualifying_word?(folded, disallowed_words)
 
