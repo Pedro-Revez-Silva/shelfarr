@@ -7977,6 +7977,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       Discworld01FrEditionPart2 Discworld01frEditionToV02 Discworld01FrAACPart2 Discworld01ItAnniversaryPart2
       Discworld01frv2Part2 Discworld01frv2ToV02 Discworld01frrev2Part2 Discworld01frhqPart2
       Discworld01r2Part2 Discworld01R2ToV02
+      Discworld2024Part2 Discworld2024ToV02 DiscworldRetailPart2 DiscworldENPart2
       Discworld01FrRetailPart2 Discworld01Fr2024Part2
       DiscworldIIen DiscworldTwoen DiscworldIIenRetail DiscworldTwoenRetail DiscworldIIfr2024
       DiscworldIIenhq DiscworldTwoenuk
@@ -8043,7 +8044,9 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       Discworld01EN1411k Discworld01EN1536k Discworld01EN2304k
       Discworld01EN128khq Discworld01EN128khd
       Discworld01EN128kretail Discworld01EN128kunabridged Discworld01EN128kenglish Discworld01EN128kproper
-      Discworld01128kEN Discworld01128kfr Discworld128kEN Discworld128kfr Discworld128kv2 Discworld01384kbpsEN
+      Discworld01128kEN Discworld01128kfr Discworld128kEN Discworld128kfr Discworld128kfr2024
+      Discworld01r2128k Discworld012024128k Discworld128kbg Discworld1536k
+      Discworld128kv2 Discworld01384kbpsEN
       Discworld01MP320kbps Discworld01FLAC24bit96kHz Discworld01CDRIP
       Discworld64kbps Discworld128kbps Discworld448kbps
       Discworld128kbpsEN Discworld128kbpsRetail Discworld448kbpsEN Discworld448kbpsRetail
@@ -8068,6 +8071,10 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       DiscworldIIEN1536kbpsPart2 Discworld01EN128
       Discworld02128kEN Discworld02192kEN Discworld02128kFR Discworld02128kv2 Discworld02128kretail
       Discworld02128kfr Discworld02128ken Discworld02128kfrRetail DiscworldII128kfr
+      DiscworldII128kbg DiscworldII128kbgRetail DiscworldII2024fr DiscworldIIMP3fr DiscworldIIM4Bfr
+      Discworld128kfr2024Part2 Discworld128kfr2024ToV02 Discworld128kbpsfr2024Part2 Discworld128kbpsfr2024ToV02
+      Discworld01r2128kPart2 Discworld01R2128kToV02 Discworld012024128kPart2 Discworld012024128kToV02
+      Discworld1536kPart2 Discworld022024128k
       Discworld01128kfrPart2 Discworld01128kfrToV02 Discworld01128kitPart2
       DiscworldIIunabridged Discworld01DiscAandBReissue
       Discworld02EN128kbps Discworld02EN128k Discworld02EN384k Discworld02EN2304kbps Discworld02MP320kbps Discworld02FLAC24bit96kHz
@@ -8205,6 +8212,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     %w[
       DiscworldIIen384k DiscworldTwoen384k DiscworldIIde1411k DiscworldTwode128k DiscworldIIEN384k
       DiscworldIIenm4b DiscworldTwoenmp3 Discworld02128kfr Discworld02128ken Discworld02128kfrRetail DiscworldII128kfr
+      DiscworldII128kbg DiscworldII128kbgRetail DiscworldII2024fr DiscworldIIMP3fr DiscworldIIM4Bfr
     ].each do |ok_audio_pos2|
       res = SearchResult.new(title: "Terry Pratchett - The Light Fantastic English M4B-#{ok_audio_pos2}-xpost.zip", seeders: 25)
       assert_equal false, ReleaseScorer.extra_title_words?(res, light_fantastic_audio_req), ok_audio_pos2

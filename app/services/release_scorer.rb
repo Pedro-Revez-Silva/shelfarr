@@ -8371,13 +8371,20 @@ class ReleaseScorer
       return true if after_down.empty?
 
       after_raw = raw_tail ? raw_tail.byteslice(m[0].bytesize..) : nil
-      return true if compact_benign_tail?(after_down, raw_tail: after_raw, suffixes: COMPACT_BROAD_SERIES_AFFIXES)
-      return true if compact_lang_metadata_tail?(after_down, after_raw)
-    elsif digits && COMPACT_SUPPORTED_SHORT_BITRATES.include?(digits) && tail.start_with?("k") && tail.bytesize > 1
+      if !compact_tail_has_continuation_conflict?(after_down, after_raw) &&
+        (compact_benign_tail?(after_down, raw_tail: after_raw, suffixes: COMPACT_BROAD_SERIES_AFFIXES) ||
+         compact_all_metadata_tail?(after_down, after_raw))
+        return true
+      end
+    end
+    if digits && COMPACT_SUPPORTED_SHORT_BITRATES.include?(digits) && tail.start_with?("k") && tail.bytesize > 1
       after_down = tail.byteslice(1..)
       after_raw = raw_tail ? raw_tail.byteslice(1..) : nil
-      return true if compact_benign_tail?(after_down, raw_tail: after_raw, suffixes: COMPACT_BROAD_SERIES_AFFIXES)
-      return true if compact_lang_metadata_tail?(after_down, after_raw)
+      if !compact_tail_has_continuation_conflict?(after_down, after_raw) &&
+        (compact_benign_tail?(after_down, raw_tail: after_raw, suffixes: COMPACT_BROAD_SERIES_AFFIXES) ||
+         compact_all_metadata_tail?(after_down, after_raw))
+        return true
+      end
     end
     false
   end
@@ -8392,30 +8399,6 @@ class ReleaseScorer
     compact_direct_tech_tail?(rest_down, rest_raw, digits: digits)
   end
 
-  def compact_lang_metadata_tail?(tail, raw_tail, single_letter_roman: false)
-    return false if tail.nil? || tail.bytesize < 2
-    return false unless tail.match?(COMPACT_TWO_LETTER_LANG_PREFIX)
-
-    after_lang_down = tail.byteslice(2..)
-    after_lang_raw = raw_tail&.byteslice(2..)
-    if after_lang_down.empty?
-      return !(single_letter_roman && raw_tail && raw_tail != raw_tail.upcase)
-    end
-
-    if (dm = after_lang_down.match(/\A(\d+)(.*)\z/))
-      digits = dm[1]
-      rest_down = dm[2]
-      rest_raw = after_lang_raw&.byteslice(digits.bytesize..)
-      return true if compact_direct_tech_tail?(rest_down, rest_raw, digits: digits)
-    end
-    return true if compact_leading_year_tail?(after_lang_raw)
-
-    if !single_letter_roman || after_lang_raw&.match?(/\A[A-Z0-9]/) || after_lang_down.bytesize >= 4
-      return compact_benign_tail?(after_lang_down, raw_tail: after_lang_raw, suffixes: COMPACT_BROAD_SERIES_AFFIXES)
-    end
-    false
-  end
-
   def compact_leading_year_tail?(raw_tail)
     return false if raw_tail.nil? || raw_tail.bytesize < 4
     return false unless (m = raw_tail.match(COMPACT_LEADING_PUBLICATION_YEAR))
@@ -8427,6 +8410,7 @@ class ReleaseScorer
     after_year_down = after_year_raw.downcase
     after_year_raw.match?(/\A[A-Z][a-z]/) ||
       compact_benign_tail?(after_year_down, raw_tail: after_year_raw, suffixes: COMPACT_BROAD_SERIES_AFFIXES) ||
+      compact_all_metadata_tail?(after_year_down, after_year_raw) ||
       compact_tail_has_continuation_conflict?(after_year_down, after_year_raw)
   end
 
@@ -8438,38 +8422,103 @@ class ReleaseScorer
       after_down = tail.byteslice(1..)
       after_raw = raw_tail ? raw_tail.byteslice(1..) : nil
       return true if compact_benign_tail?(after_down, raw_tail: after_raw, suffixes: COMPACT_BROAD_SERIES_AFFIXES)
-      return true if compact_lang_metadata_tail?(after_down, after_raw)
+      return true if compact_all_metadata_tail?(after_down, after_raw)
       return true if compact_tail_has_continuation_conflict?(after_down, after_raw)
     end
     false
   end
 
-  def compact_leading_metadata_steps(cur_down, cur_raw)
+  def compact_leading_metadata_steps(cur_down, cur_raw, include_terminal: false, single_letter_start: false)
     steps = []
-    if (bm = cur_down.match(COMPACT_LEADING_BITRATE_METADATA)) && bm[0].bytesize < cur_down.bytesize
+    len = cur_down.bytesize
+    if (bm = cur_down.match(COMPACT_LEADING_BITRATE_METADATA)) && (bm[0].bytesize < len || include_terminal)
       steps << bm[0].bytesize
     end
-    if (sm = cur_down.match(COMPACT_LEADING_SHORT_BITRATE)) && sm[0].bytesize < cur_down.bytesize
+    if (sm = cur_down.match(COMPACT_LEADING_SHORT_BITRATE)) && (sm[0].bytesize < len || include_terminal)
       steps << sm[0].bytesize
     end
-    if cur_raw && cur_raw.bytesize > 4 && (ym = cur_raw.match(COMPACT_LEADING_PUBLICATION_YEAR))
-      next_byte = cur_raw.getbyte(ym[0].bytesize)
-      after_yr_down = cur_down.byteslice(ym[0].bytesize..)
-      is_rate = after_yr_down.match?(COMPACT_LEADING_TECH_UNIT) ||
-        (after_yr_down.start_with?("k") && COMPACT_SUPPORTED_SHORT_BITRATES.include?(ym[0]))
-      steps << ym[0].bytesize if next_byte && (next_byte < 48 || next_byte > 57) && !is_rate
+    if cur_raw && len >= 4 && (ym = cur_raw.match(COMPACT_LEADING_PUBLICATION_YEAR))
+      if len == 4
+        steps << 4 if include_terminal
+      else
+        next_byte = cur_raw.getbyte(4)
+        after_yr_down = cur_down.byteslice(4..)
+        is_rate = after_yr_down.match?(COMPACT_LEADING_TECH_UNIT) ||
+          (after_yr_down.start_with?("k") && COMPACT_SUPPORTED_SHORT_BITRATES.include?(ym[0]))
+        next_is_rate = after_yr_down.match?(COMPACT_LEADING_BITRATE_METADATA) ||
+          after_yr_down.match?(COMPACT_LEADING_SHORT_BITRATE)
+        steps << 4 if !is_rate && ((next_byte < 48 || next_byte > 57) || next_is_rate)
+      end
     end
-    if (rm = cur_down.match(/\A(?:ver|rev|v|r)\d+/)) && rm[0].bytesize < cur_down.bytesize
-      steps << rm[0].bytesize
+    if (rm = cur_down.match(/\A(?:ver|rev|v|r)(\d+)/))
+      full_len = rm[0].bytesize
+      steps << full_len if full_len < len || include_terminal
+      prefix_len = full_len - rm[1].bytesize
+      if rm[1].bytesize >= 3
+        [ 1, 2 ].each do |rev_digits|
+          split_len = prefix_len + rev_digits
+          next unless split_len < len
+
+          rem_after_rev = cur_down.byteslice(split_len..)
+          if rem_after_rev.match?(COMPACT_LEADING_BITRATE_METADATA) ||
+            rem_after_rev.match?(COMPACT_LEADING_SHORT_BITRATE) ||
+            rem_after_rev.match?(COMPACT_LEADING_PUBLICATION_YEAR)
+            steps << split_len
+          end
+        end
+      end
     end
-    if cur_down.bytesize > 2 && cur_down.match?(COMPACT_TWO_LETTER_LANG_PREFIX)
-      steps << 2
+    if (len > 2 || (include_terminal && len == 2)) && cur_down.match?(COMPACT_TWO_LETTER_LANG_PREFIX)
+      lang_ok = if single_letter_start
+        rem_raw = cur_raw&.byteslice(2..)
+        if len == 2
+          cur_raw && cur_raw == cur_raw.upcase
+        else
+          (cur_raw && cur_raw.byteslice(0, 2) == cur_raw.byteslice(0, 2).upcase) ||
+            rem_raw&.match?(/\A[A-Z0-9]/) ||
+            (len - 2) >= 4
+        end
+      else
+        true
+      end
+      steps << 2 if lang_ok
     end
     COMPACT_BROAD_SERIES_AFFIXES.each do |w|
-      steps << w.bytesize if cur_down.start_with?(w) && cur_down.bytesize > w.bytesize
+      next unless cur_down.start_with?(w) && (len > w.bytesize || (include_terminal && len == w.bytesize))
+      next if single_letter_start && w.bytesize <= 2 && !(cur_raw && cur_raw.byteslice(0, w.bytesize) == w.upcase)
+
+      steps << w.bytesize
     end
     steps.uniq!
     steps
+  end
+
+  def compact_all_metadata_tail?(tail, raw_tail, single_letter_roman: false)
+    return false if tail.nil? || tail.empty?
+
+    len = tail.bytesize
+    reachable = Array.new(len + 1, false)
+    reachable[0] = true
+    pos = 0
+    while pos < len
+      if reachable[pos]
+        sub_down = tail.byteslice(pos..)
+        sub_raw = raw_tail&.byteslice(pos..)
+        compact_leading_metadata_steps(
+          sub_down,
+          sub_raw,
+          include_terminal: true,
+          single_letter_start: single_letter_roman && pos == 0
+        ).each do |step|
+          next_pos = pos + step
+          return true if next_pos == len
+
+          reachable[next_pos] = true if next_pos < len
+        end
+      end
+      pos += 1
+    end
+    false
   end
 
   def compact_tail_has_continuation_conflict?(tail, raw_tail, check_range: true)
@@ -8544,7 +8593,7 @@ class ReleaseScorer
         (next_byte >= 48 && next_byte <= 57) ||
         (next_byte >= 65 && next_byte <= 90) ||
         compact_tail_has_continuation_conflict?(tail, raw_tail, check_range: check_range) ||
-        compact_lang_metadata_tail?(tail, raw_tail) ||
+        compact_all_metadata_tail?(tail, raw_tail) ||
         compact_benign_tail?(tail, raw_tail: raw_tail, suffixes: COMPACT_BROAD_SERIES_AFFIXES)
       return [ [ COMPACT_CARDINAL_TO_INT[word] ], tail, raw_tail ] if delimited
     end
@@ -8555,7 +8604,7 @@ class ReleaseScorer
       if !raw_tail.empty? && raw_tail.getbyte(0) >= 97 && raw_tail.getbyte(0) <= 122
         tail_down = raw_tail.downcase
         keep_full = raw_tail.match?(/\A(?:ver|rev|v)\d/i) ||
-          compact_lang_metadata_tail?(tail_down, raw_tail, single_letter_roman: roman.bytesize == 1) ||
+          compact_all_metadata_tail?(tail_down, raw_tail, single_letter_roman: roman.bytesize == 1) ||
           compact_benign_tail?(tail_down, raw_tail: raw_tail, suffixes: COMPACT_BROAD_SERIES_AFFIXES) ||
           compact_tail_has_continuation_conflict?(tail_down, raw_tail, check_range: check_range)
         unless keep_full
@@ -8579,7 +8628,7 @@ class ReleaseScorer
           delimited = split_raw_tail.match?(/\A(?:(?i:\d+(?:st|nd|rd|th|kbps|khz|kbit|bit))|[A-Z][a-z]|(?i:(?:ver|rev|v)\d))/) ||
             compact_leading_year_tail?(split_raw_tail) ||
             compact_leading_tech_tail?(split_tail, split_raw_tail) ||
-            compact_lang_metadata_tail?(split_tail, split_raw_tail, single_letter_roman: prefix.bytesize == 1) ||
+            compact_all_metadata_tail?(split_tail, split_raw_tail, single_letter_roman: prefix.bytesize == 1) ||
             compact_tail_has_continuation_conflict?(split_tail, split_raw_tail, check_range: check_range) ||
             compact_benign_tail?(split_tail, raw_tail: split_raw_tail, suffixes: COMPACT_BROAD_SERIES_AFFIXES)
           next unless delimited
@@ -8634,18 +8683,27 @@ class ReleaseScorer
             digits = lead_digits[1]
             tail = lead_digits[2]
             raw_tail = raw_after_unit.byteslice(digits.bytesize..)
-            next if digits.length == 4 && digits.match?(PUBLICATION_YEAR_TOKEN) && !tail.match?(/\A(?:kbps|kbit)/i)
+            if digits.length == 4 && digits.match?(PUBLICATION_YEAR_TOKEN) && !compact_bitrate_unit_tail?(tail, raw_tail)
+              return :conflict if tail.present? && compact_tail_has_continuation_conflict?(tail, raw_tail)
+              next
+            end
 
             if (unit_prefix.present? || digits.start_with?("0") || digits.length >= 4) &&
               compact_bitrate_unit_tail?(tail, raw_tail) &&
               (br_m = digits.match(COMPACT_DIGITS_END_WITH_STANDARD_BITRATE))
               before_br = digits.byteslice(0...br_m.byteoffset(0).first)
-              if before_br.present? && before_br.sub(/\A0+(?=\d)/, "").length <= 3
+              before_br_ok = before_br.present? && (
+                before_br.sub(/\A0+(?=\d)/, "").length <= 3 ||
+                (before_br.length >= 5 && before_br.match?(COMPACT_DIGITS_END_WITH_PUBLICATION_YEAR) &&
+                  before_br.byteslice(0...(before_br.bytesize - 4)).sub(/\A0+(?=\d)/, "").length <= 3)
+              )
+              if before_br_ok
                 digits = before_br
                 tail = after_unit.byteslice(before_br.bytesize..)
                 raw_tail = raw_after_unit.byteslice(before_br.bytesize..)
               end
-            elsif digits.length >= 5 && !compact_bitrate_unit_tail?(tail, raw_tail) &&
+            end
+            if digits.length >= 5 && !compact_bitrate_unit_tail?(tail, raw_tail) &&
               (yr_m = digits.match(COMPACT_DIGITS_END_WITH_PUBLICATION_YEAR))
               before_yr = digits.byteslice(0...yr_m.byteoffset(0).first)
               if before_yr.present? && before_yr.sub(/\A0+(?=\d)/, "").length <= 3 &&
@@ -8661,7 +8719,7 @@ class ReleaseScorer
               stripped_num = strip_compact_series_suffixes(after_unit, suffixes: affixes, raw_stem: raw_after_unit)
               stripped_sig = stripped_num.sub(/\A0+(?=\d)/, "")
               unless stripped_num.match?(/\A\d+\z/) && stripped_sig.length <= 3
-                return :conflict if unit_prefix.present?
+                return :conflict if unit_prefix.present? || compact_tail_has_continuation_conflict?(after_unit, raw_after_unit)
                 next
               end
 
@@ -8669,8 +8727,9 @@ class ReleaseScorer
               significant = stripped_sig
               tail = ""
               raw_tail = ""
-            else
-              next if unit_prefix.nil? && !digits.start_with?("0") && compact_direct_tech_tail?(tail, raw_tail, digits: digits)
+            elsif unit_prefix.nil? && !digits.start_with?("0") && compact_direct_tech_tail?(tail, raw_tail, digits: digits)
+              return :conflict if compact_tail_has_continuation_conflict?(after_unit, raw_after_unit)
+              next
             end
 
             stripped_after_unit = strip_compact_series_suffixes(after_unit, suffixes: affixes, raw_stem: raw_after_unit)
@@ -8709,6 +8768,8 @@ class ReleaseScorer
             matched = true if allow_match && compact_benign_tail?(alpha_tail, raw_tail: alpha_tail_raw, suffixes: affixes)
             next
           end
+
+          return :conflict if !starts_with_volume_unit && compact_tail_has_continuation_conflict?(raw_rest, raw_rest_orig)
 
           rest = strip_compact_series_suffixes(raw_rest, suffixes: affixes, raw_stem: raw_rest_orig)
           next if rest.empty?
