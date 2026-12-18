@@ -8025,19 +8025,32 @@ class ReleaseScorer
 
       after_down = sub_down.byteslice(unit.bytesize..)
       after_raw = sub_raw.byteslice(unit.bytesize..)
-      next false if unit == "book" && after_down.match?(/\A(?:ings?|ish)\z/)
+      next false if unit == "book" && compact_ordinary_word_tail_excluded?(after_down, after_raw, /\A(?:ings?|ish)/)
       next false if unit == "vol" && (
-        after_down.match?(/\A(?:v(?:e(?:[drs]|rs|ments?)?|ing|ulus)|ition(?:al|s)?)\z/) ||
-        (after_down == "one" && pos >= 3 && down.byteslice(pos - 3, 3) == "pro")
+        compact_ordinary_word_tail_excluded?(after_down, after_raw, /\A(?:v(?:e(?:ments?|rs|[drs])?|ing|ulus)|ition(?:al|s)?)/) ||
+        (pos >= 3 && down.byteslice(pos - 3, 3) == "pro" && compact_ordinary_word_tail_excluded?(after_down, after_raw, /\Aone/))
       )
 
-      extract_leading_alpha_position(
-        after_raw,
-        allow_large_roman: false,
-        allow_upper_roman_tail: true,
-        allow_single_upper_roman_tail: true
-      ).present?
+      compact_leading_sequence_digits?(after_down, after_raw) ||
+        extract_leading_alpha_position(
+          after_raw,
+          allow_large_roman: false,
+          allow_upper_roman_tail: true,
+          allow_single_upper_roman_tail: true
+        ).present?
     end
+  end
+
+  def compact_ordinary_word_tail_excluded?(after_down, after_raw, pattern)
+    m = after_down.match(pattern)
+    return false unless m
+
+    rem_down = after_down.byteslice(m[0].bytesize..)
+    return true if rem_down.empty?
+
+    rem_raw = after_raw.byteslice(m[0].bytesize..)
+    compact_benign_tail?(rem_down, raw_tail: rem_raw, suffixes: COMPACT_BROAD_SERIES_AFFIXES) ||
+      compact_all_metadata_tail?(rem_down, rem_raw)
   end
 
   def compact_collection_label_token?(token)
@@ -8762,7 +8775,7 @@ class ReleaseScorer
       return (allow_match && compact_benign_tail?(alpha_tail, raw_tail: alpha_tail_raw, suffixes: affixes)) ? :match : :matched_non_benign
     end
 
-    return :conflict if !starts_with_volume_unit && compact_tail_has_continuation_conflict?(raw_rest, raw_rest_orig)
+    return :conflict if !starts_with_volume_unit && compact_tail_has_continuation_conflict?(raw_rest, raw_rest_orig, allow_single_range_roman: false)
 
     rest = strip_compact_series_suffixes(raw_rest, suffixes: affixes, raw_stem: raw_rest_orig)
     return nil if rest.empty?
@@ -9109,7 +9122,7 @@ class ReleaseScorer
     false
   end
 
-  def compact_tail_has_continuation_conflict?(tail, raw_tail, check_range: true, allow_lowercase_lang_year: false)
+  def compact_tail_has_continuation_conflict?(tail, raw_tail, check_range: true, allow_lowercase_lang_year: false, allow_single_range_roman: true)
     return false if tail.nil? || tail.empty?
 
     len = tail.bytesize
@@ -9122,7 +9135,11 @@ class ReleaseScorer
         sub_down = tail.byteslice(pos..)
         sub_raw = raw_tail&.byteslice(pos..)
         lang_year_ok = (state & 2) != 0
-        return true if check_range && compact_leading_range_continuation?(sub_down, sub_raw, allow_lowercase_lang_year: lang_year_ok)
+        return true if check_range && compact_leading_range_continuation?(
+          sub_down, sub_raw,
+          allow_lowercase_lang_year: lang_year_ok,
+          allow_single_range_roman: allow_single_range_roman
+        )
         return true if compact_leading_subdivision?(sub_down, sub_raw)
 
         rate_len = if (bm = sub_down.match(COMPACT_LEADING_BITRATE_METADATA)) && bm[0].bytesize < sub_down.bytesize
@@ -9143,7 +9160,7 @@ class ReleaseScorer
     false
   end
 
-  def compact_leading_range_continuation?(tail, raw_tail, allow_alpha: true, allow_lowercase_lang_year: false)
+  def compact_leading_range_continuation?(tail, raw_tail, allow_alpha: true, allow_lowercase_lang_year: false, allow_single_range_roman: true)
     effective_raw = raw_tail || tail
     if (m = tail.match(COMPACT_LEADING_DIGIT_RANGE_CONTINUATION))
       after_num = tail.byteslice(m[0].bytesize..)
@@ -9174,11 +9191,13 @@ class ReleaseScorer
         rest_down = rest_down.delete_prefix(unit)
         rest_raw = rest_raw.byteslice(unit.bytesize..)
       end
+      unambiguous_conn = !COMPACT_AMBIGUOUS_RANGE_CONNECTORS.include?(conn)
       return true if extract_leading_alpha_position(
         rest_raw,
         check_range: false,
         allow_large_roman: unit.present?,
-        allow_bare_upper_roman_tail: !COMPACT_AMBIGUOUS_RANGE_CONNECTORS.include?(conn)
+        allow_single_upper_roman_tail: (allow_single_range_roman && unambiguous_conn) || (unit.present? && COMPACT_STRONG_UPPER_ROMAN_UNITS.include?(unit)),
+        allow_bare_upper_roman_tail: unambiguous_conn
       ).present?
     end
     false
