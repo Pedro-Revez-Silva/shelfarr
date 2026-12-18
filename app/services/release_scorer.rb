@@ -1538,7 +1538,10 @@ class ReleaseScorer
   ).to_set.freeze
   SCENE_GROUP_DISQUALIFYING_WORDS = (
     NON_NARRATOR_CREDIT_WORDS.to_a + COMPACT_DISQUALIFYING_PHRASES + ADAPTATION_DISQUALIFYING_WORDS + UNLABELED_SUPPLEMENT_DISQUALIFYING_WORDS + LOCALIZED_PARTIAL_CONTENT_WORDS + %w[
-      study bundle boxset sample bonus fan fiction deleted
+      study bundle bundles boxset boxsets boxedset collection collections
+      trilogy trilogies duology duologies tetralogy tetralogies quartet quartets pentalogy hexalogy heptalogy octology
+      multipack megapack
+      sample bonus fan fiction deleted
       play cast song track cut cuts director directors
       chapter chapters section sections episode episodes issue issues
       ep eps chap chaps pts sec secs
@@ -7824,9 +7827,19 @@ class ReleaseScorer
     return false if allow_audio_chaptered && group_name.to_s.downcase == "chaptered"
     return true if !@book.audiobook? && compact_audio_label_token?(group_name)
     return true if !@book.ebook? && compact_ebook_label_token?(group_name)
+    return true if compact_collection_label_token?(group_name)
 
     compact_sequence_marker_token?(group_name) ||
       disqualifying_raw_token?(group_name, active_scene_group_disqualifying_words)
+  end
+
+  def compact_collection_label_token?(token)
+    down = token.to_s.downcase
+    return false unless down.bytesize.between?(4, 31) && down.match?(/\A[a-z0-9]+\z/)
+    return true if COMPACT_COLLECTION_AFFIXES.any? { |affix| down.start_with?(affix) || down.end_with?(affix) }
+    return true if down.match?(COMPACT_COLLECTION_COMPOUND_PATTERN)
+
+    false
   end
 
   def compact_audio_label_token?(token)
@@ -7835,6 +7848,7 @@ class ReleaseScorer
     if down.match?(/\A(?:\d{2,4}cbr|cbr\d{2,4})\z/)
       return !(@book.comicbook? && @parsed[:format] == :comicbook && down.delete("cbr").match?(PUBLICATION_YEAR_TOKEN))
     end
+    return true if UNAMBIGUOUS_AUDIO_LABEL_AFFIXES.any? { |affix| down.start_with?(affix) || down.end_with?(affix) }
 
     compact_format_label_token?(
       down,
@@ -7847,11 +7861,13 @@ class ReleaseScorer
   def compact_ebook_label_token?(token)
     down = token.to_s.downcase
     return false unless down.bytesize.between?(2, 31) && down.match?(/\A[a-z0-9]+\z/)
+    return true if UNAMBIGUOUS_EBOOK_LABEL_AFFIXES.any? { |affix| down.start_with?(affix) || down.end_with?(affix) }
 
     compact_format_label_token?(
       down,
       core_components: EBOOK_LABEL_CORE_COMPONENTS,
-      modifier_components: EBOOK_LABEL_MODIFIER_COMPONENTS
+      modifier_components: EBOOK_LABEL_MODIFIER_COMPONENTS,
+      extra_modifier_pattern: AUDIO_LABEL_QUALITY_TOKEN
     )
   end
 
@@ -8279,6 +8295,17 @@ class ReleaseScorer
   DANGLING_NARRATOR_HYPHEN = /(?:(?:\A|\s)[\-\u2010\u2011]|[\-\u2010\u2011](?:\s|\z)|[\-\u2010\u2011]{2})/
   ELIDED_NAME_PARTICLE_WORD = /\A[[:lower:]]{1,2}'[[:upper:]]/
   AUDIO_ONLY_RELEASE_NOISE_WORDS = %w[chaptered unabr wav alac].freeze
+  UNAMBIGUOUS_AUDIO_LABEL_AFFIXES = %w[
+    m4b m4a mp3 flac aax alac wma ac3 dts audiobook audiobooks audible unabr kbps khz cdrip
+  ].freeze
+  UNAMBIGUOUS_EBOOK_LABEL_AFFIXES = %w[
+    epub azw3 azw fb2 pdf djvu kfx kf8 ebook ebooks kindle kobo nook
+  ].freeze
+  COMPACT_COLLECTION_AFFIXES = %w[
+    trilogy trilogies duology duologies tetralogy tetralogies quartet quartets pentalogy hexalogy heptalogy octology
+    boxset boxsets boxedset omnibus omnibuses anthology multipack megapack
+  ].freeze
+  COMPACT_COLLECTION_COMPOUND_PATTERN = /\A(?:(?:complete|collected|full|whole|entire|all|mega|multi|super)(?:sagas?|series|cycles?|collections?|sets?|packs?|bundles?|box|books?|novels?|works|stories|tales|volumes?|editions?)|\d{0,2}(?:books?|novels?|series|sagas?|volumes?|stories|tales|audiobooks?|ebooks?|box|boxed)(?:packs?|sets?|bundles?|box|collections?))\z/
   AUDIO_LABEL_CORE_COMPONENTS = (
     AUDIO_FILE_EXTENSIONS.to_a +
     %w[ac3 dts vbr kbps kbit kbits khz audio audiobook audiobooks audible unabr cdrip lossless podcast vorbis heaac]
@@ -8290,6 +8317,7 @@ class ReleaseScorer
       %w[
         cbr cd cds disc discs disk disks rip rips book books single file files
         mono stereo joint lame abr sbr lc he fdk ffmpeg itunes cue mka pcm
+        pro drm nodrm drmfree hires lossy
         unabridged abridged chapters chaptered ch k bit bits hz
       ]
     ).select { |tok| tok.match?(/\A[a-z0-9]{2,}\z/) || tok == "k" } -
@@ -8305,14 +8333,14 @@ class ReleaseScorer
       SCENE_GROUP_CHAIN_QUALIFIERS.to_a -
       AUDIO_LABEL_CORE_COMPONENTS -
       %w[cbr cbz] +
-      %w[true scan ocr fixed reflowable layout converted conv retail proper repack rip rips web hq hd digital book books edition ed]
+      %w[true scan scanned ocr fixed reflowable layout converted conv drm nodrm drmfree pro retail proper repack rip rips web hq hd digital book books edition ed]
     ).select { |tok| tok.match?(/\A[a-z0-9]{2,}\z/) } -
     EBOOK_LABEL_CORE_COMPONENTS
   ).uniq.freeze
   UNPROTECTED_EBOOK_ONLY_CUE = /
     (?<![[:alnum:]])
     (?:
-      epub\d*|mobi\d*|azw\d*|fb2|djvu|truepdf|pdf|ebooks?|e-books?|kindle|kobo|nook|kfx|kf8
+      epub(?:v?\d+)?|mobi(?:v?\d+)?|azw\d*|fb2|djvu|truepdf|scannedpdf|pdf|ebooks?|e-books?|kindle|kobo|nook|kfx|kf8
       |pocket[\s._-]+(?:edition|ed\.?)
     )
     (?![[:alnum:]])

@@ -7582,6 +7582,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English retail-MP3JointStereo-xpost.zip",
       "J. R. R. Tolkien - The Hobbit English retail-MP3LAME-xpost.zip",
       "J. R. R. Tolkien - The Hobbit English retail-MP3VBRV0-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-MP3Pro-xpost.zip",
       "J. R. R. Tolkien - The Hobbit English [128 kb/s]",
       "J. R. R. Tolkien - The Hobbit English [\u0661\u0662\u0668 kbps]-xpost.zip"
     ].each do |audio_title|
@@ -7599,6 +7600,10 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English [Kindle Edition] (retail)",
       "J. R. R. Tolkien - The Hobbit English retail-EPUB3-xpost.zip",
       "J. R. R. Tolkien - The Hobbit English retail-EPUB2-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-EPUBv3-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-EPUBv2-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-ScannedPDF-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-ePubDRM-xpost.zip",
       "J. R. R. Tolkien - The Hobbit English retail-TruePDF-xpost.zip"
     ].each do |ebook_only_title|
       audio_candidate = SearchResult.new(title: ebook_only_title, seeders: 25)
@@ -7617,6 +7622,22 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     ebook_node = SearchResult.new(title: "J. R. R. Tolkien - The Hobbit English retail-NODE-xpost.zip", seeders: 25)
     assert_equal false, ReleaseScorer.extra_title_words?(ebook_node, ebook_req)
     assert_equal true, ReleaseScorer.score(ebook_node, ebook_req).breakdown[:auto_select_allowed]
+
+    ebook_saga = SearchResult.new(title: "J. R. R. Tolkien - The Hobbit English EPUB-SAGA-xpost.zip", seeders: 25)
+    assert_equal false, ReleaseScorer.extra_title_words?(ebook_saga, ebook_req)
+    assert_equal true, ReleaseScorer.score(ebook_saga, ebook_req).breakdown[:auto_select_allowed]
+
+    hg_ebook_series = Book.create!(title: "The Hunger Games", author: "Suzanne Collins", series: "The Hunger Games", series_position: "1", book_type: :ebook)
+    hg_ebook_series_req = Request.create!(book: hg_ebook_series, user: @user, status: :pending, language: "en")
+    %w[Trilogy Duology TrilogyPack CompleteSaga BookPack].each do |col_label|
+      ebook_col = SearchResult.new(title: "Suzanne Collins - The Hunger Games English EPUB-#{col_label}-xpost.zip", seeders: 25)
+      assert_equal true, ReleaseScorer.extra_title_words?(ebook_col, hg_ebook_series_req), col_label
+      assert_equal false, ReleaseScorer.score(ebook_col, hg_ebook_series_req).breakdown[:auto_select_allowed], col_label
+
+      audio_col = SearchResult.new(title: "Suzanne Collins - The Hunger Games English M4B-#{col_label}-xpost.zip", seeders: 25)
+      assert_equal true, ReleaseScorer.extra_title_words?(audio_col, hg_audio_request), col_label
+      assert_equal false, ReleaseScorer.score(audio_col, hg_audio_request).breakdown[:auto_select_allowed], col_label
+    end
 
     watchmen_comic = Book.create!(title: "Watchmen", author: "Alan Moore", book_type: :comicbook)
     watchmen_req = Request.create!(book: watchmen_comic, user: @user, status: :pending, language: "en")

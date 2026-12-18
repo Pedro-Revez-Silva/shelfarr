@@ -4830,6 +4830,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English retail-MP3JointStereo-xpost.zip",
       "J. R. R. Tolkien - The Hobbit English retail-MP3LAME-xpost.zip",
       "J. R. R. Tolkien - The Hobbit English retail-MP3VBRV0-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-MP3Pro-xpost.zip",
       "J. R. R. Tolkien - The Hobbit English [\u0661\u0662\u0668 kbps]-xpost.zip"
     ].each_with_index do |audio_title, idx|
       ebook_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :ebook)
@@ -4870,6 +4871,10 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English [Kindle Edition] (retail)",
       "J. R. R. Tolkien - The Hobbit English retail-EPUB3-xpost.zip",
       "J. R. R. Tolkien - The Hobbit English retail-EPUB2-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-EPUBv3-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-EPUBv2-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-ScannedPDF-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-ePubDRM-xpost.zip",
       "J. R. R. Tolkien - The Hobbit English retail-TruePDF-xpost.zip"
     ].each_with_index do |ebook_only_title, idx|
       audio_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook)
@@ -4903,6 +4908,40 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       assert m4b_row.reload.selected?, ebook_only_title
     end
     SettingsService.set(:audiobook_approved_formats, [])
+
+    [ [ :ebook, "EPUB" ], [ :audiobook, "M4B" ] ].each do |btype, fmt|
+      %w[Trilogy Duology TrilogyPack CompleteSaga BookPack].each_with_index do |col_label, idx|
+        col_book = Book.create!(title: "The Hunger Games", author: "Suzanne Collins", series: "The Hunger Games", series_position: "1", book_type: btype)
+        col_req = Request.create!(book: col_book, user: @user, status: :searching, language: "en")
+        col_row = col_req.search_results.create!(
+          guid: SecureRandom.uuid,
+          title: "Suzanne Collins - The Hunger Games English #{fmt}-#{col_label}-xpost.zip",
+          indexer: "TestIndexer",
+          status: :pending,
+          seeders: 100,
+          magnet_url: "magnet:?xt=urn:btih:colbad#{btype}#{idx}",
+          confidence_score: 100,
+          detected_language: "en",
+          score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 100, "auto_select_allowed" => false }
+        )
+        single_row = col_req.search_results.create!(
+          guid: SecureRandom.uuid,
+          title: "Suzanne Collins - The Hunger Games English #{fmt}",
+          indexer: "TestIndexer",
+          status: :pending,
+          seeders: 25,
+          magnet_url: "magnet:?xt=urn:btih:colgood#{btype}#{idx}",
+          confidence_score: 99,
+          detected_language: "en",
+          score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 90, "auto_select_allowed" => true }
+        )
+        assert_enqueued_with(job: DownloadJob) do
+          assert_equal :selected_next, col_req.send(:attempt_next_candidate!, failure_reason: "tracker error")
+        end
+        assert_equal false, col_row.reload.score_breakdown["auto_select_allowed"], "#{btype} #{col_label}"
+        assert single_row.reload.selected?, "#{btype} #{col_label}"
+      end
+    end
 
     [
       "Alan Moore - Watchmen English CBR",
