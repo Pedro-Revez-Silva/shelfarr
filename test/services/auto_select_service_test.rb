@@ -5680,8 +5680,9 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       Discworld01AndTheLightFantastic Discworld01AndWyrdSisters Discworld01AndMort Discworld01Andmort Discworld01PlusMort
       Discworld01WithMort Discworld01WithWyrdSisters Discworld01WithOtherStories Discworld01With02
       Discworld01WithBookOfStories Discworld01AndBookOfShadows Discworld01WithBookWyrdSisters
-      DiscworldVolIvMort DiscworldVolIiTheLightFantastic Discworld01ToIvMort
+      DiscworldVolIvMort DiscworldVolIiTheLightFantastic Discworld01ToIvMort DiscworldIvMort DiscworldIiTheLightFantastic
       DiscworldiAndOtherStories discworldiandmort
+      discworldvolvsourcery discworldbookvsourcery discworldbookxmovingpictures
       discworldvoliiTheLightFantastic discworldvoliithelightfantastic discworldbookivmort DiscworldVoliiTheLightFantastic
       BOOKVFINAL BOOKVIEric DiscworldBOOKVFINAL DiscworldBOOKVIENGLISH
       RETAILBOOKVSOURCERY RETAILBOOKIILARGEPRINT DISCWORLDBOOKVSOURCERY DISCWORLDBOOKIIIEQUALRITES
@@ -5742,6 +5743,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       SCRAPBOOKING2024 INVOLVED2024 PROVOLONE2024 REVOLVERRETAIL
       Discworld01Retail Discworld01Illustrated Discworld01RevisedAndUpdated Discworld01AndIllustrated
       Discworld01WithIllustrations Discworld01WithIllustrationsEN Discworld01WithIllustrationsHQ
+      Discworld01WITHILLUSTRATIONS Discworld01WITHILLUSTRATIONSEN
       BookVault bookvault BookVibe bookvibe BOOKVIBE
       Discworld01Android Discworld01android Discworld01ANDROID
     ].each_with_index do |ok_audio, idx|
@@ -5837,6 +5839,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       Discworld01WithBookOfStories Discworld01AndBookOfShadows Discworld01WithBookWyrdSisters
       DiscworldVolIvMort DiscworldVolIiTheLightFantastic Discworld01ToIvMort
       DiscworldiAndOtherStories discworldiandmort
+      discworldvolvsourcery discworldbookvsourcery discworldbookxmovingpictures
       discworldvoliiTheLightFantastic discworldvoliithelightfantastic discworldbookivmort DiscworldVoliiTheLightFantastic
       BOOKVFINAL BOOKVIEric DiscworldBOOKVFINAL DiscworldBOOKVIENGLISH DISCWORLDBOOKVIENGLISH
       DISCWORLDBKVSOURCERY DISCWORLDTOMOIILARGEPRINT DISCWORLDVOLVSOURCERY DISCWORLDVOLIVMORT DISCWORLDVOLVIWYRDSISTERS
@@ -5846,6 +5849,8 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       discworld01throughiv discworld01toii discworld01andv
       DiscworldIAndMort DiscworldOneAndMort DiscworldIAndII DiscworldIThroughIV DiscworldOneToFour
       DiscworldiAndOtherStories discworldiandmort discworldiandii discworlditoiv discworldithroughxxvi discworldonetotwentyone
+      discworldvthroughvi discworldvthruvi discworldvthroughx discworldoneandotherstories discworldoneandmort
+      discworldvolvsourcery discworldbookvsourcery discworldbookxmovingpictures
       DiscworldVolIvMort DiscworldVolIiTheLightFantastic Discworld01ToIvMort
       Discworld01WithBookOfStories Discworld01AndBookOfShadows
       discworldvoliiTheLightFantastic discworldvoliithelightfantastic discworldbookivmort
@@ -5896,8 +5901,9 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       Discworld01AndTheLightFantastic Discworld01AndWyrdSisters Discworld01AndMort Discworld01Andmort Discworld01PlusMort
       Discworld01WithMort Discworld01WithWyrdSisters Discworld01WithOtherStories Discworld01With02
       Discworld01WithBookOfStories Discworld01AndBookOfShadows Discworld01WithBookWyrdSisters
-      DiscworldVolIvMort DiscworldVolIiTheLightFantastic Discworld01ToIvMort
+      DiscworldVolIvMort DiscworldVolIiTheLightFantastic Discworld01ToIvMort DiscworldIvMort DiscworldIiTheLightFantastic
       DiscworldiAndOtherStories discworldiandmort
+      discworldvolvsourcery discworldbookvsourcery discworldbookxmovingpictures
       discworldvoliiTheLightFantastic discworldvoliithelightfantastic discworldbookivmort DiscworldVoliiTheLightFantastic BOOKVFINAL BOOKVIEric DiscworldBOOKVFINAL
       RETAILBOOKVSOURCERY RETAILBOOKIILARGEPRINT DISCWORLDBOOKVSOURCERY DISCWORLDBOOKIIIEQUALRITES
       DISCWORLDBKVSOURCERY DISCWORLDTOMOIILARGEPRINT DISCWORLDVOLVSOURCERY DISCWORLDVOLIVMORT DISCWORLDVOLVIWYRDSISTERS
@@ -5939,6 +5945,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       SCRAPBOOKING2024 INVOLVED2024 PROVOLONE2024 REVOLVERRETAIL
       Discworld01Retail Discworld01Illustrated Discworld01RevisedAndUpdated Discworld01AndIllustrated
       Discworld01WithIllustrations Discworld01WithIllustrationsEN Discworld01WithIllustrationsHQ
+      Discworld01WITHILLUSTRATIONS Discworld01WITHILLUSTRATIONSEN
       BookVault bookvault BookVibe bookvibe BOOKVIBE
       Discworld01Android Discworld01android Discworld01ANDROID
     ].each_with_index do |ok_prov, idx|
@@ -5999,6 +6006,34 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
         selection = AutoSelectService.call(req_dw6_ok)
         assert selection.success?, ok_dw6
         assert_equal ok_dw6_row, selection.search_result, ok_dw6
+      end
+    end
+
+    %w[DiscworldBook2 DiscworldVolII DiscworldVolV DiscworldVol999 DiscworldIvMort DiscworldIiTheLightFantastic].each_with_index do |bad_po, idx|
+      req_po = Request.create!(book: noseries_audio, user: @user, status: :searching, language: "en")
+      bad_po_row = req_po.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: "Terry Pratchett - The Colour of Magic English M4B-#{bad_po}-xpost.zip",
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 100,
+        magnet_url: "magnet:?xt=urn:btih:pobad#{idx}",
+        provider_payload: provider_payload
+      )
+      good_po_row = req_po.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: "Terry Pratchett - The Colour of Magic English M4B",
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 25,
+        magnet_url: "magnet:?xt=urn:btih:pogood#{idx}"
+      )
+      bad_po_row.update_columns(confidence_score: 100, score_breakdown: { "title" => 100, "auto_select_allowed" => false })
+      good_po_row.calculate_score!
+      assert_enqueued_with(job: DownloadJob) do
+        selection = AutoSelectService.call(req_po)
+        assert selection.success?, bad_po
+        assert_equal good_po_row, selection.search_result, bad_po
       end
     end
   end
