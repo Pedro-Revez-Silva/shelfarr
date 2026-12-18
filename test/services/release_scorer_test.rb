@@ -2610,8 +2610,6 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       "J R R Tolkien - The Hobbit English EPUB-NODE-xpost.epub.zip (retail)",
       "J R R Tolkien - The Hobbit English EPUB-NODE (２０２４)",
       "J R R Tolkien - The Hobbit Illustrated by Agustín de la Peña English EPUB",
-      "J R R Tolkien - The Hobbit (Illustrated by Alan Lee and J R R Tolkien) English EPUB",
-      "J.R.R.Tolkien.The.Hobbit.Illustrated.by.Alan.Lee.and.J.R.R.Tolkien-xpost.epub",
       "J.R.R.Tolkien.The.Hobbit.Illustrated.by.Tove.Jansson.2026.RETAiL.EPUB.eBook-NODE",
       "J.R.R.Tolkien.The.Hobbit.Illustrated.by.Dan.Stevens.2026.RETAiL.EPUB.eBook-NODE",
       "J.R.R.Tolkien.The.Hobbit.75th.Anniversary.Edition.2012.RETAiL.EPUB.eBook-NODE",
@@ -2798,10 +2796,13 @@ class ReleaseScorerTest < ActiveSupport::TestCase
 
     candide = Book.create!(title: "Candide", author: "Voltaire", book_type: :ebook)
     candide_request = Request.create!(book: candide, user: @user, status: :pending, language: "en")
-    candide_result = SearchResult.new(title: "Voltaire - Candide (Illustrated by Alan Lee and Voltaire) English EPUB", seeders: 25)
+    candide_result = SearchResult.new(title: "Voltaire - Candide (Illustrated by Voltaire) English EPUB", seeders: 25)
     candide_score = ReleaseScorer.score(candide_result, candide_request)
     assert_equal false, ReleaseScorer.extra_title_words?(candide_result, candide_request)
     assert candide_score.breakdown[:auto_select_allowed], candide_score.breakdown.inspect
+    candide_mixed = SearchResult.new(title: "Voltaire - Candide (Illustrated by Alan Lee and Voltaire) English EPUB", seeders: 25)
+    assert_equal true, ReleaseScorer.extra_title_words?(candide_mixed, candide_request)
+    assert_equal false, ReleaseScorer.score(candide_mixed, candide_request).breakdown[:auto_select_allowed]
 
     american_gods = Book.create!(title: "American Gods", author: "Neil Gaiman", book_type: :audiobook)
     american_gods_request = Request.create!(book: american_gods, user: @user, status: :pending, language: "en")
@@ -3144,7 +3145,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ ebook_request, "epub", "(75th Anniversary Edition)", false ],
       [ ebook_request, "epub", "(Collector's Edition)", false ],
       [ ebook_request, "epub", "(Illustrated by Alan Lee)", false ],
-      [ ebook_request, "epub", "(Illustrated by Alan Lee and J R R Tolkien)", false ],
+      [ ebook_request, "epub", "(Illustrated by Alan Lee and J R R Tolkien)", true ],
       [ ebook_request, "epub", "(Illustrated by Alan Lee, 75th Anniversary Edition)", false ],
       [ ebook_request, "epub", "[Piano Sheet Music 01]", true ],
       [ ebook_request, "epub", "[Zombies Edition 01]", true ],
@@ -4378,10 +4379,10 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English M4B [Narrated by A. A. Milne and Jim Dale]",
       "J. R. R. Tolkien - The Hobbit English M4B [Narrated by A. Smith-Jones and Jim Dale]",
       "J. R. R. Tolkien - The Hobbit [Narrated by Jim Dale and An Nguyen Unabridged] English M4B",
-      "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Narrated by Jim Dale and An Nguyen]",
-      "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Narrated by Jim Dale and A O'Brien]",
-      "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Narrated by Jim Dale and A. Smith-Jones]",
-      "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Narrated by Jim Dale and A. A. Milne]"
+      "J. R. R. Tolkien - The Hobbit English M4B [Narrated by Jim Dale and An Nguyen]",
+      "J. R. R. Tolkien - The Hobbit English M4B [Narrated by Jim Dale and A O'Brien]",
+      "J. R. R. Tolkien - The Hobbit English M4B [Narrated by Jim Dale and A. Smith-Jones]",
+      "J. R. R. Tolkien - The Hobbit English M4B [Narrated by Jim Dale and A. A. Milne]"
     ].each do |release_title|
       result = SearchResult.new(title: release_title, seeders: 25)
       score = ReleaseScorer.score(result, jim_dale_request)
@@ -5825,13 +5826,13 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ hobbit_ebook_request, "J. R. R. Tolkien - The Hobbit English EPUB-NODE retail", true ],
       [ hobbit_ebook_request, "J. R. R. Tolkien - The Hobbit English EPUB-CHAPTERS retail [ABCDEF12]", true ],
       [ hobbit_ebook_request, "J. R. R. Tolkien - The Hobbit English EPUB-CHAPTERS English.zip", true ],
-      [ hobbit_ebook_request, "J. R. R. Tolkien - The Hobbit (Illustrated by Alan Lee, J. R. R. Tolkien, 75th Anniversary Edition) EPUB", false ],
-      [ hobbit_ebook_request, "J. R. R. Tolkien - The Hobbit (Illustrated by Alan Lee,J. R. R. Tolkien,75th Anniversary Edition) EPUB", false ],
-      [ hobbit_ebook_request, "J. R. R. Tolkien - The Hobbit (Illustrated by Alan Lee,J. R. R. Tolkien,Collector's Edition) EPUB", false ],
+      [ hobbit_ebook_request, "J. R. R. Tolkien - The Hobbit (Illustrated by Alan Lee, J. R. R. Tolkien, 75th Anniversary Edition) EPUB", true ],
+      [ hobbit_ebook_request, "J. R. R. Tolkien - The Hobbit (Illustrated by Alan Lee,J. R. R. Tolkien,75th Anniversary Edition) EPUB", true ],
+      [ hobbit_ebook_request, "J. R. R. Tolkien - The Hobbit (Illustrated by Alan Lee,J. R. R. Tolkien,Collector's Edition) EPUB", true ],
       [ hobbit_ebook_request, "J. R. R. Tolkien - The Hobbit (Illustrated by Alan Lee, John Howe, 75th Anniversary Edition) EPUB", true ],
       [ hobbit_ebook_request, "J. R. R. Tolkien - The Hobbit (Illustrated by Alan Lee,John Edward Howe,75th Anniversary Edition) EPUB", true ],
-      [ hobbit_ebook_request, "J. R. R. Tolkien - The Hobbit (75th Anniversary Edition, Illustrated by Alan Lee, J. R. R. Tolkien) EPUB", false ],
-      [ hobbit_ebook_request, "J. R. R. Tolkien - The Hobbit (Illustrated by Alan Lee, J. R. R. Tolkien, Collector's Edition) EPUB", false ],
+      [ hobbit_ebook_request, "J. R. R. Tolkien - The Hobbit (75th Anniversary Edition, Illustrated by Alan Lee, J. R. R. Tolkien) EPUB", true ],
+      [ hobbit_ebook_request, "J. R. R. Tolkien - The Hobbit (Illustrated by Alan Lee, J. R. R. Tolkien, Collector's Edition) EPUB", true ],
       [ hobbit_ebook_request, "J. R. R. Tolkien - The Hobbit (Illustrated by Alan Lee, John Edward Howe, 75th Anniversary Edition) EPUB", true ],
       [ hobbit_ebook_request, "J. R. R. Tolkien - The Hobbit (Illustrated by Alan Lee, Study Guide, 75th Anniversary Edition) EPUB", true ],
       [
@@ -6521,7 +6522,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit English [Teacher's Guide 01] EPUB", true ],
       [ "J. R. R. Tolkien - [Middle Earth 01] - The Hobbit English EPUB", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Middle Earth 01] EPUB", true ],
-      [ "J. R. R. Tolkien - The Hobbit English [Illustrated by Alan Lee and J. R. R. Tolkien, Retail] EPUB", false ]
+      [ "J. R. R. Tolkien - The Hobbit English [Illustrated by Alan Lee and J. R. R. Tolkien, Retail] EPUB", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [Illustrated by Alan Lee, Retail] EPUB", false ]
     ].each do |title, expected_extra|
       result = SearchResult.new(title: title, seeders: 25)
       score = ReleaseScorer.score(result, ebook_request)
@@ -8730,8 +8732,6 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       assert_equal true, ReleaseScorer.score(res, req_item).breakdown[:auto_select_allowed], ok_narr
     end
     [
-      "Terry Pratchett - The Colour of Magic (Illustrated by Josh Kirby and Terry Pratchett) English EPUB",
-      "Terry Pratchett - The Colour of Magic Illustrated by Josh Kirby and Terry Pratchett English EPUB",
       "Terry Pratchett - The Colour of Magic (Illustrated by Josh Kirby) English EPUB",
       "Terry Pratchett - The Colour of Magic (Illustrated by Thomas More) English EPUB"
     ].each do |ok_illus|
@@ -8845,7 +8845,15 @@ class ReleaseScorerTest < ActiveSupport::TestCase
   test "inline illustrator credit continuation check copies bounded bytes linearly across repeated credits" do
     hobbit = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :ebook)
     hobbit_req = Request.create!(book: hobbit, user: @user, status: :pending, language: "en")
-    target_methods = %i[strip_inline_illustrator_credit_in_tag overcap_author_continuation_at? overcap_author_continuation?]
+    target_methods = %i[
+      strip_inline_illustrator_credit_in_tag
+      overcap_author_continuation_at?
+      overcap_author_continuation?
+      author_continuation_at?
+      author_continuation?
+      continuation_prefix_at
+      continuation_prefix
+    ]
 
     counts = [ 80, 160, 320 ]
     stats_by_n = counts.to_h do |n|
@@ -8887,6 +8895,122 @@ class ReleaseScorerTest < ActiveSupport::TestCase
 
     assert_operator stats_by_n[320], :<=, stats_by_n[80] * 5
     assert_operator stats_by_n[320], :<=, 320 * 32
+  end
+
+  test "enforces publisher tail digits, wrapped multi-narrator corroboration, source-prefixed conflicts, compact singular/qualified additions, symmetric multi-illustrator corroboration, and exact title ocr substrings" do
+    SettingsService.set(:ebook_approved_formats, [])
+    SettingsService.set(:ebook_rejected_formats, [])
+    SettingsService.set(:ebook_preferred_formats, [])
+    SettingsService.set(:audiobook_approved_formats, [])
+    SettingsService.set(:audiobook_rejected_formats, [])
+    SettingsService.set(:audiobook_preferred_formats, [])
+
+    discworld2_ebook = Book.create!(title: "The Light Fantastic", author: "Terry Pratchett", series: "Discworld", series_position: "2", book_type: :ebook)
+    discworld2_req = Request.create!(book: discworld2_ebook, user: @user, status: :pending, language: "en")
+    %w[
+      Discworld02VikingBook04
+      Discworld02VintageBook3
+      Discworld02VikingBooks04
+      Discworldipad04Mort
+      DiscworldIPAD04MORT
+      Discworldicloud04Mort
+      Discworldimprint04Mort
+      DiscworldVikingPress04Mort
+    ].each do |bad_tag|
+      res = SearchResult.new(title: "Terry Pratchett - The Light Fantastic English EPUB-#{bad_tag}-xpost.zip", seeders: 25)
+      assert_equal true, ReleaseScorer.extra_title_words?(res, discworld2_req), bad_tag
+      assert_equal false, ReleaseScorer.score(res, discworld2_req).breakdown[:auto_select_allowed], bad_tag
+    end
+    viking_press_ok = SearchResult.new(title: "Terry Pratchett - The Light Fantastic English EPUB-Discworld02VikingPress-xpost.zip", seeders: 25)
+    assert_equal false, ReleaseScorer.extra_title_words?(viking_press_ok, discworld2_req)
+    assert_equal true, ReleaseScorer.score(viking_press_ok, discworld2_req).breakdown[:auto_select_allowed]
+
+    two_narr_book = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", narrator: "Nigel Planer, Stephen Briggs", book_type: :audiobook)
+    two_narr_req = Request.create!(book: two_narr_book, user: @user, status: :pending, language: "en")
+    plain_audio_book = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", book_type: :audiobook)
+    plain_audio_req = Request.create!(book: plain_audio_book, user: @user, status: :pending, language: "en")
+    grrm_book = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", narrator: "George R. R. Martin", book_type: :audiobook)
+    grrm_req = Request.create!(book: grrm_book, user: @user, status: :pending, language: "en")
+    narrator_payload = { "narrators" => [ "Nigel Planer", "Stephen Briggs" ] }
+    [
+      [ two_narr_req, "Terry Pratchett - The Colour of Magic (Read by Nigel Planer and Small Gods) English M4B-NODE-xpost.zip", nil ],
+      [ two_narr_req, "Terry Pratchett - The Colour of Magic (Read by Nigel Planer and Equal Rites) English M4B-NODE-xpost.zip", nil ],
+      [ two_narr_req, "Terry Pratchett - The Colour of Magic (Read by Nigel Planer and Small Gods) English M4B", nil ],
+      [ plain_audio_req, "Terry Pratchett - The Colour of Magic (Read by Nigel Planer and Small Gods) English M4B-NODE-xpost.zip", narrator_payload ],
+      [ plain_audio_req, "Terry Pratchett - The Colour of Magic (Read by Nigel Planer and Equal Rites) English M4B-NODE-xpost.zip", narrator_payload ],
+      [ grrm_req, "Terry Pratchett - The Colour of Magic (Read by George R.R. Martin and Small Gods) English M4B-NODE-xpost.zip", nil ],
+      [ grrm_req, "Terry Pratchett - The Colour of Magic (Read by George R. R. Martin and Mort) English M4B-NODE-xpost.zip", nil ]
+    ].each do |req_item, bad_title, payload|
+      res = SearchResult.new(title: bad_title, seeders: 25, provider_payload: payload)
+      assert_equal true, ReleaseScorer.extra_title_words?(res, req_item), bad_title
+      assert_equal false, ReleaseScorer.score(res, req_item).breakdown[:auto_select_allowed], bad_title
+    end
+    [
+      [ two_narr_req, "Terry Pratchett - The Colour of Magic (Read by Nigel Planer and Stephen Briggs) English M4B-NODE-xpost.zip", nil ],
+      [ plain_audio_req, "Terry Pratchett - The Colour of Magic (Read by Nigel Planer and Stephen Briggs) English M4B-NODE-xpost.zip", narrator_payload ]
+    ].each do |req_item, ok_title, payload|
+      res = SearchResult.new(title: ok_title, seeders: 25, provider_payload: payload)
+      assert_equal false, ReleaseScorer.extra_title_words?(res, req_item), ok_title
+      assert_equal true, ReleaseScorer.score(res, req_item).breakdown[:auto_select_allowed], ok_title
+    end
+
+    %w[
+      PlusNovellaIncluded
+      PlusStory
+      PlusNovel
+      AndTwoUnseenStoriesIncluded
+      PlusTwoUnreleasedNovellas
+      NewStoriesIncluded
+      NewNovellasIncluded
+      NewTalesIncluded
+      NewNovellaIncluded
+      NewStoryIncluded
+    ].each do |bad_add|
+      res = SearchResult.new(title: "Terry Pratchett - The Colour of Magic English M4B-#{bad_add}-xpost.zip", seeders: 25)
+      assert_equal true, ReleaseScorer.extra_title_words?(res, plain_audio_req), bad_add
+      assert_equal false, ReleaseScorer.score(res, plain_audio_req).breakdown[:auto_select_allowed], bad_add
+    end
+
+    plain_ebook = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", book_type: :ebook)
+    plain_ebook_req = Request.create!(book: plain_ebook, user: @user, status: :pending, language: "en")
+    [
+      "Terry Pratchett - The Colour of Magic (Illustrated by Small Gods and Terry Pratchett) English EPUB",
+      "Terry Pratchett - The Colour of Magic Illustrated by Small Gods and Terry Pratchett English EPUB",
+      "Terry Pratchett - The Colour of Magic (Illustrated by Wyrd Sisters and Terry Pratchett) English EPUB",
+      "Terry Pratchett - The Colour of Magic (Illustrated by Terry Pratchett and Small Gods) English EPUB",
+      "Terry Pratchett - The Colour of Magic (Illustrated by Josh Kirby and Terry Pratchett) English EPUB",
+      "Terry Pratchett - The Colour of Magic (Illustrated by Terry Pratchett and Josh Kirby) English EPUB",
+      "Terry Pratchett - The Colour of Magic (Illustrated by Small Gods, Terry Pratchett, 75th Anniversary Edition) English EPUB",
+      "Terry Pratchett - The Colour of Magic Illustrated by Small Gods, Terry Pratchett English EPUB"
+    ].each do |bad_illus|
+      res = SearchResult.new(title: bad_illus, seeders: 25)
+      assert_equal true, ReleaseScorer.extra_title_words?(res, plain_ebook_req), bad_illus
+      assert_equal false, ReleaseScorer.score(res, plain_ebook_req).breakdown[:auto_select_allowed], bad_illus
+    end
+
+    good_omens = Book.create!(title: "Good Omens", author: "Terry Pratchett and Neil Gaiman", book_type: :ebook)
+    good_omens_req = Request.create!(book: good_omens, user: @user, status: :pending, language: "en")
+    [
+      "Terry Pratchett and Neil Gaiman - Good Omens (Illustrated by Terry Pratchett and Neil Gaiman) English EPUB",
+      "Terry Pratchett and Neil Gaiman - Good Omens Illustrated by Terry Pratchett and Neil Gaiman English EPUB",
+      "Terry Pratchett and Neil Gaiman - Good Omens (Illustrated by Terry Pratchett, Neil Gaiman, 75th Anniversary Edition) English EPUB"
+    ].each do |ok_dual_author|
+      res = SearchResult.new(title: ok_dual_author, seeders: 25)
+      assert_equal false, ReleaseScorer.extra_title_words?(res, good_omens_req), ok_dual_author
+      assert_equal true, ReleaseScorer.score(res, good_omens_req).breakdown[:auto_select_allowed], ok_dual_author
+    end
+
+    democracy = Book.create!(title: "Democracy in America", author: "Alexis de Tocqueville", series: "Classics", series_position: "1", book_type: :ebook)
+    democracy_req = Request.create!(book: democracy, user: @user, status: :pending, language: "en")
+    democracy_res = SearchResult.new(title: "Alexis de Tocqueville - Democracy in America English EPUB-Classics01DemocracyInAmerica-xpost.zip", seeders: 25)
+    assert_equal false, ReleaseScorer.extra_title_words?(democracy_res, democracy_req)
+    assert_equal true, ReleaseScorer.score(democracy_res, democracy_req).breakdown[:auto_select_allowed]
+
+    socratic = Book.create!(title: "The Socratic Method", author: "Ward Farnsworth", series: "Classics", series_position: "1", book_type: :ebook)
+    socratic_req = Request.create!(book: socratic, user: @user, status: :pending, language: "en")
+    socratic_res = SearchResult.new(title: "Ward Farnsworth - The Socratic Method English EPUB-Classics01TheSocraticMethod-xpost.zip", seeders: 25)
+    assert_equal false, ReleaseScorer.extra_title_words?(socratic_res, socratic_req)
+    assert_equal true, ReleaseScorer.score(socratic_res, socratic_req).breakdown[:auto_select_allowed]
   end
 
   def wind_score(size_bytes:)

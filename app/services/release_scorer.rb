@@ -1851,8 +1851,7 @@ class ReleaseScorer
     rip rips release releases library imprint class classic classics collection tower
   ].to_set.freeze
   COMPACT_SINGLE_I_PREFIX_EXCLUSIONS = %w[
-    ipad iphone icloud isbn issn
-    important international imperial imprint illustrated illustrations illustrator
+    isbn issn important international imperial illustrated illustrations illustrator
   ].freeze
   COMPACT_STRONG_UPPER_ROMAN_UNITS = %w[
     book books bk bks volume volumes vol vols tome tomes tomo tomos
@@ -2639,6 +2638,17 @@ class ReleaseScorer
     return true if !explicitly_abridged && number_status == :conflict && legacy_extra_title_words?(raw_title)
 
     false
+  end
+
+  def legacy_extra_title_words_isolated?(raw_title)
+    saved_positions = @observed_compact_series_positions
+    saved_by_form = @observed_series_positions_by_form
+    @observed_compact_series_positions = nil
+    @observed_series_positions_by_form = nil
+    legacy_extra_title_words?(raw_title)
+  ensure
+    @observed_compact_series_positions = saved_positions
+    @observed_series_positions_by_form = saved_by_form
   end
 
   def legacy_extra_title_words?(raw_title)
@@ -7310,10 +7320,12 @@ class ReleaseScorer
         all_real_initialed = segments.all? do |segment|
           segment.split.any? { |token| real_person_initial_token?(token) }
         end
-        if raw_tokens.length > 6
-          return false unless all_real_initialed
-        else
-          return false unless corroborated_flags.any? || all_real_initialed
+        unless all_real_initialed
+          allow_legacy_partial = raw_tokens.length <= 6 &&
+            corroborated_flags.any? &&
+            corroborated_narrator_entries.last.size <= 1 &&
+            !legacy_extra_title_words_isolated?(normalize_raw_release_title(@search_result.title))
+          return false unless allow_legacy_partial
         end
       end
     end
@@ -7524,7 +7536,8 @@ class ReleaseScorer
         break unless (comma_idx = candidate.rindex(/,\s*/))
 
         peeled_piece = candidate[(comma_idx + 1)..].to_s.strip
-        if overcap_author_continuation?(peeled_piece)
+        if overcap_author_continuation?(peeled_piece) ||
+            (author_continuation?(peeled_piece) && !author_matches_segment?(candidate[0...comma_idx].to_s.strip))
           peeled_overcap_author = true
           break
         end
@@ -7533,7 +7546,8 @@ class ReleaseScorer
       end
       if !peeled_overcap_author && m[:tail].strip == ","
         tag_scanner ||= StringScanner.new(tag)
-        if overcap_author_continuation_at?(tag, m.byteoffset(0).last, limit: tag_limit, scanner: tag_scanner)
+        if overcap_author_continuation_at?(tag, m.byteoffset(0).last, limit: tag_limit, scanner: tag_scanner) ||
+            (!author_matches_segment?(candidate.to_s.strip) && author_continuation_at?(tag, m.byteoffset(0).last, limit: tag_limit, scanner: tag_scanner))
           peeled_overcap_author = true
         end
       end
@@ -7647,57 +7661,73 @@ class ReleaseScorer
     end
   end
 
+  def author_continuation?(text)
+    prefix = continuation_prefix(text)
+    !prefix.empty? && author_matches_segment?(prefix)
+  end
+
   def overcap_author_continuation?(text)
+    prefix = continuation_prefix(text)
+    !prefix.empty? &&
+      author_matches_segment?(prefix) &&
+      !author_matches_segment_within_word_cap?(prefix.split, max_content_words: 2, count_hyphen_parts: true)
+  end
+
+  def continuation_prefix(text)
     trimmed = text.to_s.strip
-    return false if trimmed.empty?
+    return "" if trimmed.empty?
 
     prefix = if (boundary_match = trimmed.match(ILLUSTRATOR_BOUNDARY))
       trimmed.byteslice(0...boundary_match.byteoffset(0).first).to_s.strip
     else
       trimmed
     end
-    prefix = prefix.sub(/\s+-(?:xpost|postbot|obfuscated|scrambled|asrequested)\b.*\z/i, "").strip
-    return false if prefix.empty?
+    prefix.sub(/\s+-(?:xpost|postbot|obfuscated|scrambled|asrequested)\b.*\z/i, "").strip
+  end
 
-    author_matches_segment?(prefix) &&
-      !author_matches_segment_within_word_cap?(prefix.split, max_content_words: 2, count_hyphen_parts: true)
+  def author_continuation_at?(source, offset, limit: source.bytesize, scanner: nil)
+    prefix = continuation_prefix_at(source, offset, limit: limit, scanner: scanner)
+    !prefix.empty? && author_matches_segment?(prefix)
   end
 
   def overcap_author_continuation_at?(source, offset, limit: source.bytesize, scanner: nil)
-    return false if offset >= limit
+    prefix = continuation_prefix_at(source, offset, limit: limit, scanner: scanner)
+    !prefix.empty? &&
+      author_matches_segment?(prefix) &&
+      !author_matches_segment_within_word_cap?(prefix.split, max_content_words: 2, count_hyphen_parts: true)
+  end
+
+  def continuation_prefix_at(source, offset, limit: source.bytesize, scanner: nil)
+    return "" if offset >= limit
 
     scanner ||= StringScanner.new(source)
     scanner.pos = offset
     scanner.skip(/\s*/)
     field_start = scanner.pos
-    return false if field_start >= limit
+    return "" if field_start >= limit
 
     end_byte = if scanner.scan_until(ILLUSTRATOR_BOUNDARY)
       [ scanner.pos - scanner.matched_size, limit ].min
     else
       limit
     end
-    return false if end_byte <= field_start
+    return "" if end_byte <= field_start
 
     prefix = source.byteslice(field_start...end_byte).to_s.scrub.strip
-    prefix = prefix.sub(/\s+-(?:xpost|postbot|obfuscated|scrambled|asrequested)\b.*\z/i, "").strip
-    return false if prefix.empty?
-
-    author_matches_segment?(prefix) &&
-      !author_matches_segment_within_word_cap?(prefix.split, max_content_words: 2, count_hyphen_parts: true)
+    prefix.sub(/\s+-(?:xpost|postbot|obfuscated|scrambled|asrequested)\b.*\z/i, "").strip
   end
 
   def plausible_illustrator_credit_names?(names)
     segments = names.to_s.split(ILLUSTRATOR_CONJUNCTION)
     return false unless segments.length.between?(1, 2)
 
-    last_corroborated = false
-    valid = segments.each_with_index.all? do |segment, idx|
+    all_corroborated = true
+    valid = segments.all? do |segment|
       raw_tokens = segment.split
       if author_matches_segment_within_word_cap?(raw_tokens, max_content_words: 2, count_hyphen_parts: true)
-        last_corroborated = true if idx == segments.length - 1
         true
       else
+        all_corroborated = false
         plausible_person_name_tokens?(
           raw_tokens,
           require_title_case: false,
@@ -7708,7 +7738,7 @@ class ReleaseScorer
         )
       end
     end
-    valid && (segments.length == 1 || last_corroborated)
+    valid && (segments.length == 1 || all_corroborated)
   end
 
   def strip_ordinal_edition_notes(source)
@@ -7746,7 +7776,8 @@ class ReleaseScorer
       end
 
       if match[:boundary].strip == ","
-        if overcap_author_continuation_at?(source, match.byteoffset(0).last)
+        if overcap_author_continuation_at?(source, match.byteoffset(0).last) ||
+            (!author_matches_segment?(match[:names].to_s.strip) && author_continuation_at?(source, match.byteoffset(0).last))
           vetoed = true
           next match[0]
         end
@@ -7773,13 +7804,13 @@ class ReleaseScorer
     segments = names.to_s.split(/(?:[\s._]+and[\s._]+|\s*&\s*)/i)
     return false unless segments.length.between?(1, 2)
 
-    last_corroborated = false
-    valid = segments.each_with_index.all? do |segment, idx|
+    all_corroborated = true
+    valid = segments.all? do |segment|
       raw_tokens = segment.split(/[\s._]+/).reject(&:empty?)
       if author_matches_segment_within_word_cap?(raw_tokens, max_content_words: 2, count_hyphen_parts: true)
-        last_corroborated = true if idx == segments.length - 1
         true
       else
+        all_corroborated = false
         plausible_person_name_tokens?(
           raw_tokens,
           require_title_case: false,
@@ -7789,7 +7820,7 @@ class ReleaseScorer
         )
       end
     end
-    valid && (segments.length == 1 || last_corroborated)
+    valid && (segments.length == 1 || all_corroborated)
   end
 
   def author_matches_segment_within_word_cap?(raw_tokens, max_content_words:, count_hyphen_parts: true)
@@ -7812,7 +7843,18 @@ class ReleaseScorer
     return false if @book.author.blank?
 
     tokens = TitleKey.new(segment).canonical.split
-    tokens.any? && author_phrase_lists.include?(tokens)
+    tokens.any? && coauthor_phrase_lists.include?(tokens)
+  end
+
+  def coauthor_phrase_lists
+    @coauthor_phrase_lists ||= begin
+      parts = @book.author.to_s.split(/\s*(?:,\s*&\s*|,\s+and\s+|\s+and\s+|\s*&\s*|;\s*)/i).map(&:strip).reject(&:empty?)
+      if parts.length <= 1
+        author_phrase_lists
+      else
+        (author_phrase_lists + parts.flat_map { |part| TitleKey.new(SequenceMarker.neutralize(part)).forms.map(&:split) }).uniq
+      end
+    end
   end
 
   def mask_series_gap_slice(slice, sorted_spans, boundary_span:, offset:)
@@ -8298,7 +8340,9 @@ class ReleaseScorer
       start_pos = m.begin(0)
       end_pos = m.end(0)
       pos = start_pos + 1
-      next if start_pos.zero? && m[0].match?(COMPACT_COLLECTION_UNCONNECTED_SKIP_PREFIX)
+      after_down = down.byteslice(end_pos..)
+      trail_word = COMPACT_COLLECTION_TRAILING_WORDS.find { |w| after_down.start_with?(w) }
+      next if start_pos.zero? && !trail_word && m[0].match?(COMPACT_COLLECTION_UNCONNECTED_SKIP_PREFIX)
 
       left_ok = if start_pos.zero?
         true
@@ -8323,9 +8367,8 @@ class ReleaseScorer
       end
       next unless left_ok
 
-      after_down = down.byteslice(end_pos..)
       after_raw = raw.byteslice(end_pos..)
-      if (trail_word = COMPACT_COLLECTION_TRAILING_WORDS.find { |w| after_down.start_with?(w) })
+      if trail_word
         after_down = after_down.byteslice(trail_word.bytesize..)
         after_raw = after_raw.byteslice(trail_word.bytesize..)
         end_pos += trail_word.bytesize
@@ -8696,6 +8739,10 @@ class ReleaseScorer
               end
             end
           end
+        end
+        if (pub_len = compact_leading_publisher_prefix_len(cur_down, cur_raw)) && pub_len < cur_down.bytesize
+          reachable[pos + pub_len] = true
+          has_next[pos] = true
         end
         if cur_down.start_with?("ed") && cur_down.bytesize > 2
           after_ed_down = cur_down.byteslice(2..)
@@ -9780,8 +9827,10 @@ class ReleaseScorer
     nil
   end
 
-  def compact_upper_roman_word_excluded?(down, raw_str = nil)
-    base = down.sub(/\d+\z/, "")
+  def compact_upper_roman_word_excluded?(down, raw_str = nil, allow_trailing_digits: true)
+    return false if !allow_trailing_digits && down.match?(/\d\z/)
+
+    base = allow_trailing_digits ? down.sub(/\d+\z/, "") : down
     raw_base = raw_str ? raw_str.byteslice(0...base.bytesize) : nil
     if COMPACT_UPPER_ROMAN_WORD_EXCLUSIONS.include?(base)
       return true if raw_base.nil? ||
@@ -9811,20 +9860,41 @@ class ReleaseScorer
     end
   end
 
+  def compact_leading_publisher_prefix_len(down, raw_str)
+    prefixes = COMPACT_UPPER_ROMAN_COMPOUND_PREFIXES_BY_BYTE[down.getbyte(0)]
+    return nil unless prefixes
+
+    prefixes.each do |prefix|
+      next unless down.start_with?(prefix) && down.bytesize > prefix.bytesize
+
+      if raw_str
+        raw_prefix = raw_str.byteslice(0...prefix.bytesize)
+        next unless raw_prefix == prefix || raw_prefix == prefix.upcase || raw_prefix.match?(/\A[A-Z][a-z]+\z/)
+      end
+      after_prefix = down.byteslice(prefix.bytesize..)
+      COMPACT_PUBLISHER_OR_GROUP_TAILS.each do |pub_tail|
+        next unless after_prefix.start_with?(pub_tail) && after_prefix.bytesize > pub_tail.bytesize
+
+        return prefix.bytesize + pub_tail.bytesize
+      end
+    end
+    nil
+  end
+
   def compact_single_i_ordinary_word?(down, raw_str)
     compact_upper_roman_word_excluded?(down, raw_str) ||
       compact_viable_affix_prefix?(down, raw_str, min_bytesize: 1) ||
       compact_leading_two_letter_lang_valid?(down, raw_str, prefixes: COMPACT_BROAD_SERIES_AFFIXES) ||
-      COMPACT_SINGLE_I_PREFIX_EXCLUSIONS.any? { |w| down.start_with?(w) }
+      COMPACT_SINGLE_I_PREFIX_EXCLUSIONS.any? { |w| down == w || (down.start_with?(w) && compact_benign_tail?(down.byteslice(w.bytesize..), raw_tail: raw_str&.byteslice(w.bytesize..), suffixes: COMPACT_BROAD_SERIES_AFFIXES)) }
   end
 
   def compact_allowed_series_tail?(tail, raw_tail, suffixes:)
     return true if tail.empty?
     return true if compact_benign_tail?(tail, raw_tail: raw_tail, suffixes: suffixes)
+    return true if compact_requested_title_tail?(tail, raw_tail, suffixes: suffixes)
     return false if suffixes.equal?(COMPACT_BENIGN_SERIES_AFFIXES) && COMPACT_BROAD_ONLY_AFFIXES.any? { |w| tail.gsub("unabridged", "").include?(w) }
     return true if compact_all_metadata_tail?(tail, raw_tail)
-    return true if compact_requested_title_tail?(tail, raw_tail)
-    return true if compact_upper_roman_word_excluded?(tail, raw_tail)
+    return true if !compact_embedded_partial_or_range_token?(raw_tail || tail) && compact_upper_roman_word_excluded?(tail, raw_tail, allow_trailing_digits: false)
     return true if tail == "android" || tail == "without"
 
     if (m = tail.match(/\A(?:with|and)(.+)\z/))
@@ -9860,7 +9930,7 @@ class ReleaseScorer
     end
   end
 
-  def compact_requested_title_tail?(tail, raw_tail = nil)
+  def compact_requested_title_tail?(tail, raw_tail = nil, suffixes: COMPACT_BROAD_SERIES_AFFIXES)
     return false if tail.nil? || tail.empty?
 
     compact_requested_title_forms.any? do |form|
@@ -9870,7 +9940,9 @@ class ReleaseScorer
       next true if rem_down.empty?
 
       rem_raw = raw_tail ? raw_tail.byteslice(form.bytesize..) : rem_down
-      compact_benign_tail?(rem_down, raw_tail: rem_raw, suffixes: COMPACT_BROAD_SERIES_AFFIXES) ||
+      next false if suffixes.equal?(COMPACT_BENIGN_SERIES_AFFIXES) && COMPACT_BROAD_ONLY_AFFIXES.any? { |w| rem_down.gsub("unabridged", "").include?(w) }
+
+      compact_benign_tail?(rem_down, raw_tail: rem_raw, suffixes: suffixes) ||
         compact_all_metadata_tail?(rem_down, rem_raw)
     end
   end
@@ -10484,7 +10556,7 @@ class ReleaseScorer
       illustrated illustrations revised expanded updated remastered anniversary anniversay collectors collector
       commemorative definitive extended restored uncut uncensored
       hardcover paperback digital signed limited edition editions printing reissue reissues reprint reprints
-      internetarchive ibooks ibook itunes
+      internetarchive ibooks ibook itunes ipad iphone icloud imprint
       inenglish infrench ingerman inspanish initalian indutch inrussian inpolish inportuguese injapanese inchinese inkorean
       first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth
       thirteenth fourteenth fifteenth sixteenth seventeenth eighteenth nineteenth
@@ -10596,7 +10668,7 @@ class ReleaseScorer
   COMPACT_COLLECTION_ADDITION_PATTERN = /
     (?:
       (?:
-        (?:#{COMPACT_COLLECTION_COUNT_ALT}|[2-9]|[1-9]\d)(?:#{COMPACT_COLLECTION_QUAL_ALT}){0,2}
+        (?:#{COMPACT_COLLECTION_COUNT_ALT}|[2-9]|[1-9]\d)(?:(?:#{COMPACT_COLLECTION_QUAL_ALT}){0,2}|(?:#{COMPACT_COLLECTION_QUAL_ALT})?[a-z]{3,16})
         |
         (?:#{COMPACT_COLLECTION_QUAL_ALT})(?:#{COMPACT_COLLECTION_QUAL_ALT}){0,2}
       )
@@ -10606,9 +10678,9 @@ class ReleaseScorer
       (?:#{COMPACT_COLLECTION_SINGULAR_NOUN_ALT})
     )
   /x
-  COMPACT_COLLECTION_UNCONNECTED_SKIP_PREFIX = /\A(?:one|1|new|an?(?:#{COMPACT_COLLECTION_SINGULAR_NOUN_ALT})\z)/
+  COMPACT_COLLECTION_UNCONNECTED_SKIP_PREFIX = /\A(?:one|1|(?:new|an?)(?:#{COMPACT_COLLECTION_SINGULAR_NOUN_ALT})\z)/
   COMPACT_COLLECTION_ADDITION_LEFT_CONNECTORS = %w[and plus with und och oraz].freeze
-  COMPACT_COLLECTION_CONNECTED_PLURAL_PATTERN = /(?:and|plus|with|und|och|oraz)(?:#{COMPACT_COLLECTION_PLURAL_NOUN_ALT})/
+  COMPACT_COLLECTION_CONNECTED_PLURAL_PATTERN = /(?:and|plus|with|und|och|oraz)(?:#{COMPACT_COLLECTION_PLURAL_NOUN_ALT}|#{COMPACT_COLLECTION_SINGULAR_NOUN_ALT})/
   COMPACT_COLLECTION_TRAILING_WORDS = %w[included including inside bonus extra free].freeze
   COLLECTION_PHRASE_LEADING_MODIFIERS = (
     COLLECTION_CARDINAL_COUNT_WORDS +
