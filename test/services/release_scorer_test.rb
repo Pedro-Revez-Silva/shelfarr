@@ -7974,7 +7974,9 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       Discworld01ENGLISHPART2 Discworld01ENGLISHTOV02 Discworld01FRENCHPART2 Discworld01DELUXEPART2
       Discworld01FRandV02 Discworld01ITandV02 Discworld01FRAND02 Discworld01ITAND02
       Discworld01FrAndV02 Discworld01frandV02 Discworld01itAND02 Discworld01frPart2
+      Discworld01FrEditionPart2 Discworld01frEditionToV02 Discworld01FrAACPart2 Discworld01ItAnniversaryPart2
       Discworld01FrRetailPart2 Discworld01Fr2024Part2
+      DiscworldIIen DiscworldTwoen DiscworldIIenRetail DiscworldTwoenRetail DiscworldIIfr2024
       DiscworldIIEN2024toV03 DiscworldIVRETAILPART2
       DiscworldVol022024 Discworld022024 DiscworldVol021999
       DiscworldVol022024English Discworld022024Retail DiscworldVol029999
@@ -8006,7 +8008,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     %w[
       Discworld01 DiscworldBook1 DiscworldBook1Illustrated RetailDiscworld01
       DiscworldBk01 DiscworldBk1 DiscworldBkOne DiscworldIllustrated DiscworldILLUSTRATED DiscworldVIP
-      DiscworldVIDEO DiscworldCLASSIC DiscworldLIMITED DiscworldVINTAGE
+      DiscworldVIDEO DiscworldCLASSIC DiscworldLIMITED DiscworldVINTAGE DiscworldVenus DiscworldVitus
       DiscworldV01 DiscworldV1 Discworldv01 Discworld01V02 Discworld01ENv2 Discworld01ENv02
       Discworld012024 Discworld012024Retail Discworld01EN2024 Discworld01EN2024Retail DiscworldOneEN2024
       DiscworldIV02 DiscworldIv02 DiscworldIV02Retail
@@ -8176,6 +8178,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     light_fantastic_audio_req = Request.create!(book: light_fantastic_audio, user: @user, status: :pending, language: "en")
     %w[
       DiscworldIIenglish DiscworldIIretail DiscworldIIillustrated DiscworldIIREISSUE
+      DiscworldIIen DiscworldTwoen DiscworldIIenRetail DiscworldTwoenRetail DiscworldIIfr2024
       DiscworldV02 DiscworldII2024Retail DiscworldII2024EN DiscworldIIEN2024
       DiscworldVol022024 Discworld022024 DiscworldVol021999
     ].each do |ok_pos2|
@@ -8183,7 +8186,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       assert_equal false, ReleaseScorer.extra_title_words?(res, light_fantastic_req), ok_pos2
       assert_equal true, ReleaseScorer.score(res, light_fantastic_req).breakdown[:auto_select_allowed], ok_pos2
     end
-    %w[DiscworldII2024PartTwo DiscworldII2024toV03].each do |bad_pos2|
+    %w[DiscworldII2024PartTwo DiscworldII2024toV03 DiscworldIIenRetailPart2 DiscworldIIfr2024Part2].each do |bad_pos2|
       res = SearchResult.new(title: "Terry Pratchett - The Light Fantastic English EPUB-#{bad_pos2}-xpost.zip", seeders: 25)
       assert_equal true, ReleaseScorer.extra_title_words?(res, light_fantastic_req), bad_pos2
       assert_equal false, ReleaseScorer.score(res, light_fantastic_req).breakdown[:auto_select_allowed], bad_pos2

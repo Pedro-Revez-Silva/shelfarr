@@ -5598,7 +5598,9 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       Discworld01ENGLISHPART2 Discworld01ENGLISHTOV02 Discworld01FRENCHPART2 Discworld01DELUXEPART2
       Discworld01FRandV02 Discworld01ITandV02 Discworld01FRAND02 Discworld01ITAND02
       Discworld01FrAndV02 Discworld01frandV02 Discworld01itAND02 Discworld01frPart2
+      Discworld01FrEditionPart2 Discworld01frEditionToV02 Discworld01FrAACPart2 Discworld01ItAnniversaryPart2
       Discworld01FrRetailPart2 Discworld01Fr2024Part2
+      DiscworldIIen DiscworldTwoen DiscworldIIenRetail DiscworldTwoenRetail DiscworldIIfr2024
       DiscworldIIEN2024toV03 DiscworldIVRETAILPART2
       DiscworldIV2024Retail DiscworldII2024EN DiscworldIIpart2Retail DiscworldIIpartTwoReissue
       DiscworldBkIIReissue DiscworldBkTwoReissue
