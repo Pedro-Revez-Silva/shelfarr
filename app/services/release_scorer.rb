@@ -8202,8 +8202,10 @@ class ReleaseScorer
     with as by feat featuring ft vs versus
     mit avec con com met med
     for from of the in on at to into or
-    plus alongside plays playing played als como comme come som jako
-    starring introducing joining joined
+    plus alongside plays playing played portrays portraying portrayed depicts depicting depicted
+    acts acting acted is are was were aka alias
+    als como comme come som jako
+    starring stars starred introducing joining joined
     read reads narrated narrates voiced voices performed performs adapted directed produced edited translated illustrated presented presents introduced hosted hosts
     speaks speaking spoken tells telling told
     narrator narrators reader readers voice cast author authors editor editors translator translators illustrator illustrators adapter director producer host
@@ -8216,7 +8218,19 @@ class ReleaseScorer
   PLAUSIBLE_SINGLE_NARRATOR_CREDIT = /\A[\p{L}\p{M}\s.'\-\u2010\u2011]+\z/
   ELIDED_NAME_PARTICLE_WORD = /\A[[:lower:]]{1,2}'[[:upper:]]/
   AUDIO_ONLY_RELEASE_NOISE_WORDS = %w[chaptered unabr wav alac].freeze
-  UNPROTECTED_AUDIO_ONLY_CUE = /(?<![[:alnum:]])(?:wav|alac|unabr|wma|aax|m4b|m4a|mp3|flac|ogg|aac)(?![[:alnum:]])/i
+  UNPROTECTED_AUDIO_ONLY_CUE = /
+    (?<![[:alnum:]])
+    (?:
+      #{AUDIO_FILE_EXTENSIONS.to_a.join("|")}
+      |unabr
+      |audiobooks?
+      |audio
+      |vbr
+      |\d{2,4}\s*kbps
+      |\d{2,3}(?:\.\d+)?\s*khz
+    )
+    (?![[:alnum:]])
+  /ix
 
   def unprotected_audio_format_cue_for_non_audiobook?(raw_title)
     return false if @book.audiobook?
@@ -8400,14 +8414,16 @@ class ReleaseScorer
       individual_names.each do |recorded|
         next unless plausible_single_narrator_credit?(recorded)
 
-        tokens, allow_drop_mids = normalized_person_name_tokens_with_flags(recorded)
-        add_narrator_abbreviation_keys(abbr_keys, tokens, allow_drop_mids: allow_drop_mids)
+        tokens, interior_hyphen = normalized_person_name_tokens_with_flags(recorded)
+        next if interior_hyphen
+
+        add_narrator_abbreviation_keys(abbr_keys, tokens)
       end
       [ phrase_set, abbr_keys ]
     end
   end
 
-  def add_narrator_abbreviation_keys(abbr_keys, tokens, allow_drop_mids: true)
+  def add_narrator_abbreviation_keys(abbr_keys, tokens)
     return if tokens.length < 2 || tokens.length > 5
     return if NARRATOR_SUFFIX_TOKENS.include?(tokens.last)
 
@@ -8419,7 +8435,7 @@ class ReleaseScorer
       abbr_keys << [ :no_mid, first_tag, first, last ]
       abbr_keys << [ :no_mid, :full_init, first[0], last ] if first.length > 1
     else
-      if allow_drop_mids && first.length > 1 && (mids.length == 1 || mids.all? { |mid| mid.length == 1 })
+      if first.length > 1 && mids.all? { |mid| mid.length == 1 }
         abbr_keys << [ :drop_mids, :full, first, last ]
         abbr_keys << [ :drop_mids, :full_init, first[0], last ]
       end
@@ -8489,9 +8505,9 @@ class ReleaseScorer
   def normalized_person_name_tokens_with_flags(text)
     raw_str = normalize_narrator_nfc(text).tr(SOURCE_SPAN_APOSTROPHES, "'")
     raw_tokens = raw_str.scan(PERSON_NAME_WORD_TOKEN)
-    return [ [], true ] if raw_tokens.empty?
+    return [ [], false ] if raw_tokens.empty?
 
-    allow_drop_mids = raw_tokens.length < 3 || raw_tokens[1...-1].none? { |tok| tok.match?(/[\-\u2010\u2011]/) }
+    interior_hyphen = raw_tokens.length >= 3 && raw_tokens[1...-1].any? { |tok| tok.match?(/[\-\u2010\u2011]/) }
 
     has_lower = raw_str.match?(/[[:lower:]]/)
     expanded = raw_tokens.each_with_index.flat_map do |tok, idx|
@@ -8504,11 +8520,11 @@ class ReleaseScorer
 
     cleaned = expanded.map { |tok| tok.downcase.gsub(PERSON_NAME_STRIP_JOINERS, "") }.reject(&:empty?)
     if cleaned.any? { |token| !token.ascii_only? && ActiveSupport::Inflector.transliterate(token).delete("?").empty? }
-      return [ collapse_compound_surname(cleaned), allow_drop_mids ]
+      return [ collapse_compound_surname(cleaned), interior_hyphen ]
     end
 
     transliterated = cleaned.map { |token| ActiveSupport::Inflector.transliterate(token).gsub(/[^a-z]/, "") }.reject(&:empty?)
-    [ collapse_compound_surname(transliterated), allow_drop_mids ]
+    [ collapse_compound_surname(transliterated), interior_hyphen ]
   end
 
   def collapse_compound_surname(tokens)

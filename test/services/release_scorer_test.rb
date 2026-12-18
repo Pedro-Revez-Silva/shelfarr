@@ -7393,6 +7393,16 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "rob como bilbo", "J. R. R. Tolkien - The Hobbit English [Rob Bilbo] M4B", true ],
       [ "rob alongside bilbo", "J. R. R. Tolkien - The Hobbit English [Rob Bilbo] M4B", true ],
       [ "Rob Inglis-Andy Serkis", "J. R. R. Tolkien - The Hobbit English [Rob Serkis] M4B", true ],
+      [ "Rob Inglis-Andy Serkis", "J. R. R. Tolkien - The Hobbit English [Rob I. Serkis] M4B", true ],
+      [ "Rob Inglis-Andy Serkis", "J. R. R. Tolkien - The Hobbit English [R. I. Serkis] M4B", true ],
+      [ "Rob Inglis\u2010Andy Serkis", "J. R. R. Tolkien - The Hobbit English [Rob I. Serkis] M4B", true ],
+      [ "Rob Inglis\u2011Andy Serkis", "J. R. R. Tolkien - The Hobbit English [R. I. Serkis] M4B", true ],
+      [ "Rob Portrays Bilbo", "J. R. R. Tolkien - The Hobbit English [Rob Bilbo] M4B", true ],
+      [ "rob portrays bilbo", "J. R. R. Tolkien - The Hobbit English [Rob Bilbo] M4B", true ],
+      [ "ROB PORTRAYS BILBO", "J. R. R. Tolkien - The Hobbit English [Rob Bilbo] M4B", true ],
+      [ "Rob Is Bilbo", "J. R. R. Tolkien - The Hobbit English [Rob Bilbo] M4B", true ],
+      [ "Rob Depicts Bilbo", "J. R. R. Tolkien - The Hobbit English [Rob Bilbo] M4B", true ],
+      [ "James E. Jones", "J. R. R. Tolkien - The Hobbit English [James Jones] M4B", false ],
       [ "Daniel Day-Lewis", "J. R. R. Tolkien - The Hobbit English [Daniel Day\u2010Lewis] M4B", false ],
       [ "Daniel Day-Lewis", "J. R. R. Tolkien - The Hobbit English [Daniel Day\u2011Lewis] M4B", false ],
       [ "John O'Connor", "J. R. R. Tolkien - The Hobbit English [John O`Connor] M4B", false ],
@@ -7528,7 +7538,11 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English [WAV]",
       "J. R. R. Tolkien - The Hobbit English [ALAC]",
       "J. R. R. Tolkien - The Hobbit English WAV-GROUP-xpost.wav",
-      "J. R. R. Tolkien - The Hobbit English [Unabr]"
+      "J. R. R. Tolkien - The Hobbit English [Unabr]",
+      "J. R. R. Tolkien - The Hobbit English [Audio CD] [128 kbps]-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English (75th Anniversary Edition) [Audio CD] [128 kbps]",
+      "J. R. R. Tolkien - The Hobbit English retail-OPUS-xpost.zip [128 kbps]",
+      "J. R. R. Tolkien - The Hobbit English retail-OPUS-xpost.zip"
     ].each do |audio_title|
       ebook_candidate = SearchResult.new(title: audio_title, seeders: 25)
       assert_equal true, ReleaseScorer.extra_title_words?(ebook_candidate, ebook_req), "ebook #{audio_title}"
@@ -7538,6 +7552,12 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       assert_equal false, ReleaseScorer.extra_title_words?(audio_candidate, hobbit_request), "audiobook #{audio_title}"
       assert_equal true, ReleaseScorer.score(audio_candidate, hobbit_request).breakdown[:auto_select_allowed], "audiobook #{audio_title}"
     end
+
+    opus_book = Book.create!(title: "Opus", author: "J. R. R. Tolkien", book_type: :ebook)
+    opus_req = Request.create!(book: opus_book, user: @user, status: :pending, language: "en")
+    opus_epub = SearchResult.new(title: "J. R. R. Tolkien - Opus (75th Anniversary Edition) English EPUB", seeders: 25)
+    assert_equal false, ReleaseScorer.extra_title_words?(opus_epub, opus_req)
+    assert_equal true, ReleaseScorer.score(opus_epub, opus_req).breakdown[:auto_select_allowed]
   end
 
   def wind_score(size_bytes:)

@@ -4631,6 +4631,12 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       [ "rob como bilbo", "J. R. R. Tolkien - The Hobbit English [Rob Bilbo] M4B" ],
       [ "rob alongside bilbo", "J. R. R. Tolkien - The Hobbit English [Rob Bilbo] M4B" ],
       [ "Rob Inglis-Andy Serkis", "J. R. R. Tolkien - The Hobbit English [Rob Serkis] M4B" ],
+      [ "Rob Inglis-Andy Serkis", "J. R. R. Tolkien - The Hobbit English [Rob I. Serkis] M4B" ],
+      [ "Rob Inglis-Andy Serkis", "J. R. R. Tolkien - The Hobbit English [R. I. Serkis] M4B" ],
+      [ "Rob Portrays Bilbo", "J. R. R. Tolkien - The Hobbit English [Rob Bilbo] M4B" ],
+      [ "rob portrays bilbo", "J. R. R. Tolkien - The Hobbit English [Rob Bilbo] M4B" ],
+      [ "ROB PORTRAYS BILBO", "J. R. R. Tolkien - The Hobbit English [Rob Bilbo] M4B" ],
+      [ "Rob Is Bilbo", "J. R. R. Tolkien - The Hobbit English [Rob Bilbo] M4B" ],
       [ "Rob Inglis as Bilbo Baggins", "J. R. R. Tolkien - The Hobbit English [Rob Baggins] M4B" ],
       [ "Rob Inglis (Bilbo Baggins)", "J. R. R. Tolkien - The Hobbit English [Rob Baggins] M4B" ]
     ].each_with_index do |(narrator_value, bad_title), idx|
@@ -4789,7 +4795,10 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English.wav",
       "J. R. R. Tolkien - The Hobbit English [WAV]",
       "J. R. R. Tolkien - The Hobbit English [ALAC]",
-      "J. R. R. Tolkien - The Hobbit English WAV-GROUP-xpost.wav"
+      "J. R. R. Tolkien - The Hobbit English WAV-GROUP-xpost.wav",
+      "J. R. R. Tolkien - The Hobbit English [Audio CD] [128 kbps]-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English (75th Anniversary Edition) [Audio CD] [128 kbps]",
+      "J. R. R. Tolkien - The Hobbit English retail-OPUS-xpost.zip [128 kbps]"
     ].each_with_index do |audio_title, idx|
       ebook_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :ebook)
       ebook_req = Request.create!(book: ebook_book, user: @user, status: :searching, language: "en")
