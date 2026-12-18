@@ -5214,8 +5214,11 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
         BookIandBookII VolIandVolII PartIandPartII Bk1AndBk2
         BkII PtII BkIIIllustrated BkIIofIII
         Book2Part1 Vol2Part1 Vol1Vol2
+        Book2EN Vol2EN Ch01Pt01 Ch1Ch2 Ch1Part1 Ch2Pt1 Book2PartA Book2PartB
         Book2Illustrated Book2Revised RevisedBook2 IllustratedVol2 ExpandedBook2
         Discworld02 DiscworldBkII DiscworldBkIandBkII DiscworldBk2Pt1
+        Discworld02Disk1 Discworld02File1
+        Discworld02EN DiscworldIIv2 DiscworldBkIIv2 DiscworldTwov2
         Discworld02v2 Discworld02Rev2 Discworld02HQ Discworld02English Discworld02Unabr
         RetailDiscworld02
       ].each_with_index do |col_label, idx|
@@ -5249,6 +5252,70 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
         assert_equal false, bad_row.reload.score_breakdown["auto_select_allowed"], "#{btype} #{col_label}"
         assert good_row.reload.selected?, "#{btype} #{col_label}"
       end
+    end
+    %w[Discworld02MP3128kbps Discworld02MP364kbps].each_with_index do |audio_bad, idx|
+      book = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", series: "Discworld", series_position: "1", book_type: :audiobook)
+      req = Request.create!(book: book, user: @user, status: :searching, language: "en")
+      bad_row = req.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: "Terry Pratchett - The Colour of Magic English M4B-#{audio_bad}-xpost.zip",
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 100,
+        magnet_url: "magnet:?xt=urn:btih:mp3bad#{idx}",
+        confidence_score: 100,
+        detected_language: "en",
+        score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 100, "auto_select_allowed" => false }
+      )
+      good_row = req.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: "Terry Pratchett - The Colour of Magic English M4B",
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 25,
+        magnet_url: "magnet:?xt=urn:btih:mp3good#{idx}",
+        confidence_score: 99,
+        detected_language: "en",
+        score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 90, "auto_select_allowed" => true }
+      )
+      assert_enqueued_with(job: DownloadJob) do
+        assert_equal :selected_next, req.send(:attempt_next_candidate!, failure_reason: "tracker error")
+      end
+      assert_equal false, bad_row.reload.score_breakdown["auto_select_allowed"], audio_bad
+      assert good_row.reload.selected?, audio_bad
+    end
+
+    [ [ :ebook, "EPUB" ], [ :audiobook, "M4B" ] ].each do |btype, fmt|
+      no_pos_book = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", series: "Discworld", series_position: nil, book_type: btype)
+      no_pos_req = Request.create!(book: no_pos_book, user: @user, status: :searching, language: "en")
+      contra_row = no_pos_req.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: "Terry Pratchett - [Discworld 01] - The Colour of Magic English #{fmt}-Discworld02-xpost.zip",
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 100,
+        magnet_url: "magnet:?xt=urn:btih:noposbad#{btype}",
+        confidence_score: 100,
+        detected_language: "en",
+        score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 100, "auto_select_allowed" => false }
+      )
+      consistent_row = no_pos_req.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: "Terry Pratchett - [Discworld 01] - The Colour of Magic English #{fmt}-Discworld01-xpost.zip",
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 25,
+        magnet_url: "magnet:?xt=urn:btih:noposgood#{btype}",
+        confidence_score: 99,
+        detected_language: "en",
+        score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 90, "auto_select_allowed" => true }
+      )
+      assert_enqueued_with(job: DownloadJob) do
+        assert_equal :selected_next, no_pos_req.send(:attempt_next_candidate!, failure_reason: "tracker error")
+      end
+      assert_equal false, contra_row.reload.score_breakdown["auto_select_allowed"], "#{btype} contradictory compact+bracket"
+      assert_equal true, consistent_row.reload.score_breakdown["auto_select_allowed"], "#{btype} consistent compact+bracket"
+      assert consistent_row.selected?, "#{btype} consistent compact+bracket"
     end
   end
 

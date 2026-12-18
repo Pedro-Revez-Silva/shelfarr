@@ -7955,8 +7955,11 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       RevisedBook2 IllustratedVol2 ExpandedBook2 RevisedAndExpandedBook2
       BkII PtII BkIIIllustrated BkIIofIII
       Book2Part1 Vol2Part1 Vol1Vol2 Book1Book2 BookIIPartI Book2English
+      Book2EN Vol2EN Ch01Pt01 Ch1Ch2 Ch1Part1 Ch2Pt1 Book2PartA Book2PartB Book2PartAandPartB
       Discworld02 DiscworldBook2 Discworld02Illustrated Discworld1to3
       DiscworldBkII DiscworldBkIandBkII DiscworldBk2Pt1 DiscworldBook1Part1
+      Discworld02Disk1 Discworld02File1
+      Discworld02EN Discworld02ENv2 DiscworldIIv2 DiscworldBkIIv2 DiscworldTwov2
       Discworld02v2 Discworld02Rev2 Discworld02HQ Discworld02English Discworld02Unabr
       Discworld02128kbps HQDiscworld02 EnglishDiscworld02
       RetailDiscworld02 AnnotatedDiscworld01 Discworld01Abridged
@@ -7973,8 +7976,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
 
     %w[
       Discworld01 DiscworldBook1 DiscworldBook1Illustrated RetailDiscworld01
-      Discworld01v2 Discworld01English Discworld01HQ
-      Discworld2024 DiscworldNov NODE1 BKV PTV
+      Discworld01EN DiscworldIv2 Discworld01v2 Discworld01English Discworld01HQ
+      Discworld2024 DiscworldNov NODE1 BKV PTV CHIX
     ].each do |ok_group|
       ebook_res = SearchResult.new(title: "Terry Pratchett - The Colour of Magic English EPUB-#{ok_group}-xpost.zip", seeders: 25)
       assert_equal false, ReleaseScorer.extra_title_words?(ebook_res, discworld_ebook_req), "ebook #{ok_group}"
@@ -7985,11 +7988,43 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       assert_equal true, ReleaseScorer.score(audio_res, discworld_audio_req).breakdown[:auto_select_allowed], "audio #{ok_group}"
     end
 
-    %w[Discworld01Unabr Discworld01128kbps].each do |audio_ok_group|
+    %w[Discworld01Unabr Discworld01128kbps Discworld01MP3128kbps Discworld01MP364kbps].each do |audio_ok_group|
       audio_res = SearchResult.new(title: "Terry Pratchett - The Colour of Magic English M4B-#{audio_ok_group}-xpost.zip", seeders: 25)
       assert_equal false, ReleaseScorer.extra_title_words?(audio_res, discworld_audio_req), "audio #{audio_ok_group}"
       assert_equal true, ReleaseScorer.score(audio_res, discworld_audio_req).breakdown[:auto_select_allowed], "audio #{audio_ok_group}"
     end
+
+    %w[Discworld02MP3128kbps Discworld02MP364kbps Discworld02MP324kbps].each do |audio_bad_group|
+      audio_res = SearchResult.new(title: "Terry Pratchett - The Colour of Magic English M4B-#{audio_bad_group}-xpost.zip", seeders: 25)
+      assert_equal true, ReleaseScorer.extra_title_words?(audio_res, discworld_audio_req), "audio #{audio_bad_group}"
+      assert_equal false, ReleaseScorer.score(audio_res, discworld_audio_req).breakdown[:auto_select_allowed], "audio #{audio_bad_group}"
+    end
+
+    no_pos_ebook = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", series: "Discworld", series_position: nil, book_type: :ebook)
+    no_pos_ebook_req = Request.create!(book: no_pos_ebook, user: @user, status: :pending, language: "en")
+    no_pos_audio = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", series: "Discworld", series_position: nil, book_type: :audiobook)
+    no_pos_audio_req = Request.create!(book: no_pos_audio, user: @user, status: :pending, language: "en")
+
+    [
+      "Terry Pratchett - [Discworld 01] - The Colour of Magic English EPUB-Discworld02-xpost.zip",
+      "Terry Pratchett - The Colour of Magic (Discworld 01) English EPUB-Discworld02-xpost.zip"
+    ].each do |contra_title|
+      ebook_res = SearchResult.new(title: contra_title, seeders: 25)
+      assert_equal true, ReleaseScorer.extra_title_words?(ebook_res, no_pos_ebook_req), "ebook #{contra_title}"
+      assert_equal false, ReleaseScorer.score(ebook_res, no_pos_ebook_req).breakdown[:auto_select_allowed], "ebook #{contra_title}"
+
+      audio_res = SearchResult.new(title: contra_title.sub("EPUB", "M4B"), seeders: 25)
+      assert_equal true, ReleaseScorer.extra_title_words?(audio_res, no_pos_audio_req), "audio #{contra_title}"
+      assert_equal false, ReleaseScorer.score(audio_res, no_pos_audio_req).breakdown[:auto_select_allowed], "audio #{contra_title}"
+    end
+
+    consistent_ebook = SearchResult.new(title: "Terry Pratchett - [Discworld 01] - The Colour of Magic English EPUB-Discworld01-xpost.zip", seeders: 25)
+    assert_equal false, ReleaseScorer.extra_title_words?(consistent_ebook, no_pos_ebook_req)
+    assert_equal true, ReleaseScorer.score(consistent_ebook, no_pos_ebook_req).breakdown[:auto_select_allowed]
+
+    consistent_audio = SearchResult.new(title: "Terry Pratchett - [Discworld 01] - The Colour of Magic English M4B-Discworld01-xpost.zip", seeders: 25)
+    assert_equal false, ReleaseScorer.extra_title_words?(consistent_audio, no_pos_audio_req)
+    assert_equal true, ReleaseScorer.score(consistent_audio, no_pos_audio_req).breakdown[:auto_select_allowed]
 
     soul_music = Book.create!(title: "Soul Music", author: "Terry Pratchett", series: "Discworld", series_position: "16", book_type: :ebook)
     soul_music_req = Request.create!(book: soul_music, user: @user, status: :pending, language: "en")
@@ -8057,30 +8092,48 @@ class ReleaseScorerTest < ActiveSupport::TestCase
   test "inline illustrator credit continuation check copies bounded bytes linearly across repeated credits" do
     hobbit = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :ebook)
     hobbit_req = Request.create!(book: hobbit, user: @user, status: :pending, language: "en")
-    boundary = ReleaseScorer.const_get(:ILLUSTRATOR_BOUNDARY)
+    target_methods = %i[strip_inline_illustrator_credit_in_tag overcap_author_continuation_at? overcap_author_continuation?]
 
     counts = [ 80, 160, 320 ]
-    copied_by_n = counts.to_h do |n|
+    stats_by_n = counts.to_h do |n|
       tag = "(#{'Illustrated by Alan Lee, 1st Edition, ' * n}retail)"
       res = SearchResult.new(title: "J. R. R. Tolkien - The Hobbit #{tag} English EPUB", seeders: 25)
       scorer = ReleaseScorer.new(res, hobbit_req)
-      copied = 0
-      orig = scorer.method(:overcap_author_continuation_at?)
-      scorer.define_singleton_method(:overcap_author_continuation_at?) do |source, offset, limit: source.bytesize, scanner: nil|
-        sc = scanner || StringScanner.new(source)
-        sc.pos = offset
-        sc.skip(/\s*/)
-        field_start = sc.pos
-        end_byte = sc.scan_until(boundary) ? [ sc.pos - sc.matched_size, limit ].min : limit
-        copied += [ end_byte - field_start, 0 ].max
-        orig.call(source, offset, limit: limit, scanner: scanner)
+      depth = 0
+      slice_count = 0
+      slice_bytes = 0
+      tp_call = TracePoint.new(:call) do |tp|
+        depth += 1 if tp.defined_class == ReleaseScorer && target_methods.include?(tp.method_id)
       end
-      assert_equal false, scorer.send(:extra_title_words?)
-      [ n, copied ]
+      tp_ret = TracePoint.new(:return) do |tp|
+        depth -= 1 if tp.defined_class == ReleaseScorer && target_methods.include?(tp.method_id)
+      end
+      tp_slice = TracePoint.new(:c_return) do |tp|
+        if depth.positive? && tp.defined_class == String && tp.method_id == :byteslice
+          val = tp.return_value
+          if val.is_a?(String)
+            slice_count += 1
+            slice_bytes += val.bytesize
+          end
+        end
+      end
+      begin
+        tp_call.enable
+        tp_ret.enable
+        tp_slice.enable
+        assert_equal false, scorer.send(:extra_title_words?)
+      ensure
+        tp_slice.disable
+        tp_ret.disable
+        tp_call.disable
+      end
+      assert_operator slice_count, :>=, n
+      assert_operator slice_bytes, :>, 0
+      [ n, slice_bytes ]
     end
 
-    assert_operator copied_by_n[320], :<=, copied_by_n[80] * 5
-    assert_operator copied_by_n[320], :<=, 320 * 32
+    assert_operator stats_by_n[320], :<=, stats_by_n[80] * 5
+    assert_operator stats_by_n[320], :<=, 320 * 32
   end
 
   def wind_score(size_bytes:)
