@@ -6544,6 +6544,9 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit English [Character Profiles] M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Character Dossier] M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Reader Response] M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [Key Takeaways] M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [Thematic Exploration] M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [128~192kbps] [Retail] EPUB", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Trivia Night] M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Coloring Pages] M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Read by Tori Spelling] M4B", false ],
@@ -6584,6 +6587,9 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit English [128~192kbps] [Retail] M4B", false ],
       [ "J. R. R. Tolkien - The Hobbit English [128\u2013192kbps] [Retail] M4B", false ],
       [ "J. R. R. Tolkien - The Hobbit English [128-192kbps].m4b", false ],
+      [ "[English] J. R. R. Tolkien - The Hobbit [128\u2013192kbps].m4b", false ],
+      [ "[English] J. R. R. Tolkien - The Hobbit [128-192kbps].m4b", false ],
+      [ "[English] J. R. R. Tolkien - The Hobbit [128~192kbps].m4b", false ],
       [ "J. R. R. Tolkien - The Hobbit English [64-128kbps] [Retail] MP3", false ],
       [ "J. R. R. Tolkien - The Hobbit English 128-192kbps [Retail] M4B", false ],
       [ "J. R. R. Tolkien - The Hobbit English [192-128kbps] [Retail] M4B", true ],
@@ -6620,7 +6626,11 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "The Hobbit", "The Hobbit 第 2" ],
       [ "The Hobbit", "The Hobbit English M4B" ],
       [ "It", "The Institute It 2" ],
-      [ "It", "It 2 English" ]
+      [ "It", "It 2 English" ],
+      [ "book 2024", "book (2024) 2" ],
+      [ "The Hobbit 1776", "The Hobbit 1776 2" ],
+      [ "The Hobbit", "The Hobbit #{"m" * 2000} English" ],
+      [ "#{"word " * 200}end", "#{"word " * 400}end 2" ]
     ].each do |book_title, release_title|
       assert_equal(
         SequenceMarker.sequel_conflict?(book_title, release_title),
@@ -6628,6 +6638,12 @@ class ReleaseScorerTest < ActiveSupport::TestCase
         "#{book_title.inspect} vs #{release_title.inspect}"
       )
     end
+
+    long_codecs = SearchResult.new(
+      title: "J. R. R. Tolkien - The Hobbit English #{"MP3 FLAC M4B " * 3000}[128-192kbps]",
+      seeders: 25
+    )
+    assert_nothing_raised { ReleaseScorer.score(long_codecs, audio_request) }
 
     repeated_title = "The Hobbit " * 2000
     assert_equal false, scorer.send(:linear_sequel_conflict?, "The Hobbit", "#{repeated_title}English M4B")

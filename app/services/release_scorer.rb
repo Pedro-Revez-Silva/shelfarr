@@ -312,6 +312,58 @@ class ReleaseScorer
     %w[levelled readers],
     %w[reading companion],
     %w[study companion],
+    %w[key takeaway],
+    %w[key takeaways],
+    %w[key point],
+    %w[key points],
+    %w[key insight],
+    %w[key insights],
+    %w[key concept],
+    %w[key concepts],
+    %w[key theme],
+    %w[key themes],
+    %w[key idea],
+    %w[key ideas],
+    %w[main point],
+    %w[main points],
+    %w[main idea],
+    %w[main ideas],
+    %w[big idea],
+    %w[big ideas],
+    %w[core idea],
+    %w[core ideas],
+    %w[executive summary],
+    %w[quick summary],
+    %w[brief summary],
+    %w[short summary],
+    %w[complete summary],
+    %w[full summary],
+    %w[detailed summary],
+    %w[actionable insights],
+    %w[deep dive],
+    %w[close reading],
+    %w[thematic analysis],
+    %w[thematic exploration],
+    %w[thematic study],
+    %w[thematic guide],
+    %w[thematic overview],
+    %w[literary exploration],
+    %w[critical exploration],
+    %w[character exploration],
+    %w[world building],
+    %w[lore guide],
+    %w[lore exploration],
+    %w[story breakdown],
+    %w[narrative analysis],
+    %w[symbolism analysis],
+    %w[historical context],
+    %w[cultural context],
+    %w[author interview],
+    %w[author bio],
+    %w[author biography],
+    %w[author profile],
+    %w[book briefing],
+    %w[chapter briefing],
     %w[character profile],
     %w[character profiles],
     %w[character dossier],
@@ -1201,6 +1253,7 @@ class ReleaseScorer
     miniature miniatures dungeoncrawl dungeoncrawls dungeoncrawler dungeoncrawlers hexcrawl hexcrawls pointcrawl pointcrawls battlemap battlemaps playaid playaids gameaid gameaids tiein tieins makingof fanart conceptart coverart soundboard soundboards soundeffect soundeffects ringtone ringtones screensaver screensavers diorama dioramas papermodel papermodels standee standees costume costumes recipe recipes cocktail cocktails
     learning keychain keychains lanyard lanyards bookend bookends bobblehead bobbleheads statuette statuettes plush toys actionfigure actionfigures learningcard learningcards taskcard taskcards triviacard triviacards gamecard gamecards readinggroup readinggroups bookgroup bookgroups studygroup studygroups discussiongroup discussiongroups
     dossier dossiers characterprofile characterprofiles characterdossier characterdossiers readerresponse readerresponses
+    takeaway takeaways keytakeaway keytakeaways thematic worldbuilding soundscape soundscapes mixtape mixtapes playlist playlists devotional devotionals affirmation affirmations webinar webinars seminar seminars symposium briefing briefings exegesis deconstruction asmr binaural
   ].freeze
   FULL_CAST_PHRASES = [ %w[full cast] ].to_set.freeze
   FULL_CAST_COMPACT_WORDS = %w[fullcast].to_set.freeze
@@ -1353,6 +1406,7 @@ class ReleaseScorer
     miniature miniatures dungeoncrawl dungeoncrawls dungeoncrawler dungeoncrawlers hexcrawl hexcrawls pointcrawl pointcrawls battlemap battlemaps playaid playaids gameaid gameaids tiein tieins makingof fanart conceptart coverart soundboard soundboards soundeffect soundeffects ringtone ringtones screensaver screensavers diorama dioramas papermodel papermodels standee standees costume costumes recipe recipes cocktail cocktails
     learning keychain keychains lanyard lanyards bookend bookends bobblehead bobbleheads statuette statuettes plush toys actionfigure actionfigures learningcard learningcards taskcard taskcards triviacard triviacards gamecard gamecards readinggroup readinggroups bookgroup bookgroups studygroup studygroups discussiongroup discussiongroups
     dossier dossiers characterprofile characterprofiles characterdossier characterdossiers readerresponse readerresponses
+    takeaway takeaways keytakeaway keytakeaways thematic worldbuilding soundscape soundscapes mixtape mixtapes playlist playlists devotional devotionals affirmation affirmations webinar webinars seminar seminars symposium briefing briefings exegesis deconstruction asmr binaural
   ].freeze
   SERIES_DISQUALIFYING_WORDS = (
     NON_NARRATOR_CREDIT_WORDS.to_a + COMPACT_DISQUALIFYING_PHRASES + ADAPTATION_DISQUALIFYING_WORDS + UNLABELED_SUPPLEMENT_DISQUALIFYING_WORDS + LOCALIZED_PARTIAL_CONTENT_WORDS + %w[
@@ -1430,6 +1484,17 @@ class ReleaseScorer
       overview overviews breakdown breakdowns commentary commentaries criticism critique critiques
       guide guides notes discussion discussions talk talks listener listeners
       theme themes motif motifs symbol symbols symbolism literary biography biographies bio bios
+      takeaway takeaways thematic exploration explorations insight insights concept concepts
+      briefing briefings context contexts perspective perspectives interpretation interpretations
+      explanation explanations examination examinations investigation investigations
+      dissection dissections deconstruction deconstructions appreciation exegesis hermeneutics
+      worldbuilding narrative narratives storytelling allegory metaphor metaphors irony
+      foreshadowing imagery rhetoric discourse treatise symposium colloquium seminar workshop
+      webinar panel roundtable forum salon club circle society association foundation
+      institute academy university college school class course unit topic topics subject subjects
+      speech speeches sermon sermons homily devotional devotionals affirmation affirmations
+      hypnosis guided mindfulness relaxation sleep asmr binaural ambient soundscape soundscapes
+      playlist playlists mixtape mixtapes
     ]
   ).to_set.freeze
   NAME_PARTICLES = %w[de del della da di du la le van von der den ter st st. ste ste.].to_set.freeze
@@ -2012,7 +2077,10 @@ class ReleaseScorer
   SEQUEL_FORMAT_WORDS = (%w[epub pdf mobi azw azw3 fb2 ebook audiobook cbr cbz retail multi] + SEQUEL_AUDIO_FORMAT_WORDS.to_a).to_set.freeze
   SEQUEL_LANGUAGE_TAG_WORDS = (ReleaseParserService.language_tokens - SEQUEL_FORMAT_WORDS.to_a).to_set.freeze
   SEQUEL_RELEASE_TAG_WORDS = (SEQUEL_LANGUAGE_TAG_WORDS | SEQUEL_FORMAT_WORDS).freeze
-  SEQUEL_RELEASE_METADATA = /[\(\[]\s*\d{4}\s*[\)\]]|(?<![\p{L}\p{N}])\d{2,3}\s+kbps(?![[:alnum:]])/i
+  SEQUEL_RELEASE_METADATA = /[\(\[]\s*\d{4}\s*[\)\]]|(?<![\p{L}\p{N}])\d{2,3}\s+kbps\b/i
+  SEQUEL_PUBLICATION_YEAR = /\A(?:1[89]\d{2}|20\d{2})\z/
+  AUDIO_FILE_EXTENSIONS = %w[m4b m4a mp3 flac aac ogg opus wma wav aax alac].to_set.freeze
+  SOURCE_CODEC_TRIGGER = /(?<![[:alnum:]])(?:from|via|source|src|rip|master|transcode|input|to)(?![[:alnum:]])|#{SOURCE_CODEC_ARROW_DELIMITER}/i
   private_constant :LEGACY_RELEASE_NOISE_WORDS, :LEGACY_RELEASE_NOISE_WORDS_SET, :RELEASE_NOISE_WORDS, :RELEASE_NOISE_WORDS_SET, :EXPLICIT_NARRATOR_NOISE_WORDS, :RELEASE_STOPWORDS,
     :TRAILING_SCENE_TRAILER, :UNWRAPPED_SCENE_TRAILER, :WRAPPED_PREFIX_SCENE_TRAILER, :SCENE_GROUP_RUN_PATTERN, :SCENE_GROUP_RUN_SEGMENT, :SCENE_GROUP_FORMAT_TOKENS,
     :SCENE_GROUP_CHAIN_QUALIFIERS, :SCENE_GROUP_TECH_TOKEN, :SCENE_GROUP_NAME_PATTERN,
@@ -2060,7 +2128,8 @@ class ReleaseScorer
     :AUDIOBOOK_FORMAT_PRECEDER, :SOURCE_QUALIFIER_WORDS, :SOURCE_MEDIUM_UNIT_WORDS, :TRAILING_SOURCE_QUALIFIER_WORD,
     :LEADING_CONTINUATION_SEPARATOR, :INTRA_TAG_LEADING_CONTINUATION, :INTRA_TAG_TRAILING_CONTINUATION, :INTRA_TAG_LEADING_PIPE, :INTRA_TAG_TRAILING_PIPE, :TRAILING_CONTINUATION_SEPARATOR, :CROSS_BRACKET_LIST_SEPARATOR, :TRAILING_CROSS_BRACKET_LIST_SEPARATOR, :LEADING_FORBIDDEN_POSITION_SEPARATOR, :INTRA_BRACKET_TRAILING_FORBIDDEN_SEP, :TITLE_CASE_NAME_SEGMENT,
     :BRACKET_DELIMITER_PATTERN, :BRACKET_SKELETON_SEGMENT,
-    :SEQUEL_AUDIO_FORMAT_WORDS, :SEQUEL_FORMAT_WORDS, :SEQUEL_LANGUAGE_TAG_WORDS, :SEQUEL_RELEASE_TAG_WORDS, :SEQUEL_RELEASE_METADATA
+    :SEQUEL_AUDIO_FORMAT_WORDS, :SEQUEL_FORMAT_WORDS, :SEQUEL_LANGUAGE_TAG_WORDS, :SEQUEL_RELEASE_TAG_WORDS, :SEQUEL_RELEASE_METADATA,
+    :SEQUEL_PUBLICATION_YEAR, :AUDIO_FILE_EXTENSIONS, :SOURCE_CODEC_TRIGGER
 
   Result = Data.define(:total, :breakdown, :detected_languages, :detected_format, :total_before_file_size) do
     def initialize(total:, breakdown:, detected_languages:, detected_format:, total_before_file_size: total)
@@ -2243,16 +2312,35 @@ class ReleaseScorer
   # The author credit is not part of the title, so initials cannot finish a
   # marker ("The Red Book C. G. Jung").
   def prepared_release_title
-    @prepared_release_title ||= without_audiobook_file_count(
-      SequenceMarker.without_recognised_metadata(
-        strip_author_credit(
-          @search_result.title.to_s,
-          author: @book.author,
-          protected_title: @book.title
-        ),
-        preserve_title: @book.title
+    @prepared_release_title ||= mask_validated_audiobook_bitrate_ranges(
+      without_audiobook_file_count(
+        strip_sequel_release_metadata(
+          strip_author_credit(
+            @search_result.title.to_s,
+            author: @book.author,
+            protected_title: @book.title
+          ),
+          preserve_title: @book.title
+        )
       )
     )
+  end
+
+  def audiobook_bitrate_range_allowed?
+    return false unless @book.audiobook?
+
+    exts = Array(@parsed[:extensions])
+    return true if exts.empty?
+
+    exts.any? { |ext| AUDIO_FILE_EXTENSIONS.include?(ext) }
+  end
+
+  def mask_validated_audiobook_bitrate_ranges(source)
+    return source unless audiobook_bitrate_range_allowed? && VBR_BITRATE_RANGE.match?(source)
+
+    protected_spans = merge_spans(phrase_spans_for_texts(source, SearchTitleVariantService.call(@book.title)))
+    spans = validated_bitrate_range_spans(source, protected_spans)
+    spans.empty? ? source : mask_spans_preserving_bytes(source, spans)
   end
 
   def without_audiobook_file_count(title)
@@ -2271,7 +2359,7 @@ class ReleaseScorer
     return false if @comic_issue_match
     return @sequel_title_conflict if instance_variable_defined?(:@sequel_title_conflict)
 
-    conflicting, compatible = comparable_titles.partition { |title| SequenceMarker.sequel_conflict?(title, prepared_release_title) }
+    conflicting, compatible = comparable_titles.partition { |title| linear_sequel_conflict?(title, prepared_release_title) }
     @sequel_title_conflict = comparable_titles.empty? ||
       (conflicting.any? && compatible.none? { |title| exact_normalized_title_match?(title) })
   end
@@ -2348,7 +2436,7 @@ class ReleaseScorer
     if QUANTITY_FIRST_MEDIA_LABEL.match?(normalized) || STANDALONE_DURATION_OR_BITRATE.match?(normalized)
       protected_spans = merge_spans(protected_title_spans(normalized))
       qty_spans = quantity_first_media_spans(normalized, protected_spans)
-      bitrate_range_spans = if @book.audiobook? && VBR_BITRATE_RANGE.match?(normalized)
+      bitrate_range_spans = if audiobook_bitrate_range_allowed? && VBR_BITRATE_RANGE.match?(normalized)
         validated_bitrate_range_spans(normalized, protected_spans)
       else
         []
@@ -2371,15 +2459,23 @@ class ReleaseScorer
       linear_bare_trailing_sequence_conflict?(left_tokens, right_tokens)
   end
 
-  def sequel_classification_tokens(text, preserve_title:)
+  def strip_sequel_release_metadata(text, preserve_title:)
     dec = TitleKey.normalize_decimal_digits(text)
-    stripped = if SEQUEL_RELEASE_METADATA.match?(dec)
-      spans = merge_spans(phrase_spans_for_texts(dec, [ preserve_title ]))
-      gsub_outside_spans_with_spans(dec, SEQUEL_RELEASE_METADATA, spans) { " " }
+    return dec unless SEQUEL_RELEASE_METADATA.match?(dec)
+
+    spans = if preserve_title.present?
+      tokens = normalize_author_credit_marker_tokens(author_credit_byte_tokens(dec))
+      merge_already_sorted_spans(
+        match_sorted_phrase_byte_spans(tokens, author_credit_phrase_forms(preserve_title))
+      )
     else
-      dec
+      []
     end
-    TitleKey.new(SequenceMarker.neutralize(stripped)).canonical.split
+    gsub_outside_spans_with_spans(dec, SEQUEL_RELEASE_METADATA, spans) { " " }
+  end
+
+  def sequel_classification_tokens(text, preserve_title:)
+    TitleKey.new(SequenceMarker.neutralize(strip_sequel_release_metadata(text, preserve_title: preserve_title))).canonical.split
   end
 
   def gsub_outside_spans_with_spans(source, pattern, sorted_spans)
@@ -2403,7 +2499,6 @@ class ReleaseScorer
     return false if phrase.empty? || phrase.length > host.length
 
     short = phrase.join(" ").length < 4
-    max_start = short ? 0 : host.length - phrase.length
     n = host.length
     skip_bitrate = Array.new(n + 1) { |i| i }
     (n - 2).downto(0) do |i|
@@ -2420,34 +2515,54 @@ class ReleaseScorer
 
     phrase_explicit_vol = phrase.each_cons(2).any? { |w, num| w == SequenceMarker::NEUTRAL_MARKER && num.match?(/\A\d+\z/) }
     after_phrase_stub = phrase_explicit_vol ? [ SequenceMarker::NEUTRAL_MARKER, "1" ] : []
-    last_index = phrase.length - 1
-    last_word = phrase[last_index]
+    last_word = phrase.last
     found = false
 
-    (0..max_start).each do |start|
-      exact = true
-      idx = 0
-      while idx < last_index
-        if host[start + idx] != phrase[idx]
-          exact = false
-          break
-        end
-        idx += 1
-      end
-      next unless exact
-
-      host_last = host[start + last_index]
-      ending = start + phrase.length
+    check_match = lambda do |host_last, ending|
       if host_last == last_word
         found = true
-        return false unless linear_leading_sequel_at?(host, ending, nil, skip_bitrate, skip_lang, skip_release_tag, after_phrase_stub)
+        linear_leading_sequel_at?(host, ending, nil, skip_bitrate, skip_lang, skip_release_tag, after_phrase_stub)
       elsif host_last.start_with?(last_word)
         glued = host_last.delete_prefix(last_word)
-        next unless glued.match?(/\A\d+\z/)
+        return true unless glued.match?(/\A\d+\z/)
 
         found = true
-        return false unless linear_leading_sequel_at?(host, ending, glued, skip_bitrate, skip_lang, skip_release_tag, after_phrase_stub)
+        linear_leading_sequel_at?(host, ending, glued, skip_bitrate, skip_lang, skip_release_tag, after_phrase_stub)
+      else
+        true
       end
+    end
+
+    if short
+      return false unless host[0, phrase.length - 1] == phrase[0...-1]
+      return false unless check_match.call(host[phrase.length - 1], phrase.length)
+
+      return found
+    end
+
+    if phrase.length == 1
+      host.each_with_index do |word, idx|
+        return false unless check_match.call(word, idx + 1)
+      end
+      return found
+    end
+
+    prefix = phrase[0...-1]
+    p_len = prefix.length
+    lps = kmp_prefix_table(prefix)
+    matched = 0
+    limit = n - 1
+    i = 0
+    while i < limit
+      word = host[i]
+      matched = lps[matched - 1] while matched.positive? && word != prefix[matched]
+      matched += 1 if word == prefix[matched]
+      if matched == p_len
+        return false unless check_match.call(host[i + 1], i + 2)
+
+        matched = lps[matched - 1]
+      end
+      i += 1
     end
     found
   end
@@ -2465,16 +2580,16 @@ class ReleaseScorer
     end
 
     if glued_first
-      return SequenceMarker.leading_sequel_numeral?([ glued_first ], after_phrase: after_phrase_stub)
+      return bounded_leading_sequel_token?(glued_first, after_phrase_stub)
     end
     return false if pos >= n
 
     first = host[pos]
-    return true if SequenceMarker.leading_sequel_numeral?([ first ], after_phrase: after_phrase_stub)
+    return true if bounded_leading_sequel_token?(first, after_phrase_stub)
 
     if SEQUEL_LANGUAGE_TAG_WORDS.include?(first)
       num_pos = skip_lang[pos]
-      if num_pos < n && skip_release_tag[num_pos + 1] == n
+      if num_pos < n && skip_release_tag[num_pos + 1] == n && bounded_leading_sequel_token?(host[num_pos], after_phrase_stub)
         pair = [ first, host[num_pos] ]
         pair << host[num_pos + 1] if num_pos + 1 < n
         return true if SequenceMarker.leading_sequel_numeral?(pair, after_phrase: after_phrase_stub)
@@ -2486,14 +2601,39 @@ class ReleaseScorer
 
     tag_word = host[tag_pos]
     if tag_word.start_with?("第")
+      return false if tag_word.match?(/\A第[ivxlcdm]{16}/i)
+
       window = [ tag_word ]
-      window << host[tag_pos + 1] if tag_pos + 1 < n
+      window << host[tag_pos + 1] if tag_pos + 1 < n && !host[tag_pos + 1].match?(/\A[ivxlcdm]{16}/i)
       return SequenceMarker.leading_sequel_numeral?(window, after_phrase: after_phrase_stub)
     end
     after_phrase_stub.empty? &&
       tag_word == SequenceMarker::NEUTRAL_MARKER &&
       tag_pos + 1 < n &&
       host[tag_pos + 1].match?(/\A\d+\z/)
+  end
+
+  def bounded_leading_sequel_token?(token, after_phrase_stub)
+    return false if token.nil? || token.empty?
+
+    if token.match?(/\A\d+\z/)
+      return !token.match?(SEQUEL_PUBLICATION_YEAR) && token.to_i.positive?
+    end
+    if (digits = token[/\A\d+/])
+      return false if digits.match?(SEQUEL_PUBLICATION_YEAR)
+      return false if token.byteslice(digits.bytesize..).match?(/\A(?:st|nd|rd|th|kbps)\z/i)
+
+      return digits.to_i.positive?
+    end
+    if token.start_with?("第")
+      return false if token.match?(/\A第[ivxlcdm]{16}/i)
+
+      return SequenceMarker.leading_sequel_numeral?([ token ], after_phrase: after_phrase_stub)
+    end
+    return false if token.match?(/\A[ivxlcdm]{16}/i)
+    return false unless token.match?(/\A[ivxlcdm]{1,15}(?:\z|[^\p{ASCII}])/i)
+
+    SequenceMarker.leading_sequel_numeral?([ token ], after_phrase: after_phrase_stub)
   end
 
   def linear_bare_trailing_sequence_conflict?(left, right)
@@ -2506,8 +2646,8 @@ class ReleaseScorer
   end
 
   def canonical_trailing_sequel_number(token)
-    return nil unless token.match?(/\A(?:\d+|[a-z]+)\z/)
-    return nil unless SequenceMarker.leading_sequel_numeral?([ token ], after_phrase: [])
+    return nil unless token.match?(/\A(?:\d+|[ivxlcdm]{1,15})\z/i)
+    return nil unless bounded_leading_sequel_token?(token, [])
 
     SequenceMarker.numbers("volume #{token}").first
   end
@@ -4221,7 +4361,7 @@ class ReleaseScorer
   end
 
   def normalize_vbr_bitrate_ranges(source)
-    return source unless @book.audiobook? && source.match?(/kb(?:ps|\/s)/i) && VBR_BITRATE_RANGE.match?(source)
+    return source unless audiobook_bitrate_range_allowed? && source.match?(/kb(?:ps|\/s)/i) && VBR_BITRATE_RANGE.match?(source)
 
     series_offsets = if @book.series.present?
       title_spans = merge_spans(protected_title_spans(source))
@@ -6280,6 +6420,8 @@ class ReleaseScorer
   end
 
   def strip_source_codec_qualifiers(text)
+    return text unless text.match?(SOURCE_CODEC_TRIGGER)
+
     stripped = strip_bracketed_source_codec_clauses(text)
     stripped = strip_codec_qualifier_pattern(stripped, SOURCE_CODEC_PAIRED_PREFIX_QUALIFIER)
     2.times do
@@ -6319,15 +6461,29 @@ class ReleaseScorer
   end
 
   def strip_codec_qualifier_pattern(text, pattern)
-    return text unless pattern.match?(text)
+    return text unless text.match?(SOURCE_CODEC_TRIGGER)
+
+    windows = source_codec_trigger_windows(text)
+    return text if windows.empty?
+
+    matches = []
+    windows.each do |win_start, win_end|
+      slice = text.byteslice(win_start...win_end)
+      next unless pattern.match?(slice)
+
+      slice.scan(pattern) do
+        ms, me = Regexp.last_match.byteoffset(0)
+        matches << [ win_start + ms, win_start + me ]
+      end
+    end
+    return text if matches.empty?
 
     closers = compute_matching_closers(text)
     scanner = StringScanner.new(text)
     out = +""
     cursor = 0
     limit = text.bytesize
-    text.scan(pattern) do
-      match_start, match_end = Regexp.last_match.byteoffset(0)
+    matches.each do |match_start, match_end|
       next if match_start < cursor
 
       out << text.byteslice(cursor...match_start)
@@ -6397,11 +6553,30 @@ class ReleaseScorer
     out
   end
 
+  def source_codec_trigger_windows(text, radius: 256)
+    limit = text.bytesize
+    windows = []
+    text.scan(SOURCE_CODEC_TRIGGER) do
+      ts, te = Regexp.last_match.byteoffset(0)
+      ws = [ ts - radius, 0 ].max
+      ws += 1 while ws < ts && (text.getbyte(ws) & 0xC0) == 0x80
+      ws += 1 while ws < ts && text.byteslice(ws, 1).match?(/[[:alnum:]]/)
+      we = [ te + radius, limit ].min
+      we -= 1 while we > te && (text.getbyte(we) & 0xC0) == 0x80
+      if windows.last && ws <= windows.last[1]
+        windows.last[1] = [ windows.last[1], we ].max
+      else
+        windows << [ ws, we ]
+      end
+    end
+    windows
+  end
+
   def lossless_audio_release?
     return @lossless_audio_release unless @lossless_audio_release.nil?
 
     raw = @search_result.title.to_s.scrub.unicode_normalize(:nfkc)
-    outside_title = strip_source_codec_qualifiers(mask_spans_in_slice(raw, merge_spans(protected_title_spans(raw)), offset: 0))
+    outside_title = strip_source_codec_qualifiers(mask_spans_in_slice(raw, merge_spans(phrase_spans_for_texts(raw, SearchTitleVariantService.call(@book.title))), offset: 0))
     @lossless_audio_release = if outside_title.match?(ALAC_AUDIO_CODEC)
       !outside_title.match?(NON_M4A_LOSSY_AUDIO_CODEC)
     elsif outside_title.match?(LOSSLESS_AUDIO_CODEC)
@@ -6460,7 +6635,7 @@ class ReleaseScorer
           (!between.match?(QUANTITY_RANGE_SEPARATOR_ONLY) ||
             (!entry[:negative] && entry[:frac].nil? && BARE_AUDIO_BITRATES.include?(entry[:whole]) &&
               !series_position_ends.include?(entry[:span].end) && tail.match?(active_audio_format_follower)))
-        bitrate_range_upper = @book.audiobook? &&
+        bitrate_range_upper = audiobook_bitrate_range_allowed? &&
           !entry[:negative] &&
           entry[:frac].nil? &&
           between.match?(/\A\s*[\-\u2010-\u2015\u2212~]\s*\z/) &&
@@ -6479,7 +6654,7 @@ class ReleaseScorer
     return true if tail.match?(FRACTIONAL_AUDIO_UNIT_FOLLOWER)
     return true if entry[:frac].nil? && tail.match?(DISCRETE_MEDIA_UNIT_FOLLOWER)
 
-    if @book.audiobook? && !entry[:negative] && entry[:frac].nil? && !series_position_ends.include?(entry[:span].end) &&
+    if audiobook_bitrate_range_allowed? && !entry[:negative] && entry[:frac].nil? && !series_position_ends.include?(entry[:span].end) &&
         (range_match = tail.match(BITRATE_RANGE_FOLLOWER))
       lower = entry[:whole].to_i
       upper = TitleKey.normalize_decimal_digits(range_match[:upper]).to_i

@@ -71,6 +71,8 @@ class AutoSelectService
 
     @request.search_results.pending.not_blocklisted.find_each do |result|
       refresh_result_score_if_stale!(result, check_file_size: check_file_size)
+    rescue StandardError => e
+      Rails.logger.error "[AutoSelectService] Failed refreshing stale score for result ##{result.id}: #{e.class}: #{e.message}"
     end
   end
 
