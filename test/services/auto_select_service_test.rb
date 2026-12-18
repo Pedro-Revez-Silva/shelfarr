@@ -4363,6 +4363,84 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     end
     assert_equal false, stale_catching_fire_02.reload.score_breakdown["auto_select_allowed"]
     assert valid_hg_ebook.reload.selected?
+
+    hg_pretitle_request = Request.create!(book: hg_ebook, user: @user, status: :searching, language: "en")
+    stale_pretitle_cf02 = hg_pretitle_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "Suzanne Collins - [Catching Fire 02] - The Hunger Games English EPUB",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 100,
+      magnet_url: "magnet:?xt=urn:btih:stalepretitlecf02",
+      confidence_score: 100,
+      detected_language: "en",
+      score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 100, "auto_select_allowed" => false }
+    )
+    valid_hg_pretitle = hg_pretitle_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "Suzanne Collins - The Hunger Games English EPUB",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 25,
+      magnet_url: "magnet:?xt=urn:btih:validhgpretitle",
+      confidence_score: 98,
+      detected_language: "en",
+      score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 90, "auto_select_allowed" => true }
+    )
+    assert_enqueued_with(job: DownloadJob) do
+      assert_equal :selected_next, hg_pretitle_request.send(:attempt_next_candidate!, failure_reason: "tracker error")
+    end
+    assert_equal false, stale_pretitle_cf02.reload.score_breakdown["auto_select_allowed"]
+    assert valid_hg_pretitle.reload.selected?
+
+    hobbit_pos0_ebook = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", series: nil, series_position: "0", book_type: :ebook)
+    hobbit_pos0_request = Request.create!(book: hobbit_pos0_ebook, user: @user, status: :searching, language: "en")
+    stale_lotr02 = hobbit_pos0_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - [Lord of the Rings 02] - The Hobbit English EPUB",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 100,
+      magnet_url: "magnet:?xt=urn:btih:stalelotr02",
+      confidence_score: 100,
+      detected_language: "en",
+      score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 100, "auto_select_allowed" => false }
+    )
+    valid_hobbit_pos0 = hobbit_pos0_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English EPUB",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 25,
+      magnet_url: "magnet:?xt=urn:btih:validhobbitpos0",
+      confidence_score: 98,
+      detected_language: "en",
+      score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 90, "auto_select_allowed" => true }
+    )
+    assert_enqueued_with(job: DownloadJob) do
+      assert_equal :selected_next, hobbit_pos0_request.send(:attempt_next_candidate!, failure_reason: "tracker error")
+    end
+    assert_equal false, stale_lotr02.reload.score_breakdown["auto_select_allowed"]
+    assert valid_hobbit_pos0.reload.selected?
+
+    multi_narrator_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", narrator: "Rob Inglis, Andy Serkis", book_type: :audiobook)
+    multi_narrator_request = Request.create!(book: multi_narrator_book, user: @user, status: :searching, language: "en")
+    multi_narrator_result = multi_narrator_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English [Andy Serkis].M4B",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 25,
+      magnet_url: "magnet:?xt=urn:btih:multinarrator",
+      confidence_score: 100,
+      detected_language: "en",
+      score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 100, "auto_select_allowed" => false }
+    )
+    assert_enqueued_with(job: DownloadJob) do
+      assert_equal :selected_next, multi_narrator_request.send(:attempt_next_candidate!, failure_reason: "tracker error")
+    end
+    assert_equal true, multi_narrator_result.reload.score_breakdown["auto_select_allowed"]
+    assert multi_narrator_result.selected?
   end
 
   def sized_ebook_result(size_bytes:, magnet_url:, download_url: nil, seeders: 20)

@@ -5598,7 +5598,7 @@ class ReleaseScorer
         end
       end
     end
-    narrator_phrases = @book.narrator.present? ? phrase_lists_for(@book.narrator) : []
+    narrator_phrases = recorded_narrator_phrase_lists
     sorted_series_phrases = expanded_recorded_series_phrases
     sorted_metadata_phrases = (narrator_phrases + sorted_series_phrases).sort_by { |phrase| -phrase.length }.uniq
     expected_series_position = recorded_series_position_tuple
@@ -7662,6 +7662,7 @@ class ReleaseScorer
     disallowed = active_series_disqualifying_words
     span_index = 0
     candidates = []
+    expected_position = recorded_series_position_tuple
     positions_by_series = Hash.new { |h, k| h[k] = Set.new }
     prior_positions&.each { |form, tuples| positions_by_series[form].merge(tuples) }
     source.scan(BRACKETED_SERIES_TAG) do
@@ -7712,8 +7713,17 @@ class ReleaseScorer
         whole_str, frac_str = TitleKey.normalize_decimal_digits(match[:index]).split(".", 2)
         frac = frac_str&.sub(/0+\z/, "")
         position_tuple = frac.present? ? [ whole_str.to_i, frac ] : [ whole_str.to_i ]
-        series_forms.each { |form| positions_by_series[form] << position_tuple }
-        candidates << [ span_start, span_end, series_forms ]
+        position_allowed = if expected_position.present?
+          position_tuple == expected_position
+        else
+          position_tuple == [ 0 ] || position_tuple == [ 1 ]
+        end
+        if position_allowed
+          series_forms.each { |form| positions_by_series[form] << position_tuple }
+          candidates << [ span_start, span_end, series_forms ]
+        else
+          last_token = "]"
+        end
       elsif has_content_word
         last_token = "]"
       end
@@ -8153,17 +8163,33 @@ class ReleaseScorer
   def corroborated_narrator_names
     @corroborated_narrator_names ||= begin
       names = []
-      names << @book.narrator if @book.narrator.present?
+      names.concat(split_narrator_entries(@book.narrator)) if @book.narrator.present?
       if @search_result.respond_to?(:provider_payload) && @search_result.provider_payload.is_a?(Hash)
         payload = @search_result.provider_payload
         raw_narrators = payload["narrator"] || payload[:narrator] || payload["narrators"] || payload[:narrators]
         Array(raw_narrators).each do |entry|
           text = entry.is_a?(Hash) ? (entry["name"] || entry[:name]) : entry
-          names << text.to_s if text.present?
+          names.concat(split_narrator_entries(text)) if text.present?
         end
       end
-      names.map(&:strip).reject(&:empty?).uniq
+      names.uniq
     end
+  end
+
+  def recorded_narrator_phrase_lists
+    @recorded_narrator_phrase_lists ||= split_narrator_entries(@book.narrator).flat_map { |name| phrase_lists_for(name) }.uniq
+  end
+
+  def split_narrator_entries(raw)
+    text = raw.to_s.strip
+    return [] if text.empty?
+
+    entries = [ text ]
+    parts = text.split(/\s*(?:,|;|\/|&|\band\b)\s*/i).map(&:strip).reject(&:empty?)
+    if parts.length >= 2 && parts.all? { |part| part.split.length >= 2 }
+      entries.concat(parts)
+    end
+    entries.uniq
   end
 
   def corroborated_narrator_match?(names)
@@ -8344,13 +8370,13 @@ class ReleaseScorer
 
   def protected_metadata_spans(source)
     title_phrases = comparable_titles.flat_map { |text| TitleKey.new(SequenceMarker.neutralize(text.to_s)).forms.map(&:split) }
-    narrator_phrases = @book.narrator.present? ? phrase_lists_for(@book.narrator) : []
+    narrator_phrases = recorded_narrator_phrase_lists
     wanted_phrases = (title_phrases + author_phrase_lists + series_phrase_lists + narrator_phrases).reject(&:empty?).uniq
     phrase_spans_for_phrases(source, wanted_phrases)
   end
 
   def protected_non_title_metadata_spans(source, include_abbreviated_author: false)
-    narrator_phrases = @book.narrator.present? ? phrase_lists_for(@book.narrator) : []
+    narrator_phrases = recorded_narrator_phrase_lists
     author_phrases = include_abbreviated_author ? author_phrase_lists + abbreviated_author_phrase_lists : author_phrase_lists
     wanted_phrases = (author_phrases + series_phrase_lists + narrator_phrases).reject(&:empty?).uniq
     phrase_spans_for_phrases(source, wanted_phrases)
@@ -8982,7 +9008,7 @@ class ReleaseScorer
   end
 
   def supplemental_metadata_phrase_lists
-    [ @book.series_position, @book.narrator ].flat_map { |text| phrase_lists_for(text) }
+    ([ @book.series_position ] + split_narrator_entries(@book.narrator)).flat_map { |text| phrase_lists_for(text) }
   end
 
   def phrase_lists_for(text)

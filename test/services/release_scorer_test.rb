@@ -7089,9 +7089,38 @@ class ReleaseScorerTest < ActiveSupport::TestCase
 
     hg_ebook = Book.create!(title: "The Hunger Games", author: "Suzanne Collins", series: nil, book_type: :ebook)
     hg_ebook_request = Request.create!(book: hg_ebook, user: @user, status: :pending, language: "en")
-    cf_ebook = SearchResult.new(title: "Suzanne Collins - The Hunger Games English [Catching Fire 02] EPUB", seeders: 25)
-    assert_equal true, ReleaseScorer.extra_title_words?(cf_ebook, hg_ebook_request)
-    assert_equal false, ReleaseScorer.score(cf_ebook, hg_ebook_request).breakdown[:auto_select_allowed]
+    [
+      "Suzanne Collins - The Hunger Games English [Catching Fire 02] EPUB",
+      "Suzanne Collins - [Catching Fire 02] - The Hunger Games English EPUB"
+    ].each do |title|
+      cf_ebook = SearchResult.new(title: title, seeders: 25)
+      assert_equal true, ReleaseScorer.extra_title_words?(cf_ebook, hg_ebook_request), title
+      assert_equal false, ReleaseScorer.score(cf_ebook, hg_ebook_request).breakdown[:auto_select_allowed], title
+    end
+
+    hobbit_pos0_ebook = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", series: nil, series_position: "0", book_type: :ebook)
+    hobbit_pos0_request = Request.create!(book: hobbit_pos0_ebook, user: @user, status: :pending, language: "en")
+    [
+      [ "J. R. R. Tolkien - [Lord of the Rings 02] - The Hobbit English EPUB", true ],
+      [ "J. R. R. Tolkien - [Lord of the Rings 00] - The Hobbit English EPUB", false ]
+    ].each do |title, expected_extra|
+      candidate = SearchResult.new(title: title, seeders: 25)
+      score = ReleaseScorer.score(candidate, hobbit_pos0_request)
+      assert_equal expected_extra, ReleaseScorer.extra_title_words?(candidate, hobbit_pos0_request), title
+      assert_equal !expected_extra, score.breakdown[:auto_select_allowed], title
+    end
+
+    oathbringer = Book.create!(title: "Oathbringer", author: "Brandon Sanderson", series: nil, series_position: "3", book_type: :ebook)
+    oathbringer_request = Request.create!(book: oathbringer, user: @user, status: :pending, language: "en")
+    oath_match = SearchResult.new(title: "Brandon Sanderson - [Stormlight Archive 03] - Oathbringer English EPUB", seeders: 25)
+    assert_equal false, ReleaseScorer.extra_title_words?(oath_match, oathbringer_request)
+    assert_equal true, ReleaseScorer.score(oath_match, oathbringer_request).breakdown[:auto_select_allowed]
+
+    multi_narrator_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", narrator: "Rob Inglis, Andy Serkis", book_type: :audiobook)
+    multi_narrator_request = Request.create!(book: multi_narrator_book, user: @user, status: :pending, language: "en")
+    multi_narrator_res = SearchResult.new(title: "J. R. R. Tolkien - The Hobbit English [Andy Serkis].M4B", seeders: 25)
+    assert_equal false, ReleaseScorer.extra_title_words?(multi_narrator_res, multi_narrator_request)
+    assert_equal true, ReleaseScorer.score(multi_narrator_res, multi_narrator_request).breakdown[:auto_select_allowed]
 
     hobbit_ebook = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :ebook)
     de_ebook_request = Request.create!(book: hobbit_ebook, user: @user, status: :pending, language: "de")
