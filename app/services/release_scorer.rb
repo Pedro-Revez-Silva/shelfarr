@@ -8379,6 +8379,21 @@ class ReleaseScorer
     false
   end
 
+  def compact_lang_bitrate_tail?(tail, raw_tail)
+    return false if tail.nil? || tail.bytesize < 5
+    return false unless tail.match?(COMPACT_TWO_LETTER_LANG_PREFIX)
+
+    after_lang_down = tail.byteslice(2..)
+    after_lang_raw = raw_tail&.byteslice(2..)
+    if (dm = after_lang_down.match(/\A(\d+)(.*)\z/))
+      digits = dm[1]
+      rest_down = dm[2]
+      rest_raw = after_lang_raw&.byteslice(digits.bytesize..)
+      return compact_direct_tech_tail?(rest_down, rest_raw, digits: digits)
+    end
+    false
+  end
+
   def compact_leading_year_tail?(raw_tail)
     return false if raw_tail.nil? || raw_tail.bytesize < 4
     return false unless (m = raw_tail.match(COMPACT_LEADING_PUBLICATION_YEAR))
@@ -8430,9 +8445,9 @@ class ReleaseScorer
     if (rm = cur_down.match(/\A(?:ver|rev|v)\d+/)) && rm[0].bytesize < cur_down.bytesize
       return rm[0].bytesize
     end
-    if cur_raw && cur_raw.bytesize > 2 && cur_raw.match?(COMPACT_LEADING_UPPER_LANG)
+    if cur_down.bytesize > 2 && cur_down.match?(COMPACT_TWO_LETTER_LANG_PREFIX)
       rem_lang_down = cur_down.byteslice(2..)
-      rem_lang_raw = cur_raw.byteslice(2..)
+      rem_lang_raw = cur_raw&.byteslice(2..)
       if compact_leading_range_continuation?(rem_lang_down, rem_lang_raw) ||
         compact_leading_subdivision?(rem_lang_down, rem_lang_raw)
         return 2
@@ -8450,7 +8465,10 @@ class ReleaseScorer
         compact_leading_range_continuation?(rem_down, rem_raw)
     end
     return word.bytesize if word
-    return 2 if cur_raw && cur_raw.bytesize > 2 && cur_raw.match?(COMPACT_LEADING_UPPER_LANG)
+    if cur_down.bytesize > 2 && cur_down.match?(COMPACT_TWO_LETTER_LANG_PREFIX) &&
+      (cur_raw&.match?(COMPACT_LEADING_UPPER_LANG) || cur_raw&.byteslice(2..)&.match?(/\A[A-Z0-9]/))
+      return 2
+    end
 
     nil
   end
@@ -8521,6 +8539,7 @@ class ReleaseScorer
         (next_byte >= 48 && next_byte <= 57) ||
         (next_byte >= 65 && next_byte <= 90) ||
         compact_tail_has_continuation_conflict?(tail, raw_tail, check_range: check_range) ||
+        compact_lang_bitrate_tail?(tail, raw_tail) ||
         compact_benign_tail?(tail, raw_tail: raw_tail, suffixes: COMPACT_BROAD_SERIES_AFFIXES)
       return [ [ COMPACT_CARDINAL_TO_INT[word] ], tail, raw_tail ] if delimited
     end
@@ -8531,6 +8550,7 @@ class ReleaseScorer
       if !raw_tail.empty? && raw_tail.getbyte(0) >= 97 && raw_tail.getbyte(0) <= 122
         tail_down = raw_tail.downcase
         keep_full = raw_tail.match?(/\A(?:ver|rev|v)\d/i) ||
+          compact_lang_bitrate_tail?(tail_down, raw_tail) ||
           compact_benign_tail?(tail_down, raw_tail: raw_tail, suffixes: COMPACT_BROAD_SERIES_AFFIXES) ||
           compact_tail_has_continuation_conflict?(tail_down, raw_tail, check_range: check_range)
         unless keep_full
@@ -8553,6 +8573,7 @@ class ReleaseScorer
 
           delimited = split_raw_tail.match?(/\A(?:(?i:\d+(?:st|nd|rd|th|kbps|khz|kbit|bit))|[A-Z][a-z]|(?i:(?:ver|rev|v)\d))/) ||
             compact_leading_year_tail?(split_raw_tail) ||
+            compact_lang_bitrate_tail?(split_tail, split_raw_tail) ||
             compact_tail_has_continuation_conflict?(split_tail, split_raw_tail, check_range: check_range) ||
             compact_benign_tail?(split_tail, raw_tail: split_raw_tail, suffixes: COMPACT_BROAD_SERIES_AFFIXES)
           next unless delimited
@@ -9216,6 +9237,7 @@ class ReleaseScorer
   COMPACT_LEADING_BITRATE_METADATA = /\A(?:[1-9]\d{1,3}(?:kbps|khz|kbit)|(?:8|16|24|32)bits?)/i
   COMPACT_LEADING_SHORT_BITRATE = /\A(?:#{COMPACT_SUPPORTED_SHORT_BITRATE_PATTERN})k/i
   COMPACT_LEADING_UPPER_LANG = /\A(?:EN|NL|DE|FR|ES|IT|PT|RU|PL|CZ|BG)/
+  COMPACT_TWO_LETTER_LANG_PREFIX = /\A(?:en|nl|de|fr|es|it|pt|ru|pl|cz|bg)/i
   COMPACT_SERIES_REVISION_SUFFIX = /(?:(?<=\d)r|ver|rev|v)\d+\z/
   COMPACT_SERIES_STANDARD_BITRATE_SUFFIX = /(?:#{COMPACT_SUPPORTED_SHORT_BITRATE_PATTERN})(?:kbps|kbit|k)\z/
   COMPACT_SERIES_CODEC_BITRATE_SUFFIX = /(?<=mp3)\d{2,4}(?:kbps|khz|kbit)\z/

@@ -7973,6 +7973,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       Discworld01RetailPart2 Discworld01ENtoV02 Discworld012024Part2 Discworld01EN2024Part2
       Discworld01ENGLISHPART2 Discworld01ENGLISHTOV02 Discworld01FRENCHPART2 Discworld01DELUXEPART2
       Discworld01FRandV02 Discworld01ITandV02 Discworld01FRAND02 Discworld01ITAND02
+      Discworld01FrAndV02 Discworld01frandV02 Discworld01itAND02 Discworld01frPart2
+      Discworld01FrRetailPart2 Discworld01Fr2024Part2
       DiscworldIIEN2024toV03 DiscworldIVRETAILPART2
       DiscworldVol022024 Discworld022024 DiscworldVol021999
       DiscworldVol022024English Discworld022024Retail DiscworldVol029999
@@ -8054,6 +8056,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       Discworld01EN1536kPart2 Discworld01EN1411kToV02 Discworld011536kPart2 Discworld011411kTo02
       Discworld01EN384k2024Part2 Discworld01EN128k2024ToV02 Discworld01EN1411k2024Part2 Discworld01128k2024ToV02
       Discworld01en384k2024Part2 Discworld01en384kPart2 Discworld01en128 Discworld02en384k
+      DiscworldIIen384k DiscworldTwoen384k DiscworldIIde1411k DiscworldTwode128k
+      Discworld01fr384kPart2
       DiscworldIIEN1536kbpsPart2 Discworld01EN128
       Discworld02128kEN Discworld02192kEN Discworld02128kFR Discworld02128kv2 Discworld02128kretail
       DiscworldIIunabridged Discworld01DiscAandBReissue
@@ -8187,6 +8191,11 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     audio_pos2 = SearchResult.new(title: "Terry Pratchett - The Light Fantastic English M4B-DiscworldIIunabridged-xpost.zip", seeders: 25)
     assert_equal false, ReleaseScorer.extra_title_words?(audio_pos2, light_fantastic_audio_req)
     assert_equal true, ReleaseScorer.score(audio_pos2, light_fantastic_audio_req).breakdown[:auto_select_allowed]
+    %w[DiscworldIIen384k DiscworldTwoen384k DiscworldIIde1411k DiscworldTwode128k DiscworldIIEN384k].each do |ok_audio_pos2|
+      res = SearchResult.new(title: "Terry Pratchett - The Light Fantastic English M4B-#{ok_audio_pos2}-xpost.zip", seeders: 25)
+      assert_equal false, ReleaseScorer.extra_title_words?(res, light_fantastic_audio_req), ok_audio_pos2
+      assert_equal true, ReleaseScorer.score(res, light_fantastic_audio_req).breakdown[:auto_select_allowed], ok_audio_pos2
+    end
 
     sourcery = Book.create!(title: "Sourcery", author: "Terry Pratchett", series: "Discworld", series_position: "5", book_type: :ebook)
     sourcery_req = Request.create!(book: sourcery, user: @user, status: :pending, language: "en")
