@@ -5676,8 +5676,10 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       DiscworldFRIITHELIGHTFANTASTIC DiscworldFRIIIEQUALRITES DiscworldFRIILARGEPRINT DiscworldVIETNAMESE02
       Discworld01TOIVMORT Discworld01ANDVIWYRDSISTERS Discworld01TOIVLARGEPRINT
       Discworld01TOVSOURCERY Discworld01THRUVSOURCERY Discworld01ANDVFINAL Discworld01TOXMOVINGPICTURES
-      Discworld01toivMort Discworld01tovSourcery Discworld01andiiTheLight
-      Discworld01AndTheLightFantastic Discworld01AndWyrdSisters Discworld01AndMort Discworld01PlusMort
+      Discworld01toivMort Discworld01tovSourcery Discworld01andiiTheLight discworld01toxxiJingo discworld01throughxxv
+      Discworld01AndTheLightFantastic Discworld01AndWyrdSisters Discworld01AndMort Discworld01Andmort Discworld01PlusMort
+      Discworld01WithMort Discworld01WithWyrdSisters Discworld01WithOtherStories Discworld01With02
+      discworldvoliiTheLightFantastic discworldvoliithelightfantastic discworldbookivmort DiscworldVoliiTheLightFantastic
       BOOKVFINAL BOOKVIEric DiscworldBOOKVFINAL DiscworldBOOKVIENGLISH
       RETAILBOOKVSOURCERY RETAILBOOKIILARGEPRINT DISCWORLDBOOKVSOURCERY DISCWORLDBOOKIIIEQUALRITES
       DISCWORLDBKVSOURCERY DISCWORLDTOMOIILARGEPRINT DISCWORLDVOLVSOURCERY DISCWORLDVOLIVMORT DISCWORLDVOLVIWYRDSISTERS
@@ -5736,6 +5738,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       DiscworldFRIVOLOUS DiscworldDEVICE DiscworldENVIED DiscworldTOXIC DiscworldVIETNAMESE01 DiscworldVIE01 RETAILFILED REVOLVER INVOLVED REVOLVING
       SCRAPBOOKING2024 INVOLVED2024 PROVOLONE2024 REVOLVERRETAIL
       Discworld01Retail Discworld01Illustrated Discworld01RevisedAndUpdated Discworld01AndIllustrated
+      Discworld01WithIllustrations Discworld01Android Discworld01android Discworld01ANDROID
     ].each_with_index do |ok_audio, idx|
       req = Request.create!(book: discworld1_audio, user: @user, status: :searching, language: "en")
       ok_row = req.search_results.create!(
@@ -5823,14 +5826,18 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       RETAILBOOKVSOURCERY RETAILBOOKIILARGEPRINT DISCWORLDBOOKVSOURCERY DISCWORLDBOOKIIIEQUALRITES DISCWORLDVOLIIIEQUALRITES
       Discworld01TOIVMORT Discworld01ANDVIWYRDSISTERS Discworld01TOIVLARGEPRINT
       Discworld01TOVSOURCERY Discworld01THRUVSOURCERY Discworld01ANDVFINAL Discworld01TOXMOVINGPICTURES
-      Discworld01toivMort Discworld01tovSourcery Discworld01andiiTheLight
-      Discworld01AndTheLightFantastic Discworld01AndWyrdSisters Discworld01AndMort Discworld01PlusMort
+      Discworld01toivMort Discworld01tovSourcery Discworld01andiiTheLight discworld01toxxiJingo discworld01throughxxv
+      Discworld01AndTheLightFantastic Discworld01AndWyrdSisters Discworld01AndMort Discworld01Andmort Discworld01PlusMort
+      Discworld01WithMort Discworld01WithWyrdSisters Discworld01WithOtherStories Discworld01With02
+      discworldvoliiTheLightFantastic discworldvoliithelightfantastic discworldbookivmort DiscworldVoliiTheLightFantastic
       BOOKVFINAL BOOKVIEric DiscworldBOOKVFINAL DiscworldBOOKVIENGLISH DISCWORLDBOOKVIENGLISH
       DISCWORLDBKVSOURCERY DISCWORLDTOMOIILARGEPRINT DISCWORLDVOLVSOURCERY DISCWORLDVOLIVMORT DISCWORLDVOLVIWYRDSISTERS
       DiscworldBKVSOURCERY DiscworldTOMOIILARGEPRINT DiscworldVOLVSOURCERY DiscworldVOLIVMORT DiscworldVOLVIWYRDSISTERS
       DISCWORLDVOL02THELIGHTFANTASTIC DISCWORLDBK02THELIGHTFANTASTIC DISCWORLDVOL2 DISCWORLDVOL02RETAIL DISCWORLDBK02 DISCWORLDVOLUME02 DISCWORLDTOMO2
       discworldvol02thelightfantastic discworldbk02thelightfantastic discworldvol02 discworldvolume02 discworldtomo02 Discworldvol02
       discworld01throughiv discworld01toii discworld01andv
+      DiscworldIAndMort DiscworldOneAndMort DiscworldIAndII DiscworldIThroughIV DiscworldOneToFour
+      discworldvoliiTheLightFantastic discworldvoliithelightfantastic discworldbookivmort
       Discworld01Part244kHz Discworld01Vol288kHz Discworld01Disc244kHz
       Discworld01Part2320kHz Discworld01Part2999kHz Discworld01Vol2999kHz Discworld01Disc2999kHz
       Discworld01Part299kbps Discworld01Part2123kbps
@@ -5874,8 +5881,10 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       DiscworldFRIITHELIGHTFANTASTIC DiscworldFRIIIEQUALRITES DiscworldFRIILARGEPRINT
       Discworld01TOIVMORT Discworld01ANDVIWYRDSISTERS Discworld01TOIVLARGEPRINT
       Discworld01TOVSOURCERY Discworld01THRUVSOURCERY Discworld01ANDVFINAL Discworld01TOXMOVINGPICTURES
-      Discworld01toivMort Discworld01tovSourcery Discworld01andiiTheLight
-      Discworld01AndTheLightFantastic Discworld01AndWyrdSisters Discworld01AndMort Discworld01PlusMort BOOKVFINAL BOOKVIEric DiscworldBOOKVFINAL
+      Discworld01toivMort Discworld01tovSourcery Discworld01andiiTheLight discworld01toxxiJingo discworld01throughxxv
+      Discworld01AndTheLightFantastic Discworld01AndWyrdSisters Discworld01AndMort Discworld01Andmort Discworld01PlusMort
+      Discworld01WithMort Discworld01WithWyrdSisters Discworld01WithOtherStories Discworld01With02
+      discworldvoliiTheLightFantastic discworldvoliithelightfantastic discworldbookivmort DiscworldVoliiTheLightFantastic BOOKVFINAL BOOKVIEric DiscworldBOOKVFINAL
       RETAILBOOKVSOURCERY RETAILBOOKIILARGEPRINT DISCWORLDBOOKVSOURCERY DISCWORLDBOOKIIIEQUALRITES
       DISCWORLDBKVSOURCERY DISCWORLDTOMOIILARGEPRINT DISCWORLDVOLVSOURCERY DISCWORLDVOLIVMORT DISCWORLDVOLVIWYRDSISTERS
     ].each_with_index do |bad_prov, idx|
@@ -5915,6 +5924,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       DiscworldFRIVOLOUS DiscworldDEVICE DiscworldENVIED DiscworldTOXIC DiscworldVIETNAMESE01 DiscworldVIE01 RETAILFILED REVOLVER INVOLVED REVOLVING
       SCRAPBOOKING2024 INVOLVED2024 PROVOLONE2024 REVOLVERRETAIL
       Discworld01Retail Discworld01Illustrated Discworld01RevisedAndUpdated Discworld01AndIllustrated
+      Discworld01WithIllustrations Discworld01Android Discworld01android Discworld01ANDROID
     ].each_with_index do |ok_prov, idx|
       req_prov = Request.create!(book: noseries_audio, user: @user, status: :searching, language: "en")
       ok_prov_row = req_prov.search_results.create!(
