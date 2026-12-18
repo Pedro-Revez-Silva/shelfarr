@@ -7485,6 +7485,9 @@ class ReleaseScorer
     tokens = segment.split
     return false if tokens.empty?
     return true if author_matches_segment?(segment) || narrator_matches_segment?(segment)
+
+    base_tokens = strip_terminal_narrator_suffix_tokens(tokens)
+    return true if base_tokens.length < tokens.length && narrator_matches_segment?(base_tokens.join(" "))
     return true if (@parsed[:format] == :audiobook || @book.audiobook?) &&
       @book.author.present? &&
       segment.downcase.match?(READ_BY_AUTHOR_SEGMENT)
@@ -7501,9 +7504,10 @@ class ReleaseScorer
     else
       tokens
     end
+    base_tokens = strip_terminal_narrator_suffix_tokens(effective_tokens)
     return false if collection_phrase_segment?(effective_tokens)
-    return false if explicit_narrator_has_work_intro_verb?(effective_tokens)
-    return false if explicit_narrator_has_known_narrator_prefix_with_extra?(effective_tokens)
+    return false if explicit_narrator_has_work_intro_verb?(base_tokens)
+    return false if explicit_narrator_has_known_narrator_prefix_with_extra?(base_tokens)
     return plausible_explicit_mononym_token?(effective_tokens.first, disallowed: disallowed) if effective_tokens.length == 1
 
     non_initial_count = 0
@@ -7575,38 +7579,76 @@ class ReleaseScorer
     plausible_explicit_name_part?(token, disallowed: disallowed)
   end
 
+  def strip_terminal_narrator_suffix_tokens(tokens)
+    end_idx = tokens.length
+    while end_idx >= 3 && tokens[end_idx - 1].match?(NARRATOR_TERMINAL_SUFFIX_PATTERN)
+      end_idx -= 1
+    end
+    end_idx == tokens.length ? tokens : tokens[0...end_idx]
+  end
+
   def explicit_narrator_has_work_intro_verb?(tokens)
     words = tokens.flat_map { |token| token.downcase.scan(/[[:alpha:]]+/) }
     return false if words.empty?
 
-    effective_end = words.length - 1
-    while effective_end >= 2 && NARRATOR_SUFFIX_TOKENS.include?(words[effective_end])
-      effective_end -= 1
-    end
+    last_idx = words.length - 1
     words.each_with_index.any? do |word, idx|
-      next false unless NARRATOR_WORK_INTRO_VERBS.include?(word)
-
-      if idx == effective_end && effective_end >= 1 && NARRATOR_SURNAME_VERBS.include?(word)
-        false
+      if NARRATOR_WORK_INTRO_VERBS.include?(word)
+        !(idx == last_idx && words.length >= 2 && NARRATOR_SURNAME_VERBS.include?(word))
+      elsif NARRATOR_AMBIGUOUS_CLAUSE_VERBS.include?(word)
+        idx >= 2 && idx < last_idx
       else
-        true
+        false
       end
     end
   end
 
-  def explicit_narrator_has_known_narrator_prefix_with_extra?(tokens)
-    token_set = corroborated_narrator_exact_token_set
-    return false if token_set.empty?
+  def corroborated_narrator_prefix_trie
+    @corroborated_narrator_prefix_trie ||= begin
+      root = {}
+      corroborated_narrator_exact_token_set.each do |phrase|
+        next if phrase.length < 2
 
-    canonical_tokens = TitleKey.new(tokens.join(" ")).canonical.split
-    return false if canonical_tokens.length < 3
-
-    (2...(canonical_tokens.length)).any? do |prefix_len|
-      next false unless token_set.include?(canonical_tokens[0...prefix_len])
-
-      remainder = canonical_tokens[prefix_len..]
-      !remainder.all? { |word| NARRATOR_SUFFIX_TOKENS.include?(word) }
+        node = root
+        phrase.each { |tok| node = (node[tok] ||= {}) }
+        node[:_end] = true
+      end
+      root
     end
+  end
+
+  def explicit_narrator_has_known_narrator_prefix_with_extra?(base_tokens)
+    trie = corroborated_narrator_prefix_trie
+    _, abbr_keys = corroborated_narrator_index
+    return false if trie.empty? && abbr_keys.empty?
+
+    if trie.any?
+      canonical_tokens = TitleKey.new(base_tokens.join(" ")).canonical.split
+      if canonical_tokens.length >= 3
+        node = trie
+        last_idx = canonical_tokens.length - 1
+        canonical_tokens.each_with_index do |tok, idx|
+          break if idx >= last_idx
+
+          node = node[tok]
+          break unless node
+          return true if node[:_end]
+        end
+      end
+    end
+
+    if abbr_keys.any?
+      abbr_tokens = normalized_person_name_tokens(base_tokens.join(" "))
+      if abbr_tokens.length >= 3
+        max_len = [ abbr_tokens.length - 1, 5 ].min
+        (2..max_len).each do |prefix_len|
+          prefix = abbr_tokens[0...prefix_len]
+          return true if narrator_abbreviation_lookup_keys(prefix).any? { |key| abbr_keys.include?(key) }
+        end
+      end
+    end
+
+    false
   end
 
   def plausible_explicit_name_part?(token, disallowed:)
@@ -7956,11 +7998,16 @@ class ReleaseScorer
 
         tag = source.byteslice(field_start..close_pos).to_s.scrub
         inner = source.byteslice((field_start + 1)...close_pos).to_s.scrub.strip
-        inner.split(/\s*[|\/:•·]\s*/).each do |subpart|
-          cleaned_sub = clean_continuation_field(continuation_prefix(subpart))
-          yield cleaned_sub unless cleaned_sub.empty?
-        end
-        break unless nested_illustrator_metadata_tag?(tag)
+        inner_all_bridge_or_meta = each_author_continuation_prefix_at(
+          source,
+          field_start + 1,
+          limit: close_pos,
+          scanner: StringScanner.new(source),
+          allow_leading_separators: true
+        ) { |sub_prefix| yield sub_prefix }
+        break unless nested_illustrator_metadata_tag?(tag) ||
+          inner.match?(AUTHOR_CONTINUATION_BRIDGE_TOKEN) ||
+          inner_all_bridge_or_meta
 
         pos = close_pos + 1
       else
@@ -7972,17 +8019,18 @@ class ReleaseScorer
           subparts = raw_field.split(/\s*[|\/:•·]\s*/)
           all_metadata_or_bridge = true
           subparts.each do |subpart|
-            cleaned_sub = clean_continuation_field(subpart)
+            stripped_sub = subpart.strip
+            cleaned_sub = clean_continuation_field(stripped_sub)
             yield cleaned_sub unless cleaned_sub.empty?
-            next if subpart.strip.empty? ||
-              subpart.strip.match?(AUTHOR_CONTINUATION_BRIDGE_TOKEN) ||
+            next if stripped_sub.empty? ||
+              stripped_sub.match?(AUTHOR_CONTINUATION_BRIDGE_TOKEN) ||
               unbracketed_illustrator_metadata_field?(cleaned_sub) ||
-              unbracketed_illustrator_metadata_field?(subpart.strip)
+              unbracketed_illustrator_metadata_field?(stripped_sub)
 
             all_metadata_or_bridge = false
             break
           end
-          break unless all_metadata_or_bridge
+          return false unless all_metadata_or_bridge
         end
         break unless matched_boundary && scanner.pos <= limit
 
@@ -7992,13 +8040,14 @@ class ReleaseScorer
         elsif matched_text.match?(/\A[,;\-–—]\z/) || unbracketed_illustrator_metadata_field?(matched_text)
           pos = scanner.pos
         else
-          break
+          return false
         end
       end
       break if pos <= prev_pos
 
       step += 1
     end
+    true
   end
 
   def unbracketed_illustrator_metadata_field?(text)
@@ -8535,7 +8584,6 @@ class ReleaseScorer
               title_down = title.downcase
               after_down = after_acronym.downcase
               if roman.bytesize == 1
-                next if acronym_len.zero?
                 next unless compact_single_upper_roman_title_valid?(roman, title, after_down, after_acronym, upper_down, acronym_len)
               end
               next if roman.end_with?("I") && compact_allowed_series_tail?(
@@ -9737,17 +9785,32 @@ class ReleaseScorer
   end
 
   def compact_digit_bearing_format_split?(imprint, num, imprint_tail, raw_imprint_tail)
-    tail_ok = imprint_tail.empty? || compact_allowed_series_tail?(imprint_tail, raw_imprint_tail, suffixes: COMPACT_BROAD_SERIES_AFFIXES)
-    return true if tail_ok && (
-      (imprint.end_with?("azw") && num == "3") ||
-      (imprint.end_with?("mp") && num == "3") ||
-      (imprint.end_with?("fb") && num == "2") ||
-      (imprint.end_with?("cb") && num == "7") ||
-      (imprint.end_with?("kf") && num == "8")
-    )
-    if imprint.end_with?("m") && num == "4" && imprint_tail.start_with?("b", "a")
-      after_ext = imprint_tail.byteslice(1..)
-      return after_ext.empty? || compact_allowed_series_tail?(after_ext, raw_imprint_tail&.byteslice(1..), suffixes: COMPACT_BROAD_SERIES_AFFIXES)
+    full_after = "#{num}#{imprint_tail}"
+    raw_after = "#{num}#{raw_imprint_tail}"
+    format_digit = if imprint.end_with?("azw", "mp")
+      "3"
+    elsif imprint.end_with?("fb")
+      "2"
+    elsif imprint.end_with?("cb")
+      "7"
+    elsif imprint.end_with?("kf")
+      "8"
+    end
+    if format_digit && full_after.start_with?(format_digit)
+      rest_down = full_after.byteslice(1..)
+      rest_raw = raw_after.byteslice(1..)
+      return true if rest_down.empty? ||
+        compact_allowed_series_tail?(rest_down, rest_raw, suffixes: COMPACT_BROAD_SERIES_AFFIXES) ||
+        rest_down.match?(PUBLICATION_YEAR_TOKEN) ||
+        compact_leading_year_tail?(rest_raw)
+    end
+    if imprint.end_with?("m") && full_after.match?(/\A4[ab]/)
+      after_ext = full_after.byteslice(2..)
+      after_ext_raw = raw_after.byteslice(2..)
+      return true if after_ext.empty? ||
+        compact_allowed_series_tail?(after_ext, after_ext_raw, suffixes: COMPACT_BROAD_SERIES_AFFIXES) ||
+        after_ext.match?(PUBLICATION_YEAR_TOKEN) ||
+        compact_leading_year_tail?(after_ext_raw)
     end
 
     false
@@ -9783,13 +9846,20 @@ class ReleaseScorer
     false
   end
 
+  def compact_single_v_ordinary_word?(down, raw_str)
+    compact_upper_roman_word_excluded?(down, raw_str) ||
+      compact_viable_affix_prefix?(down, raw_str, min_bytesize: 1) ||
+      down.start_with?("vf", "vbr", "vlad", "vlog") ||
+      down.match?(/\A(?:ver\d|version|vol\d|volume|vie(?:\d|\z)|vietnamese)/)
+  end
+
   def compact_single_upper_roman_title_valid?(rom, title, after_down, after_raw, full_down, acronym_len)
     return false if title.bytesize < 4
-    return false if COMPACT_ACRONYM_TERMINAL_ROMAN_EXCLUSIONS.include?(full_down.byteslice(0...(acronym_len + 1)))
+    return false if acronym_len.positive? && COMPACT_ACRONYM_TERMINAL_ROMAN_EXCLUSIONS.include?(full_down.byteslice(0...(acronym_len + 1)))
 
     case rom
     when "V"
-      title.match?(/\A[BCDFGHJKLMNPQRSTVWXZ][A-Z]/) && !after_down.start_with?("vf", "vbr", "vlad", "vlog")
+      !compact_single_v_ordinary_word?(after_down, after_raw)
     when "X"
       !compact_upper_roman_word_excluded?(after_down, after_raw) && !after_down.start_with?("xpost", "xvid", "xray", "xml", "xhtml", "xmas")
     when "I"
@@ -10486,7 +10556,7 @@ class ReleaseScorer
               allow_large_roman || pos.first <= 49
             elsif allow_bare_vx_roman_tail && (
               prefix == "X" ||
-              (prefix == "V" && split_raw_tail.match?(/\A[BCDFGHJKLMNPQRSTVWXZ][A-Z]/) && !down.start_with?("vf", "vbr", "vlad", "vlog")) ||
+              (prefix == "V" && split_raw_tail.bytesize >= 4 && !compact_single_v_ordinary_word?(down, raw_str)) ||
               (prefix == "I" && split_raw_tail.bytesize >= 4 && !compact_single_i_ordinary_word?(down, raw_str))
             )
               true
@@ -11368,7 +11438,7 @@ class ReleaseScorer
       twentieth twentyfifth thirtieth fortieth fiftieth sixtieth seventieth seventyfifth
       eightieth ninetieth hundredth uk us
       unabridged retail repack proper deluxe special
-      epub pdf mobi azw3 azw fb2 m4b m4a mp3 flac aac ogg opus wav cbz cbr
+      epub pdf mobi azw3 azw fb2 kf8 m4b m4a mp3 flac aac ogg opus wav cbz cbr cb7
     ] + COMPACT_LANGUAGE_QUALIFIERS
   ).uniq.sort_by { |w| -w.bytesize }.freeze
   COMPACT_BENIGN_SERIES_AFFIXES = (
@@ -11473,14 +11543,17 @@ class ReleaseScorer
     reads presents performs narrates recites interprets introduces tells
     reading presenting performing narrating reciting interpreting introducing telling
     read presented performed narrated recited interpreted introduced told
-    voices voicing voiced records recording recorded retells retelling retold
-    speaks speaking spoke spoken plays playing played portrays portraying portrayed
-    depicts depicting depicted acts acting acted hosts hosting hosted
+    voices voicing voiced recording recorded retells retelling retold
+    speaks speaking spoke spoken playing played portrays portraying portrayed
+    depicts depicting depicted acting acted hosting hosted
     delivers delivering delivered adapts adapting adapted directs directing directed
-    produces producing produced edits editing edited translates translating translated
-    illustrates illustrating illustrated stars starring starred
-    covers covering covered sings singing sang sung
+    produces producing produced editing edited translates translating translated
+    illustrates illustrating illustrated starring starred covering
   ].to_set.freeze
+  NARRATOR_AMBIGUOUS_CLAUSE_VERBS = %w[
+    sang sung sings singing plays acts hosts stars covers covered edits records
+  ].to_set.freeze
+  NARRATOR_TERMINAL_SUFFIX_PATTERN = /\A(?:jr|sr|ii|iii|iv|v|ph\.?d|m\.?d|esq)\.?\z/i
   NARRATOR_SURNAME_VERBS = %w[read reading].to_set.freeze
   COMPACT_COLLECTION_NOUN_PAIRS = [
     %w[story stories], %w[tale tales], %w[work works], %w[novella novellas], %w[novelette novelettes],
@@ -11515,7 +11588,7 @@ class ReleaseScorer
   TERMINAL_ONE_FILE_BRACKETED_TAG = /\A[\(\[]\s*(?:(?<digits>\p{Nd}{4})|(?:audiobook\s+)?zip)\s*[\)\]]\z/i
   ABBREVIATED_AUTHOR_EDGE_PUNCT = /\A[^\p{L}\p{N}]+|[^\p{L}\p{N}]+\z/
   AUTHOR_CONTINUATION_LEADING_MARKER = /\A(?:(?:and|und|et|en|og|och|oraz)\s+|&\s*|by(?:[\s:.\-–—]+|\z))/i
-  AUTHOR_CONTINUATION_BRIDGE_TOKEN = /\A(?:by|and|und|et|en|og|och|oraz|&)\z/i
+  AUTHOR_CONTINUATION_BRIDGE_TOKEN = /\A(?:by|and|und|et|en|og|och|oraz|&)[\s:.\-–—]*\z/i
   AUTHOR_CONTINUATION_SEPARATORS = /\A[\s,;\-–—|\/•·]*/
   ILLUSTRATOR_CREDIT_PREFIX_LOOKAHEAD = /(?:[\(\[]\s*)?(?:illustrated|illus\.?)\s+by\b/i
   UNCORROBORATED_COMPACT_SERIES_GROUP_PATTERN = /\A(?<prefix>[A-Za-z]{3,})(?<num>0\d{1,3}|[1-9]\d{0,2})(?<tail>[A-Za-z]{3,}[A-Za-z0-9]*)\z/
@@ -11525,7 +11598,7 @@ class ReleaseScorer
   UNCORROBORATED_COMPACT_UPPER_ROMAN_GROUP_PATTERN = /\A(?<prefix>(?:[A-Z][a-z]+){1,8})(?<upper>[A-Z]{5}[A-Za-z0-9]*)\z/
   COMPACT_UNCORROBORATED_ACRONYM_ROMAN_TAIL = /\A(?<roman>#{COMPACT_MULTI_UPPER_ROMAN_ALT}|I|V|X)(?<title>(?:A[A-Z][a-z]|[A-Z][a-z])[A-Za-z0-9]*)\z/
   COMPACT_ACRONYM_IMPRINT_ROMAN_TAIL = /\A(?:(?:#{COMPACT_MULTI_UPPER_ROMAN_ALT})(?:A[A-Z][a-z]|[A-Z][a-z]|\d|\z)|[IVX](?:A[A-Z][a-z]|[A-Z][a-z]|\d))/
-  COMPACT_ACRONYM_ROMAN_META_TAIL = /\A(?<rom>#{COMPACT_MULTI_UPPER_ROMAN_ALT}|I|V|X)(?<meta>[A-Za-z]{2}[A-Za-z0-9]*)\z/
+  COMPACT_ACRONYM_ROMAN_META_TAIL = /\A(?<rom>#{COMPACT_MULTI_UPPER_ROMAN_ALT}|I|V|X)(?<meta>(?:[A-Za-z]{2}|[Mm]4[AaBb])[A-Za-z0-9]*)\z/
   COMPACT_ACRONYM_ROMAN_UPPER_TITLE_TAIL = /\A(?<rom>#{COMPACT_MULTI_UPPER_ROMAN_ALT}|I|V|X)(?<title>[A-Z]{3}[A-Za-z0-9]*)\z/
   COMPACT_ACRONYM_TERMINAL_ROMAN_EXCLUSIONS = %w[
     max mix tax fax box fox hex sex wax lux vex rex fix six dix pix nix pax aux sfx vfx mkv wav mov flv div rev dev nav suv pov gov lov nov
