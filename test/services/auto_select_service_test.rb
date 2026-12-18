@@ -5213,8 +5213,11 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
         Book1andBook2 BookOneAndBookTwo Vol1andVol2 Books1Plus2
         BookIandBookII VolIandVolII PartIandPartII Bk1AndBk2
         BkII PtII BkIIIllustrated BkIIofIII
+        Book2Part1 Vol2Part1 Vol1Vol2
         Book2Illustrated Book2Revised RevisedBook2 IllustratedVol2 ExpandedBook2
-        Discworld02 DiscworldBkII DiscworldBkIandBkII RetailDiscworld02
+        Discworld02 DiscworldBkII DiscworldBkIandBkII DiscworldBk2Pt1
+        Discworld02v2 Discworld02Rev2 Discworld02HQ Discworld02English Discworld02Unabr
+        RetailDiscworld02
       ].each_with_index do |col_label, idx|
         book = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", series: "Discworld", series_position: "1", book_type: btype)
         req = Request.create!(book: book, user: @user, status: :searching, language: "en")
@@ -5351,7 +5354,13 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     SettingsService.set(:audiobook_preferred_formats, [])
 
     [ [ :ebook, "EPUB" ], [ :audiobook, "M4B" ] ].each do |btype, fmt|
-      [ "(Revised and Expanded Edition)", "(Revised & Expanded Edition)", "(Revised and Expanded)" ].each_with_index do |note, idx|
+      [
+        "(Revised and Expanded Edition)",
+        "(Revised & Expanded Edition)",
+        "(Revised and Expanded)",
+        "(First Edition)",
+        "(2nd Revised, Updated, and Expanded Edition)"
+      ].each_with_index do |note, idx|
         book = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", book_type: btype)
         req = Request.create!(book: book, user: @user, status: :searching, language: "en")
         ed_row = req.search_results.create!(

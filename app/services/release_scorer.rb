@@ -1646,12 +1646,13 @@ class ReleaseScorer
   ).to_set.freeze
   UNBRACKETED_CASE_SENSITIVE_TRAILER_WORDS = %w[DL ML].to_set.freeze
   SINGLE_TRAILING_USENET_SUFFIX = /-(?:xpost|postbot|obfuscated|scrambled|asrequested)\z/i
-  EDITION_NOTE_ADJECTIVE = "(?:collector['’]?s?|centenary|commemorative|definitive|pocket|kindle|uk|us|revised|updated|expanded|enhanced|restored|deluxe|special|illustrated|illus\\.?|an+iversa?r?y|anniv\\.?)"
+  EDITION_NOTE_SPELLED_ORDINAL = "(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|twentieth|twenty-?fifth|thirtieth|fortieth|fiftieth|sixtieth|seventieth|seventy-?fifth|eightieth|ninetieth|hundredth)"
+  EDITION_NOTE_ADJECTIVE = "(?:collector['’]?s?|centenary|commemorative|definitive|pocket|kindle|uk|us|revised|updated|expanded|enhanced|restored|deluxe|special|illustrated|illus\\.?|an+iversa?r?y|anniv\\.?|#{EDITION_NOTE_SPELLED_ORDINAL})"
   EDITION_NOTE_REVISED_PAIR_WORD = "(?:revised|updated|expanded|enhanced|illustrated|illus\\.?|restored)"
   ORDINAL_EDITION_NOTE = /
     (?<![[:alnum:]])
     (?<number>\d{1,3})(?<suffix>st|nd|rd|th)
-    (?:[\s._-]+(?:(?:and|&)[\s._-]+)?(?:revised|updated|expanded|enhanced|illustrated|illus\.?|deluxe|special|collector['’]?s?|an+iversa?r?y|anniv\.?)){0,3}
+    (?:(?:[\s._-]+(?:(?:and|&)[\s._-]+)?|,\s*(?:(?:and|&)\s+)?)#{EDITION_NOTE_ADJECTIVE}){0,3}
     [\s._-]+
     (?:an+iversa?r?y|anniv\.?|edition|ed\.?|printing)
     (?![[:alnum:]])
@@ -1660,8 +1661,8 @@ class ReleaseScorer
     [\(\[][\s,;]*
     (?:
       #{EDITION_NOTE_ADJECTIVE}
-      (?:(?:\s+(?:and|&)\s+|,\s*(?:(?:and|&)\s+)?|\s+)#{EDITION_NOTE_ADJECTIVE}){0,2}
-      \s+(?:edition|ed\.?)
+      (?:(?:\s+(?:and|&)\s+|,\s*(?:(?:and|&)\s+)?|\s+)#{EDITION_NOTE_ADJECTIVE}){0,3}
+      \s+(?:edition|ed\.?|printing)
       |
       #{EDITION_NOTE_REVISED_PAIR_WORD}
       \s+(?:and|&)\s+
@@ -1796,7 +1797,7 @@ class ReleaseScorer
   COMPACT_REPEATED_UNIT_PREFIXES = %w[
     volumes volume chapters chapter novels novel books book parts part
     tomes tome issues issue stories story tales tale discs disc
-    vols vol chaps chap bks bk pts pt eps ep cds cd
+    vols vol chaps chap secs sec bks bk pts pt eps ep ch cds cd
   ].freeze
   COMPACT_ABBREV_SEQUENCE_TOKEN = /\A(?:s\d{1,3}(?:e\d\d?\d?\d?)+|(?:s|e|eps?|ch(?:aps?)?|pts?|secs?|bks?)\d+(?:(?:through|hasta|thru|and|plus|with|von|bis|und|sur|van|tot|del|of|to|de|di|do|et|en|y|e|a)(?:eps?|ch(?:aps?)?|pts?|secs?|bks?|books?|vols?|parts?)?\d+)*|side[a-z]|disc[a-np-rt-z]|disk[a-rt-z]|tape[a-z]|cassette[a-z]|reel[a-z]|part[a-rt-xz]|cd[a-rt-z])\z/
   COMPACT_SINGLE_LARGE_ROMAN = %w[l c d m cd dc].to_set.freeze
@@ -7394,6 +7395,8 @@ class ReleaseScorer
 
   def strip_inline_illustrator_credit_in_tag(tag)
     vetoed = false
+    tag_scanner = nil
+    tag_limit = tag.bytesize - 1
     replaced = tag.gsub(BRACKETED_INLINE_ILLUSTRATOR_CREDIT) do
       m = Regexp.last_match
       candidate = m[:names]
@@ -7410,9 +7413,11 @@ class ReleaseScorer
         remainder = "#{candidate[comma_idx..]}#{remainder}"
         candidate = candidate[0...comma_idx]
       end
-      if !peeled_overcap_author && m[:tail].strip == "," &&
-          overcap_author_continuation?(tag.byteslice(m.byteoffset(0).last...-1))
-        peeled_overcap_author = true
+      if !peeled_overcap_author && m[:tail].strip == ","
+        tag_scanner ||= StringScanner.new(tag)
+        if overcap_author_continuation_at?(tag, m.byteoffset(0).last, limit: tag_limit, scanner: tag_scanner)
+          peeled_overcap_author = true
+        end
       end
       if !peeled_overcap_author && plausible_illustrator_credit_names?(candidate)
         if remainder.empty?
@@ -7540,19 +7545,23 @@ class ReleaseScorer
       !author_matches_segment_within_word_cap?(prefix.split, max_content_words: 2, count_hyphen_parts: true)
   end
 
-  def overcap_author_continuation_at?(source, offset)
-    return false if offset >= source.bytesize
+  def overcap_author_continuation_at?(source, offset, limit: source.bytesize, scanner: nil)
+    return false if offset >= limit
 
-    scanner = StringScanner.new(source)
+    scanner ||= StringScanner.new(source)
     scanner.pos = offset
-    end_byte = if scanner.scan_until(ILLUSTRATOR_BOUNDARY)
-      scanner.pos - scanner.matched_size
-    else
-      source.bytesize
-    end
-    return false if end_byte <= offset
+    scanner.skip(/\s*/)
+    field_start = scanner.pos
+    return false if field_start >= limit
 
-    prefix = source.byteslice(offset...end_byte).to_s.scrub.strip
+    end_byte = if scanner.scan_until(ILLUSTRATOR_BOUNDARY)
+      [ scanner.pos - scanner.matched_size, limit ].min
+    else
+      limit
+    end
+    return false if end_byte <= field_start
+
+    prefix = source.byteslice(field_start...end_byte).to_s.scrub.strip
     prefix = prefix.sub(/\s+-(?:xpost|postbot|obfuscated|scrambled|asrequested)\b.*\z/i, "").strip
     return false if prefix.empty?
 
@@ -8140,6 +8149,64 @@ class ReleaseScorer
     nil
   end
 
+  def strip_compact_series_prefixes(stem, prefixes:)
+    current = stem
+    6.times do
+      if (rev_match = current.match(COMPACT_REVISION_PREFIX)) && current.bytesize >= rev_match[0].bytesize + 3
+        current = current.byteslice(rev_match[0].bytesize..)
+        next
+      end
+      if (br_match = current.match(COMPACT_BITRATE_PREFIX)) && current.bytesize >= br_match[0].bytesize + 3
+        current = current.byteslice(br_match[0].bytesize..)
+        next
+      end
+      prefix = prefixes.find do |word|
+        current.start_with?(word) && current.bytesize > word.bytesize
+      end
+      break unless prefix
+
+      next_stem = current.delete_prefix(prefix)
+      if next_stem.start_with?("and") && next_stem.bytesize > 3
+        after_and = next_stem.delete_prefix("and")
+        if prefixes.any? { |word| after_and.start_with?(word) && after_and.bytesize > word.bytesize }
+          next_stem = after_and
+        end
+      end
+      current = next_stem
+    end
+    current
+  end
+
+  def strip_compact_series_suffixes(stem, suffixes:)
+    current = stem
+    6.times do
+      rev_stripped = current.sub(COMPACT_SERIES_REVISION_SUFFIX, "")
+      if rev_stripped != current && !rev_stripped.empty?
+        current = rev_stripped
+        next
+      end
+      br_stripped = current.sub(COMPACT_SERIES_BITRATE_SUFFIX, "")
+      if br_stripped != current && !br_stripped.empty?
+        current = br_stripped
+        next
+      end
+      suffix = suffixes.find do |word|
+        current.end_with?(word) && current.bytesize > word.bytesize
+      end
+      break unless suffix
+
+      next_stem = current.delete_suffix(suffix)
+      if next_stem.end_with?("and") && next_stem.bytesize > 3
+        before_and = next_stem.delete_suffix("and")
+        if suffixes.any? { |word| before_and.end_with?(word) && before_and.bytesize > word.bytesize }
+          next_stem = before_and
+        end
+      end
+      current = next_stem
+    end
+    current
+  end
+
   def classify_compact_series_group(group_name)
     series_names = compact_recorded_series_names
     return nil if series_names.empty?
@@ -8148,42 +8215,46 @@ class ReleaseScorer
     return nil unless down.match?(/\A[a-z0-9]+\z/)
 
     expected = recorded_series_position_tuple
-    candidates = [ [ down, true ] ]
-    benign_stripped = strip_compact_edition_affixes(down, suffixes: COMPACT_BENIGN_EDITION_AFFIXES)
-    candidates << [ benign_stripped, true ] if benign_stripped != down
-    broad_stripped = strip_compact_edition_affixes(down, suffixes: COMPACT_SEQUENCE_EDITION_SUFFIXES)
-    candidates << [ broad_stripped, false ] if broad_stripped != down && broad_stripped != benign_stripped
-
     matched = false
-    candidates.each do |candidate, allow_match|
-      series_names.each do |series_key|
-        next unless candidate.start_with?(series_key) && candidate.bytesize > series_key.bytesize
+    [
+      [ COMPACT_BENIGN_SERIES_AFFIXES, true ],
+      [ COMPACT_BROAD_SERIES_AFFIXES, false ]
+    ].each do |affixes, allow_match|
+      prefix_variants = [ down ]
+      stripped_prefix = strip_compact_series_prefixes(down, prefixes: affixes)
+      prefix_variants << stripped_prefix if stripped_prefix != down
 
-        rest = candidate.delete_prefix(series_key)
-        next if rest.empty?
+      prefix_variants.each do |candidate|
+        series_names.each do |series_key|
+          next unless candidate.start_with?(series_key) && candidate.bytesize > series_key.bytesize
 
-        unit_prefix = COMPACT_SERIES_UNIT_PREFIXES.find do |unit|
-          next false unless rest.start_with?(unit) && rest.bytesize > unit.bytesize
+          raw_rest = candidate.delete_prefix(series_key)
+          rest = strip_compact_series_suffixes(raw_rest, suffixes: affixes)
+          next if rest.empty?
 
-          after_unit = rest.delete_prefix(unit)
-          if unit == "no"
-            after_unit.match?(/\A\d/)
-          else
-            after_unit.match?(/\A\d/) ||
-              parse_compact_single_position(after_unit).present? ||
-              compact_sequence_number_suffix?(after_unit)
+          unit_prefix = COMPACT_SERIES_UNIT_PREFIXES.find do |unit|
+            next false unless rest.start_with?(unit) && rest.bytesize > unit.bytesize
+
+            after_unit = rest.delete_prefix(unit)
+            if unit == "no"
+              after_unit.match?(/\A\d/)
+            else
+              after_unit.match?(/\A\d/) ||
+                parse_compact_single_position(after_unit).present? ||
+                compact_sequence_number_suffix?(after_unit)
+            end
           end
+          rest = rest.delete_prefix(unit_prefix) if unit_prefix
+          next if rest.match?(PUBLICATION_YEAR_TOKEN)
+          return :conflict if rest.match?(EXACT_COLLECTION_RANGE_TOKEN)
+
+          pos_tuple = parse_compact_single_position(rest)
+          return :conflict if pos_tuple.nil? && compact_sequence_number_suffix?(rest)
+          next if pos_tuple.nil? || expected.nil?
+          return :conflict if expected == UNPARSEABLE_SERIES_POSITION || pos_tuple != expected
+
+          matched = true if allow_match
         end
-        rest = rest.delete_prefix(unit_prefix) if unit_prefix
-        next if rest.match?(PUBLICATION_YEAR_TOKEN)
-        return :conflict if rest.match?(EXACT_COLLECTION_RANGE_TOKEN)
-
-        pos_tuple = parse_compact_single_position(rest)
-        return :conflict if pos_tuple.nil? && compact_sequence_number_suffix?(rest)
-        next if pos_tuple.nil? || expected.nil?
-        return :conflict if expected == UNPARSEABLE_SERIES_POSITION || pos_tuple != expected
-
-        matched = true if allow_match
       end
     end
     matched ? :match : nil
@@ -8247,6 +8318,13 @@ class ReleaseScorer
       end
 
       if after_val[pos]
+        COMPACT_REPEATED_UNIT_PREFIXES.each do |unit|
+          unit_end = pos + unit.bytesize
+          next if unit_end >= len
+          next unless rest.byteslice(pos, unit.bytesize) == unit
+
+          after_conn[unit_end] = true
+        end
         COMPACT_LIST_CONNECTORS.each do |connector|
           next_pos = pos + connector.bytesize
           next if next_pos >= len
@@ -8598,16 +8676,33 @@ class ReleaseScorer
   COMIC_IMAGE_CORE_TOKEN = /\A(?:\d{2,4}(?:dpi|ppi|px|pixels?)|[1-9]\d{2,3}x[1-9]\d{2,3})/
   UNAMBIGUOUS_COMIC_CBR_IMAGE_PATTERN = /(?:\d{2,4}(?:dpi|ppi|px|pixels?)|[1-9]\d{2,3}x[1-9]\d{2,3})/
   COMIC_EXTRA_MODIFIER_TOKEN = /\A(?:[vq]\d|\d{2,4}(?:dpi|ppi|px|pixels?)|[1-9]\d{2,3}x[1-9]\d{2,3})/
-  COMPACT_BENIGN_EDITION_AFFIXES = %w[
-    illustrated revised expanded updated remastered anniversary collectors collector
-    commemorative definitive extended restored uncut uncensored
-    hardcover paperback digital signed limited edition editions
-    unabridged retail repack proper deluxe special
-    epub pdf mobi azw3 azw fb2 m4b m4a mp3 flac aac ogg opus wav cbz cbr
-  ].sort_by { |w| -w.bytesize }.freeze
+  COMPACT_LANGUAGE_QUALIFIERS = %w[
+    english german french spanish italian portuguese dutch polish russian
+    swedish norwegian danish finnish czech turkish japanese chinese korean
+    deutsch francais espanol italiano portugues nederlands polski
+    eng ger deu fre fra spa esp ita por dut nld pol rus jpn kor zho multi dual
+  ].freeze
+  COMPACT_BENIGN_EDITION_AFFIXES = (
+    %w[
+      illustrated revised expanded updated remastered anniversary collectors collector
+      commemorative definitive extended restored uncut uncensored
+      hardcover paperback digital signed limited edition editions
+      unabridged retail repack proper deluxe special
+      epub pdf mobi azw3 azw fb2 m4b m4a mp3 flac aac ogg opus wav cbz cbr
+    ] + COMPACT_LANGUAGE_QUALIFIERS
+  ).uniq.sort_by { |w| -w.bytesize }.freeze
+  COMPACT_BENIGN_SERIES_AFFIXES = (
+    COMPACT_BENIGN_EDITION_AFFIXES +
+    (COMPACT_TECHNICAL_QUALIFIERS - %w[discs disc disks disk cds cd])
+  ).uniq.sort_by { |w| -w.bytesize }.freeze
   COMPACT_SEQUENCE_EDITION_SUFFIXES = (
     COMPACT_BENIGN_EDITION_AFFIXES + %w[annotated abridged complete]
   ).uniq.sort_by { |w| -w.bytesize }.freeze
+  COMPACT_BROAD_SERIES_AFFIXES = (
+    COMPACT_BENIGN_SERIES_AFFIXES + %w[annotated abridged complete]
+  ).uniq.sort_by { |w| -w.bytesize }.freeze
+  COMPACT_SERIES_REVISION_SUFFIX = /(?:(?<=\d)(?:ver|rev|v|r)|(?:ver|rev))\d+\z/
+  COMPACT_SERIES_BITRATE_SUFFIX = /(?:(?:32|48|56|64|80|96|112|128|160|192|224|256|320)(?:kbps|kbit|k)|(?<!\d)\d{2,4}(?:kbps|khz|kbit))\z/
   COMPACT_SHORT_ABBREV_PREFIXES = %w[bks bk pts pt].freeze
   COMPACT_SERIES_UNIT_PREFIXES = %w[
     volumes volume books book parts part tomes tome vols vol bks bk pts pt number num no
