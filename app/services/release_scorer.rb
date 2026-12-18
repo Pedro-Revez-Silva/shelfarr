@@ -5255,33 +5255,21 @@ class ReleaseScorer
   def standalone_audiobook_chaptered_tag?(source, span_start, span_end, first_title_end)
     return false unless (@parsed[:format] == :audiobook || @book.audiobook?) && first_title_end && span_start >= first_title_end
 
+    prev_raw = span_start.positive? ? source.getbyte(span_start - 1) : nil
+    return false unless prev_raw && [ 0x20, 0x09, 0x0A, 0x0D, 0x2E, 0x5F, 0x28, 0x5B, 0x2C, 0x3B ].include?(prev_raw)
+
     open_pos = span_start - 1
     open_pos -= 1 while open_pos >= 0 && [ 0x20, 0x09, 0x0A, 0x0D ].include?(source.getbyte(open_pos))
-    if open_pos >= first_title_end
-      open_byte = source.getbyte(open_pos)
-      expected_close = open_byte == 0x5B ? 0x5D : (open_byte == 0x28 ? 0x29 : nil)
-      if expected_close
-        prev_byte = open_pos.positive? ? source.getbyte(open_pos - 1) : nil
-        if prev_byte.nil? || [ 0x20, 0x09, 0x0A, 0x0D, 0x2E, 0x5F, 0x29, 0x5D ].include?(prev_byte)
-          close_pos = span_end
-          close_pos += 1 while close_pos < source.bytesize && [ 0x20, 0x09, 0x0A, 0x0D ].include?(source.getbyte(close_pos))
-          if close_pos < source.bytesize && source.getbyte(close_pos) == expected_close
-            after_close = source.byteslice((close_pos + 1)..).to_s
-            return false if after_close.match?(/\A-(?:xpost|postbot|obfuscated|scrambled|asrequested)(?![[:alnum:]])/i)
-
-            return after_close.empty? || after_close.match?(/\A(?:[\s._]|["”\(\[])/)
-          end
-        end
-      end
+    if open_pos >= 1 && (source.getbyte(open_pos) == 0x28 || source.getbyte(open_pos) == 0x5B) && source.getbyte(open_pos - 1) == 0x2D
+      return false
     end
-
-    prev_raw = span_start.positive? ? source.getbyte(span_start - 1) : nil
-    return false unless prev_raw && [ 0x20, 0x09, 0x0A, 0x0D, 0x2E, 0x5F ].include?(prev_raw)
 
     after_bare = source.byteslice(span_end..).to_s
     return false if after_bare.start_with?("-")
+    return false if after_bare.match?(/\A[\s]*[\)\]]-/)
+    return false if after_bare.match?(/\A[^()\[\]]*[\)\]]-(?:xpost|postbot|obfuscated|scrambled|asrequested)(?![[:alnum:]])/i)
 
-    after_bare.empty? || after_bare.match?(/\A(?:[\s._]|["”\(\[])/)
+    after_bare.empty? || after_bare.match?(/\A(?:[\s._,;)\]]|["”\(\[])/)
   end
 
   def protected_chaptered_metadata_spans(source)
@@ -8176,8 +8164,8 @@ class ReleaseScorer
       if @search_result.respond_to?(:provider_payload) && @search_result.provider_payload.is_a?(Hash)
         payload = @search_result.provider_payload
         raw_narrators = payload["narrator"] || payload[:narrator] || payload["narrators"] || payload[:narrators]
-        Array(raw_narrators).each do |entry|
-          text = entry.is_a?(Hash) ? (entry["name"] || entry[:name]) : entry
+        Array.wrap(raw_narrators).each do |entry|
+          text = entry.is_a?(Hash) ? (entry["name"] || entry[:name] || entry["fullName"] || entry[:fullName]) : entry
           names.concat(split_narrator_entries(text)) if text.present?
         end
       end
@@ -8196,7 +8184,7 @@ class ReleaseScorer
       if @search_result.respond_to?(:provider_payload) && @search_result.provider_payload.is_a?(Hash)
         payload = @search_result.provider_payload
         raw_series = payload["series"] || payload[:series]
-        Array(raw_series).each do |entry|
+        Array.wrap(raw_series).each do |entry|
           text = entry.is_a?(Hash) ? (entry["name"] || entry[:name] || entry["title"] || entry[:title]) : entry
           names << text.to_s.strip if text.present?
         end
@@ -8205,15 +8193,16 @@ class ReleaseScorer
     end
   end
 
-  def corroborated_series_match?(series_text)
-    return false if corroborated_series_names.empty?
-
-    candidate_forms = normalized_series_forms(series_text)
-    return false if candidate_forms.empty?
-
-    corroborated_series_names.any? do |recorded|
-      (normalized_series_forms(recorded) & candidate_forms).any?
+  def corroborated_series_forms
+    @corroborated_series_forms ||= corroborated_series_names.each_with_object(Set.new) do |recorded, forms|
+      forms.merge(normalized_series_forms(recorded))
     end
+  end
+
+  def corroborated_series_match?(series_text)
+    return false if corroborated_series_forms.empty?
+
+    normalized_series_forms(series_text).any? { |form| corroborated_series_forms.include?(form) }
   end
 
   def split_narrator_entries(raw)
@@ -8237,26 +8226,36 @@ class ReleaseScorer
     words.count { |word| !NAME_PARTICLES.include?(word.downcase) && word.match?(/\A[[:upper:]]/) } >= 2
   end
 
-  def corroborated_narrator_match?(names)
-    return false if corroborated_narrator_names.empty?
-
-    candidate_forms = TitleKey.new(SequenceMarker.neutralize(names.to_s)).phrase_forms
-    return false if candidate_forms.empty?
-
-    corroborated_narrator_names.any? do |recorded|
-      recorded_lists = phrase_lists_for(recorded)
-      next true if candidate_forms.any? { |form| recorded_lists.include?(form.tokens) }
-
-      abbreviated_narrator_match?(names, recorded)
+  def corroborated_narrator_index
+    @corroborated_narrator_index ||= begin
+      phrase_set = Set.new
+      by_surname = Hash.new { |h, k| h[k] = [] }
+      corroborated_narrator_names.each do |recorded|
+        phrase_lists_for(recorded).each { |tokens| phrase_set << tokens }
+        rec_tokens = normalized_person_name_tokens(recorded)
+        by_surname[rec_tokens.last] << rec_tokens if rec_tokens.length >= 2
+      end
+      [ phrase_set, by_surname ]
     end
   end
 
-  def abbreviated_narrator_match?(candidate, recorded)
-    candidate_tokens = normalized_person_name_tokens(candidate)
-    recorded_tokens = normalized_person_name_tokens(recorded)
-    return false if candidate_tokens.length < 2 || recorded_tokens.length < 2
-    return false unless candidate_tokens.last == recorded_tokens.last
+  def corroborated_narrator_match?(names)
+    phrase_set, by_surname = corroborated_narrator_index
+    return false if phrase_set.empty? && by_surname.empty?
 
+    candidate_forms = TitleKey.new(SequenceMarker.neutralize(names.to_s)).phrase_forms
+    return false if candidate_forms.empty?
+    return true if candidate_forms.any? { |form| phrase_set.include?(form.tokens) }
+
+    candidate_tokens = normalized_person_name_tokens(names)
+    return false if candidate_tokens.length < 2
+
+    by_surname[candidate_tokens.last].any? do |recorded_tokens|
+      abbreviated_narrator_tokens_match?(candidate_tokens, recorded_tokens)
+    end
+  end
+
+  def abbreviated_narrator_tokens_match?(candidate_tokens, recorded_tokens)
     cand_first = candidate_tokens.first
     rec_first = recorded_tokens.first
     first_matches = cand_first == rec_first ||

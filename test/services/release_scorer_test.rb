@@ -7186,6 +7186,10 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ hobbit_request, "J. R. R. Tolkien - The Hobbit English [\tChaptered\t] M4B", false ],
       [ hobbit_request, "J. R. R. Tolkien - The Hobbit English Chaptered M4B", false ],
       [ hobbit_request, "J. R. R. Tolkien - The Hobbit English Chaptered.m4b", false ],
+      [ hobbit_request, "J. R. R. Tolkien - The Hobbit English (Unabridged, Chaptered) M4B", false ],
+      [ hobbit_request, "J. R. R. Tolkien - The Hobbit English M4B [Chaptered, 128 kbps]", false ],
+      [ hobbit_request, "J. R. R. Tolkien - The Hobbit English [M4B Chaptered]", false ],
+      [ hobbit_request, "J. R. R. Tolkien - The Hobbit English M4B [Chaptered, 128 kbps]-xpost.m4b", true ],
       [ hobbit_request, "J. R. R. Tolkien - The Hobbit English [Chapter 2] M4B", true ],
       [ hobbit_request, "J. R. R. Tolkien - The Hobbit English M4B-CHAPTERED", true ],
       [ hobbit_request, "[CHAPTERED] J. R. R. Tolkien - The Hobbit English M4B", true ],
@@ -7197,6 +7201,51 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       assert_equal expected_extra, ReleaseScorer.extra_title_words?(nzb_candidate, req), title
       assert_equal !expected_extra, score.breakdown[:auto_select_allowed], title
     end
+
+    prowlarr_uncorroborated = SearchResult.new(
+      title: "J R R Tolkien - [Lord of the Rings 00] - The Hobbit (retail) (epub)",
+      download_url: "http://example.com/hobbit-lotr00.nzb",
+      seeders: nil
+    )
+    en_hobbit_ebook_req = Request.create!(book: hobbit_ebook, user: @user, status: :pending, language: "en")
+    uncorroborated_score = ReleaseScorer.score(prowlarr_uncorroborated, en_hobbit_ebook_req)
+    assert_equal 100, uncorroborated_score.breakdown[:title]
+    assert_equal true, ReleaseScorer.extra_title_words?(prowlarr_uncorroborated, en_hobbit_ebook_req)
+    assert_equal false, uncorroborated_score.breakdown[:auto_select_allowed]
+
+    hash_series_candidate = SearchResult.new(
+      title: "Brandon Sanderson - [Stormlight Archive 03] - Oathbringer English EPUB",
+      provider_payload: { "series" => { "name" => "Stormlight Archive" } },
+      seeders: 25
+    )
+    assert_equal false, ReleaseScorer.extra_title_words?(hash_series_candidate, oathbringer_request)
+    assert_equal true, ReleaseScorer.score(hash_series_candidate, oathbringer_request).breakdown[:auto_select_allowed]
+
+    hash_narrator_candidate = SearchResult.new(
+      title: "J. R. R. Tolkien - The Hobbit English [Andy Serkis] M4B",
+      provider_payload: { "narrator" => { "name" => "Andy Serkis" } },
+      seeders: 25
+    )
+    assert_equal false, ReleaseScorer.extra_title_words?(hash_narrator_candidate, hobbit_request)
+    assert_equal true, ReleaseScorer.score(hash_narrator_candidate, hobbit_request).breakdown[:auto_select_allowed]
+
+    field_count = 64
+    series_names = Array.new(field_count) { |i| "Unmatched Series #{(i + 1).to_s.tr('0123456789', 'abcdefghij')}" }
+    pre_tags = Array.new(field_count) { |i| "[Candidate Tag #{(i + 1).to_s.tr('0123456789', 'klmnopqrst')} 01]" }.join(" ")
+    scaling_candidate = SearchResult.new(
+      title: "#{pre_tags} J. R. R. Tolkien - The Hobbit English M4B",
+      provider_payload: { "series" => series_names },
+      seeders: 25
+    )
+    scorer = ReleaseScorer.new(scaling_candidate, hobbit_request)
+    norm_calls = 0
+    original_norm = scorer.method(:normalized_series_forms)
+    scorer.define_singleton_method(:normalized_series_forms) do |text|
+      norm_calls += 1
+      original_norm.call(text)
+    end
+    assert_equal true, scorer.send(:extra_title_words?)
+    assert_operator norm_calls, :<=, field_count * 2
   end
 
   def wind_score(size_bytes:)

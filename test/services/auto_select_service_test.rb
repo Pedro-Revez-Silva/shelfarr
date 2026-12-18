@@ -4488,7 +4488,10 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
 
     [
       "J. R. R. Tolkien - The Hobbit English Chaptered M4B",
-      "J. R. R. Tolkien - The Hobbit English Chaptered.m4b"
+      "J. R. R. Tolkien - The Hobbit English Chaptered.m4b",
+      "J. R. R. Tolkien - The Hobbit English (Unabridged, Chaptered) M4B",
+      "J. R. R. Tolkien - The Hobbit English M4B [Chaptered, 128 kbps]",
+      "J. R. R. Tolkien - The Hobbit English [M4B Chaptered]"
     ].each_with_index do |bare_title, idx|
       bare_req = Request.create!(book: hobbit_audio, user: @user, status: :searching, language: "en")
       bare_nzb = bare_req.search_results.create!(
