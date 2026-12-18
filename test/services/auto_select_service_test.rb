@@ -5215,9 +5215,12 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
         BkII PtII BkIIIllustrated BkIIofIII
         Book2Part1 Vol2Part1 Vol1Vol2
         Book2EN Vol2EN Ch01Pt01 Ch1Ch2 Ch1Part1 Ch2Pt1 Book2PartA Book2PartB
+        Book2PartAandB Ch1PtAandB Ch01a Ch01b Part1A Part1B
         Book2Illustrated Book2Revised RevisedBook2 IllustratedVol2 ExpandedBook2
         Discworld02 DiscworldBkII DiscworldBkIandBkII DiscworldBk2Pt1
         Discworld02Disk1 Discworld02File1
+        DiscworldT02 DiscworldLivre02 DiscworldBand02 DiscworldTeil02
+        Discworld02FirstEdition Discworld02SecondEdition Discworld02UKEdition
         Discworld02EN DiscworldIIv2 DiscworldBkIIv2 DiscworldTwov2
         Discworld02v2 Discworld02Rev2 Discworld02HQ Discworld02English Discworld02Unabr
         RetailDiscworld02
@@ -5253,7 +5256,10 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
         assert good_row.reload.selected?, "#{btype} #{col_label}"
       end
     end
-    %w[Discworld02MP3128kbps Discworld02MP364kbps].each_with_index do |audio_bad, idx|
+    %w[
+      Discworld02MP3128kbps Discworld02MP364kbps
+      Discworld02EN128kbps Discworld02MP320kbps Discworld02FLAC24bit96kHz
+    ].each_with_index do |audio_bad, idx|
       book = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", series: "Discworld", series_position: "1", book_type: :audiobook)
       req = Request.create!(book: book, user: @user, status: :searching, language: "en")
       bad_row = req.search_results.create!(
@@ -5316,6 +5322,42 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       assert_equal false, contra_row.reload.score_breakdown["auto_select_allowed"], "#{btype} contradictory compact+bracket"
       assert_equal true, consistent_row.reload.score_breakdown["auto_select_allowed"], "#{btype} consistent compact+bracket"
       assert consistent_row.selected?, "#{btype} consistent compact+bracket"
+
+      prov_payload = { "series" => { "name" => "Discworld" } }
+      [ nil, "1" ].each do |pos_val|
+        prov_book = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", series: nil, series_position: pos_val, book_type: btype)
+        prov_req = Request.create!(book: prov_book, user: @user, status: :searching, language: "en")
+        prov_bad = prov_req.search_results.create!(
+          guid: SecureRandom.uuid,
+          title: "Terry Pratchett - [Discworld 01] - The Colour of Magic English #{fmt}-Discworld02-xpost.zip",
+          indexer: "TestIndexer",
+          status: :pending,
+          seeders: 100,
+          magnet_url: "magnet:?xt=urn:btih:provbad#{btype}#{pos_val}",
+          confidence_score: 100,
+          detected_language: "en",
+          provider_payload: prov_payload,
+          score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 100, "auto_select_allowed" => false }
+        )
+        prov_good = prov_req.search_results.create!(
+          guid: SecureRandom.uuid,
+          title: "Terry Pratchett - [Discworld 01] - The Colour of Magic English #{fmt}-Discworld01-xpost.zip",
+          indexer: "TestIndexer",
+          status: :pending,
+          seeders: 25,
+          magnet_url: "magnet:?xt=urn:btih:provgood#{btype}#{pos_val}",
+          confidence_score: 99,
+          detected_language: "en",
+          provider_payload: prov_payload,
+          score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 90, "auto_select_allowed" => true }
+        )
+        assert_enqueued_with(job: DownloadJob) do
+          assert_equal :selected_next, prov_req.send(:attempt_next_candidate!, failure_reason: "tracker error")
+        end
+        assert_equal false, prov_bad.reload.score_breakdown["auto_select_allowed"], "provider #{btype} pos=#{pos_val}"
+        assert_equal true, prov_good.reload.score_breakdown["auto_select_allowed"], "provider #{btype} pos=#{pos_val}"
+        assert prov_good.selected?, "provider #{btype} pos=#{pos_val}"
+      end
     end
   end
 

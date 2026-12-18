@@ -7956,9 +7956,14 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       BkII PtII BkIIIllustrated BkIIofIII
       Book2Part1 Vol2Part1 Vol1Vol2 Book1Book2 BookIIPartI Book2English
       Book2EN Vol2EN Ch01Pt01 Ch1Ch2 Ch1Part1 Ch2Pt1 Book2PartA Book2PartB Book2PartAandPartB
+      Book2PartAandB Ch1PtAandB Ch01a Ch01b Part1A Part1B PartAandB BookIPartAandB
+      Book2VF Book2VFF Book2SWE Book2FIN Book2DAN Book2NOR Book2HUN
       Discworld02 DiscworldBook2 Discworld02Illustrated Discworld1to3
       DiscworldBkII DiscworldBkIandBkII DiscworldBk2Pt1 DiscworldBook1Part1
       Discworld02Disk1 Discworld02File1
+      DiscworldT02 DiscworldLivre02 DiscworldBand02 DiscworldTeil02
+      Discworld02FirstEdition Discworld02SecondEdition Discworld02UKEdition Discworld02UnfamiliarTag
+      Discworld02VF Discworld02VFF Discworld02SWE Discworld02FIN Discworld02DAN Discworld02NOR Discworld02HUN
       Discworld02EN Discworld02ENv2 DiscworldIIv2 DiscworldBkIIv2 DiscworldTwov2
       Discworld02v2 Discworld02Rev2 Discworld02HQ Discworld02English Discworld02Unabr
       Discworld02128kbps HQDiscworld02 EnglishDiscworld02
@@ -7976,6 +7981,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
 
     %w[
       Discworld01 DiscworldBook1 DiscworldBook1Illustrated RetailDiscworld01
+      DiscworldT01 DiscworldLivre01 DiscworldBand01 DiscworldTeil01
+      Discworld01FirstEdition Discworld01UKEdition Discworld01VF
       Discworld01EN DiscworldIv2 Discworld01v2 Discworld01English Discworld01HQ
       Discworld2024 DiscworldNov NODE1 BKV PTV CHIX
     ].each do |ok_group|
@@ -7988,16 +7995,46 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       assert_equal true, ReleaseScorer.score(audio_res, discworld_audio_req).breakdown[:auto_select_allowed], "audio #{ok_group}"
     end
 
-    %w[Discworld01Unabr Discworld01128kbps Discworld01MP3128kbps Discworld01MP364kbps].each do |audio_ok_group|
+    %w[
+      Discworld01Unabr Discworld01128kbps Discworld01MP3128kbps Discworld01MP364kbps
+      Discworld01EN128kbps Discworld01MP320kbps Discworld01FLAC24bit96kHz Discworld128kbps
+    ].each do |audio_ok_group|
       audio_res = SearchResult.new(title: "Terry Pratchett - The Colour of Magic English M4B-#{audio_ok_group}-xpost.zip", seeders: 25)
       assert_equal false, ReleaseScorer.extra_title_words?(audio_res, discworld_audio_req), "audio #{audio_ok_group}"
       assert_equal true, ReleaseScorer.score(audio_res, discworld_audio_req).breakdown[:auto_select_allowed], "audio #{audio_ok_group}"
     end
 
-    %w[Discworld02MP3128kbps Discworld02MP364kbps Discworld02MP324kbps].each do |audio_bad_group|
+    %w[
+      Discworld02MP3128kbps Discworld02MP364kbps Discworld02MP324kbps
+      Discworld02EN128kbps Discworld02MP320kbps Discworld02FLAC24bit96kHz
+    ].each do |audio_bad_group|
       audio_res = SearchResult.new(title: "Terry Pratchett - The Colour of Magic English M4B-#{audio_bad_group}-xpost.zip", seeders: 25)
       assert_equal true, ReleaseScorer.extra_title_words?(audio_res, discworld_audio_req), "audio #{audio_bad_group}"
       assert_equal false, ReleaseScorer.score(audio_res, discworld_audio_req).breakdown[:auto_select_allowed], "audio #{audio_bad_group}"
+    end
+
+    prov_payload = { "series" => { "name" => "Discworld" } }
+    [ nil, "1" ].each do |pos_val|
+      [ :ebook, :audiobook ].each do |btype|
+        fmt = btype == :ebook ? "EPUB" : "M4B"
+        prov_book = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", series: nil, series_position: pos_val, book_type: btype)
+        prov_req = Request.create!(book: prov_book, user: @user, status: :pending, language: "en")
+        bad_prov = SearchResult.new(
+          title: "Terry Pratchett - [Discworld 01] - The Colour of Magic English #{fmt}-Discworld02-xpost.zip",
+          seeders: 25,
+          provider_payload: prov_payload
+        )
+        assert_equal true, ReleaseScorer.extra_title_words?(bad_prov, prov_req), "provider #{btype} pos=#{pos_val}"
+        assert_equal false, ReleaseScorer.score(bad_prov, prov_req).breakdown[:auto_select_allowed], "provider #{btype} pos=#{pos_val}"
+
+        ok_prov = SearchResult.new(
+          title: "Terry Pratchett - [Discworld 01] - The Colour of Magic English #{fmt}-Discworld01-xpost.zip",
+          seeders: 25,
+          provider_payload: prov_payload
+        )
+        assert_equal false, ReleaseScorer.extra_title_words?(ok_prov, prov_req), "provider ok #{btype} pos=#{pos_val}"
+        assert_equal true, ReleaseScorer.score(ok_prov, prov_req).breakdown[:auto_select_allowed], "provider ok #{btype} pos=#{pos_val}"
+      end
     end
 
     no_pos_ebook = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", series: "Discworld", series_position: nil, book_type: :ebook)
