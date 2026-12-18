@@ -4298,6 +4298,7 @@ class ReleaseScorer
     series_position_ends = series_position_end_offsets(non_exempt_numbers, adjacent_offsets)
     pre_title_count = 0
     seen_bare_bitrate = false
+    expected_series_position = recorded_series_position_tuple
     accepted_quantity_indices = Set.new
     non_exempt_numbers.each do |entry|
       if non_series_quantity_number?(neutralized, entry, all_entries: all_numbers, non_exempt_indices: non_exempt_indices, accepted_quantity_indices: accepted_quantity_indices, series_position_ends: series_position_ends, inline_series_offsets: inline_offsets, protected_spans: exempt_spans)
@@ -4316,6 +4317,8 @@ class ReleaseScorer
       next if adjacent_offsets.include?(entry[:match_start])
 
       if entry[:span].begin < first_title_span.end
+        return :hard_conflict if expected_series_position && !entry_matches_series_position?(entry, expected_series_position)
+
         pre_title_count += entry[:frac].present? ? 2 : 1
         has_conflict = true if pre_title_count >= 2
       else
@@ -4339,6 +4342,20 @@ class ReleaseScorer
       end
     end
     has_conflict ? :conflict : nil
+  end
+
+  def entry_matches_series_position?(entry, expected_pos)
+    return false if expected_pos == UNPARSEABLE_SERIES_POSITION
+
+    frac = entry[:frac]&.sub(/0+\z/, "")
+    candidate = if entry[:negative]
+      [ :negative, entry[:whole].to_i, frac.to_s ]
+    elsif frac.present?
+      [ entry[:whole].to_i, frac ]
+    else
+      [ entry[:whole].to_i ]
+    end
+    candidate == expected_pos
   end
 
   def signed_negative_outside_spans?(source, exempt_spans, after: 0)
@@ -7907,14 +7924,14 @@ class ReleaseScorer
         down,
         core_components: COMIC_LABEL_CORE_COMPONENTS,
         modifier_components: COMIC_LABEL_MODIFIER_COMPONENTS,
-        extra_modifier_pattern: AUDIO_LABEL_QUALITY_TOKEN
+        extra_modifier_pattern: COMIC_EXTRA_MODIFIER_TOKEN
       )
 
       return down.include?("cbr") && compact_format_label_token?(
         down,
         core_components: COMIC_SCAN_CBR_QUALIFIERS,
         modifier_components: COMIC_CBR_AUDIOBOOK_MODIFIERS,
-        extra_modifier_pattern: AUDIO_LABEL_QUALITY_TOKEN
+        extra_modifier_pattern: COMIC_EXTRA_MODIFIER_TOKEN
       )
     end
 
@@ -7922,7 +7939,7 @@ class ReleaseScorer
       down,
       core_components: COMIC_LABEL_CORE_WITH_CBR_COMPONENTS,
       modifier_components: COMIC_LABEL_MODIFIER_COMPONENTS,
-      extra_modifier_pattern: AUDIO_LABEL_QUALITY_TOKEN
+      extra_modifier_pattern: COMIC_EXTRA_MODIFIER_TOKEN
     )
   end
 
@@ -8390,8 +8407,8 @@ class ReleaseScorer
   ].freeze
   COMIC_LABEL_CORE_COMPONENTS = %w[cbz cb7 cbt comic comics manga].freeze
   COMIC_LABEL_CORE_WITH_CBR_COMPONENTS = (COMIC_LABEL_CORE_COMPONENTS + %w[cbr]).freeze
-  COMIC_SCAN_CBR_QUALIFIERS = %w[scan scanned scans scanner comic comics manga graphic c2c noads].freeze
-  COMIC_CBR_AUDIOBOOK_MODIFIERS = %w[cbr digital retail proper repack rip rips web hq hd raw].freeze
+  COMIC_SCAN_CBR_QUALIFIERS = %w[scan scanned scans scanner ocr c2c noads comic comics manga graphic].freeze
+  COMIC_EXTRA_MODIFIER_TOKEN = /\A(?:[vq]\d|\d{2,4}dpi)/
   COMPACT_COLLECTION_AFFIXES = %w[
     trilogy trilogies duology duologies tetralogy tetralogies quadrilogy quadrilogies
     quartet quartets pentalogy hexalogy heptalogy octology
@@ -8407,21 +8424,23 @@ class ReleaseScorer
     two three four five six seven eight nine ten dozen double triple quad
   ].freeze
   COLLECTION_CONTAINER_COMPONENTS = %w[
-    collection collections pack packs set sets bundle bundles box boxed
+    collection collections pack packs set sets bundle bundles box boxed inone in1
   ].freeze
   COLLECTION_NEUTRAL_MODIFIERS = %w[
     retail proper repack deluxe special digital web hq hd unabridged abridged
     english german french spanish epub pdf mobi azw3 m4b mp3 flac cbz cbr
   ].freeze
-  COLLECTION_RANGE_TOKEN = /\A\d+(?:(?:to|thru|through|and|und|et|en|og|och|oraz)\d+)+/
+  COLLECTION_NUMBER_ATOM = "(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten)"
+  COLLECTION_RANGE_TOKEN = /\A#{COLLECTION_NUMBER_ATOM}(?:(?:to|thru|through|and|und|et|en|og|och|oraz)#{COLLECTION_NUMBER_ATOM})+/
   COLLECTION_COUNT_PLURAL_UNIT = /\A(?:[2-9]|[1-9]\d)(?:books|novels|volumes|vols|stories|tales|works|editions|audiobooks|ebooks|comics|issues|parts|tomes|discs|cds)/
   COLLECTION_PHRASE_TOKEN = /\A(?:(?:set|pack|box|bundle|collection)of(?:two|three|four|five|six|seven|eight|nine|ten|dozen|[2-9]|[1-9]\d)|(?:two|three|four|five|six|seven|eight|nine|ten|all|[2-9]|[1-9]\d)in(?:one|1))/
   COLLECTION_DIGIT_TOKEN = /\A\d{1,2}/
   EBOOK_FILE_EXTENSIONS = %w[epub pdf mobi azw azw3 fb2 djvu kfx kf8].to_set.freeze
   COMIC_FILE_EXTENSIONS = %w[cbz cbr cb7 cbt].to_set.freeze
   MEDIUM_FILE_EXTENSION_PATTERN = /\.(?<ext>#{(AUDIO_FILE_EXTENSIONS.to_a + EBOOK_FILE_EXTENSIONS.to_a + COMIC_FILE_EXTENSIONS.to_a).uniq.join("|")})(?![[:alnum:]])/i
-  INTERIOR_AUDIO_BITRATE_BEFORE = /(?<![[:alnum:]])(?:32|48|56|64|80|96|112|128|160|192|224|256|320)(?:[\s._-]*(?:kbps|kb\/s|k))?\z/i
-  INTERIOR_AUDIO_BITRATE_AFTER = /\A[\s._-]+(?:32|48|56|64|80|96|112|128|160|192|224|256|320)(?:[\s._-]*(?:kbps|kb\/s|k))?(?![[:alnum:]])/i
+  INTERIOR_AUDIO_BITRATE_BEFORE = /(?<![[:alnum:]])(?:\d{2,4}[\s._-]*(?:kbps|kb\/s|kbit\/s)|(?:32|48|56|64|80|96|112|128|160|192|224|256|320)(?:[\s._-]*k)?)\z/i
+  INTERIOR_AUDIO_BITRATE_AFTER = /\A[\s._-]+(?:\d{2,4}[\s._-]*(?:kbps|kb\/s|kbit\/s)|(?:32|48|56|64|80|96|112|128|160|192|224|256|320)(?:[\s._-]*k)?)(?![[:alnum:]])/i
+  INTERIOR_CBR_SCENE_GROUP_AFTER = /\A-(?<group_name>[A-Za-z][A-Za-z0-9]{1,30})(?:-xpost)?(?:\.(?:zip|m4b|m4a|mp3|flac))?(?:\s*[\(\[][^\(\[\)\]]+[\)\]])*\s*\z/i
   AUDIO_LABEL_CORE_COMPONENTS = (
     AUDIO_FILE_EXTENSIONS.to_a +
     %w[ac3 dts vbr kbps kbit kbits khz audio audiobook audiobooks audible unabr cdrip lossless podcast vorbis heaac]
@@ -8453,7 +8472,12 @@ class ReleaseScorer
     ).select { |tok| tok.match?(/\A[a-z0-9]{2,}\z/) } -
     EBOOK_LABEL_CORE_COMPONENTS
   ).uniq.freeze
-  COMIC_LABEL_MODIFIER_COMPONENTS = (EBOOK_LABEL_MODIFIER_COMPONENTS + COMIC_SCAN_CBR_QUALIFIERS).uniq.freeze
+  COMIC_LABEL_MODIFIER_COMPONENTS = (
+    EBOOK_LABEL_MODIFIER_COMPONENTS +
+    COMIC_SCAN_CBR_QUALIFIERS +
+    %w[full hi res hires dpi color colour bw grayscale cleaned restored]
+  ).uniq.freeze
+  COMIC_CBR_AUDIOBOOK_MODIFIERS = (COMIC_LABEL_MODIFIER_COMPONENTS + %w[cbr]).uniq.freeze
   UNPROTECTED_EBOOK_ONLY_CUE = /
     (?<![[:alnum:]])
     (?:
@@ -8514,9 +8538,13 @@ class ReleaseScorer
       next if span_index < protected_spans.length && spans_overlap?(span, protected_spans[span_index])
       if ext == "cbr" && @book.audiobook?
         after = raw_title.byteslice(span_end..)
+        before = raw_title.byteslice(0...span_start)
         if after.match?(/\A\.[\p{L}\p{N}]/i)
-          before = raw_title.byteslice(0...span_start)
           next if before.match?(INTERIOR_AUDIO_BITRATE_BEFORE) || after.match?(INTERIOR_AUDIO_BITRATE_AFTER)
+        elsif (group_match = after.match(INTERIOR_CBR_SCENE_GROUP_AFTER))
+          if before.match?(INTERIOR_AUDIO_BITRATE_BEFORE) && !disqualifying_scene_group?(group_match[:group_name])
+            next
+          end
         end
       end
 

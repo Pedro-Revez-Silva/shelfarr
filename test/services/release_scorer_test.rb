@@ -7633,7 +7633,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       Trilogy Duology TrilogyPack CompleteSaga BookPack ThreeBookSet TwoBookSet BookSet3
       FullSeriesPack MultiBookPack Novels1to3 Quadrilogy SeriesComplete
       CompletePack FullPack FullSet CollectedSet CompleteBox FullBox Novels1and2 RetailThreeBookSet
-      Retail3Books SetOfThree Novels1and2and3 ThreeInOne
+      Retail3Books SetOfThree Novels1and2and3 ThreeInOne TwoBooksInOne ThreeNovelsInOne NovelsOneAndTwo
     ].each do |col_label|
       ebook_col = SearchResult.new(title: "Suzanne Collins - The Hunger Games English EPUB-#{col_label}-xpost.zip", seeders: 25)
       assert_equal true, ReleaseScorer.extra_title_words?(ebook_col, hg_ebook_series_req), col_label
@@ -7646,7 +7646,11 @@ class ReleaseScorerTest < ActiveSupport::TestCase
 
     hobbit_comic = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :comicbook)
     hobbit_comic_req = Request.create!(book: hobbit_comic, user: @user, status: :pending, language: "en")
-    %w[ScannedCBZ CBZDigital CBZ2024 CBZRetail RetailCBZ CBZRip ScannedCBR CBRScans ScansCBR CBRC2C C2CCBR NoAdsCBR].each do |cbz_label|
+    %w[
+      ScannedCBZ CBZDigital CBZ2024 CBZRetail RetailCBZ CBZRip
+      ScannedCBR CBRScans ScansCBR CBRC2C C2CCBR NoAdsCBR
+      CBRScansOCR CBRFullScan CBRC2C300dpi
+    ].each do |cbz_label|
       cbz_title = "J. R. R. Tolkien - The Hobbit English retail-#{cbz_label}-xpost.zip"
       ebook_cbz = SearchResult.new(title: cbz_title, seeders: 25)
       assert_equal true, ReleaseScorer.extra_title_words?(ebook_cbz, ebook_req), "ebook #{cbz_label}"
@@ -7676,7 +7680,13 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       "Suzanne Collins - The Hunger Games English M4B [CBR 128]",
       "Suzanne Collins - The Hunger Games English M4B.CBR.128kbps.m4b",
       "Suzanne Collins - The Hunger Games English M4B.128kbps.CBR.m4b",
-      "Suzanne Collins - The Hunger Games English M4B.CBR.128.m4b"
+      "Suzanne Collins - The Hunger Games English M4B.CBR.128.m4b",
+      "Suzanne Collins - The Hunger Games English M4B.CBR.24kbps.m4b",
+      "Suzanne Collins - The Hunger Games English M4B.24kbps.CBR.m4b",
+      "Suzanne Collins - The Hunger Games English M4B.CBR.40kbps.m4b",
+      "Suzanne Collins - The Hunger Games English M4B.40kbps.CBR.m4b",
+      "Suzanne Collins - The Hunger Games English M4B.128kbps.CBR-NODE",
+      "Suzanne Collins - The Hunger Games English M4B.128kbps.CBR-NODE.zip"
     ].each do |audio_cbr_title|
       audio_cbr_res = SearchResult.new(title: audio_cbr_title, seeders: 25)
       assert_equal false, ReleaseScorer.extra_title_words?(audio_cbr_res, hg_audio_request), audio_cbr_title
@@ -7691,7 +7701,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       "Suzanne Collins - The Hunger Games English M4B-NODE-xpost [EPUB].zip",
       "Suzanne Collins - The Hunger Games English M4B [PDF] (75th Anniversary Edition)",
       "Suzanne Collins - The Hunger Games English M4B (75th Anniversary Edition) [128].cbr",
-      "Suzanne Collins - The Hunger Games English M4B (75th Anniversary Edition) 128.cbr"
+      "Suzanne Collins - The Hunger Games English M4B (75th Anniversary Edition) 128.cbr",
+      "Suzanne Collins - The Hunger Games English M4B.128kbps.CBR-Trilogy.zip"
     ].each do |mixed_audio_title|
       mixed_res = SearchResult.new(title: mixed_audio_title, seeders: 25)
       assert_equal true, ReleaseScorer.extra_title_words?(mixed_res, hg_audio_request), mixed_audio_title
@@ -7732,6 +7743,43 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     opus_epub = SearchResult.new(title: "J. R. R. Tolkien - Opus (75th Anniversary Edition) English EPUB", seeders: 25)
     assert_equal false, ReleaseScorer.extra_title_words?(opus_epub, opus_req)
     assert_equal true, ReleaseScorer.score(opus_epub, opus_req).breakdown[:auto_select_allowed]
+
+    discworld_ebook = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", series: "Discworld", series_position: "1", book_type: :ebook)
+    discworld_ebook_req = Request.create!(book: discworld_ebook, user: @user, status: :pending, language: "en")
+    discworld_audio = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", series: "Discworld", series_position: "1", book_type: :audiobook)
+    discworld_audio_req = Request.create!(book: discworld_audio, user: @user, status: :pending, language: "en")
+
+    [
+      "[#2] Terry Pratchett - The Colour of Magic English EPUB",
+      "[02] Terry Pratchett - The Colour of Magic English EPUB",
+      "Terry Pratchett [#2] - The Colour of Magic English EPUB",
+      "Terry Pratchett [02] - The Colour of Magic English EPUB"
+    ].each do |wrong_pre_title|
+      ebook_wrong = SearchResult.new(title: wrong_pre_title, seeders: 25)
+      assert_equal true, ReleaseScorer.extra_title_words?(ebook_wrong, discworld_ebook_req), wrong_pre_title
+      assert_equal false, ReleaseScorer.score(ebook_wrong, discworld_ebook_req).breakdown[:auto_select_allowed], wrong_pre_title
+
+      audio_wrong = SearchResult.new(title: wrong_pre_title.sub("EPUB", "M4B"), seeders: 25)
+      assert_equal true, ReleaseScorer.extra_title_words?(audio_wrong, discworld_audio_req), wrong_pre_title
+      assert_equal false, ReleaseScorer.score(audio_wrong, discworld_audio_req).breakdown[:auto_select_allowed], wrong_pre_title
+    end
+
+    [
+      "[#1] Terry Pratchett - The Colour of Magic English EPUB",
+      "[01] Terry Pratchett - The Colour of Magic English EPUB",
+      "[Discworld 01] Terry Pratchett - The Colour of Magic English EPUB",
+      "[2024] Terry Pratchett - The Colour of Magic English EPUB",
+      "[3 files] Terry Pratchett - The Colour of Magic English EPUB",
+      "[2/3] - \"Terry Pratchett - The Colour of Magic English EPUB\""
+    ].each do |ok_pre_title|
+      ebook_ok = SearchResult.new(title: ok_pre_title, seeders: 25)
+      assert_equal false, ReleaseScorer.extra_title_words?(ebook_ok, discworld_ebook_req), ok_pre_title
+      assert_equal true, ReleaseScorer.score(ebook_ok, discworld_ebook_req).breakdown[:auto_select_allowed], ok_pre_title
+
+      audio_ok = SearchResult.new(title: ok_pre_title.sub("EPUB", "M4B"), seeders: 25)
+      assert_equal false, ReleaseScorer.extra_title_words?(audio_ok, discworld_audio_req), ok_pre_title
+      assert_equal true, ReleaseScorer.score(audio_ok, discworld_audio_req).breakdown[:auto_select_allowed], ok_pre_title
+    end
   end
 
   def wind_score(size_bytes:)

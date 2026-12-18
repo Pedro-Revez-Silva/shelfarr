@@ -4843,6 +4843,9 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English retail-CBRC2C-xpost.zip",
       "J. R. R. Tolkien - The Hobbit English retail-C2CCBR-xpost.zip",
       "J. R. R. Tolkien - The Hobbit English retail-NoAdsCBR-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-CBRScansOCR-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-CBRFullScan-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-CBRC2C300dpi-xpost.zip",
       "J. R. R. Tolkien - The Hobbit English [\u0661\u0662\u0668 kbps]-xpost.zip"
     ].each_with_index do |audio_title, idx|
       ebook_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :ebook)
@@ -4896,7 +4899,10 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English retail-CBZRip-xpost.zip",
       "J. R. R. Tolkien - The Hobbit English retail-ScannedCBR-xpost.zip",
       "J. R. R. Tolkien - The Hobbit English retail-CBRScans-xpost.zip",
-      "J. R. R. Tolkien - The Hobbit English retail-ScansCBR-xpost.zip"
+      "J. R. R. Tolkien - The Hobbit English retail-ScansCBR-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-CBRScansOCR-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-CBRFullScan-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-CBRC2C300dpi-xpost.zip"
     ].each_with_index do |ebook_only_title, idx|
       audio_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook)
       audio_req = Request.create!(book: audio_book, user: @user, status: :searching, language: "en")
@@ -4935,7 +4941,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
         Trilogy Duology TrilogyPack CompleteSaga BookPack ThreeBookSet TwoBookSet BookSet3
         FullSeriesPack MultiBookPack Novels1to3 Quadrilogy SeriesComplete
         CompletePack FullPack FullSet CollectedSet CompleteBox FullBox Novels1and2 RetailThreeBookSet
-        Retail3Books SetOfThree Novels1and2and3 ThreeInOne
+        Retail3Books SetOfThree Novels1and2and3 ThreeInOne TwoBooksInOne ThreeNovelsInOne NovelsOneAndTwo
       ].each_with_index do |col_label, idx|
         col_book = Book.create!(title: "The Hunger Games", author: "Suzanne Collins", series: "The Hunger Games", series_position: "1", book_type: btype)
         col_req = Request.create!(book: col_book, user: @user, status: :searching, language: "en")
@@ -5015,7 +5021,13 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     [
       "Suzanne Collins - The Hunger Games English M4B.CBR.128kbps.m4b",
       "Suzanne Collins - The Hunger Games English M4B.128kbps.CBR.m4b",
-      "Suzanne Collins - The Hunger Games English M4B.CBR.128.m4b"
+      "Suzanne Collins - The Hunger Games English M4B.CBR.128.m4b",
+      "Suzanne Collins - The Hunger Games English M4B.CBR.24kbps.m4b",
+      "Suzanne Collins - The Hunger Games English M4B.24kbps.CBR.m4b",
+      "Suzanne Collins - The Hunger Games English M4B.CBR.40kbps.m4b",
+      "Suzanne Collins - The Hunger Games English M4B.40kbps.CBR.m4b",
+      "Suzanne Collins - The Hunger Games English M4B.128kbps.CBR-NODE",
+      "Suzanne Collins - The Hunger Games English M4B.128kbps.CBR-NODE.zip"
     ].each_with_index do |good_cbr_title, idx|
       cbr_book = Book.create!(title: "The Hunger Games", author: "Suzanne Collins", series: "The Hunger Games", series_position: "1", book_type: :audiobook)
       cbr_req = Request.create!(book: cbr_book, user: @user, status: :searching, language: "en")
@@ -5037,6 +5049,40 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       assert cbr_row.selected?, good_cbr_title
     end
     SettingsService.set(:audiobook_approved_formats, [])
+
+    [ [ :ebook, "EPUB" ], [ :audiobook, "M4B" ] ].each do |btype, fmt|
+      %w[#2 02].each_with_index do |bad_pos, idx|
+        pos_book = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", series: "Discworld", series_position: "1", book_type: btype)
+        pos_req = Request.create!(book: pos_book, user: @user, status: :searching, language: "en")
+        bad_pos_row = pos_req.search_results.create!(
+          guid: SecureRandom.uuid,
+          title: "Terry Pratchett - [#{bad_pos}] - The Colour of Magic English #{fmt}-NODE-xpost.zip",
+          indexer: "TestIndexer",
+          status: :pending,
+          seeders: 100,
+          magnet_url: "magnet:?xt=urn:btih:preposbad#{btype}#{idx}",
+          confidence_score: 100,
+          detected_language: "en",
+          score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 100, "auto_select_allowed" => false }
+        )
+        good_pos_row = pos_req.search_results.create!(
+          guid: SecureRandom.uuid,
+          title: "Terry Pratchett - The Colour of Magic English #{fmt}",
+          indexer: "TestIndexer",
+          status: :pending,
+          seeders: 25,
+          magnet_url: "magnet:?xt=urn:btih:preposgood#{btype}#{idx}",
+          confidence_score: 99,
+          detected_language: "en",
+          score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 90, "auto_select_allowed" => true }
+        )
+        assert_enqueued_with(job: DownloadJob) do
+          assert_equal :selected_next, pos_req.send(:attempt_next_candidate!, failure_reason: "tracker error")
+        end
+        assert_equal false, bad_pos_row.reload.score_breakdown["auto_select_allowed"], "#{btype} #{bad_pos}"
+        assert good_pos_row.reload.selected?, "#{btype} #{bad_pos}"
+      end
+    end
 
     [
       "Alan Moore - Watchmen English CBR",
