@@ -6439,6 +6439,68 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
         assert_equal good_row, selection.search_result, bad_title
       end
     end
+
+    [
+      [ plain_audio, "Terry Pratchett - The Colour of Magic English M4B-NODE 1 file [ZIP]" ],
+      [ plain_audio, "Terry Pratchett - The Colour of Magic English M4B-NODE 1 file (2024) 128 kbps" ],
+      [ plain_audio, "Terry Pratchett - The Colour of Magic English M4B-NODE 1 file 128 kbps (2024)" ]
+    ].each_with_index do |(book_item, ok_title), idx|
+      req_item = Request.create!(book: book_item, user: @user, status: :searching, language: "en")
+      ok_row = req_item.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: ok_title,
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 100,
+        magnet_url: "magnet:?xt=urn:btih:rev12ok#{idx}"
+      )
+      ok_row.update_columns(confidence_score: 99, score_breakdown: { "title" => 100, "auto_select_allowed" => true })
+      assert_enqueued_with(job: DownloadJob) do
+        selection = AutoSelectService.call(req_item)
+        assert selection.success?, ok_title
+        assert_equal ok_row, selection.search_result, ok_title
+      end
+    end
+
+    [
+      [ discworld2_ebook, "Terry Pratchett - The Light Fantastic English EPUB-DiscworldSummary02-xpost.zip", "Terry Pratchett - The Light Fantastic English EPUB" ],
+      [ discworld2_ebook, "Terry Pratchett - The Light Fantastic English EPUB-DiscworldWorkbook02-xpost.zip", "Terry Pratchett - The Light Fantastic English EPUB" ],
+      [ discworld2_ebook, "Terry Pratchett - The Light Fantastic English EPUB-DiscworldAbridged02Retail-xpost.zip", "Terry Pratchett - The Light Fantastic English EPUB" ],
+      [ discworld2_ebook, "Terry Pratchett - The Light Fantastic English EPUB-DiscworldDover04Retail-xpost.zip", "Terry Pratchett - The Light Fantastic English EPUB" ],
+      [ discworld2_ebook, "Terry Pratchett - The Light Fantastic English EPUB-DiscworldTor4-xpost.zip", "Terry Pratchett - The Light Fantastic English EPUB" ],
+      [ discworld2_ebook, "Terry Pratchett - The Light Fantastic English EPUB-DiscworldPenguinIVMort-xpost.zip", "Terry Pratchett - The Light Fantastic English EPUB" ],
+      [ discworld2_ebook, "Terry Pratchett - The Light Fantastic English EPUB-DiscworldRandomHouseIV-xpost.zip", "Terry Pratchett - The Light Fantastic English EPUB" ],
+      [ plain_ebook, "Terry Pratchett - The Colour of Magic English EPUB-GracelingRealmIIIBitterblue-xpost.zip", "Terry Pratchett - The Colour of Magic English EPUB" ],
+      [ plain_ebook, "Terry Pratchett - The Colour of Magic English EPUB-DiscworldIVUpInArms-xpost.zip", "Terry Pratchett - The Colour of Magic English EPUB" ],
+      [ plain_audio, "Terry Pratchett - The Colour of Magic English M4B-Andafinalstory-xpost.zip", "Terry Pratchett - The Colour of Magic English M4B" ],
+      [ plain_ebook, "Terry Pratchett - The Colour of Magic Illustrated by Small Gods - T. Pratchett English EPUB", "Terry Pratchett - The Colour of Magic English EPUB" ],
+      [ two_narr_book, "Terry Pratchett - The Colour of Magic (Read by Nigel Planer plus Small Gods) English M4B-NODE-xpost.zip", "Terry Pratchett - The Colour of Magic English M4B" ]
+    ].each_with_index do |(book_item, bad_title, clean_title), idx|
+      req_item = Request.create!(book: book_item, user: @user, status: :searching, language: "en")
+      bad_row = req_item.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: bad_title,
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 100,
+        magnet_url: "magnet:?xt=urn:btih:rev12bad#{idx}"
+      )
+      good_row = req_item.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: clean_title,
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 25,
+        magnet_url: "magnet:?xt=urn:btih:rev12good#{idx}"
+      )
+      bad_row.update_columns(confidence_score: 99, score_breakdown: { "title" => 100, "auto_select_allowed" => false })
+      good_row.calculate_score!
+      assert_enqueued_with(job: DownloadJob) do
+        selection = AutoSelectService.call(req_item)
+        assert selection.success?, bad_title
+        assert_equal good_row, selection.search_result, bad_title
+      end
+    end
   end
 
   def sized_ebook_result(size_bytes:, magnet_url:, download_url: nil, seeders: 20)

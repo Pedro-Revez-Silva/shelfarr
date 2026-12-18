@@ -2294,7 +2294,7 @@ class ReleaseScorer
   /ix
   SINGLE_FILE_STRUCTURE_TAG = /\b(?:single|one|1)[\s\-_]?file\b/i
   MULTI_FILE_STRUCTURE_TAG = /\bmulti[\s\-_]?file\b/i
-  NARRATOR_CONJUNCTION = /\s+(?:(?i:and|und|et|en|og|och|oraz)|(?-i:y|e))\s+|[\s._-]+(?i:and|und|et|en|og|och|oraz)[\s._-]+/
+  NARRATOR_CONJUNCTION = /\s+(?:(?i:and|plus|und|et|en|og|och|oraz)|(?-i:y|e))\s+|[\s._-]+(?i:and|plus|und|et|en|og|och|oraz)[\s._-]+/
   ILLUSTRATOR_CONJUNCTION = /[,;]\s*(?:(?:(?i:and|und|et|en|og|och|oraz|&)|(?-i:y|e))\s+)?|\s+(?:(?i:and|und|et|en|og|och|oraz|&)|(?-i:y|e))\s+/
   LEADING_SERIES_ARTICLE = /\A(?:the|a|an)\s+/i
   BRACKET_DELIMITER_PATTERN = /[\(\[\)\]\uFF08\uFF09\uFF3B\uFF3D]/
@@ -2581,7 +2581,18 @@ class ReleaseScorer
   def without_audiobook_file_count(title)
     return title unless @parsed[:format] == :audiobook
 
-    SequenceMarker.without_one_file_count(title, preserve_title: @book.title)
+    text = title.to_s
+    return text unless ReleaseParserService::ONE_FILE_COUNT_PATTERN.match?(text)
+
+    spans = if @book.title.present?
+      tokens = normalize_author_credit_marker_tokens(author_credit_byte_tokens(text))
+      merge_already_sorted_spans(
+        match_sorted_phrase_byte_spans(tokens, author_credit_phrase_forms(@book.title))
+      )
+    else
+      []
+    end
+    gsub_outside_spans_with_spans(text, ReleaseParserService::ONE_FILE_COUNT_PATTERN, spans) { " " }
   end
 
   def comparable_titles
@@ -2652,8 +2663,8 @@ class ReleaseScorer
     return @legacy_narrator_eligible_on_base unless @legacy_narrator_eligible_on_base.nil?
 
     cleaned = without_audiobook_file_count(
-      SequenceMarker.without_recognised_metadata(
-        SequenceMarker.without_author_credit(
+      strip_sequel_release_metadata(
+        strip_author_credit(
           @search_result.title.to_s,
           author: @book.author,
           protected_title: @book.title
@@ -4999,14 +5010,53 @@ class ReleaseScorer
     strip_standalone_file_structure_tags(
       source,
       ReleaseParserService::ONE_FILE_COUNT_PATTERN,
-      replacement: ->(match) {
-        tail = match.post_match.strip.gsub(/\A["']+|["']+\z/, "").strip
-        tail.empty? || tail.match?(/\A[\(\[]\s*\d{4}\s*[\)\]]\z/) || tail.match?(/\A\d{2,4}\s*kbps\z/i) ? " " : " chaptered "
-      },
+      replacement: " chaptered ",
+      terminal_space_from: terminal_one_file_metadata_start(source),
       reject_range_preceder: true,
       allow_closed_media_unit: true,
       validate_file_tail: true
     )
+  end
+
+  def terminal_one_file_metadata_start(source)
+    pos = source.bytesize
+    loop do
+      pos -= 1 while pos.positive? && [ 32, 9, 10, 13, 34, 39 ].include?(source.getbyte(pos - 1))
+      break if pos.zero?
+
+      last_byte = source.getbyte(pos - 1)
+      if last_byte == 41 || last_byte == 93
+        opener = last_byte == 41 ? 40 : 91
+        scan = pos - 2
+        limit = [ pos - 32, 0 ].max
+        scan -= 1 while scan >= limit && source.getbyte(scan) != opener
+        break if scan < limit || source.getbyte(scan) != opener
+
+        token = source.byteslice(scan...pos)
+        break unless token.match?(TERMINAL_ONE_FILE_BRACKETED_TAG)
+
+        pos = scan
+      elsif last_byte == 115 || last_byte == 83
+        break if pos < 5
+
+        unit = source.byteslice((pos - 4)...pos)
+        break unless unit.casecmp?("kbps")
+
+        scan = pos - 4
+        limit = [ pos - 16, 0 ].max
+        scan -= 1 while scan > limit && source.getbyte(scan - 1) == 32
+        digit_end = scan
+        scan -= 1 while scan > limit && source.getbyte(scan - 1).between?(48, 57)
+        digit_len = digit_end - scan
+        break unless digit_len.between?(2, 4)
+        break if scan.positive? && source.byteslice(scan - 1, 1).match?(/[[:alnum:]]/)
+
+        pos = scan
+      else
+        break
+      end
+    end
+    pos
   end
 
   def multiple_unprotected_clocks?(source, sorted_spans = nil)
@@ -5027,7 +5077,7 @@ class ReleaseScorer
     false
   end
 
-  def strip_standalone_file_structure_tags(source, pattern, replacement: " ", allow_closed_media_unit: false, validate_file_tail: false, reject_range_preceder: false, range_replacement: nil)
+  def strip_standalone_file_structure_tags(source, pattern, replacement: " ", terminal_space_from: nil, allow_closed_media_unit: false, validate_file_tail: false, reject_range_preceder: false, range_replacement: nil)
     return source unless pattern.match?(source)
 
     sorted_spans = merge_spans(protected_title_spans(source))
@@ -5066,6 +5116,8 @@ class ReleaseScorer
         match[0]
       elsif preceded_by_range
         range_replacement || match[0]
+      elsif terminal_space_from && span_end >= terminal_space_from
+        stripped_bracket_replacement(source, span_start, span_end)
       elsif replacement.respond_to?(:call)
         res = replacement.call(match)
         res == " " ? stripped_bracket_replacement(source, span_start, span_end) : res
@@ -7333,7 +7385,7 @@ class ReleaseScorer
 
   def plausible_narrator_credit_names?(names, allow_full_cast: false)
     raw_tokens = names.to_s.split
-    segments = names.to_s.split(NARRATOR_CONJUNCTION).map(&:strip)
+    segments = split_narrator_segments(names.to_s)
     max_segments = raw_tokens.length <= 6 ? 3 : 2
     return false unless segments.length.between?(1, max_segments)
 
@@ -7376,6 +7428,26 @@ class ReleaseScorer
       joined_tokens.none? { |token| disqualifying_word?(token, disallowed) } &&
       raw_tokens.none? { |token| disqualifying_raw_token?(token, disallowed, allowed_phrases: allowed_phrases) } &&
       words.none? { |word| disqualifying_word?(word, disallowed) }
+  end
+
+  def split_narrator_segments(names)
+    names.split(NARRATOR_CONJUNCTION).flat_map do |segment|
+      trimmed = segment.strip
+      if trimmed.match?(/[[:alpha:]]{2}[._-](?-i:y|e)[._-][[:alpha:]]{2}/)
+        parts = []
+        cursor = 0
+        trimmed.scan(/[[:alpha:]]{2}([._-](?-i:y|e)[._-])[[:alpha:]]{2}/) do
+          m = Regexp.last_match
+          sep_start, sep_end = m.byteoffset(1)
+          parts << trimmed.byteslice(cursor...sep_start).strip
+          cursor = sep_end
+        end
+        parts << trimmed.byteslice(cursor..).strip
+        parts
+      else
+        [ trimmed ]
+      end
+    end
   end
 
   def valid_narrator_credit_segment?(segment, multi_segment:, disallowed:, allow_full_cast: false)
@@ -7699,7 +7771,7 @@ class ReleaseScorer
 
   def author_continuation?(text)
     prefix = continuation_prefix(text)
-    !prefix.empty? && author_matches_segment?(prefix)
+    !prefix.empty? && (author_matches_segment?(prefix) || abbreviated_author_matches_segment?(prefix))
   end
 
   def overcap_author_continuation?(text)
@@ -7724,7 +7796,7 @@ class ReleaseScorer
 
   def author_continuation_at?(source, offset, limit: source.bytesize, scanner: nil)
     prefix = continuation_prefix_at(source, offset, limit: limit, scanner: scanner)
-    !prefix.empty? && author_matches_segment?(prefix)
+    !prefix.empty? && (author_matches_segment?(prefix) || abbreviated_author_matches_segment?(prefix))
   end
 
   def overcap_author_continuation_at?(source, offset, limit: source.bytesize, scanner: nil)
@@ -7881,17 +7953,40 @@ class ReleaseScorer
     return false if @book.author.blank?
 
     tokens = TitleKey.new(segment).canonical.split
-    tokens.any? && coauthor_phrase_lists.include?(tokens)
+    tokens.any? && coauthor_phrase_set.include?(tokens)
   end
 
-  def coauthor_phrase_lists
-    @coauthor_phrase_lists ||= begin
-      parts = @book.author.to_s.split(/\s*(?:,\s*&\s*|,\s+and\s+|\s+and\s+|\s*&\s*|;\s*)/i).map(&:strip).reject(&:empty?)
-      if parts.length <= 1
-        author_phrase_lists
-      else
-        (author_phrase_lists + parts.flat_map { |part| TitleKey.new(SequenceMarker.neutralize(part)).forms.map(&:split) }).uniq
+  def abbreviated_author_matches_segment?(segment)
+    return false if @book.author.blank?
+
+    trimmed = segment.to_s.strip
+    return false if trimmed.empty?
+
+    coauthor_raw_names.any? do |author_name|
+      initial_credit_byte_spans(trimmed, author_name).any? do |span|
+        span.begin.zero? && span.end == trimmed.bytesize
       end
+    end
+  end
+
+  def coauthor_raw_names
+    @coauthor_raw_names ||= begin
+      raw = @book.author.to_s
+      parts = raw.split(/\s*(?:,\s*&\s*|,\s+and\s+|\s+and\s+|\s*&\s*|;\s*)/i).map(&:strip).reject(&:empty?)
+      parts.length <= 1 ? [ raw ] : ([ raw ] + parts).uniq
+    end
+  end
+
+  def coauthor_phrase_set
+    @coauthor_phrase_set ||= begin
+      set = author_phrase_lists.to_set
+      parts = coauthor_raw_names
+      if parts.length > 1
+        parts.drop(1).each do |part|
+          TitleKey.new(SequenceMarker.neutralize(part)).forms.each { |form| set.add(form.split) }
+        end
+      end
+      set
     end
   end
 
@@ -8134,13 +8229,16 @@ class ReleaseScorer
     end
 
     if (rm = raw.match(UNCORROBORATED_COMPACT_ROMAN_SERIES_GROUP_PATTERN))
-      prefix_down = rm[:prefix].downcase
+      prefix = rm[:prefix]
       tail = rm[:tail]
-      tail_down = tail.downcase
-      unless compact_benign_tail?(prefix_down, raw_tail: rm[:prefix], suffixes: COMPACT_BROAD_SERIES_AFFIXES) ||
-          compact_all_metadata_tail?(prefix_down, rm[:prefix]) ||
-          compact_allowed_series_tail?(tail_down, tail, suffixes: COMPACT_BROAD_SERIES_AFFIXES)
-        return true
+      if prefix.bytesize >= 3 && tail.bytesize >= 3
+        prefix_down = prefix.downcase
+        tail_down = tail.downcase
+        unless compact_benign_tail?(prefix_down, raw_tail: prefix, suffixes: COMPACT_BROAD_SERIES_AFFIXES) ||
+            compact_all_metadata_tail?(prefix_down, prefix) ||
+            compact_allowed_series_tail?(tail_down, tail, suffixes: COMPACT_BROAD_SERIES_AFFIXES)
+          return true
+        end
       end
     end
 
@@ -8510,11 +8608,8 @@ class ReleaseScorer
       conn = m[:conn]
       if %w[and with].include?(conn)
         after_conn_pos = start_pos + conn.bytesize
-        if mixed_case
-          next unless raw.getbyte(after_conn_pos).between?(65, 90)
-        else
-          next unless m[:article].present? || COMPACT_COLLECTION_QUAL_SET.include?(m[:mod])
-        end
+        camel_after_conn = mixed_case && raw.getbyte(after_conn_pos).between?(65, 90)
+        next unless camel_after_conn || m[:article].present? || COMPACT_COLLECTION_QUAL_SET.include?(m[:mod])
       end
 
       after_down = down.byteslice(end_pos..)
@@ -9226,25 +9321,56 @@ class ReleaseScorer
 
     pos_tuple = parse_compact_single_position(rest, allow_large_roman: u2.present?)
     return :conflict if pos_tuple.nil? && compact_sequence_number_suffix?(rest)
-    if pos_tuple.nil? && depth < 2 && (imprint_match = raw_rest.match(COMPACT_SERIES_IMPRINT_POSITION_PATTERN))
-      imprint = imprint_match[:imprint]
-      num = imprint_match[:num]
-      imprint_tail = imprint_match[:tail]
-      raw_imprint_tail = raw_rest_orig&.byteslice((imprint.bytesize + num.bytesize)..)
-      ordinal_imprint_tail = (ord = imprint_tail.match(/\A(?:st|nd|rd|th)(.*)\z/)) &&
-        (ord[1].empty? || compact_allowed_series_tail?(ord[1], raw_imprint_tail&.byteslice(2..), suffixes: affixes))
-      unless (imprint == "azw" && num == "3") ||
-          imprint.end_with?("ver", "rev") ||
-          (imprint.end_with?("v", "r") && num.length == 1 && !num.start_with?("0")) ||
-          (num.length == 4 && num.match?(PUBLICATION_YEAR_TOKEN)) ||
-          ordinal_imprint_tail ||
-          compact_direct_tech_tail?(imprint_tail, raw_imprint_tail, digits: num)
-        after_imprint_down = raw_rest.byteslice(imprint.bytesize..)
-        after_imprint_raw = raw_rest_orig ? raw_rest_orig.byteslice(imprint.bytesize..) : after_imprint_down
-        return classify_compact_series_rest(
-          after_imprint_down, after_imprint_raw,
-          expected: expected, series_forms: series_forms, affixes: affixes, allow_match: allow_match, depth: depth + 1
-        )
+    if pos_tuple.nil? && depth < 2
+      if (imprint_match = raw_rest.match(COMPACT_SERIES_IMPRINT_POSITION_PATTERN))
+        imprint = imprint_match[:imprint]
+        num = imprint_match[:num]
+        imprint_tail = imprint_match[:tail]
+        raw_imprint = raw_rest_orig&.byteslice(0...imprint.bytesize)
+        raw_imprint_tail = raw_rest_orig&.byteslice((imprint.bytesize + num.bytesize)..)
+        ordinal_imprint_tail = (ord = imprint_tail.match(/\A(?:st|nd|rd|th)(.*)\z/)) &&
+          (ord[1].empty? || compact_allowed_series_tail?(ord[1], raw_imprint_tail&.byteslice(2..), suffixes: affixes))
+        unless (imprint == "azw" && num == "3") ||
+            compact_distinct_imprint_revision?(imprint, raw_imprint, num) ||
+            (num.length == 4 && num.match?(PUBLICATION_YEAR_TOKEN)) ||
+            ordinal_imprint_tail ||
+            compact_direct_tech_tail?(imprint_tail, raw_imprint_tail, digits: num)
+          after_imprint_down = raw_rest.byteslice(imprint.bytesize..)
+          after_imprint_raw = raw_rest_orig ? raw_rest_orig.byteslice(imprint.bytesize..) : after_imprint_down
+          imprint_status = classify_compact_series_rest(
+            after_imprint_down, after_imprint_raw,
+            expected: expected, series_forms: series_forms, affixes: affixes, allow_match: false, depth: depth + 1
+          )
+          return :conflict if imprint_status == :conflict
+        end
+      end
+      if raw_rest_orig && raw_rest_orig.bytesize == raw_rest.bytesize && raw_rest_orig.match?(/\A[A-Za-z]+\z/)
+        idx = 3
+        limit = raw_rest_orig.bytesize - 1
+        while idx < limit
+          if raw_rest_orig.getbyte(idx - 1).between?(97, 122) && raw_rest_orig.getbyte(idx).between?(65, 90)
+            after_alpha_down = raw_rest.byteslice(idx..)
+            after_alpha_raw = raw_rest_orig.byteslice(idx..)
+            alpha_candidate = extract_leading_alpha_position(
+              after_alpha_raw,
+              allow_large_roman: false,
+              allow_bare_vx_roman_tail: true,
+              allow_lower_roman: false,
+              allow_lower_cardinal_tail: false
+            ).present? || (
+              (after_alpha_raw == after_alpha_raw.upcase || after_alpha_raw.match?(/\A[A-Z][a-z]+\z/)) &&
+              parse_compact_single_position(after_alpha_down, allow_large_roman: false).present?
+            )
+            if alpha_candidate
+              alpha_status = classify_compact_series_rest(
+                after_alpha_down, after_alpha_raw,
+                expected: expected, series_forms: series_forms, affixes: affixes, allow_match: false, depth: depth + 1
+              )
+              return :conflict if alpha_status == :conflict
+            end
+          end
+          idx += 1
+        end
       end
     end
     return nil if pos_tuple.nil?
@@ -9257,6 +9383,26 @@ class ReleaseScorer
     return :conflict if expected == UNPARSEABLE_SERIES_POSITION || pos_tuple != expected
 
     allow_match ? :match : :matched_non_benign
+  end
+
+  def compact_distinct_imprint_revision?(imprint, raw_imprint, num)
+    return false if num.start_with?("0") || num.length > 2
+
+    if raw_imprint && raw_imprint.bytesize == imprint.bytesize && raw_imprint.match?(/[A-Z]/) && raw_imprint.match?(/[a-z]/)
+      if imprint.end_with?("rev", "ver") && imprint.bytesize > 3
+        prev_b = raw_imprint.getbyte(imprint.bytesize - 4)
+        mark_b = raw_imprint.getbyte(imprint.bytesize - 3)
+        return true if prev_b.between?(97, 122) && mark_b.between?(65, 90)
+      end
+      if imprint.end_with?("v", "r") && num.length == 1 && imprint.bytesize > 1
+        prev_b = raw_imprint.getbyte(imprint.bytesize - 2)
+        mark_b = raw_imprint.getbyte(imprint.bytesize - 1)
+        return true if prev_b.between?(97, 122) && mark_b.between?(65, 90)
+      end
+      false
+    else
+      imprint == "rev" || imprint == "ver" || (imprint.end_with?("rev") && imprint.bytesize >= 6)
+    end
   end
 
   def strip_compact_series_suffixes(stem, suffixes:, raw_stem: nil)
@@ -10867,8 +11013,9 @@ class ReleaseScorer
   COMPACT_COLLECTION_ADDITION_LEFT_CONNECTORS = %w[and plus with und och oraz].freeze
   COMPACT_COLLECTION_CONNECTED_PLURAL_PATTERN = /(?:and|plus|with|und|och|oraz)(?:#{COMPACT_COLLECTION_PLURAL_NOUN_ALT}|#{COMPACT_COLLECTION_SINGULAR_NOUN_ALT})/
   COMPACT_COLLECTION_CONNECTED_QUALIFIED_PATTERN = /(?<conn>and|plus|with|und|och|oraz)(?<article>an?|the|one|1)?(?<mod>#{COMPACT_COLLECTION_QUAL_ALT}|[a-z]{3,16})(?:#{COMPACT_COLLECTION_PLURAL_NOUN_ALT}|#{COMPACT_COLLECTION_SINGULAR_NOUN_ALT})/
+  TERMINAL_ONE_FILE_BRACKETED_TAG = /\A[\(\[]\s*(?:1[89]\d{2}|20\d{2}|(?:audiobook\s+)?zip)\s*[\)\]]\z/i
   UNCORROBORATED_COMPACT_SERIES_GROUP_PATTERN = /\A(?<prefix>[A-Za-z]{3,})(?<num>0\d{1,3}|[1-9]\d{0,2})(?<tail>[A-Za-z]{3,}[A-Za-z0-9]*)\z/
-  UNCORROBORATED_COMPACT_ROMAN_SERIES_GROUP_PATTERN = /\A(?<prefix>[A-Z][a-z]{2,})(?<roman>#{(COMPACT_STRICT_UPPER_ROMAN.to_a + %w[IV VI]).uniq.sort_by { |r| -r.bytesize }.join('|')})(?<tail>[A-Z][a-z]{2,}[A-Za-z0-9]*)\z/
+  UNCORROBORATED_COMPACT_ROMAN_SERIES_GROUP_PATTERN = /\A(?<prefix>(?:[A-Z][a-z]+){1,4})(?<roman>#{(COMPACT_STRICT_UPPER_ROMAN.to_a + %w[IV VI]).uniq.sort_by { |r| -r.bytesize }.join('|')})(?<tail>[A-Z][a-z]+[A-Za-z0-9]*)\z/
   COMPACT_SERIES_IMPRINT_POSITION_PATTERN = /\A(?<imprint>[a-z]{3,20})(?<num>0\d{1,3}|[1-9]\d{0,2})(?<tail>[a-z0-9]*)\z/
   COMPACT_COLLECTION_TRAILING_WORDS = %w[included including inside bonus extra free].freeze
   COLLECTION_PHRASE_LEADING_MODIFIERS = (
