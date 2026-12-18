@@ -8180,8 +8180,17 @@ class ReleaseScorer
     end
   end
 
-  CLEAR_NARRATOR_LIST_SEPARATOR = /\s*(?:;|\/|&|\+|\||\band\b)\s*/i
-  NARRATOR_GENERATIONAL_SUFFIX = /\A(?:jr|sr|ii|iii|iv|v|phd|md)\.?\z/i
+  CLEAR_NARRATOR_LIST_SEPARATOR = /
+    \s*[\r\n]+\s*
+    |
+    \s*[;\uFF1B\u061B\/\\\uFF0F\u2044&\uFF06+\uFF0B|\uFF5C\u2022\u2023\u25E6\u2043\u2219\u00B7\u30FB\u3001]\s*
+    |
+    \s+[\-\u2010-\u2015]\s+
+    |
+    (?:[,\uFF0C]\s*|\s+)(?:(?i:and|und|et|en|og|och|oraz)|(?-i:y|e|и))\s+
+  /x
+  NARRATOR_GENERATIONAL_SUFFIX = /\A(?:jr|sr|ii|iii|iv|v|phd|md|esq|narrator|reader|author|editor|translator|illustrator|adapter|director|producer|host|cast)\.?\z/i
+  PERSON_NAME_WORD_TOKEN = /[[:alpha:]]+(?:['’‘\-\u2010-\u2015][[:alpha:]]+)*/
 
   def plausible_bare_narrator_name?(names)
     return false if recorded_series_matches_segment?(names)
@@ -8271,13 +8280,13 @@ class ReleaseScorer
     individual_entries = []
 
     segments = text.split(CLEAR_NARRATOR_LIST_SEPARATOR).map do |seg|
-      seg.sub(/\A[\s,]+/, "").sub(/[\s,]+\z/, "")
+      seg.sub(/\A[\s,\uFF0C]+/, "").sub(/[\s,\uFF0C]+\z/, "")
     end.reject(&:empty?)
 
     segments.each do |seg|
       exact_entries << seg
-      if seg.include?(",")
-        comma_parts = seg.split(/\s*,\s*/).map(&:strip).reject(&:empty?)
+      if seg.include?(",") || seg.include?("\uFF0C")
+        comma_parts = seg.split(/\s*[,\uFF0C]\s*/).map(&:strip).reject(&:empty?)
         if resolved_comma_narrator_list?(comma_parts)
           exact_entries.concat(comma_parts)
           individual_entries.concat(comma_parts)
@@ -8296,7 +8305,7 @@ class ReleaseScorer
 
     comma_parts.length >= 3 &&
       comma_parts.none? { |part| part.match?(NARRATOR_GENERATIONAL_SUFFIX) } &&
-      comma_parts.count { |part| standalone_narrator_entry_part?(part) } >= 2
+      comma_parts.any? { |part| standalone_narrator_entry_part?(part) }
   end
 
   def standalone_narrator_entry_part?(part)
@@ -8397,7 +8406,7 @@ class ReleaseScorer
 
   def normalized_person_name_tokens(text)
     raw_str = text.to_s
-    raw_tokens = raw_str.scan(/[[:alpha:]]+/)
+    raw_tokens = raw_str.scan(PERSON_NAME_WORD_TOKEN)
     return [] if raw_tokens.empty?
 
     has_lower = raw_str.match?(/[[:lower:]]/)
@@ -8409,10 +8418,23 @@ class ReleaseScorer
       end
     end
 
-    downcased = expanded.map(&:downcase)
-    return downcased if downcased.any? { |token| !token.ascii_only? && ActiveSupport::Inflector.transliterate(token).delete("?").empty? }
+    cleaned = expanded.map { |tok| tok.downcase.gsub(/['’‘\-\u2010-\u2015]/, "") }.reject(&:empty?)
+    return collapse_surname_particles(cleaned) if cleaned.any? { |token| !token.ascii_only? && ActiveSupport::Inflector.transliterate(token).delete("?").empty? }
 
-    downcased.flat_map { |token| ActiveSupport::Inflector.transliterate(token).scan(/[a-z]+/) }
+    transliterated = cleaned.map { |token| ActiveSupport::Inflector.transliterate(token).gsub(/[^a-z]/, "") }.reject(&:empty?)
+    collapse_surname_particles(transliterated)
+  end
+
+  def collapse_surname_particles(tokens)
+    return tokens if tokens.length < 3
+
+    surname_start = tokens.length - 1
+    while surname_start > 1 && NAME_PARTICLES.include?(tokens[surname_start - 1])
+      surname_start -= 1
+    end
+    return tokens if surname_start == tokens.length - 1
+
+    tokens[0...surname_start] + [ tokens[surname_start..].join(" ") ]
   end
 
   def recorded_series_matches_segment?(segment)

@@ -4701,6 +4701,54 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     end
     assert_equal true, prov_compact_row.reload.score_breakdown["auto_select_allowed"]
     assert prov_compact_row.selected?
+
+    [
+      [ "Rob Inglis und Andy Serkis", "J. R. R. Tolkien - The Hobbit English [Rob Serkis] M4B", "J. R. R. Tolkien - The Hobbit English [Rob Inglis] M4B" ],
+      [ "Catherine O'Hara", "J. R. R. Tolkien - The Hobbit English [Catherine Hara] M4B", "J. R. R. Tolkien - The Hobbit English [Catherine O'Hara] M4B" ],
+      [ "Daniel Day-Lewis", "J. R. R. Tolkien - The Hobbit English [Daniel Lewis] M4B", "J. R. R. Tolkien - The Hobbit English [Daniel Day-Lewis] M4B" ],
+      [ "John O'Connor", "J. R. R. Tolkien - The Hobbit English [John Oliver Connor] M4B", "J. R. R. Tolkien - The Hobbit English [John O'Connor] M4B" ],
+      [ "Rob Inglis, Cher, Madonna", "J. R. R. Tolkien - The Hobbit English [Rob Madonna] M4B", "J. R. R. Tolkien - The Hobbit English [Rob Inglis] M4B" ]
+    ].each_with_index do |(narrator_value, bad_title, good_title), idx|
+      [ :book, :provider ].each do |source_kind|
+        ranked_book = Book.create!(
+          title: "The Hobbit",
+          author: "J. R. R. Tolkien",
+          narrator: source_kind == :book ? narrator_value : nil,
+          book_type: :audiobook
+        )
+        ranked_req = Request.create!(book: ranked_book, user: @user, status: :searching, language: "en")
+        payload = source_kind == :provider ? { "narrators" => [ narrator_value ] } : nil
+        bad_row = ranked_req.search_results.create!(
+          guid: SecureRandom.uuid,
+          title: bad_title,
+          indexer: "TestIndexer",
+          status: :pending,
+          seeders: 100,
+          magnet_url: "magnet:?xt=urn:btih:rankedbad#{source_kind}#{idx}",
+          provider_payload: payload,
+          confidence_score: 100,
+          detected_language: "en",
+          score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 100, "auto_select_allowed" => false }
+        )
+        good_row = ranked_req.search_results.create!(
+          guid: SecureRandom.uuid,
+          title: good_title,
+          indexer: "TestIndexer",
+          status: :pending,
+          seeders: 25,
+          magnet_url: "magnet:?xt=urn:btih:rankedgood#{source_kind}#{idx}",
+          provider_payload: payload,
+          confidence_score: 99,
+          detected_language: "en",
+          score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 90, "auto_select_allowed" => false }
+        )
+        assert_enqueued_with(job: DownloadJob) do
+          assert_equal :selected_next, ranked_req.send(:attempt_next_candidate!, failure_reason: "tracker error")
+        end
+        assert_equal false, bad_row.reload.score_breakdown["auto_select_allowed"], "#{source_kind} #{bad_title}"
+        assert good_row.reload.selected?, "#{source_kind} #{good_title}"
+      end
+    end
   end
 
   def sized_ebook_result(size_bytes:, magnet_url:, download_url: nil, seeders: 20)
