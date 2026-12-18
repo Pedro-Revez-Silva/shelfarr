@@ -5679,6 +5679,9 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       Discworld01toivMort Discworld01tovSourcery Discworld01andiiTheLight discworld01toxxiJingo discworld01throughxxv
       Discworld01AndTheLightFantastic Discworld01AndWyrdSisters Discworld01AndMort Discworld01Andmort Discworld01PlusMort
       Discworld01WithMort Discworld01WithWyrdSisters Discworld01WithOtherStories Discworld01With02
+      Discworld01WithBookOfStories Discworld01AndBookOfShadows Discworld01WithBookWyrdSisters
+      DiscworldVolIvMort DiscworldVolIiTheLightFantastic Discworld01ToIvMort
+      DiscworldiAndOtherStories discworldiandmort
       discworldvoliiTheLightFantastic discworldvoliithelightfantastic discworldbookivmort DiscworldVoliiTheLightFantastic
       BOOKVFINAL BOOKVIEric DiscworldBOOKVFINAL DiscworldBOOKVIENGLISH
       RETAILBOOKVSOURCERY RETAILBOOKIILARGEPRINT DISCWORLDBOOKVSOURCERY DISCWORLDBOOKIIIEQUALRITES
@@ -5738,7 +5741,9 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       DiscworldFRIVOLOUS DiscworldDEVICE DiscworldENVIED DiscworldTOXIC DiscworldVIETNAMESE01 DiscworldVIE01 RETAILFILED REVOLVER INVOLVED REVOLVING
       SCRAPBOOKING2024 INVOLVED2024 PROVOLONE2024 REVOLVERRETAIL
       Discworld01Retail Discworld01Illustrated Discworld01RevisedAndUpdated Discworld01AndIllustrated
-      Discworld01WithIllustrations Discworld01Android Discworld01android Discworld01ANDROID
+      Discworld01WithIllustrations Discworld01WithIllustrationsEN Discworld01WithIllustrationsHQ
+      BookVault bookvault BookVibe bookvibe BOOKVIBE
+      Discworld01Android Discworld01android Discworld01ANDROID
     ].each_with_index do |ok_audio, idx|
       req = Request.create!(book: discworld1_audio, user: @user, status: :searching, language: "en")
       ok_row = req.search_results.create!(
@@ -5829,6 +5834,9 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       Discworld01toivMort Discworld01tovSourcery Discworld01andiiTheLight discworld01toxxiJingo discworld01throughxxv
       Discworld01AndTheLightFantastic Discworld01AndWyrdSisters Discworld01AndMort Discworld01Andmort Discworld01PlusMort
       Discworld01WithMort Discworld01WithWyrdSisters Discworld01WithOtherStories Discworld01With02
+      Discworld01WithBookOfStories Discworld01AndBookOfShadows Discworld01WithBookWyrdSisters
+      DiscworldVolIvMort DiscworldVolIiTheLightFantastic Discworld01ToIvMort
+      DiscworldiAndOtherStories discworldiandmort
       discworldvoliiTheLightFantastic discworldvoliithelightfantastic discworldbookivmort DiscworldVoliiTheLightFantastic
       BOOKVFINAL BOOKVIEric DiscworldBOOKVFINAL DiscworldBOOKVIENGLISH DISCWORLDBOOKVIENGLISH
       DISCWORLDBKVSOURCERY DISCWORLDTOMOIILARGEPRINT DISCWORLDVOLVSOURCERY DISCWORLDVOLIVMORT DISCWORLDVOLVIWYRDSISTERS
@@ -5837,6 +5845,9 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       discworldvol02thelightfantastic discworldbk02thelightfantastic discworldvol02 discworldvolume02 discworldtomo02 Discworldvol02
       discworld01throughiv discworld01toii discworld01andv
       DiscworldIAndMort DiscworldOneAndMort DiscworldIAndII DiscworldIThroughIV DiscworldOneToFour
+      DiscworldiAndOtherStories discworldiandmort discworldiandii discworlditoiv discworldithroughxxvi discworldonetotwentyone
+      DiscworldVolIvMort DiscworldVolIiTheLightFantastic Discworld01ToIvMort
+      Discworld01WithBookOfStories Discworld01AndBookOfShadows
       discworldvoliiTheLightFantastic discworldvoliithelightfantastic discworldbookivmort
       Discworld01Part244kHz Discworld01Vol288kHz Discworld01Disc244kHz
       Discworld01Part2320kHz Discworld01Part2999kHz Discworld01Vol2999kHz Discworld01Disc2999kHz
@@ -5884,6 +5895,9 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       Discworld01toivMort Discworld01tovSourcery Discworld01andiiTheLight discworld01toxxiJingo discworld01throughxxv
       Discworld01AndTheLightFantastic Discworld01AndWyrdSisters Discworld01AndMort Discworld01Andmort Discworld01PlusMort
       Discworld01WithMort Discworld01WithWyrdSisters Discworld01WithOtherStories Discworld01With02
+      Discworld01WithBookOfStories Discworld01AndBookOfShadows Discworld01WithBookWyrdSisters
+      DiscworldVolIvMort DiscworldVolIiTheLightFantastic Discworld01ToIvMort
+      DiscworldiAndOtherStories discworldiandmort
       discworldvoliiTheLightFantastic discworldvoliithelightfantastic discworldbookivmort DiscworldVoliiTheLightFantastic BOOKVFINAL BOOKVIEric DiscworldBOOKVFINAL
       RETAILBOOKVSOURCERY RETAILBOOKIILARGEPRINT DISCWORLDBOOKVSOURCERY DISCWORLDBOOKIIIEQUALRITES
       DISCWORLDBKVSOURCERY DISCWORLDTOMOIILARGEPRINT DISCWORLDVOLVSOURCERY DISCWORLDVOLIVMORT DISCWORLDVOLVIWYRDSISTERS
@@ -5924,7 +5938,9 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       DiscworldFRIVOLOUS DiscworldDEVICE DiscworldENVIED DiscworldTOXIC DiscworldVIETNAMESE01 DiscworldVIE01 RETAILFILED REVOLVER INVOLVED REVOLVING
       SCRAPBOOKING2024 INVOLVED2024 PROVOLONE2024 REVOLVERRETAIL
       Discworld01Retail Discworld01Illustrated Discworld01RevisedAndUpdated Discworld01AndIllustrated
-      Discworld01WithIllustrations Discworld01Android Discworld01android Discworld01ANDROID
+      Discworld01WithIllustrations Discworld01WithIllustrationsEN Discworld01WithIllustrationsHQ
+      BookVault bookvault BookVibe bookvibe BOOKVIBE
+      Discworld01Android Discworld01android Discworld01ANDROID
     ].each_with_index do |ok_prov, idx|
       req_prov = Request.create!(book: noseries_audio, user: @user, status: :searching, language: "en")
       ok_prov_row = req_prov.search_results.create!(

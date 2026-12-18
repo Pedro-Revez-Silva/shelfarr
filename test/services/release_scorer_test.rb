@@ -8079,8 +8079,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       DiscworldFRI DiscworldFRONE DiscworldENONE DiscworldFRIVOLOUS DiscworldDEVICE DiscworldDIVINE DiscworldENVIED DiscworldSURVIVE DiscworldTOXIC DiscworldDEVIL DiscworldFRONT
       DiscworldVIETNAMESE01 DiscworldVIE01 DiscworldVIETNAMESE RETAILFILED RETAILVOL128KBPSENGLISH
       Discworld01Retail Discworld01Illustrated Discworld01RevisedAndUpdated Discworld01AndIllustrated Discworld01AndRetail Discworld01AndRevisedAndUpdated Discworld01AndSecondEdition
-      Discworld01Android Discworld01android Discworld01ANDROID Discworld01WithIllustrations Discworld01WithIllustrated Discworld01WithRetail Discworld01Without
-      Booking Bookish Volition revolver involved scrapbooking provolone
+      Discworld01Android Discworld01android Discworld01ANDROID Discworld01WithIllustrations Discworld01WithIllustrationsEN Discworld01WithIllustrationsHQ Discworld01WithIllustrated Discworld01WithRetail Discworld01Without
+      Booking Bookish Volition BookVault bookvault BookVibe bookvibe BOOKVIBE DiscworldVolIvory Discworld01ToIvory DiscworldVandal revolver involved scrapbooking provolone
       REVOLVER REVOLVERS INVOLVED INVOLVING INVOLVEMENT DEVOLVING PROVOLONE NONVOLITIONAL SCRAPBOOKING DISCWORLDVIDEO DISCWORLDBOOKVIDEO DISCWORD
       SCRAPBOOKING2024 INVOLVED2024 PROVOLONE2024 REVOLVERRETAIL REVOLVING2024 INVOLVEMENTRETAIL
     ].each do |audio_ok_group|
@@ -8123,8 +8123,11 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       Discworld01TOIVMORT Discworld01ANDVIWYRDSISTERS Discworld01TOIVLARGEPRINT
       Discworld01TOVSOURCERY Discworld01THRUVSOURCERY Discworld01ANDVFINAL Discworld01TOXMOVINGPICTURES
       Discworld01toivMort Discworld01tovSourcery Discworld01andiiTheLight discworld01toivmort discworld01toiiiequalrites discworld01toxxiJingo discworld01throughxxv
+      Discworld01ToIvMort Discworld01ToXxiJingo Discworld01ToIv DiscworldVolIvMort DiscworldVolIiTheLightFantastic
       Discworld01AndTheLightFantastic Discworld01AndWyrdSisters Discworld01AndMort Discworld01Andmort Discworld01andmort Discworld01ANDMORT Discworld01PlusMort Discworld01RetailAndMort DiscworldIAndMort DiscworldOneAndMort
+      DiscworldiAndOtherStories discworldiandmort discworldiandii discworlditoiv discworldithroughxxvi discworldonetotwentyone
       Discworld01WithMort Discworld01WithWyrdSisters Discworld01WithOtherStories Discworld01With02
+      Discworld01WithBookOfStories Discworld01AndBookOfShadows Discworld01WithBookWyrdSisters Discworld01WithIllustrationsAndMort
       discworldvoliiTheLightFantastic discworldvoliithelightfantastic discworldbookivmort DiscworldVoliiTheLightFantastic
       DiscworldVIETNAMESE02 DiscworldVIE02
       BOOKVSOURCERY DiscworldBOOKVSOURCERY BOOKVLARGEPRINT DiscworldBOOKVLARGEPRINT BOOKILARGEPRINT
@@ -8392,9 +8395,12 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       Discworld01TOIVMORT Discworld01ANDVIWYRDSISTERS Discworld01TOIVLARGEPRINT
       Discworld01TOVSOURCERY Discworld01THRUVSOURCERY Discworld01ANDVFINAL Discworld01TOXMOVINGPICTURES
       Discworld01toivMort Discworld01tovSourcery Discworld01andiiTheLight discworld01throughiv discworld01toii discworld01andv discworld01toivmort discworld01toxxiJingo discworld01throughxxv discworld01toxxJingo discworld01throughxx
+      Discworld01ToIvMort Discworld01ToXxiJingo DiscworldVolIvMort DiscworldVolIiTheLightFantastic
       Discworld01AndTheLightFantastic Discworld01AndWyrdSisters Discworld01AndMort Discworld01Andmort Discworld01PlusMort
       Discworld01WithMort Discworld01WithWyrdSisters Discworld01WithOtherStories Discworld01With02
+      Discworld01WithBookOfStories Discworld01AndBookOfShadows Discworld01WithBookWyrdSisters
       DiscworldIAndMort DiscworldOneAndMort DiscworldIAndII DiscworldIThroughIV DiscworldOneToFour discworldonetofour discworldithroughiv
+      DiscworldiAndOtherStories discworldiandmort discworldiandii discworlditoiv discworldithroughxxvi discworldithroughxxv discworldonetotwentyone discworldonetotwenty
       discworldvoliiTheLightFantastic discworldvoliithelightfantastic discworldbookivmort DiscworldVoliiTheLightFantastic bookivmort
       RETAILBOOKVSOURCERY RETAILBOOKIILARGEPRINT 128KBPSBOOKVSOURCERY BOOKVSOURCERYRETAIL
       DISCWORLDBOOKVSOURCERY DISCWORLDBOOKIIIEQUALRITES DISCWORLDBOOKIILARGEPRINT DISCWORLDVOLUMEVSOURCERY DISCWORLDVOLIIIEQUALRITES
@@ -8413,9 +8419,10 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     %w[
       MP3Discworld01 RETAILFILED RETAILVOL128KBPSENGLISH DISCWORLDVOL128KBPSENGLISH DISCWORLDVOL2024 DISCWORLDBK2024
       discworldvol2024 discworldbk2024 discworldvol128kbpsenglish NODE1 SAGA2
-      Booking Bookish Volition revolver involved scrapbooking provolone
-      DiscworldIAndIllustrated DiscworldOneAndRetail DiscworldIceAndFire DiscworldInAndOut
-      Discworld01Android Discworld01android Discworld01ANDROID Discworld01WithIllustrations Discworld01Without
+      Booking Bookish Volition BookVault bookvault BookVibe bookvibe BOOKVIBE DiscworldVolIvory revolver involved scrapbooking provolone
+      DiscworldIAndIllustrated DiscworldiAndIllustrated DiscworldOneAndRetail DiscworldIceAndFire DiscworldInAndOut
+      Discworld01Android Discworld01android Discworld01ANDROID Discworld01WithIllustrations Discworld01WithIllustrationsEN Discworld01WithIllustrationsHQ Discworld01Without
+      EDITOR MONITOR VISITOR CAPITOL BARITONE DONEWITH ALONEWITH STONEAND CORIANDER
       REVOLVER REVOLVERS INVOLVED INVOLVING INVOLVEMENT DEVOLVING PROVOLONE NONVOLITIONAL SCRAPBOOKING DISCWORLDVIDEO DISCWORLDBOOKVIDEO
       SCRAPBOOKING2024 INVOLVED2024 PROVOLONE2024 REVOLVERRETAIL REVOLVING2024 INVOLVEMENTRETAIL
       FILED PARTICLE VOLCANO DISCWORD
