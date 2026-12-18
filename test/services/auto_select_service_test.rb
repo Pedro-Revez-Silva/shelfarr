@@ -4808,6 +4808,15 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English (75th Anniversary Edition) [8 CDs] [12 hours]",
       "J. R. R. Tolkien - The Hobbit English retail-AudioCD-xpost.zip",
       "J. R. R. Tolkien - The Hobbit English retail-MP3CD-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-MP3VBR-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-VBRMP3-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-MP3CBR-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-MP3128kbps-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-AudibleRip-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-AudiobookMP3-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-AudioBookRip-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-AudioMP3-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-CDMP3-xpost.zip",
       "J. R. R. Tolkien - The Hobbit English [\u0661\u0662\u0668 kbps]-xpost.zip"
     ].each_with_index do |audio_title, idx|
       ebook_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :ebook)
@@ -4841,6 +4850,33 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       assert epub_row.reload.selected?, audio_title
     end
     SettingsService.set(:ebook_approved_formats, [])
+
+    [
+      "Alan Moore - Watchmen English CBR",
+      "Alan Moore - Watchmen English.cbr",
+      "Alan Moore - Watchmen English (retail).cbr",
+      "Alan Moore - Watchmen English CBZ",
+      "Alan Moore - Watchmen English (retail).cbz"
+    ].each_with_index do |comic_title, idx|
+      comic_book = Book.create!(title: "Watchmen", author: "Alan Moore", book_type: :comicbook)
+      comic_req = Request.create!(book: comic_book, user: @user, status: :searching, language: "en")
+      comic_row = comic_req.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: comic_title,
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 25,
+        magnet_url: "magnet:?xt=urn:btih:watchmencomic#{idx}",
+        confidence_score: 100,
+        detected_language: "en",
+        score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 100, "auto_select_allowed" => true }
+      )
+      assert_enqueued_with(job: DownloadJob) do
+        assert_equal :selected_next, comic_req.send(:attempt_next_candidate!, failure_reason: "tracker error")
+      end
+      assert_equal true, comic_row.reload.score_breakdown["auto_select_allowed"], comic_title
+      assert comic_row.selected?, comic_title
+    end
   end
 
   def sized_ebook_result(size_bytes:, magnet_url:, download_url: nil, seeders: 20)

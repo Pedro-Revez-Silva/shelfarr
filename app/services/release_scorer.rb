@@ -7821,9 +7821,42 @@ class ReleaseScorer
 
   def disqualifying_scene_group?(group_name, allow_audio_chaptered: false)
     return false if allow_audio_chaptered && group_name.to_s.downcase == "chaptered"
+    return true if !@book.audiobook? && compact_audio_label_token?(group_name)
 
     compact_sequence_marker_token?(group_name) ||
       disqualifying_raw_token?(group_name, active_scene_group_disqualifying_words)
+  end
+
+  def compact_audio_label_token?(token)
+    down = token.to_s.downcase
+    len = down.bytesize
+    return false unless len.between?(2, 31) && down.match?(/\A[a-z0-9]+\z/)
+    return true if down.match?(/\A(?:\d{2,4}cbr|cbr\d{2,4})\z/)
+
+    dp = Array.new(len + 1, 0)
+    dp[0] = 1
+    pos = 0
+    while pos < len
+      state = dp[pos]
+      if state.positive?
+        rest = down.byteslice(pos..)
+        AUDIO_LABEL_CORE_COMPONENTS.each do |comp|
+          next unless rest.start_with?(comp)
+
+          dp[pos + comp.bytesize] |= 2
+        end
+        AUDIO_LABEL_MODIFIER_COMPONENTS.each do |comp|
+          next unless rest.start_with?(comp)
+
+          dp[pos + comp.bytesize] |= state
+        end
+        if (digit_match = rest.match(AUDIO_LABEL_DIGIT_TOKEN))
+          dp[pos + digit_match[0].bytesize] |= state
+        end
+      end
+      pos += 1
+    end
+    (dp[len] & 2).positive?
   end
 
   def compact_sequence_marker_token?(token)
@@ -8219,14 +8252,24 @@ class ReleaseScorer
   DANGLING_NARRATOR_HYPHEN = /(?:(?:\A|\s)[\-\u2010\u2011]|[\-\u2010\u2011](?:\s|\z)|[\-\u2010\u2011]{2})/
   ELIDED_NAME_PARTICLE_WORD = /\A[[:lower:]]{1,2}'[[:upper:]]/
   AUDIO_ONLY_RELEASE_NOISE_WORDS = %w[chaptered unabr wav alac].freeze
+  AUDIO_LABEL_CORE_COMPONENTS = (
+    AUDIO_FILE_EXTENSIONS.to_a +
+    %w[ac3 dts vbr kbps kbit kbits khz audio audiobook audiobooks audible unabr cdrip lossless podcast]
+  ).uniq.freeze
+  AUDIO_LABEL_MODIFIER_COMPONENTS = %w[
+    cbr cd cds disc discs disk disks rip rips book books
+    hq hd web digital retail proper repack multi dual chaptered chapters ch k bit bits hz
+  ].freeze
+  AUDIO_LABEL_DIGIT_TOKEN = /\A\d{1,4}/
   UNPROTECTED_AUDIO_ONLY_CUE = /
     (?<![[:alnum:]])
     (?:
       #{AUDIO_FILE_EXTENSIONS.to_a.join("|")}
       |(?:audio|#{AUDIO_FILE_EXTENSIONS.to_a.join("|")})(?:cd|cds|disc|discs|rip|book|books)
-      |cdrip|audible|unabr|audiobooks?|audio|vbr|cbr
+      |cdrip|audible|unabr|audiobooks?|audio|vbr
       |kbps|kb\/s|kbit\/s|khz
-      |\p{Nd}{1,4}(?:[.,]\p{Nd}+)?[\s._\-\u2010-\u2015]*(?:kbps|kb\/s|kbit\/s|khz|cds?|discs?|hours?|hrs?|mins?|minutes?)
+      |cbr[\s._\-\u2010-\u2015]*\p{Nd}{2,4}
+      |\p{Nd}{1,4}(?:[.,]\p{Nd}+)?[\s._\-\u2010-\u2015]*(?:kbps|kb\/s|kbit\/s|khz|cbr|cds?|discs?|hours?|hrs?|mins?|minutes?)
     )
     (?![[:alnum:]])
   /ix
