@@ -7039,6 +7039,72 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
         assert_equal good_row, selection.search_result, bad_title
       end
     end
+
+    sting_audio = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", narrator: "Sting", book_type: :audiobook)
+    rdn_audio = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", narrator: "Robert De Niro, Stephen Briggs", book_type: :audiobook)
+    [
+      [ discworld2_ebook, "Terry Pratchett - The Light Fantastic English EPUB-DiscworldVERSOBOOKS" ],
+      [ discworld2_ebook, "Terry Pratchett - The Light Fantastic English EPUB-DiscworldVOYAGERBOOKS" ],
+      [ two_narr_book, "Terry Pratchett - The Colour of Magic (Narrator: Nigel Planer III and Stephen Briggs) English M4B" ],
+      [ two_narr_book, "Terry Pratchett - The Colour of Magic (Narrator: Nigel Planer Ph.D. and Stephen Briggs M.D.) English M4B" ],
+      [ wok_audio, "Brandon Sanderson - The Way of Kings (Read by Lee Sang-Min) English M4B" ],
+      [ wok_audio, "Brandon Sanderson - The Way of Kings (Read by Min Jin Lee) English M4B" ]
+    ].each_with_index do |(book_item, ok_title), idx|
+      req_item = Request.create!(book: book_item, user: @user, status: :searching, language: "en")
+      ok_row = req_item.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: ok_title,
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 100,
+        magnet_url: "magnet:?xt=urn:btih:rev20ok#{idx}"
+      )
+      ok_row.update_columns(confidence_score: 99, score_breakdown: { "title" => 100, "auto_select_allowed" => true })
+      assert_enqueued_with(job: DownloadJob) do
+        selection = AutoSelectService.call(req_item)
+        assert selection.success?, ok_title
+        assert_equal ok_row, selection.search_result, ok_title
+      end
+    end
+
+    [
+      [ mort4_book, "Terry Pratchett - Mort English EPUB-DiscworldBBCIVCB72024-xpost.zip", "Terry Pratchett - Mort English EPUB" ],
+      [ mort4_audio, "Terry Pratchett - Mort English M4B-DiscworldBBCIVKF8Retail-xpost.zip", "Terry Pratchett - Mort English M4B" ],
+      [ mort4_comic, "Terry Pratchett - Mort English CBZ-DiscworldBBCIVMP32024-xpost.zip", "Terry Pratchett - Mort English CBZ" ],
+      [ sting_audio, "Terry Pratchett - The Colour of Magic (Narrator: Sting sings Small Gods) English M4B-NODE-xpost.zip", "Terry Pratchett - The Colour of Magic English M4B" ],
+      [ rdn_audio, "Terry Pratchett - The Colour of Magic (Narrator: R. De Niro brings Small Gods) English M4B-NODE-xpost.zip", "Terry Pratchett - The Colour of Magic English M4B" ],
+      [ two_narr_book, "Terry Pratchett - The Colour of Magic (Narrator: N. Planer-Brings-Small-Gods) English M4B-NODE-xpost.zip", "Terry Pratchett - The Colour of Magic English M4B" ],
+      [ discworld2_ebook, "Terry Pratchett - The Light Fantastic English EPUB-DiscworldBBCVFEETOFCLAY-xpost.zip", "Terry Pratchett - The Light Fantastic English EPUB" ],
+      [ sg_book, "Terry Pratchett - Small Gods English EPUB-DiscworldVFEETOFCLAY-xpost.zip", "Terry Pratchett - Small Gods English EPUB" ],
+      [ got_book, "George Raymond Richard Martin - A Game of Thrones [Illustrated by Fevre Dream] - [retail; by [GRR Martin]] English EPUB", "George Raymond Richard Martin - A Game of Thrones English EPUB" ],
+      [ got_book, "George Raymond Richard Martin - A Game of Thrones [Illustrated by Fevre Dream] - [retail\u2014by GRR Martin] English EPUB", "George Raymond Richard Martin - A Game of Thrones English EPUB" ],
+      [ got_book, "George Raymond Richard Martin - A Game of Thrones [Illustrated by Fevre Dream] - [retail + by GRR Martin] English EPUB", "George Raymond Richard Martin - A Game of Thrones English EPUB" ]
+    ].each_with_index do |(book_item, bad_title, clean_title), idx|
+      req_item = Request.create!(book: book_item, user: @user, status: :searching, language: "en")
+      bad_row = req_item.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: bad_title,
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 100,
+        magnet_url: "magnet:?xt=urn:btih:rev20bad#{idx}"
+      )
+      good_row = req_item.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: clean_title,
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 25,
+        magnet_url: "magnet:?xt=urn:btih:rev20good#{idx}"
+      )
+      bad_row.update_columns(confidence_score: 99, score_breakdown: { "title" => 100, "auto_select_allowed" => false })
+      good_row.calculate_score!
+      assert_enqueued_with(job: DownloadJob) do
+        selection = AutoSelectService.call(req_item)
+        assert selection.success?, bad_title
+        assert_equal good_row, selection.search_result, bad_title
+      end
+    end
   end
 
   def sized_ebook_result(size_bytes:, magnet_url:, download_url: nil, seeders: 20)

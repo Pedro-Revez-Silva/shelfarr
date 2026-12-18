@@ -10489,24 +10489,138 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       assert_equal false, ReleaseScorer.score(res, got_req).breakdown[:auto_select_allowed], bad_got
     end
 
-    hyphens = ([ "Alex" ] * 256).join("-")
-    hyphen_res = SearchResult.new(title: "Terry Pratchett - The Colour of Magic (Narrator: #{hyphens} Smith) English M4B", seeders: 25)
-    in_prefix = 0
-    prefix_set_checks = 0
-    tp_p_in = TracePoint.new(:call) { |tp| in_prefix += 1 if tp.defined_class == ReleaseScorer && tp.method_id == :explicit_narrator_has_known_narrator_prefix_with_extra? }
-    tp_p_out = TracePoint.new(:return) { |tp| in_prefix -= 1 if tp.defined_class == ReleaseScorer && tp.method_id == :explicit_narrator_has_known_narrator_prefix_with_extra? }
-    tp_p_set = TracePoint.new(:call) { |tp| prefix_set_checks += 1 if in_prefix.positive? && tp.defined_class == Set && tp.method_id == :include? }
-    begin
-      tp_p_in.enable
-      tp_p_out.enable
-      tp_p_set.enable
-      ReleaseScorer.score(hyphen_res, magic_np_req)
-    ensure
-      tp_p_set.disable
-      tp_p_out.disable
-      tp_p_in.disable
+    checks_by_n = [ 32, 256 ].to_h do |count|
+      hyphens = ([ "Alex" ] * count).join("-")
+      hyphen_res = SearchResult.new(title: "Terry Pratchett - The Colour of Magic (Narrator: #{hyphens} Smith) English M4B", seeders: 25)
+      in_prefix = 0
+      prefix_set_checks = 0
+      tp_p_in = TracePoint.new(:call) { |tp| in_prefix += 1 if tp.defined_class == ReleaseScorer && tp.method_id == :explicit_narrator_has_known_narrator_prefix_with_extra? }
+      tp_p_out = TracePoint.new(:return) { |tp| in_prefix -= 1 if tp.defined_class == ReleaseScorer && tp.method_id == :explicit_narrator_has_known_narrator_prefix_with_extra? }
+      tp_p_set = TracePoint.new(:call) { |tp| prefix_set_checks += 1 if in_prefix.positive? && tp.defined_class == Set && tp.method_id == :include? }
+      begin
+        tp_p_in.enable
+        tp_p_out.enable
+        tp_p_set.enable
+        ReleaseScorer.score(hyphen_res, magic_np_req)
+      ensure
+        tp_p_set.disable
+        tp_p_out.disable
+        tp_p_in.disable
+      end
+      [ count, prefix_set_checks ]
     end
-    assert_operator prefix_set_checks, :<=, 24
+    assert_equal checks_by_n[32], checks_by_n[256]
+    assert_operator checks_by_n[256], :<=, 32
+  end
+
+  test "enforces embedded format medium checks, mononym and compound-surname narrator clauses, multi-narrator suffixes, uppercase v imprints, bounded vf exclusions, nested/tight-dash illustrator continuations, and min in narrator names" do
+    SettingsService.set(:ebook_approved_formats, [])
+    SettingsService.set(:ebook_rejected_formats, [])
+    SettingsService.set(:ebook_preferred_formats, [])
+    SettingsService.set(:audiobook_approved_formats, [])
+    SettingsService.set(:audiobook_rejected_formats, [])
+    SettingsService.set(:audiobook_preferred_formats, [])
+
+    mort4_ebook = Book.create!(title: "Mort", author: "Terry Pratchett", series: "Discworld", series_position: "4", book_type: :ebook)
+    mort4_ebook_req = Request.create!(book: mort4_ebook, user: @user, status: :pending, language: "en")
+    mort4_audio = Book.create!(title: "Mort", author: "Terry Pratchett", series: "Discworld", series_position: "4", book_type: :audiobook)
+    mort4_audio_req = Request.create!(book: mort4_audio, user: @user, status: :pending, language: "en")
+    mort4_comic = Book.create!(title: "Mort", author: "Terry Pratchett", series: "Discworld", series_position: "4", book_type: :comicbook)
+    mort4_comic_req = Request.create!(book: mort4_comic, user: @user, status: :pending, language: "en")
+    lf2_ebook = Book.create!(title: "The Light Fantastic", author: "Terry Pratchett", series: "Discworld", series_position: "2", book_type: :ebook)
+    lf2_ebook_req = Request.create!(book: lf2_ebook, user: @user, status: :pending, language: "en")
+    sg0_ebook = Book.create!(title: "Small Gods", author: "Terry Pratchett", book_type: :ebook)
+    sg0_ebook_req = Request.create!(book: sg0_ebook, user: @user, status: :pending, language: "en")
+
+    [
+      [ mort4_ebook_req, "Terry Pratchett - Mort English EPUB-DiscworldBBCIVCB72024-xpost.zip", true ],
+      [ mort4_ebook_req, "Terry Pratchett - Mort English EPUB-DiscworldBBCIVCB7Retail-xpost.zip", true ],
+      [ mort4_ebook_req, "Terry Pratchett - Mort English EPUB-DiscworldBBCIVM4BRetail-xpost.zip", true ],
+      [ mort4_audio_req, "Terry Pratchett - Mort English M4B-DiscworldBBCIVKF8Retail-xpost.zip", true ],
+      [ mort4_audio_req, "Terry Pratchett - Mort English M4B-DiscworldBBCIVKF82024-xpost.zip", true ],
+      [ mort4_comic_req, "Terry Pratchett - Mort English CBZ-DiscworldBBCIVMP32024-xpost.zip", true ],
+      [ mort4_ebook_req, "Terry Pratchett - Mort English EPUB-DiscworldBBCIVKF82024-xpost.zip", false ],
+      [ mort4_comic_req, "Terry Pratchett - Mort English CBZ-DiscworldBBCIVCB72024-xpost.zip", false ],
+      [ mort4_audio_req, "Terry Pratchett - Mort English M4B-DiscworldBBCIVM4B2024-xpost.zip", false ],
+      [ lf2_ebook_req, "Terry Pratchett - The Light Fantastic English EPUB-DiscworldVERSOBOOKS", false ],
+      [ lf2_ebook_req, "Terry Pratchett - The Light Fantastic English EPUB-DiscworldVERSO", false ],
+      [ lf2_ebook_req, "Terry Pratchett - The Light Fantastic English EPUB-DiscworldVOYAGER", false ],
+      [ lf2_ebook_req, "Terry Pratchett - The Light Fantastic English EPUB-DiscworldVOYAGERBOOKS", false ],
+      [ sg0_ebook_req, "Terry Pratchett - Small Gods English EPUB-DiscworldVERSOBOOKS-xpost.zip", false ],
+      [ sg0_ebook_req, "Terry Pratchett - Small Gods English EPUB-DiscworldVOYAGERBOOKS-xpost.zip", false ],
+      [ lf2_ebook_req, "Terry Pratchett - The Light Fantastic English EPUB-DiscworldBBCVFEETOFCLAY-xpost.zip", true ],
+      [ lf2_ebook_req, "Terry Pratchett - The Light Fantastic English EPUB-DiscworldVFEETOFCLAY-xpost.zip", true ],
+      [ sg0_ebook_req, "Terry Pratchett - Small Gods English EPUB-DiscworldBBCVFEETOFCLAY-xpost.zip", true ],
+      [ sg0_ebook_req, "Terry Pratchett - Small Gods English EPUB-DiscworldVFEETOFCLAY-xpost.zip", true ],
+      [ lf2_ebook_req, "Terry Pratchett - The Light Fantastic English EPUB-DiscworldBBCVFRANKENSTEIN-xpost.zip", true ],
+      [ sg0_ebook_req, "Terry Pratchett - Small Gods English EPUB-DiscworldVFRANKENSTEIN-xpost.zip", true ]
+    ].each do |req_item, title, expected_extra|
+      res = SearchResult.new(title: title, seeders: 25)
+      assert_equal expected_extra, ReleaseScorer.extra_title_words?(res, req_item), title
+      assert_equal !expected_extra, ReleaseScorer.score(res, req_item).breakdown[:auto_select_allowed], title
+    end
+
+    magic_sting = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", narrator: "Sting", book_type: :audiobook)
+    magic_sting_req = Request.create!(book: magic_sting, user: @user, status: :pending, language: "en")
+    magic_nonarr = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", book_type: :audiobook)
+    magic_nonarr_req = Request.create!(book: magic_nonarr, user: @user, status: :pending, language: "en")
+    magic_np = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", narrator: "Nigel Planer, Stephen Briggs", book_type: :audiobook)
+    magic_np_req = Request.create!(book: magic_np, user: @user, status: :pending, language: "en")
+    magic_ar = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", narrator: "Anthony Read, Kate Reading", book_type: :audiobook)
+    magic_ar_req = Request.create!(book: magic_ar, user: @user, status: :pending, language: "en")
+    magic_rdn = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", narrator: "Robert De Niro, Stephen Briggs", book_type: :audiobook)
+    magic_rdn_req = Request.create!(book: magic_rdn, user: @user, status: :pending, language: "en")
+    magic_dvd = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", narrator: "Dick Van Dyke, Stephen Briggs", book_type: :audiobook)
+    magic_dvd_req = Request.create!(book: magic_dvd, user: @user, status: :pending, language: "en")
+    wok_audio = Book.create!(title: "The Way of Kings", author: "Brandon Sanderson", book_type: :audiobook)
+    wok_audio_req = Request.create!(book: wok_audio, user: @user, status: :pending, language: "en")
+
+    [
+      [ magic_sting_req, "Terry Pratchett - The Colour of Magic (Narrator: Sting sings Small Gods) English M4B-NODE-xpost.zip", true ],
+      [ magic_sting_req, "Terry Pratchett - The Colour of Magic (Narrator: Sting sang Mort) English M4B-NODE-xpost.zip", true ],
+      [ magic_sting_req, "Terry Pratchett - The Colour of Magic (Narrator: Sting sings Mort) English M4B-NODE-xpost.zip", true ],
+      [ magic_sting_req, "Terry Pratchett - The Colour of Magic (Narrator: Sting) English M4B-NODE-xpost.zip", false ],
+      [ magic_nonarr_req, "Terry Pratchett - The Colour of Magic (Narrator: Cher sings Small Gods) English M4B-NODE-xpost.zip", true ],
+      [ magic_np_req, "Terry Pratchett - The Colour of Magic (Narrator: Nigel Planer III and Stephen Briggs) English M4B", false ],
+      [ magic_np_req, "Terry Pratchett - The Colour of Magic (Narrator: Nigel Planer Ph.D. and Stephen Briggs M.D.) English M4B", false ],
+      [ magic_np_req, "Terry Pratchett - The Colour of Magic (Narrator: Nigel Planer Jr. and Stephen Briggs) English M4B", false ],
+      [ magic_ar_req, "Terry Pratchett - The Colour of Magic (Narrator: Anthony Read III and Kate Reading) English M4B", false ],
+      [ magic_np_req, "Terry Pratchett - The Colour of Magic (Narrator: Nigel Planer 3 and Stephen Briggs) English M4B", true ],
+      [ magic_rdn_req, "Terry Pratchett - The Colour of Magic (Narrator: R. De Niro brings Small Gods) English M4B-NODE-xpost.zip", true ],
+      [ magic_rdn_req, "Terry Pratchett - The Colour of Magic (Narrator: R. De Niro brings Mort) English M4B-NODE-xpost.zip", true ],
+      [ magic_rdn_req, "Terry Pratchett - The Colour of Magic (Narrator: R. De Niro) English M4B-NODE-xpost.zip", false ],
+      [ magic_dvd_req, "Terry Pratchett - The Colour of Magic (Narrator: D. Van Dyke brings Small Gods) English M4B-NODE-xpost.zip", true ],
+      [ magic_dvd_req, "Terry Pratchett - The Colour of Magic (Narrator: D. Van Dyke) English M4B-NODE-xpost.zip", false ],
+      [ magic_np_req, "Terry Pratchett - The Colour of Magic (Narrator: N. Planer-Brings-Small-Gods) English M4B-NODE-xpost.zip", true ],
+      [ magic_np_req, "Terry Pratchett - The Colour of Magic (Narrator: N. Planer-brings Small Gods) English M4B-NODE-xpost.zip", true ],
+      [ wok_audio_req, "Brandon Sanderson - The Way of Kings (Read by Lee Sang-Min) English M4B", false ],
+      [ wok_audio_req, "Brandon Sanderson - The Way of Kings (Read by Lee Sang Min) English M4B", false ],
+      [ wok_audio_req, "Brandon Sanderson - The Way of Kings (Read by Kim Min Sung) English M4B", false ],
+      [ wok_audio_req, "Brandon Sanderson - The Way of Kings (Read by Min Jin Lee) English M4B", false ],
+      [ wok_audio_req, "Brandon Sanderson - The Way of Kings (Read by Min-Young Lee) English M4B", false ]
+    ].each do |req_item, title, expected_extra|
+      res = SearchResult.new(title: title, seeders: 25)
+      assert_equal expected_extra, ReleaseScorer.extra_title_words?(res, req_item), title
+      assert_equal !expected_extra, ReleaseScorer.score(res, req_item).breakdown[:auto_select_allowed], title
+    end
+
+    got_book = Book.create!(title: "A Game of Thrones", author: "George Raymond Richard Martin", book_type: :ebook)
+    got_req = Request.create!(book: got_book, user: @user, status: :pending, language: "en")
+    [
+      "George Raymond Richard Martin - A Game of Thrones [Illustrated by Fevre Dream] - [retail; by [GRR Martin]] English EPUB",
+      "George Raymond Richard Martin - A Game of Thrones [Illustrated by Fevre Dream] - [retail (by GRR Martin)] English EPUB",
+      "George Raymond Richard Martin - A Game of Thrones [Illustrated by Fevre Dream] - [by:] [GRR Martin (2024)] English EPUB",
+      "George Raymond Richard Martin - A Game of Thrones [Illustrated by Fevre Dream] - (retail [2024]) - by GRR Martin English EPUB",
+      "George Raymond Richard Martin - A Game of Thrones [Illustrated by Fevre Dream] - [retail\u2014by GRR Martin] English EPUB",
+      "George Raymond Richard Martin - A Game of Thrones [Illustrated by Fevre Dream] - [retail-by GRR Martin] English EPUB",
+      "George Raymond Richard Martin - A Game of Thrones [Illustrated by Fevre Dream] - [retail\u2014George Raymond Richard Martin] English EPUB",
+      "George Raymond Richard Martin - A Game of Thrones [Illustrated by Fevre Dream] - [retail + by GRR Martin] English EPUB",
+      "George Raymond Richard Martin - A Game of Thrones [Illustrated by Fevre Dream] - [retail & by GRR Martin] English EPUB"
+    ].each do |bad_got|
+      res = SearchResult.new(title: bad_got, seeders: 25)
+      assert_equal true, ReleaseScorer.extra_title_words?(res, got_req), bad_got
+      assert_equal false, ReleaseScorer.score(res, got_req).breakdown[:auto_select_allowed], bad_got
+    end
   end
 
   def wind_score(size_bytes:)
