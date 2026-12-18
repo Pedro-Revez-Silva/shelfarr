@@ -5662,6 +5662,9 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       Discworld216bit44100Hz Discworld224bit96kHz Discworld264kbps Discworld244kHz
       Discworld01Part244kHz Discworld01Vol288kHz Discworld01Disc244kHz
       Discworld1stEdition02 DiscworldFirstEdition02 DiscworldRetail02 Discworld2ndEdition02
+      Discworld2ndCollectorsEdition02 Discworld2ndRevisedAndUpdated02 Discworld1stedvol02 Discworld1stedbook02
+      Discworld2024Edition02 Discworld2024Retail02 Discworld128kbps02 Discworld44kHz02 Discworld24bit96kHz02
+      Discworld01Part2320kHz Discworld01Part2999kHz Discworld01Part299kbps Discworld01Part2123kbps
     ].each_with_index do |bad_audio, idx|
       req = Request.create!(book: discworld1_audio, user: @user, status: :searching, language: "en")
       bad_row = req.search_results.create!(
@@ -5705,6 +5708,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       Discworld16bit44100Hz Discworld24bit96kHz Discworld116bit44100Hz Discworld124bit96kHz
       Discworld44kHz Discworld88kHz Discworld01FLAC24bit96kHz
       DiscworldFirstEdition01 Discworld2ndEdition01 DiscworldRetail01 Discworld1stEdition01
+      Discworld2ndCollectorsEdition01 Discworld2ndEdVol01 Discworld2024Edition01 Discworld128kbps01 Discworld24bit96kHz01
     ].each_with_index do |ok_audio, idx|
       req = Request.create!(book: discworld1_audio, user: @user, status: :searching, language: "en")
       ok_row = req.search_results.create!(
@@ -5789,6 +5793,8 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       MP3Discworld01To02 MP3Discworld1of3
       Camp3of4 Camp3To4 Swamp3of4
       Discworld01Part244kHz Discworld01Vol288kHz Discworld01Disc244kHz
+      Discworld01Part2320kHz Discworld01Part2999kHz Discworld01Vol2999kHz Discworld01Disc2999kHz
+      Discworld01Part299kbps Discworld01Part2123kbps
     ].each_with_index do |bad_ns, idx|
       req_ns = Request.create!(book: noseries_audio, user: @user, status: :searching, language: "en")
       bad_ns_row = req_ns.search_results.create!(
