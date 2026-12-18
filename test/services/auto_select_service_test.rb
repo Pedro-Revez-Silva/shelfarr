@@ -5212,7 +5212,9 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       %w[
         Book1andBook2 BookOneAndBookTwo Vol1andVol2 Books1Plus2
         BookIandBookII VolIandVolII PartIandPartII Bk1AndBk2
-        Book2Illustrated Book2Revised Discworld02
+        BkII PtII BkIIIllustrated BkIIofIII
+        Book2Illustrated Book2Revised RevisedBook2 IllustratedVol2 ExpandedBook2
+        Discworld02 DiscworldBkII DiscworldBkIandBkII RetailDiscworld02
       ].each_with_index do |col_label, idx|
         book = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", series: "Discworld", series_position: "1", book_type: btype)
         req = Request.create!(book: book, user: @user, status: :searching, language: "en")
@@ -5278,13 +5280,14 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
         magnet_url: "magnet:?xt=urn:btih:dpiAudioGood#{idx}",
         confidence_score: 91,
         detected_language: "en",
-        score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 90, "search_penalty" => -8, "auto_select_allowed" => true }
+        score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 90, "search_penalty" => 8, "auto_select_allowed" => true }
       )
       assert_enqueued_with(job: DownloadJob) do
         assert_equal :selected_next, req.send(:attempt_next_candidate!, failure_reason: "tracker error")
       end
       assert_equal false, bad_comic.reload.score_breakdown["auto_select_allowed"], comic_label
-      assert good_audio.reload.selected?, comic_label
+      assert_equal 91, good_audio.reload.confidence_score, comic_label
+      assert good_audio.selected?, comic_label
     end
 
     [
@@ -5295,7 +5298,12 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "Terry Pratchett - The Colour of Magic English M4B.128kbps.CBR.Unabridged",
       "Terry Pratchett - The Colour of Magic English M4B.128kbps.CBR-[Unabridged].m4b",
       "Terry Pratchett - The Colour of Magic English M4B.128kbps.CBR-(Unabridged).m4b",
-      "Terry Pratchett - The Colour of Magic English M4B [128kbps].CBR.m4b"
+      "Terry Pratchett - The Colour of Magic English M4B [128kbps].CBR.m4b",
+      "Terry Pratchett - The Colour of Magic English M4B.CBR [128].m4b",
+      "Terry Pratchett - The Colour of Magic English M4B.CBR-(128).m4b",
+      "Terry Pratchett - The Colour of Magic English M4B [128kbps.CBR].m4b",
+      "Terry Pratchett - The Colour of Magic English M4B.128kbps.CBR_Unabridged",
+      "Terry Pratchett - The Colour of Magic English M4B.128kbps.CBR Retail"
     ].each_with_index do |valid_cbr_title, idx|
       book = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", series: "Discworld", series_position: "1", book_type: :audiobook)
       req = Request.create!(book: book, user: @user, status: :searching, language: "en")
@@ -5329,6 +5337,53 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       refute plain_row.reload.selected?, valid_cbr_title
     end
     SettingsService.set(:audiobook_approved_formats, [])
+  end
+
+  test "selects revised and expanded edition notes during auto-select and upgrade fallback" do
+    SettingsService.set(:auto_select_enabled, true)
+    SettingsService.set(:auto_select_confidence_threshold, 90)
+    SettingsService.set(:auto_select_min_seeders, 1)
+    SettingsService.set(:ebook_approved_formats, [])
+    SettingsService.set(:ebook_rejected_formats, [])
+    SettingsService.set(:ebook_preferred_formats, [])
+    SettingsService.set(:audiobook_approved_formats, [])
+    SettingsService.set(:audiobook_rejected_formats, [])
+    SettingsService.set(:audiobook_preferred_formats, [])
+
+    [ [ :ebook, "EPUB" ], [ :audiobook, "M4B" ] ].each do |btype, fmt|
+      [ "(Revised and Expanded Edition)", "(Revised & Expanded Edition)", "(Revised and Expanded)" ].each_with_index do |note, idx|
+        book = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", book_type: btype)
+        req = Request.create!(book: book, user: @user, status: :searching, language: "en")
+        ed_row = req.search_results.create!(
+          guid: SecureRandom.uuid,
+          title: "Terry Pratchett - The Colour of Magic English #{note} #{fmt}",
+          indexer: "TestIndexer",
+          status: :pending,
+          seeders: 100,
+          magnet_url: "magnet:?xt=urn:btih:revexp#{btype}#{idx}",
+          confidence_score: 100,
+          detected_language: "en",
+          score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 100, "auto_select_allowed" => false }
+        )
+        plain_row = req.search_results.create!(
+          guid: SecureRandom.uuid,
+          title: "Terry Pratchett - The Colour of Magic English #{fmt}",
+          indexer: "TestIndexer",
+          status: :pending,
+          seeders: 25,
+          magnet_url: "magnet:?xt=urn:btih:revexpplain#{btype}#{idx}",
+          confidence_score: 99,
+          detected_language: "en",
+          score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 90, "auto_select_allowed" => true }
+        )
+        assert_enqueued_with(job: DownloadJob) do
+          assert_equal :selected_next, req.send(:attempt_next_candidate!, failure_reason: "tracker error")
+        end
+        assert_equal true, ed_row.reload.score_breakdown["auto_select_allowed"], "#{btype} #{note}"
+        assert ed_row.selected?, "#{btype} #{note}"
+        refute plain_row.reload.selected?, "#{btype} #{note}"
+      end
+    end
   end
 
   def sized_ebook_result(size_bytes:, magnet_url:, download_url: nil, seeders: 20)
