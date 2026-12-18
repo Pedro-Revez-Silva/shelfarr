@@ -5659,6 +5659,9 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       DiscworldIIen384k DiscworldTwoen384k DiscworldIIde1411k DiscworldTwode128k
       DiscworldIIenm4b DiscworldTwoenmp3
       DiscworldIIEN1536kbpsPart2
+      Discworld216bit44100Hz Discworld224bit96kHz Discworld264kbps Discworld244kHz
+      Discworld01Part244kHz Discworld01Vol288kHz Discworld01Disc244kHz
+      Discworld1stEdition02 DiscworldFirstEdition02 DiscworldRetail02 Discworld2ndEdition02
     ].each_with_index do |bad_audio, idx|
       req = Request.create!(book: discworld1_audio, user: @user, status: :searching, language: "en")
       bad_row = req.search_results.create!(
@@ -5699,6 +5702,9 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       Discworld1411ken2024 Discworld1536kde2024 Discworld2304ken2024Retail Discworld3072kbpsen2024
       Discworld0144100Hzen2024 Discworld0148000Hzde2024 Discworld011411ken2024 Discworld01128kde2024
       Discworld0144100Hz Discworld44100Hz Discworld01r2128k Discworld012024128k
+      Discworld16bit44100Hz Discworld24bit96kHz Discworld116bit44100Hz Discworld124bit96kHz
+      Discworld44kHz Discworld88kHz Discworld01FLAC24bit96kHz
+      DiscworldFirstEdition01 Discworld2ndEdition01 DiscworldRetail01 Discworld1stEdition01
     ].each_with_index do |ok_audio, idx|
       req = Request.create!(book: discworld1_audio, user: @user, status: :searching, language: "en")
       ok_row = req.search_results.create!(
@@ -5778,7 +5784,12 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       assert_equal second_row, selection.search_result
     end
 
-    %w[DiscworldPart2of3 DiscworldVol2of3 Discworld01Part2 Discworld01To02 MP3Discworld01To02 MP3Discworld1of3].each_with_index do |bad_ns, idx|
+    %w[
+      DiscworldPart2of3 DiscworldVol2of3 Discworld01Part2 Discworld01To02
+      MP3Discworld01To02 MP3Discworld1of3
+      Camp3of4 Camp3To4 Swamp3of4
+      Discworld01Part244kHz Discworld01Vol288kHz Discworld01Disc244kHz
+    ].each_with_index do |bad_ns, idx|
       req_ns = Request.create!(book: noseries_audio, user: @user, status: :searching, language: "en")
       bad_ns_row = req_ns.search_results.create!(
         guid: SecureRandom.uuid,

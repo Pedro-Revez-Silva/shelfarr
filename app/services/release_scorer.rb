@@ -7937,9 +7937,22 @@ class ReleaseScorer
           digits = down.byteslice(start_pos...end_pos)
           raw_tail = raw.byteslice(end_pos..)
           tail = down.byteslice(end_pos..)
-          is_codec_digit = (start_pos >= 2 && down.byteslice(start_pos - 2, 2 + digits.bytesize).match?(/\A(?:mp3|m4|fb2|cb7)\z/)) ||
-            (start_pos >= 3 && down.byteslice(start_pos - 3, 3 + digits.bytesize) == "azw3")
+          prefix2_start = start_pos - 2
+          prefix3_start = start_pos - 3
+          is_prefix2_codec = start_pos >= 2 &&
+            down.byteslice(prefix2_start, 2 + digits.bytesize).match?(/\A(?:mp3|fb2|cb7)\z/) &&
+            (prefix2_start.zero? ||
+              (raw.getbyte(prefix2_start) >= 65 && raw.getbyte(prefix2_start) <= 90) ||
+              (raw.getbyte(prefix2_start - 1) >= 48 && raw.getbyte(prefix2_start - 1) <= 57))
+          is_prefix3_codec = start_pos >= 3 &&
+            down.byteslice(prefix3_start, 3 + digits.bytesize) == "azw3" &&
+            (prefix3_start.zero? ||
+              (raw.getbyte(prefix3_start) >= 65 && raw.getbyte(prefix3_start) <= 90) ||
+              (raw.getbyte(prefix3_start - 1) >= 48 && raw.getbyte(prefix3_start - 1) <= 57))
+          is_codec_digit = is_prefix2_codec || is_prefix3_codec
           is_ordinal = tail.match?(/\A(?:st|nd|rd|th)(?![a-z])/)
+          return true if !is_ordinal && compact_leading_range_continuation?(tail, raw_tail, allow_alpha: false, allow_lowercase_lang_year: is_codec_digit)
+
           unless is_codec_digit || is_ordinal
             if (br_offset = compact_split_trailing_rate_offset(digits, tail, raw_tail)) && br_offset.positive?
               raw_tail = raw.byteslice((start_pos + br_offset)..)
@@ -8256,6 +8269,58 @@ class ReleaseScorer
     nil
   end
 
+  def strip_compact_intervening_series_prefixes(rest, raw_rest, prefixes:)
+    current = rest
+    raw_current = raw_rest
+    6.times do
+      if (om = current.match(COMPACT_ORDINAL_EDITION_PREFIX))
+        step_len = om[0].bytesize
+        current = current.byteslice(step_len..)
+        raw_current = raw_current.byteslice(step_len..)
+        next
+      end
+      if (oem = raw_current.match(COMPACT_ORDINAL_ED_PREFIX))
+        step_len = oem[0].bytesize
+        current = current.byteslice(step_len..)
+        raw_current = raw_current.byteslice(step_len..)
+        next
+      end
+      prefix = prefixes.find do |word|
+        current.start_with?(word) && current.bytesize > word.bytesize
+      end
+      if prefix
+        next_stem = current.delete_prefix(prefix)
+        next_raw = raw_current.byteslice(prefix.bytesize..)
+        if next_stem.start_with?("and") && next_stem.bytesize > 3
+          after_and = next_stem.delete_prefix("and")
+          if prefixes.any? { |word| after_and.start_with?(word) && after_and.bytesize > word.bytesize }
+            next_stem = after_and
+            next_raw = next_raw.byteslice(3..)
+          end
+        end
+        current = next_stem
+        raw_current = next_raw
+        next
+      end
+      if raw_current.bytesize > 2 && raw_current.match?(/\A(?i:ed)(?=\d)/)
+        current = current.byteslice(2..)
+        raw_current = raw_current.byteslice(2..)
+        next
+      end
+      if raw_current.bytesize > 2 && raw_current.match?(COMPACT_LEADING_UPPER_LANG)
+        after_lang = raw_current.byteslice(2..)
+        next_byte = after_lang.getbyte(0)
+        if (next_byte >= 48 && next_byte <= 57) || after_lang.match?(/\A[A-Z][a-z]/)
+          current = current.byteslice(2..)
+          raw_current = after_lang
+          next
+        end
+      end
+      break
+    end
+    [ current, raw_current ]
+  end
+
   def strip_compact_series_prefixes(stem, prefixes:)
     current = stem
     6.times do
@@ -8426,6 +8491,11 @@ class ReleaseScorer
 
   def compact_direct_tech_tail?(tail, raw_tail = nil, digits: nil)
     return false if tail.nil? || tail.empty?
+    if digits
+      return false if tail.match?(/\Akhz/i) && !COMPACT_STANDARD_KHZ_RATES.include?(digits)
+      return false if tail.match?(/\Ahz/i) && !COMPACT_STANDARD_SAMPLE_RATES.include?(digits)
+      return false if tail.match?(/\Abits?/i) && !COMPACT_STANDARD_BIT_DEPTHS.include?(digits)
+    end
     return true if tail.match?(COMPACT_DIRECT_TECH_UNIT_PREFIX)
     return true if digits && tail == "k" && COMPACT_SUPPORTED_SHORT_BITRATES.include?(digits)
 
@@ -8496,6 +8566,8 @@ class ReleaseScorer
 
     pattern = if tail.match?(/\Ahz/i)
       COMPACT_DIGITS_END_WITH_SAMPLE_RATE
+    elsif tail.match?(/\Akhz/i)
+      COMPACT_DIGITS_END_WITH_KHZ_RATE
     elsif tail.match?(/\Abits?/i)
       COMPACT_DIGITS_END_WITH_BIT_DEPTH
     else
@@ -8758,15 +8830,37 @@ class ReleaseScorer
           raw_rest_orig = raw_candidate.byteslice(series_key.bytesize..)
           next if raw_rest.empty?
 
+          if raw_rest.match?(COMPACT_ORDINAL_EDITION_PREFIX) || raw_rest_orig.match?(COMPACT_ORDINAL_ED_PREFIX)
+            raw_rest, raw_rest_orig = strip_compact_intervening_series_prefixes(raw_rest, raw_rest_orig, prefixes: affixes)
+            next if raw_rest.empty?
+          end
+
           unit_prefix, after_unit = extract_compact_series_unit(raw_rest, raw_rest: raw_rest_orig)
           starts_with_volume_unit = unit_prefix.present? || COMPACT_SERIES_VOLUME_UNIT_PREFIXES.any? do |u|
             next false unless raw_rest.start_with?(u) && raw_rest.bytesize > u.bytesize
 
             (u == "no" || u == "t" || u == "v") ? raw_rest.byteslice(u.bytesize..).match?(/\A\d/) : true
           end
-          return :conflict if !starts_with_volume_unit && compact_sequence_marker_token?(raw_rest_orig)
-
           raw_after_unit = unit_prefix ? raw_rest_orig.byteslice(unit_prefix.bytesize..) : raw_rest_orig
+          if !starts_with_volume_unit && !after_unit.match?(/\A\d/) &&
+            extract_leading_alpha_position(raw_after_unit, allow_large_roman: false).nil?
+            stripped_rest, stripped_raw_rest = strip_compact_intervening_series_prefixes(raw_rest, raw_rest_orig, prefixes: affixes)
+            if stripped_rest != raw_rest
+              next if stripped_rest.empty?
+
+              raw_rest = stripped_rest
+              raw_rest_orig = stripped_raw_rest
+              unit_prefix, after_unit = extract_compact_series_unit(raw_rest, raw_rest: raw_rest_orig)
+              starts_with_volume_unit = unit_prefix.present? || COMPACT_SERIES_VOLUME_UNIT_PREFIXES.any? do |u|
+                next false unless raw_rest.start_with?(u) && raw_rest.bytesize > u.bytesize
+
+                (u == "no" || u == "t" || u == "v") ? raw_rest.byteslice(u.bytesize..).match?(/\A\d/) : true
+              end
+              raw_after_unit = unit_prefix ? raw_rest_orig.byteslice(unit_prefix.bytesize..) : raw_rest_orig
+            end
+          end
+
+          return :conflict if !starts_with_volume_unit && compact_sequence_marker_token?(raw_rest_orig)
 
           if (lead_digits = after_unit.match(/\A(\d+)(.*)\z/))
             digits = lead_digits[1]
@@ -8777,7 +8871,13 @@ class ReleaseScorer
               next
             end
 
-            if (unit_prefix.present? || digits.start_with?("0") || digits.length >= 4) &&
+            allow_rate_split = unit_prefix.present? ||
+              digits.start_with?("0") ||
+              digits.length >= 4 ||
+              (tail.match?(/\Abits?/i) && !COMPACT_STANDARD_BIT_DEPTHS.include?(digits)) ||
+              (tail.match?(/\Akhz/i) && !COMPACT_STANDARD_KHZ_RATES.include?(digits)) ||
+              (digits.length >= 3 && !tail.match?(/\A(?:hz|khz|bits?)/i) && !COMPACT_SUPPORTED_SHORT_BITRATES.include?(digits))
+            if allow_rate_split &&
               (br_offset = compact_split_trailing_rate_offset(digits, tail, raw_tail))
               before_br = digits.byteslice(0...br_offset)
               before_br_ok = before_br.present? && (
@@ -9413,21 +9513,29 @@ class ReleaseScorer
     3072 2304 1536 1411 1024 768 640 512 448 384 320 256 224 192 160 128 112 96 80 64 56 48 32
   ].to_set.freeze
   COMPACT_SUPPORTED_SHORT_BITRATE_PATTERN = COMPACT_SUPPORTED_SHORT_BITRATES.sort_by { |s| -s.bytesize }.join("|").freeze
-  COMPACT_STANDARD_SAMPLE_RATE_PATTERN = %w[
+  COMPACT_STANDARD_KHZ_RATES = %w[
+    192 176 96 88 48 44 32 24 22 16 11 8
+  ].to_set.freeze
+  COMPACT_STANDARD_KHZ_RATE_PATTERN = COMPACT_STANDARD_KHZ_RATES.sort_by { |s| -s.bytesize }.join("|").freeze
+  COMPACT_STANDARD_SAMPLE_RATES = %w[
     192000 176400 96000 88200 48000 44100 32000 24000 22050 16000 11025 8000
-  ].join("|").freeze
+  ].to_set.freeze
+  COMPACT_STANDARD_SAMPLE_RATE_PATTERN = COMPACT_STANDARD_SAMPLE_RATES.sort_by { |s| -s.bytesize }.join("|").freeze
+  COMPACT_STANDARD_BIT_DEPTHS = %w[8 16 24 32].to_set.freeze
+  COMPACT_ORDINAL_EDITION_PREFIX = /\A\d{1,3}(?:st|nd|rd|th)(?:edition|editions|anniversary|anniversay|revised|updated|expanded|printing|reissue|reprint|collector|collectors|deluxe|special|commemorative|illustrated|remastered|definitive|extended|limited)/i
+  COMPACT_ORDINAL_ED_PREFIX = /\A\d{1,3}(?i:st|nd|rd|th)(?i:ed)(?=[0-9A-Z]|\z)/
   COMPACT_LEADING_TECH_UNIT = /\A(?:kbps|khz|kbit|hz|bits?|dpi|ppi|fps|mb|gb|kb)/i
   COMPACT_LEADING_PUBLICATION_YEAR = /\A(?:1[4-9]\d{2}|20\d{2})/
   COMPACT_DIGITS_END_WITH_PUBLICATION_YEAR = /(?:1[4-9]\d{2}|20\d{2})\z/
-  COMPACT_LEADING_BITRATE_METADATA = /\A(?:[1-9]\d{1,3}(?:kbps|khz|kbit)|(?:#{COMPACT_STANDARD_SAMPLE_RATE_PATTERN})hz|(?:8|16|24|32)bits?)/i
+  COMPACT_LEADING_BITRATE_METADATA = /\A(?:[1-9]\d{1,3}(?:kbps|kbit)|(?:#{COMPACT_STANDARD_KHZ_RATE_PATTERN})khz|(?:#{COMPACT_STANDARD_SAMPLE_RATE_PATTERN})hz|(?:32|24|16|8)bits?)/i
   COMPACT_LEADING_SHORT_BITRATE = /\A(?:#{COMPACT_SUPPORTED_SHORT_BITRATE_PATTERN})k/i
   COMPACT_LEADING_UPPER_LANG = /\A(?:EN|NL|DE|FR|ES|IT|PT|RU|PL|CZ|BG)/
   COMPACT_TWO_LETTER_LANG_PREFIX = /\A(?:en|nl|de|fr|es|it|pt|ru|pl|cz|bg)/i
   COMPACT_SERIES_REVISION_SUFFIX = /(?:(?<=\d)r|ver|rev|v)\d+\z/
-  COMPACT_SERIES_STANDARD_BITRATE_SUFFIX = /(?:(?:#{COMPACT_SUPPORTED_SHORT_BITRATE_PATTERN})(?:kbps|kbit|k)|(?:#{COMPACT_STANDARD_SAMPLE_RATE_PATTERN})hz)\z/
+  COMPACT_SERIES_STANDARD_BITRATE_SUFFIX = /(?:(?:#{COMPACT_SUPPORTED_SHORT_BITRATE_PATTERN})(?:kbps|kbit|k)|(?:#{COMPACT_STANDARD_KHZ_RATE_PATTERN})khz|(?:#{COMPACT_STANDARD_SAMPLE_RATE_PATTERN})hz)\z/
   COMPACT_SERIES_CODEC_BITRATE_SUFFIX = /(?<=mp3)\d{2,4}(?:kbps|khz|kbit)\z/
-  COMPACT_SERIES_GENERIC_BITRATE_SUFFIX = /(?<![[:digit:]])(?<!mp)(?:[1-9]\d{1,3}(?:kbps|khz|kbit)|(?:#{COMPACT_STANDARD_SAMPLE_RATE_PATTERN})hz)\z/
-  COMPACT_SERIES_BIT_DEPTH_SUFFIX = /(?<!\d)(?:8|16|24|32)bits?\z/
+  COMPACT_SERIES_GENERIC_BITRATE_SUFFIX = /(?<![[:digit:]])(?<!mp)(?:[1-9]\d{1,3}(?:kbps|kbit)|(?:#{COMPACT_STANDARD_KHZ_RATE_PATTERN})khz|(?:#{COMPACT_STANDARD_SAMPLE_RATE_PATTERN})hz)\z/
+  COMPACT_SERIES_BIT_DEPTH_SUFFIX = /(?:32|24|16|8)bits?\z/
   COMPACT_LETTERED_UNIT_LIST = /\A(?:side[a-z]|disc[a-np-rt-z]|disk[a-rt-z]|tape[a-z]|cassette[a-z]|reel[a-z]|part[a-rt-xz]|pt[a-z]|cd[a-rt-z])(?:(?:through|hasta|thru|and|plus|with|und|et|en|to)(?:side|disc|disk|tape|cassette|reel|part|pt|cd)?[a-z])+\z/
   COMPACT_SHORT_ABBREV_PREFIXES = %w[chaps chap secs bks pts eps sec ch bk pt ep].sort_by { |w| -w.bytesize }.freeze
   COMPACT_DIGIT_OR_COMPOUND_ABBREV_PREFIXES = %w[ch ep eps sec secs].to_set.freeze
@@ -9439,6 +9547,7 @@ class ReleaseScorer
     ]
   ).uniq.sort_by { |w| -w.bytesize }.freeze
   COMPACT_DIGITS_END_WITH_STANDARD_BITRATE = /(?:#{COMPACT_SUPPORTED_SHORT_BITRATE_PATTERN})\z/
+  COMPACT_DIGITS_END_WITH_KHZ_RATE = /(?:#{COMPACT_STANDARD_KHZ_RATE_PATTERN})\z/
   COMPACT_DIGITS_END_WITH_SAMPLE_RATE = /(?:#{COMPACT_STANDARD_SAMPLE_RATE_PATTERN})\z/
   COMPACT_DIGITS_END_WITH_BIT_DEPTH = /(?:32|24|16|8)\z/
   COMPACT_EMBEDDED_EXPLICIT_RATIO_OR_RANGE = /(?:parts?|pts?|vols?|volumes?|books?|bks?|ch(?:aps?|apters?)?|eps?|episodes?|discs?|disks?|tapes?|tracks?|sides?|tomes?|tomos?|bands?|teils?)\d+(?:of|de|van|von|sur|di|to|thru|through|and|plus|with|bis|und|tot|en)\d+/
