@@ -8216,18 +8216,17 @@ class ReleaseScorer
   PERSON_NAME_WORD_TOKEN = /[\p{L}\p{M}]+(?:['\-\u2010\u2011][\p{L}\p{M}]+)*/
   PERSON_NAME_STRIP_JOINERS = /['\-\u2010\u2011\p{M}]/
   PLAUSIBLE_SINGLE_NARRATOR_CREDIT = /\A[\p{L}\p{M}\s.'\-\u2010\u2011]+\z/
+  DANGLING_NARRATOR_HYPHEN = /(?:(?:\A|\s)[\-\u2010\u2011]|[\-\u2010\u2011](?:\s|\z)|[\-\u2010\u2011]{2})/
   ELIDED_NAME_PARTICLE_WORD = /\A[[:lower:]]{1,2}'[[:upper:]]/
   AUDIO_ONLY_RELEASE_NOISE_WORDS = %w[chaptered unabr wav alac].freeze
   UNPROTECTED_AUDIO_ONLY_CUE = /
     (?<![[:alnum:]])
     (?:
       #{AUDIO_FILE_EXTENSIONS.to_a.join("|")}
-      |unabr
-      |audiobooks?
-      |audio
-      |vbr
-      |\d{2,4}\s*kbps
-      |\d{2,3}(?:\.\d+)?\s*khz
+      |(?:audio|#{AUDIO_FILE_EXTENSIONS.to_a.join("|")})(?:cd|cds|disc|discs|rip|book|books)
+      |cdrip|audible|unabr|audiobooks?|audio|vbr|cbr
+      |kbps|kb\/s|kbit\/s|khz
+      |\p{Nd}{1,4}(?:[.,]\p{Nd}+)?[\s._\-\u2010-\u2015]*(?:kbps|kb\/s|kbit\/s|khz|cds?|discs?|hours?|hrs?|mins?|minutes?)
     )
     (?![[:alnum:]])
   /ix
@@ -8391,6 +8390,7 @@ class ReleaseScorer
     normalized = normalize_narrator_nfc(text).tr(SOURCE_SPAN_APOSTROPHES, "'").strip
     return false if normalized.empty?
     return false unless normalized.match?(PLAUSIBLE_SINGLE_NARRATOR_CREDIT)
+    return false if normalized.match?(DANGLING_NARRATOR_HYPHEN)
 
     raw_words = normalized.scan(PERSON_NAME_WORD_TOKEN)
     return false if raw_words.length < 2

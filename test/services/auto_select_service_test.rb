@@ -4633,6 +4633,9 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       [ "Rob Inglis-Andy Serkis", "J. R. R. Tolkien - The Hobbit English [Rob Serkis] M4B" ],
       [ "Rob Inglis-Andy Serkis", "J. R. R. Tolkien - The Hobbit English [Rob I. Serkis] M4B" ],
       [ "Rob Inglis-Andy Serkis", "J. R. R. Tolkien - The Hobbit English [R. I. Serkis] M4B" ],
+      [ "Rob Inglis- Andy Serkis", "J. R. R. Tolkien - The Hobbit English [Rob I. A. Serkis] M4B" ],
+      [ "Rob Inglis -Andy Serkis", "J. R. R. Tolkien - The Hobbit English [R. I. A. Serkis] M4B" ],
+      [ "Rob Inglis- Serkis", "J. R. R. Tolkien - The Hobbit English [Rob I. Serkis] M4B" ],
       [ "Rob Portrays Bilbo", "J. R. R. Tolkien - The Hobbit English [Rob Bilbo] M4B" ],
       [ "rob portrays bilbo", "J. R. R. Tolkien - The Hobbit English [Rob Bilbo] M4B" ],
       [ "ROB PORTRAYS BILBO", "J. R. R. Tolkien - The Hobbit English [Rob Bilbo] M4B" ],
@@ -4798,7 +4801,14 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English WAV-GROUP-xpost.wav",
       "J. R. R. Tolkien - The Hobbit English [Audio CD] [128 kbps]-xpost.zip",
       "J. R. R. Tolkien - The Hobbit English (75th Anniversary Edition) [Audio CD] [128 kbps]",
-      "J. R. R. Tolkien - The Hobbit English retail-OPUS-xpost.zip [128 kbps]"
+      "J. R. R. Tolkien - The Hobbit English retail-OPUS-xpost.zip [128 kbps]",
+      "J. R. R. Tolkien - The Hobbit English [8 CDs] [128 kb/s]-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English [8 CDs] [128.kbps]-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English [8 CDs] [12 hours]-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English (75th Anniversary Edition) [8 CDs] [12 hours]",
+      "J. R. R. Tolkien - The Hobbit English retail-AudioCD-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-MP3CD-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English [\u0661\u0662\u0668 kbps]-xpost.zip"
     ].each_with_index do |audio_title, idx|
       ebook_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :ebook)
       ebook_req = Request.create!(book: ebook_book, user: @user, status: :searching, language: "en")

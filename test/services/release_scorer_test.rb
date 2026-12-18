@@ -7397,6 +7397,13 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "Rob Inglis-Andy Serkis", "J. R. R. Tolkien - The Hobbit English [R. I. Serkis] M4B", true ],
       [ "Rob Inglis\u2010Andy Serkis", "J. R. R. Tolkien - The Hobbit English [Rob I. Serkis] M4B", true ],
       [ "Rob Inglis\u2011Andy Serkis", "J. R. R. Tolkien - The Hobbit English [R. I. Serkis] M4B", true ],
+      [ "Rob Inglis- Andy Serkis", "J. R. R. Tolkien - The Hobbit English [Rob I. A. Serkis] M4B", true ],
+      [ "Rob Inglis- Andy Serkis", "J. R. R. Tolkien - The Hobbit English [R. I. A. Serkis] M4B", true ],
+      [ "Rob Inglis -Andy Serkis", "J. R. R. Tolkien - The Hobbit English [Rob I. A. Serkis] M4B", true ],
+      [ "Rob Inglis -Andy Serkis", "J. R. R. Tolkien - The Hobbit English [R. I. A. Serkis] M4B", true ],
+      [ "Rob Inglis\u2010 Andy Serkis", "J. R. R. Tolkien - The Hobbit English [Rob I. A. Serkis] M4B", true ],
+      [ "Rob Inglis \u2011Andy Serkis", "J. R. R. Tolkien - The Hobbit English [R. I. A. Serkis] M4B", true ],
+      [ "Rob Inglis- Serkis", "J. R. R. Tolkien - The Hobbit English [Rob I. Serkis] M4B", true ],
       [ "Rob Portrays Bilbo", "J. R. R. Tolkien - The Hobbit English [Rob Bilbo] M4B", true ],
       [ "rob portrays bilbo", "J. R. R. Tolkien - The Hobbit English [Rob Bilbo] M4B", true ],
       [ "ROB PORTRAYS BILBO", "J. R. R. Tolkien - The Hobbit English [Rob Bilbo] M4B", true ],
@@ -7542,7 +7549,18 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English [Audio CD] [128 kbps]-xpost.zip",
       "J. R. R. Tolkien - The Hobbit English (75th Anniversary Edition) [Audio CD] [128 kbps]",
       "J. R. R. Tolkien - The Hobbit English retail-OPUS-xpost.zip [128 kbps]",
-      "J. R. R. Tolkien - The Hobbit English retail-OPUS-xpost.zip"
+      "J. R. R. Tolkien - The Hobbit English retail-OPUS-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English [8 CDs] [128 kb/s]-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English [8 CDs] [128kb/s]-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English [8 CDs] [128.kbps]-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English [8 CDs] [128-kbps]-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English [8 CDs] [128_kbps]-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English [8 CDs] [12 hours]-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English (75th Anniversary Edition) [8 CDs] [12 hours]",
+      "J. R. R. Tolkien - The Hobbit English retail-AudioCD-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-MP3CD-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English [128 kb/s]",
+      "J. R. R. Tolkien - The Hobbit English [\u0661\u0662\u0668 kbps]-xpost.zip"
     ].each do |audio_title|
       ebook_candidate = SearchResult.new(title: audio_title, seeders: 25)
       assert_equal true, ReleaseScorer.extra_title_words?(ebook_candidate, ebook_req), "ebook #{audio_title}"
