@@ -6501,6 +6501,91 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
         assert_equal good_row, selection.search_result, bad_title
       end
     end
+
+    utf8_req = Request.create!(book: plain_audio, user: @user, status: :searching, language: "en")
+    utf8_clean = nil
+    utf8_emdash = nil
+    ActiveRecord::Base.transaction do
+      utf8_clean = utf8_req.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: "Terry Pratchett - The Colour of Magic English M4B",
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 25,
+        magnet_url: "magnet:?xt=urn:btih:utf8clean"
+      )
+      utf8_clean.calculate_score!
+      utf8_emdash = utf8_req.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: "Terry Pratchett - The Colour of Magic English M4B \u2014128 kbps",
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 100,
+        magnet_url: "magnet:?xt=urn:btih:utf8emdash"
+      )
+      utf8_emdash.calculate_score!
+    end
+    assert_equal 2, utf8_req.search_results.count
+    assert_enqueued_with(job: DownloadJob) do
+      selection = AutoSelectService.call(utf8_req)
+      assert selection.success?
+      assert_equal utf8_emdash, selection.search_result
+    end
+
+    hamlet_book = Book.create!(title: "Hamlet", author: "William Shakespeare", book_type: :audiobook)
+    hamlet_req = Request.create!(book: hamlet_book, user: @user, status: :searching, language: "en")
+    hamlet_row = hamlet_req.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "William Shakespeare - Hamlet English M4B-NODE 1 file (1603)",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 100,
+      magnet_url: "magnet:?xt=urn:btih:hamlet1603"
+    )
+    hamlet_row.update_columns(confidence_score: 99, score_breakdown: { "title" => 100, "auto_select_allowed" => true })
+    assert_enqueued_with(job: DownloadJob) do
+      selection = AutoSelectService.call(hamlet_req)
+      assert selection.success?
+      assert_equal hamlet_row, selection.search_result
+    end
+
+    [
+      [ discworld2_ebook, "Terry Pratchett - The Light Fantastic English EPUB-discworldsample02-xpost.zip", "Terry Pratchett - The Light Fantastic English EPUB" ],
+      [ discworld2_ebook, "Terry Pratchett - The Light Fantastic English EPUB-DiscworldPenguinIV2024-xpost.zip", "Terry Pratchett - The Light Fantastic English EPUB" ],
+      [ discworld2_ebook, "Terry Pratchett - The Light Fantastic English EPUB-DiscworldPenguinV-xpost.zip", "Terry Pratchett - The Light Fantastic English EPUB" ],
+      [ discworld2_ebook, "Terry Pratchett - The Light Fantastic English EPUB-DiscworldBBCIVMort-xpost.zip", "Terry Pratchett - The Light Fantastic English EPUB" ],
+      [ discworld2_ebook, "Terry Pratchett - The Light Fantastic English EPUB-DiscworldDK04Retail-xpost.zip", "Terry Pratchett - The Light Fantastic English EPUB" ],
+      [ plain_ebook, "Terry Pratchett - The Colour of Magic English EPUB-WheelOfTimeVIIACrownOfSwords-xpost.zip", "Terry Pratchett - The Colour of Magic English EPUB" ],
+      [ plain_ebook, "Terry Pratchett - The Colour of Magic Illustrated by Small Gods - T. Pratchett | English EPUB", "Terry Pratchett - The Colour of Magic English EPUB" ],
+      [ two_narr_book, "Terry Pratchett - The Colour of Magic (Read by Nigel Planer.with.Small Gods) English M4B-NODE-xpost.zip", "Terry Pratchett - The Colour of Magic English M4B" ],
+      [ two_narr_book, "Terry Pratchett - The Colour of Magic (Read by Nigel Planer featuring Small Gods) English M4B-NODE-xpost.zip", "Terry Pratchett - The Colour of Magic English M4B" ],
+      [ plain_audio, "Terry Pratchett - The Colour of Magic English M4B-AndASecondVolume-xpost.zip", "Terry Pratchett - The Colour of Magic English M4B" ]
+    ].each_with_index do |(book_item, bad_title, clean_title), idx|
+      req_item = Request.create!(book: book_item, user: @user, status: :searching, language: "en")
+      bad_row = req_item.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: bad_title,
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 100,
+        magnet_url: "magnet:?xt=urn:btih:rev13bad#{idx}"
+      )
+      good_row = req_item.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: clean_title,
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 25,
+        magnet_url: "magnet:?xt=urn:btih:rev13good#{idx}"
+      )
+      bad_row.update_columns(confidence_score: 99, score_breakdown: { "title" => 100, "auto_select_allowed" => false })
+      good_row.calculate_score!
+      assert_enqueued_with(job: DownloadJob) do
+        selection = AutoSelectService.call(req_item)
+        assert selection.success?, bad_title
+        assert_equal good_row, selection.search_result, bad_title
+      end
+    end
   end
 
   def sized_ebook_result(size_bytes:, magnet_url:, download_url: nil, seeders: 20)
