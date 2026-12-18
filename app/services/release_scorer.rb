@@ -1646,7 +1646,7 @@ class ReleaseScorer
   ).to_set.freeze
   UNBRACKETED_CASE_SENSITIVE_TRAILER_WORDS = %w[DL ML].to_set.freeze
   SINGLE_TRAILING_USENET_SUFFIX = /-(?:xpost|postbot|obfuscated|scrambled|asrequested)\z/i
-  EDITION_NOTE_SPELLED_ORDINAL = "(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|twentieth|twenty-?fifth|thirtieth|fortieth|fiftieth|sixtieth|seventieth|seventy-?fifth|eightieth|ninetieth|hundredth)"
+  EDITION_NOTE_SPELLED_ORDINAL = "(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|eighteenth|nineteenth|twentieth|twenty-?fifth|thirtieth|fortieth|fiftieth|sixtieth|seventieth|seventy-?fifth|eightieth|ninetieth|hundredth)"
   EDITION_NOTE_ADJECTIVE = "(?:collector['’]?s?|centenary|commemorative|definitive|pocket|kindle|uk|us|revised|updated|expanded|enhanced|restored|deluxe|special|illustrated|illus\\.?|an+iversa?r?y|anniv\\.?|#{EDITION_NOTE_SPELLED_ORDINAL})"
   EDITION_NOTE_REVISED_PAIR_WORD = "(?:revised|updated|expanded|enhanced|illustrated|illus\\.?|restored)"
   ORDINAL_EDITION_NOTE = /
@@ -9106,13 +9106,14 @@ class ReleaseScorer
     down = raw_str.downcase
     COMPACT_CARDINAL_WORDS_DESC.each do |word|
       next unless down.start_with?(word)
-      next if COMPACT_BENIGN_EDITION_AFFIXES.any? { |affix| affix.bytesize > word.bytesize && affix.start_with?(word) && down.start_with?(affix) }
 
       raw_tail = raw_str.byteslice(word.bytesize..)
       tail = raw_tail.downcase
-      next if tail.match?(/\Ath(?!r)/)
-
       next_byte = raw_tail.getbyte(0)
+      prev_byte = raw_str.getbyte(word.bytesize - 1)
+      camel_split = !raw_tail.empty? && prev_byte >= 97 && prev_byte <= 122 && next_byte >= 65 && next_byte <= 90
+      next if !camel_split && COMPACT_BENIGN_EDITION_AFFIXES.any? { |affix| affix.bytesize > word.bytesize && affix.start_with?(word) && down.start_with?(affix) }
+
       delimited = raw_tail.empty? ||
         (next_byte >= 48 && next_byte <= 57) ||
         (next_byte >= 65 && next_byte <= 90) ||
@@ -9723,7 +9724,7 @@ class ReleaseScorer
     COMPACT_BENIGN_EDITION_AFFIXES + %w[annotated abridged complete]
   ).uniq.sort_by { |w| -w.bytesize }.freeze
   COMPACT_BROAD_SERIES_AFFIXES = (
-    COMPACT_BENIGN_SERIES_AFFIXES + %w[annotated abridged complete ocr omnibus boxset collection]
+    COMPACT_BENIGN_SERIES_AFFIXES + %w[annotated abridged complete ocr omnibus boxset collection newedition neweditions]
   ).uniq.sort_by { |w| -w.bytesize }.freeze
   COMPACT_UPPERCASE_LANGUAGE_SUFFIX = /(?<=\d)(?-i:EN|NL|DE|FR|ES|IT|PT|RU|PL|CZ|BG)(?:(?i:ver|rev|v)\d+)?\z/
   COMPACT_UPPERCASE_TWO_LETTER_LANG = /(?-i:EN|NL|DE|FR|ES|IT|PT|RU|PL|CZ|BG)\z/

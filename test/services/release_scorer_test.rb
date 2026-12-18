@@ -8106,6 +8106,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       DiscworldPTSpecial02 DiscworldPTStereo02 DiscworldPts1to2 DiscworldVFII DiscworldVFIIRETAIL
       DiscworldVFII1stEdition DiscworldVFII2ndEdition DiscworldVFII2024 DiscworldVFII128kbps DiscworldVFIIEN
       DiscworldBOOKTWONEWEDITION DiscworldBookTwoNewEdition DiscworldTWONEWEDITION DiscworldTWOBOOKS
+      DiscworldTwoTheLightFantastic DiscworldSixTheLightFantastic
+      DiscworldBOOKIINEWEDITION DiscworldVFIINEWEDITION DiscworldIINEWEDITION
       DiscworldDEFINITIVE02 DiscworldSIXTHEDITION02 DiscworldFOURTHEDITION02 DiscworldEIGHTHEDITION02 DiscworldTENTHEDITION02 DiscworldFOURTEENTHEDITION02
       DiscworldDutch02 DiscworldDutchCh01 DiscworldDutCh01 DiscworldCollectors02 DiscworldAudiobooks02 DiscworldEditions02
       DiscworldFRII DiscworldFRTWO DiscworldFRITOII DiscworldFRONEANDTWO DiscworldFRIPART2
@@ -8384,7 +8386,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
 
     wyrd = Book.create!(title: "Wyrd Sisters", author: "Terry Pratchett", series: "Discworld", series_position: "6", book_type: :audiobook)
     wyrd_req = Request.create!(book: wyrd, user: @user, status: :pending, language: "en")
-    %w[DiscworldSIXTHEDITION02 DiscworldSixthEdition02 DiscworldSIXTHEDITION01 DiscworldBOOKTWONEWEDITION DiscworldTWONEWEDITION DiscworldTWOBOOKS].each do |bad_wyrd|
+    %w[DiscworldSIXTHEDITION02 DiscworldSixthEdition02 DiscworldSIXTHEDITION01 DiscworldBOOKTWONEWEDITION DiscworldTWONEWEDITION DiscworldTWOBOOKS DiscworldTwoTheLightFantastic DiscworldBOOKIINEWEDITION DiscworldVFIINEWEDITION].each do |bad_wyrd|
       res = SearchResult.new(title: "Terry Pratchett - Wyrd Sisters English M4B-#{bad_wyrd}-xpost.zip", seeders: 25)
       assert_equal true, ReleaseScorer.extra_title_words?(res, wyrd_req), bad_wyrd
       assert_equal false, ReleaseScorer.score(res, wyrd_req).breakdown[:auto_select_allowed], bad_wyrd
@@ -8415,6 +8417,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       "(Updated & Expanded)",
       "(First Edition)",
       "(Second Revised Edition)",
+      "(Fourteenth Edition)",
       "(Fiftieth Anniversary Edition)",
       "(2nd Revised, Updated, and Expanded Edition)"
     ].each do |edition_note|
