@@ -5674,7 +5674,10 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       DiscworldBOOKIIIEQUALRITES DiscworldBOOKIILARGEPRINT DiscworldIITHELIGHTFANTASTIC DiscworldSIXTHELIGHTFANTASTIC
       DiscworldIIILLUSTRATED DiscworldSIXTHEN02 BOOKVSOURCERY DiscworldBOOKVSOURCERY BOOKVLARGEPRINT BOOKILARGEPRINT DiscworldIVMORT DiscworldVIWYRDSISTERS
       DiscworldFRIITHELIGHTFANTASTIC DiscworldFRIIIEQUALRITES DiscworldFRIILARGEPRINT DiscworldVIETNAMESE02
+      Discworld01TOIVMORT Discworld01ANDVIWYRDSISTERS Discworld01TOIVLARGEPRINT
+      BOOKVFINAL BOOKVIEric DiscworldBOOKVFINAL DiscworldBOOKVIENGLISH
       RETAILBOOKVSOURCERY RETAILBOOKIILARGEPRINT DISCWORLDBOOKVSOURCERY DISCWORLDBOOKIIIEQUALRITES
+      DISCWORLDBKVSOURCERY DISCWORLDTOMOIILARGEPRINT DISCWORLDVOLVSOURCERY DISCWORLDVOLIVMORT DISCWORLDVOLVIWYRDSISTERS
       BookIINewEdition PartIINewEdition BookTwoTheLightFantastic
       Discworld01Part2320kHz Discworld01Part2999kHz Discworld01Part299kbps Discworld01Part2123kbps
     ].each_with_index do |bad_audio, idx|
@@ -5813,6 +5816,10 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       Camp3of4 Camp3To4 Swamp3of4
       BookIINewEdition PartIINewEdition BookTwoTheLightFantastic BOOKVSOURCERY BOOKVLARGEPRINT BOOKILARGEPRINT
       RETAILBOOKVSOURCERY RETAILBOOKIILARGEPRINT DISCWORLDBOOKVSOURCERY DISCWORLDBOOKIIIEQUALRITES DISCWORLDVOLIIIEQUALRITES
+      Discworld01TOIVMORT Discworld01ANDVIWYRDSISTERS Discworld01TOIVLARGEPRINT
+      BOOKVFINAL BOOKVIEric DiscworldBOOKVFINAL DiscworldBOOKVIENGLISH DISCWORLDBOOKVIENGLISH
+      DISCWORLDBKVSOURCERY DISCWORLDTOMOIILARGEPRINT DISCWORLDVOLVSOURCERY DISCWORLDVOLIVMORT DISCWORLDVOLVIWYRDSISTERS
+      DiscworldBKVSOURCERY DiscworldTOMOIILARGEPRINT DiscworldVOLVSOURCERY DiscworldVOLIVMORT DiscworldVOLVIWYRDSISTERS
       Discworld01Part244kHz Discworld01Vol288kHz Discworld01Disc244kHz
       Discworld01Part2320kHz Discworld01Part2999kHz Discworld01Vol2999kHz Discworld01Disc2999kHz
       Discworld01Part299kbps Discworld01Part2123kbps
@@ -5854,7 +5861,9 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       DiscworldBOOKIIIEQUALRITES DiscworldBOOKIILARGEPRINT DiscworldIITHELIGHTFANTASTIC DiscworldSIXTHELIGHTFANTASTIC
       DiscworldIIILLUSTRATED DiscworldSIXTHEN02 BOOKVSOURCERY DiscworldBOOKVSOURCERY DiscworldIVMORT DiscworldVIWYRDSISTERS
       DiscworldFRIITHELIGHTFANTASTIC DiscworldFRIIIEQUALRITES DiscworldFRIILARGEPRINT
+      Discworld01TOIVMORT Discworld01ANDVIWYRDSISTERS Discworld01TOIVLARGEPRINT BOOKVFINAL BOOKVIEric DiscworldBOOKVFINAL
       RETAILBOOKVSOURCERY RETAILBOOKIILARGEPRINT DISCWORLDBOOKVSOURCERY DISCWORLDBOOKIIIEQUALRITES
+      DISCWORLDBKVSOURCERY DISCWORLDTOMOIILARGEPRINT DISCWORLDVOLVSOURCERY DISCWORLDVOLIVMORT DISCWORLDVOLVIWYRDSISTERS
     ].each_with_index do |bad_prov, idx|
       req_prov = Request.create!(book: noseries_audio, user: @user, status: :searching, language: "en")
       bad_prov_row = req_prov.search_results.create!(
@@ -5932,6 +5941,23 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       bad_dw6_row.update_columns(confidence_score: 100, score_breakdown: { "title" => 100, "auto_select_allowed" => false })
       selection = AutoSelectService.call(req_dw6)
       assert_not selection.success?, bad_dw6
+    end
+    %w[DiscworldBookVIEnglish DiscworldBOOKVIENGLISH DiscworldBookVIEdition].each_with_index do |ok_dw6, idx|
+      req_dw6_ok = Request.create!(book: discworld6_audio, user: @user, status: :searching, language: "en")
+      ok_dw6_row = req_dw6_ok.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: "Terry Pratchett - Wyrd Sisters English M4B-#{ok_dw6}-xpost.zip",
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 100,
+        magnet_url: "magnet:?xt=urn:btih:dw6ok#{idx}"
+      )
+      ok_dw6_row.update_columns(confidence_score: 100, score_breakdown: { "title" => 100, "auto_select_allowed" => false })
+      assert_enqueued_with(job: DownloadJob) do
+        selection = AutoSelectService.call(req_dw6_ok)
+        assert selection.success?, ok_dw6
+        assert_equal ok_dw6_row, selection.search_result, ok_dw6
+      end
     end
   end
 

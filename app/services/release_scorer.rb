@@ -1829,10 +1829,8 @@ class ReleaseScorer
     book books bk bks volume volumes vol vols tome tomes tomo tomos
     livre livres libro libros livro livros
   ].to_set.freeze
-  COMPACT_EMBEDDED_UPPER_STRONG_UNITS = %w[
-    volumes volume livres livre libros libro livros livro books book tomes tome
-  ].uniq.freeze
-  COMPACT_EMBEDDED_UPPER_VOL_UNITS = %w[vols vol].freeze
+  COMPACT_STRONG_UPPER_ROMAN_UNITS_DESC = COMPACT_STRONG_UPPER_ROMAN_UNITS.sort_by { |w| -w.bytesize }.freeze
+  COMPACT_AMBIGUOUS_RANGE_CONNECTORS = %w[de en di do et sur].to_set.freeze
   USENET_SUBJECT_FILE_INDEX = /\A\s*\[\s*\p{Nd}{1,3}\s*\/\s*\p{Nd}{1,3}\s*\]\s*[-\u2010-\u2015\u2212]\s*(?<quote>["“'‘])/
   USENET_CLOSING_QUOTES = { '"' => '"', "“" => "”", "'" => "'", "‘" => "’" }.freeze
   USENET_YENC_SUFFIX = /\Ayenc(?:\s|\z)/i
@@ -8021,32 +8019,23 @@ class ReleaseScorer
   end
 
   def compact_embedded_upper_unit_marker?(down, pos, sub_down, sub_raw)
-    COMPACT_EMBEDDED_UPPER_STRONG_UNITS.any? do |unit|
+    COMPACT_STRONG_UPPER_ROMAN_UNITS_DESC.any? do |unit|
       next false unless sub_down.start_with?(unit) && sub_down.bytesize > unit.bytesize
       next false if (unit == "book" || unit == "books") && pos >= 5 && down.byteslice(pos - 5, 5) == "audio"
 
       after_down = sub_down.byteslice(unit.bytesize..)
       after_raw = sub_raw.byteslice(unit.bytesize..)
-      next false if unit == "book" && after_down.match?(/\A(?:ings?|ish)/)
+      next false if unit == "book" && after_down.match?(/\A(?:ings?|ish)\z/)
+      next false if unit == "vol" && (
+        after_down.match?(/\A(?:v(?:e(?:[drs]|rs|ments?)?|ing|ulus)|ition(?:al|s)?)\z/) ||
+        (after_down == "one" && pos >= 3 && down.byteslice(pos - 3, 3) == "pro")
+      )
 
       extract_leading_alpha_position(
         after_raw,
         allow_large_roman: false,
         allow_upper_roman_tail: true,
         allow_single_upper_roman_tail: true
-      ).present?
-    end || COMPACT_EMBEDDED_UPPER_VOL_UNITS.any? do |unit|
-      next false unless sub_down.start_with?(unit) && sub_down.bytesize > unit.bytesize
-
-      after_raw = sub_raw.byteslice(unit.bytesize..)
-      next false unless after_raw.match?(/\A[IVXLCDM]/)
-
-      extract_leading_alpha_position(
-        after_raw,
-        allow_large_roman: false,
-        allow_upper_roman_tail: false,
-        allow_single_upper_roman_tail: false,
-        allow_bare_upper_roman_tail: false
       ).present?
     end
   end
@@ -9189,7 +9178,7 @@ class ReleaseScorer
         rest_raw,
         check_range: false,
         allow_large_roman: unit.present?,
-        allow_bare_upper_roman_tail: false
+        allow_bare_upper_roman_tail: !COMPACT_AMBIGUOUS_RANGE_CONNECTORS.include?(conn)
       ).present?
     end
     false
@@ -9264,7 +9253,7 @@ class ReleaseScorer
 
         next if split_raw_tail.bytesize == 1
         next if split_raw_tail.match?(/\A\d+\z/) && !split_raw_tail.match?(PUBLICATION_YEAR_TOKEN)
-        next if COMPACT_BROAD_SERIES_AFFIXES.any? { |word| word.bytesize > prefix.bytesize && down.start_with?(word) }
+        next if compact_viable_affix_prefix?(down, raw_str, min_bytesize: prefix.bytesize)
 
         regular_delimited = split_raw_tail.match?(/\A(?:(?i:\d+(?:st|nd|rd|th|kbps|khz|kbit|bit))|[A-Z][a-z]|(?i:(?:ver|rev|v)\d))/) ||
           compact_leading_year_tail?(split_raw_tail) ||
@@ -9295,6 +9284,21 @@ class ReleaseScorer
     end
 
     nil
+  end
+
+  def compact_viable_affix_prefix?(down, raw_str, min_bytesize:)
+    COMPACT_BROAD_SERIES_AFFIXES.any? do |word|
+      next false unless word.bytesize > min_bytesize && down.start_with?(word)
+
+      after_down = down.byteslice(word.bytesize..)
+      after_raw = raw_str.byteslice(word.bytesize..)
+      after_down.empty? ||
+        after_down.match?(/\A\d/) ||
+        parse_compact_single_position(after_down, allow_large_roman: false).present? ||
+        extract_compact_series_unit(after_down, raw_rest: after_raw).first.present? ||
+        compact_benign_tail?(after_down, raw_tail: after_raw, suffixes: COMPACT_BROAD_SERIES_AFFIXES) ||
+        compact_all_metadata_tail?(after_down, after_raw)
+    end
   end
 
   def classify_compact_series_group(group_name)
