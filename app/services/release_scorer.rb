@@ -5257,23 +5257,31 @@ class ReleaseScorer
 
     open_pos = span_start - 1
     open_pos -= 1 while open_pos >= 0 && [ 0x20, 0x09, 0x0A, 0x0D ].include?(source.getbyte(open_pos))
-    return false if open_pos < first_title_end
+    if open_pos >= first_title_end
+      open_byte = source.getbyte(open_pos)
+      expected_close = open_byte == 0x5B ? 0x5D : (open_byte == 0x28 ? 0x29 : nil)
+      if expected_close
+        prev_byte = open_pos.positive? ? source.getbyte(open_pos - 1) : nil
+        if prev_byte.nil? || [ 0x20, 0x09, 0x0A, 0x0D, 0x2E, 0x5F, 0x29, 0x5D ].include?(prev_byte)
+          close_pos = span_end
+          close_pos += 1 while close_pos < source.bytesize && [ 0x20, 0x09, 0x0A, 0x0D ].include?(source.getbyte(close_pos))
+          if close_pos < source.bytesize && source.getbyte(close_pos) == expected_close
+            after_close = source.byteslice((close_pos + 1)..).to_s
+            return false if after_close.match?(/\A-(?:xpost|postbot|obfuscated|scrambled|asrequested)(?![[:alnum:]])/i)
 
-    open_byte = source.getbyte(open_pos)
-    expected_close = open_byte == 0x5B ? 0x5D : (open_byte == 0x28 ? 0x29 : nil)
-    return false unless expected_close
+            return after_close.empty? || after_close.match?(/\A(?:[\s._]|["”\(\[])/)
+          end
+        end
+      end
+    end
 
-    prev_byte = open_pos.positive? ? source.getbyte(open_pos - 1) : nil
-    return false if prev_byte && ![ 0x20, 0x09, 0x0A, 0x0D, 0x2E, 0x5F, 0x29, 0x5D ].include?(prev_byte)
+    prev_raw = span_start.positive? ? source.getbyte(span_start - 1) : nil
+    return false unless prev_raw && [ 0x20, 0x09, 0x0A, 0x0D, 0x2E, 0x5F ].include?(prev_raw)
 
-    close_pos = span_end
-    close_pos += 1 while close_pos < source.bytesize && [ 0x20, 0x09, 0x0A, 0x0D ].include?(source.getbyte(close_pos))
-    return false unless close_pos < source.bytesize && source.getbyte(close_pos) == expected_close
+    after_bare = source.byteslice(span_end..).to_s
+    return false if after_bare.start_with?("-")
 
-    after_close = source.byteslice((close_pos + 1)..).to_s
-    return false if after_close.match?(/\A-(?:xpost|postbot|obfuscated|scrambled|asrequested)(?![[:alnum:]])/i)
-
-    after_close.empty? || after_close.match?(/\A(?:[\s._]|["”\(\[])/)
+    after_bare.empty? || after_bare.match?(/\A(?:[\s._]|["”\(\[])/)
   end
 
   def protected_chaptered_metadata_spans(source)
@@ -7695,6 +7703,7 @@ class ReleaseScorer
       end
       trailing_sequence_marker = words.last && SEQUENCE_MARKER_WORDS_SET.include?(words.last)
       valid = words.any? &&
+        corroborated_series_match?(series_text) &&
         !preceded_by_continuation &&
         !SERIES_LEADING_CONTINUATION_WORDS.include?(words.first) &&
         !RELEASE_STOPWORDS.include?(words.last) &&
@@ -8180,16 +8189,52 @@ class ReleaseScorer
     @recorded_narrator_phrase_lists ||= split_narrator_entries(@book.narrator).flat_map { |name| phrase_lists_for(name) }.uniq
   end
 
+  def corroborated_series_names
+    @corroborated_series_names ||= begin
+      names = []
+      names << @book.series.to_s.strip if @book.series.present?
+      if @search_result.respond_to?(:provider_payload) && @search_result.provider_payload.is_a?(Hash)
+        payload = @search_result.provider_payload
+        raw_series = payload["series"] || payload[:series]
+        Array(raw_series).each do |entry|
+          text = entry.is_a?(Hash) ? (entry["name"] || entry[:name] || entry["title"] || entry[:title]) : entry
+          names << text.to_s.strip if text.present?
+        end
+      end
+      names.reject(&:empty?).uniq
+    end
+  end
+
+  def corroborated_series_match?(series_text)
+    return false if corroborated_series_names.empty?
+
+    candidate_forms = normalized_series_forms(series_text)
+    return false if candidate_forms.empty?
+
+    corroborated_series_names.any? do |recorded|
+      (normalized_series_forms(recorded) & candidate_forms).any?
+    end
+  end
+
   def split_narrator_entries(raw)
     text = raw.to_s.strip
     return [] if text.empty?
 
     entries = [ text ]
     parts = text.split(/\s*(?:,|;|\/|&|\band\b)\s*/i).map(&:strip).reject(&:empty?)
-    if parts.length >= 2 && parts.all? { |part| part.split.length >= 2 }
+    if parts.length >= 2 && parts.all? { |part| standalone_narrator_entry_part?(part) }
       entries.concat(parts)
     end
     entries.uniq
+  end
+
+  def standalone_narrator_entry_part?(part)
+    return false unless part.match?(/\A[[:upper:]]/)
+
+    words = part.split
+    return false if words.length < 2
+
+    words.count { |word| !NAME_PARTICLES.include?(word.downcase) && word.match?(/\A[[:upper:]]/) } >= 2
   end
 
   def corroborated_narrator_match?(names)

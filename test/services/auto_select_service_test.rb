@@ -1108,7 +1108,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
   end
 
   test "skips higher-seeded derivative and selects legitimate edition with release metadata" do
-    @book.update!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :ebook, series: nil, narrator: nil)
+    @book.update!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :ebook, series: "The Lord of the Rings", narrator: nil)
     selected_chapters = create_search_result(
       title: "J R R Tolkien - The Hobbit [Selected Chapters 01] English EPUB",
       seeders: 200,
@@ -2227,7 +2227,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English M4B [14 tracks M4B] 128",
       "J. R. R. Tolkien - [Middle Earth \u0660\u0661] - The Hobbit English M4B"
     ].each_with_index do |valid_title, idx|
-      ok_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook)
+      ok_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", series: "Middle Earth", book_type: :audiobook)
       ok_request = Request.create!(book: ok_book, user: @user, status: :searching, language: "en")
       ok_candidate = ok_request.search_results.create!(
         guid: SecureRandom.uuid,
@@ -2681,6 +2681,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       status: :pending,
       seeders: 25,
       magnet_url: "magnet:?xt=urn:btih:ebookok",
+      provider_payload: { "series" => "Middle Earth" },
       confidence_score: nil,
       detected_language: nil
     )
@@ -3507,6 +3508,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       status: :rejected,
       seeders: 25,
       magnet_url: "magnet:?xt=urn:btih:staleseries",
+      provider_payload: { "series" => "Middle Earth" },
       confidence_score: 99,
       detected_language: "en",
       score_breakdown: {
@@ -4190,6 +4192,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       status: :pending,
       seeders: 25,
       magnet_url: "magnet:?xt=urn:btih:validdeebook",
+      provider_payload: { "series" => "Mittelerde" },
       confidence_score: 99,
       detected_language: "de",
       score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 90, "auto_select_allowed" => false }
@@ -4441,6 +4444,99 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     end
     assert_equal true, multi_narrator_result.reload.score_breakdown["auto_select_allowed"]
     assert multi_narrator_result.selected?
+
+    [
+      [ Book.create!(title: "The Hunger Games", author: "Suzanne Collins", book_type: :audiobook),
+        "Suzanne Collins - [Catching Fire 01] - The Hunger Games English M4B",
+        "Suzanne Collins - The Hunger Games English M4B" ],
+      [ Book.create!(title: "Twilight", author: "Stephenie Meyer", book_type: :audiobook),
+        "Stephenie Meyer - [Midnight Sun 01] - Twilight English M4B",
+        "Stephenie Meyer - Twilight English M4B" ],
+      [ Book.create!(title: "Oathbringer", author: "Brandon Sanderson", series: nil, series_position: "3", book_type: :ebook),
+        "Brandon Sanderson - [The Hero of Ages 03] - Oathbringer English EPUB",
+        "Brandon Sanderson - Oathbringer English EPUB" ]
+    ].each_with_index do |(book, bad_title, good_title), idx|
+      alt_req = Request.create!(book: book, user: @user, status: :searching, language: "en")
+      bad_res = alt_req.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: bad_title,
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 100,
+        magnet_url: "magnet:?xt=urn:btih:altbad#{idx}",
+        confidence_score: 100,
+        detected_language: "en",
+        score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 100, "auto_select_allowed" => false }
+      )
+      good_res = alt_req.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: good_title,
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 25,
+        magnet_url: "magnet:?xt=urn:btih:altgood#{idx}",
+        confidence_score: 98,
+        detected_language: "en",
+        score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 90, "auto_select_allowed" => true }
+      )
+      assert_enqueued_with(job: DownloadJob) do
+        assert_equal :selected_next, alt_req.send(:attempt_next_candidate!, failure_reason: "tracker error")
+      end
+      assert_equal false, bad_res.reload.score_breakdown["auto_select_allowed"], bad_title
+      assert good_res.reload.selected?, good_title
+    end
+
+    [
+      "J. R. R. Tolkien - The Hobbit English Chaptered M4B",
+      "J. R. R. Tolkien - The Hobbit English Chaptered.m4b"
+    ].each_with_index do |bare_title, idx|
+      bare_req = Request.create!(book: hobbit_audio, user: @user, status: :searching, language: "en")
+      bare_nzb = bare_req.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: bare_title,
+        indexer: "TestIndexer",
+        status: :pending,
+        download_url: "http://example.com/hobbit-bare-chaptered-#{idx}.nzb",
+        confidence_score: 100,
+        detected_language: "en",
+        score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 100, "auto_select_allowed" => true }
+      )
+      assert_enqueued_with(job: DownloadJob) do
+        assert_equal :selected_next, bare_req.send(:attempt_next_candidate!, failure_reason: "tracker error")
+      end
+      assert_equal true, bare_nzb.reload.score_breakdown["auto_select_allowed"], bare_title
+      assert bare_nzb.selected?, bare_title
+    end
+
+    inverted_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", narrator: "de la Cruz, María Elena", book_type: :audiobook)
+    inverted_req = Request.create!(book: inverted_book, user: @user, status: :searching, language: "en")
+    inverted_partial = inverted_req.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English [María Elena].M4B",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 100,
+      magnet_url: "magnet:?xt=urn:btih:invpartial",
+      confidence_score: 100,
+      detected_language: "en",
+      score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 100, "auto_select_allowed" => false }
+    )
+    inverted_full = inverted_req.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English [de la Cruz María Elena].M4B",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 25,
+      magnet_url: "magnet:?xt=urn:btih:invfull",
+      confidence_score: 98,
+      detected_language: "en",
+      score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 90, "auto_select_allowed" => true }
+    )
+    assert_enqueued_with(job: DownloadJob) do
+      assert_equal :selected_next, inverted_req.send(:attempt_next_candidate!, failure_reason: "tracker error")
+    end
+    assert_equal false, inverted_partial.reload.score_breakdown["auto_select_allowed"]
+    assert inverted_full.reload.selected?
   end
 
   def sized_ebook_result(size_bytes:, magnet_url:, download_url: nil, seeders: 20)
