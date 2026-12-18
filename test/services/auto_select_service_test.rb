@@ -5222,8 +5222,12 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
         DiscworldChapter1 DiscworldTrack1 DiscworldEpisode1 DiscworldCh1of5
         Discworld0002 DiscworldBk0002 Discworld0002English
         Discworld01to02Reissue Discworld01to02OCR Discworld01to02NewEdition
+        Discworld01of02Reissue Discworld01of02OCR
+        Discworld01PartAReissue Discworld01PtBReissue Discworld01DiscAReissue
         Discworld01Ch01a Discworld01Part1A
         DiscworldIIEN DiscworldTwoEN
+        DiscworldBkV DiscworldBkX DiscworldBkVEnglish
+        DiscworldIIReissue DiscworldIIOCR DiscworldIINewEdition DiscworldII1stEdition DiscworldTwoReissue
         Discworld02Disk1 Discworld02File1
         DiscworldT02 DiscworldLivre02 DiscworldBand02 DiscworldTeil02
         Discworld02FirstEdition Discworld02SecondEdition Discworld02UKEdition
@@ -5264,6 +5268,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     end
     %w[
       Discworld02MP3128kbps Discworld02MP364kbps
+      Discworld0264kbps Discworld0296kbps
       Discworld02EN128kbps Discworld02MP320kbps Discworld02FLAC24bit96kHz
     ].each_with_index do |audio_bad, idx|
       book = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", series: "Discworld", series_position: "1", book_type: :audiobook)
@@ -5295,6 +5300,39 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       end
       assert_equal false, bad_row.reload.score_breakdown["auto_select_allowed"], audio_bad
       assert good_row.reload.selected?, audio_bad
+    end
+
+    %w[Discworld0164kbps Discworld0196kbps].each_with_index do |audio_ok, idx|
+      book = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", series: "Discworld", series_position: "1", book_type: :audiobook)
+      req = Request.create!(book: book, user: @user, status: :searching, language: "en")
+      ok_row = req.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: "Terry Pratchett - The Colour of Magic English M4B-#{audio_ok}-xpost.zip",
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 100,
+        magnet_url: "magnet:?xt=urn:btih:okbr#{idx}",
+        confidence_score: 100,
+        detected_language: "en",
+        score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 100, "auto_select_allowed" => true }
+      )
+      plain_row = req.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: "Terry Pratchett - The Colour of Magic English M4B",
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 25,
+        magnet_url: "magnet:?xt=urn:btih:okbrplain#{idx}",
+        confidence_score: 99,
+        detected_language: "en",
+        score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 90, "auto_select_allowed" => true }
+      )
+      assert_enqueued_with(job: DownloadJob) do
+        assert_equal :selected_next, req.send(:attempt_next_candidate!, failure_reason: "tracker error")
+      end
+      assert_equal true, ok_row.reload.score_breakdown["auto_select_allowed"], audio_ok
+      assert ok_row.selected?, audio_ok
+      refute plain_row.reload.selected?, audio_ok
     end
 
     [ [ :ebook, "EPUB" ], [ :audiobook, "M4B" ] ].each do |btype, fmt|

@@ -7966,6 +7966,9 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       Discworld01Ch01a Discworld01Part1A DiscworldItoIIReissue DiscworldOneToTwoReissue
       DiscworldIPart1A DiscworldICh01a
       DiscworldIIEN DiscworldTwoEN DiscworldBookIIEN DiscworldSEVEN
+      DiscworldBkV DiscworldBkX DiscworldBkVEnglish
+      DiscworldIIReissue DiscworldIIOCR DiscworldIINewEdition DiscworldII1stEdition DiscworldTwoReissue
+      Discworld01of02Reissue Discworld01of02OCR Discworld01PartAReissue Discworld01PtBReissue Discworld01DiscAReissue
       DiscworldBkII DiscworldBkIandBkII DiscworldBk2Pt1 DiscworldBook1Part1
       Discworld02Disk1 Discworld02File1
       DiscworldT02 DiscworldLivre02 DiscworldBand02 DiscworldTeil02
@@ -7988,6 +7991,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
 
     %w[
       Discworld01 DiscworldBook1 DiscworldBook1Illustrated RetailDiscworld01
+      DiscworldBk01 DiscworldBk1 DiscworldBkOne DiscworldIllustrated DiscworldVIP
       Discworld0001 Discworld0001English DiscworldIEN DiscworldOneEN DiscworldBookIEN
       DiscworldT01 DiscworldLivre01 DiscworldBand01 DiscworldTeil01
       Discworld01FirstEdition Discworld01UKEdition Discworld01VF
@@ -8004,8 +8008,10 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     end
 
     %w[
-      Discworld01Unabr Discworld01128kbps Discworld01MP3128kbps Discworld01MP364kbps
-      Discworld01EN128kbps Discworld01MP320kbps Discworld01FLAC24bit96kHz Discworld128kbps
+      Discworld01Unabr Discworld01128kbps Discworld0164kbps Discworld0196kbps
+      Discworld01MP3128kbps Discworld01MP364kbps
+      Discworld01EN128kbps Discworld01MP320kbps Discworld01FLAC24bit96kHz
+      Discworld64kbps Discworld128kbps
     ].each do |audio_ok_group|
       audio_res = SearchResult.new(title: "Terry Pratchett - The Colour of Magic English M4B-#{audio_ok_group}-xpost.zip", seeders: 25)
       assert_equal false, ReleaseScorer.extra_title_words?(audio_res, discworld_audio_req), "audio #{audio_ok_group}"
@@ -8014,6 +8020,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
 
     %w[
       Discworld02MP3128kbps Discworld02MP364kbps Discworld02MP324kbps
+      Discworld0264kbps Discworld0296kbps
       Discworld02EN128kbps Discworld02MP320kbps Discworld02FLAC24bit96kHz
     ].each do |audio_bad_group|
       audio_res = SearchResult.new(title: "Terry Pratchett - The Colour of Magic English M4B-#{audio_bad_group}-xpost.zip", seeders: 25)
@@ -8043,7 +8050,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
         assert_equal false, ReleaseScorer.extra_title_words?(ok_prov, prov_req), "provider ok #{btype} pos=#{pos_val}"
         assert_equal true, ReleaseScorer.score(ok_prov, prov_req).breakdown[:auto_select_allowed], "provider ok #{btype} pos=#{pos_val}"
 
-        %w[Discworld0002 DiscworldIIEN].each do |extra_prov_bad|
+        %w[Discworld0002 DiscworldIIEN DiscworldBkV DiscworldIIReissue].each do |extra_prov_bad|
           bad_extra = SearchResult.new(
             title: "Terry Pratchett - [Discworld 01] - The Colour of Magic English #{fmt}-#{extra_prov_bad}-xpost.zip",
             seeders: 25,
@@ -8108,7 +8115,11 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       assert_equal false, ReleaseScorer.extra_title_words?(res, soul_music_req), ok_pos16
       assert_equal true, ReleaseScorer.score(res, soul_music_req).breakdown[:auto_select_allowed], ok_pos16
     end
-    %w[Discworld17 DiscworldXVII DiscworldSeventeen].each do |bad_pos16|
+    %w[
+      Discworld17 DiscworldXVII DiscworldSeventeen
+      DiscworldXVItoXVIIReissue DiscworldSixteenToSeventeenOCR
+      DiscworldXVICh01a DiscworldSixteenPart1A
+    ].each do |bad_pos16|
       res = SearchResult.new(title: "Terry Pratchett - Soul Music English EPUB-#{bad_pos16}-xpost.zip", seeders: 25)
       assert_equal true, ReleaseScorer.extra_title_words?(res, soul_music_req), bad_pos16
       assert_equal false, ReleaseScorer.score(res, soul_music_req).breakdown[:auto_select_allowed], bad_pos16
