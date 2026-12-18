@@ -8307,8 +8307,19 @@ class ReleaseScorer
           reachable[pos + ord_step] = true
           has_next[pos] = true
         end
+        longest_prefix_len = nil
         prefixes.each do |word|
           next unless cur_down.start_with?(word) && cur_down.bytesize > word.bytesize
+
+          if longest_prefix_len.nil?
+            longest_prefix_len = word.bytesize
+          else
+            prev_byte = cur_raw.getbyte(word.bytesize - 1)
+            next_byte = cur_raw.getbyte(word.bytesize)
+            camel_split = prev_byte >= 97 && prev_byte <= 122 && next_byte >= 65 && next_byte <= 90
+            after_short = cur_down.byteslice(word.bytesize..)
+            next unless camel_split || prefixes.any? { |w2| after_short.start_with?(w2) && after_short.bytesize > w2.bytesize }
+          end
 
           next_pos = pos + word.bytesize
           reachable[next_pos] = true
@@ -8338,7 +8349,8 @@ class ReleaseScorer
             (next_byte >= 48 && next_byte <= 57) ||
               after_lang_raw.match?(/\A[A-Z][a-z]/) ||
               prefixes.any? { |word| after_lang_down.start_with?(word) } ||
-              extract_compact_series_unit(after_lang_down, raw_rest: after_lang_raw).first.present?
+              extract_compact_series_unit(after_lang_down, raw_rest: after_lang_raw).first.present? ||
+              extract_leading_alpha_position(after_lang_raw, allow_large_roman: false).present?
           else
             next_byte >= 65 && next_byte <= 90 && (
               prefixes.any? { |word| after_lang_down.start_with?(word) } ||
@@ -8380,8 +8392,21 @@ class ReleaseScorer
         if (br_match = cur_down.match(COMPACT_BITRATE_PREFIX)) && cur_down.bytesize >= br_match[0].bytesize + 3
           reachable[pos + br_match[0].bytesize] = true
         end
+        longest_prefix_len = nil
         prefixes.each do |word|
           next unless cur_down.start_with?(word) && cur_down.bytesize > word.bytesize
+
+          if longest_prefix_len.nil?
+            longest_prefix_len = word.bytesize
+          else
+            prev_byte = cur_raw.getbyte(word.bytesize - 1)
+            next_byte = cur_raw.getbyte(word.bytesize)
+            camel_split = prev_byte >= 97 && prev_byte <= 122 && next_byte >= 65 && next_byte <= 90
+            after_short = cur_down.byteslice(word.bytesize..)
+            next unless camel_split ||
+              prefixes.any? { |w2| after_short.start_with?(w2) && after_short.bytesize > w2.bytesize } ||
+              series_entries.any? { |series_key, _| after_short.start_with?(series_key) && after_short.bytesize > series_key.bytesize }
+          end
 
           next_pos = pos + word.bytesize
           reachable[next_pos] = true
@@ -8482,6 +8507,7 @@ class ReleaseScorer
 
     unit_prefix, after_unit = extract_compact_series_unit(raw_rest, raw_rest: raw_rest_orig)
     starts_with_volume_unit = unit_prefix.present? || COMPACT_SERIES_VOLUME_UNIT_PREFIXES.any? do |u|
+      next false if u == "pt"
       next false unless raw_rest.start_with?(u) && raw_rest.bytesize > u.bytesize
 
       (u == "no" || u == "t" || u == "v") ? raw_rest.byteslice(u.bytesize..).match?(/\A\d/) : true
