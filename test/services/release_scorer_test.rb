@@ -8073,6 +8073,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       DiscworldPTVol01 DiscworldPTBook01 DiscworldPTRetail01
       DiscworldPTSpecial01 DiscworldPTStereo01 DiscworldVFI DiscworldVFI01
       DiscworldDEFINITIVE01 DiscworldDefinitive01 DiscworldSIXTHEDITION01 DiscworldSixthEdition01
+      DiscworldIILLUSTRATED DiscworldIITALIAN DiscworldBOOKIILLUSTRATED DiscworldBOOKIITALIAN
+      DiscworldSIXTHEN01 DiscworldVIDEO DiscworldVINTAGE DiscworldIVORY FILED PARTICLE VOLCANO
       DiscworldDutch01 DiscworldDUTCH01 DiscworldCollectors01 DiscworldAudiobooks01 DiscworldEditions01
       DiscworldFRI DiscworldFRONE DiscworldENONE DiscworldFRIVOLOUS DiscworldDEVIL DiscworldFRONT
     ].each do |audio_ok_group|
@@ -8109,6 +8111,10 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       DiscworldTwoTheLightFantastic DiscworldSixTheLightFantastic DiscworldSIXTHELIGHTFANTASTIC
       DiscworldBOOKIINEWEDITION DiscworldVFIINEWEDITION DiscworldIINEWEDITION
       DiscworldBOOKIIIEQUALRITES DiscworldBOOKIILARGEPRINT DiscworldIITHELIGHTFANTASTIC DiscworldVFIILARGEPRINT
+      DiscworldIIILLUSTRATED DiscworldBOOKIIILLUSTRATED
+      DiscworldSIXTHEN02 DiscworldSIXTHFR02 DiscworldSIXTHDE02
+      BOOKVSOURCERY DiscworldBOOKVSOURCERY BOOKVLARGEPRINT DiscworldBOOKVLARGEPRINT BOOKILARGEPRINT
+      DiscworldIVMORT DiscworldVIWYRDSISTERS
       BookIINewEdition PartIINewEdition BookTwoTheLightFantastic BOOKIIIEQUALRITES BOOKIILARGEPRINT
       DiscworldDEFINITIVE02 DiscworldSIXTHEDITION02 DiscworldFOURTHEDITION02 DiscworldEIGHTHEDITION02 DiscworldTENTHEDITION02 DiscworldFOURTEENTHEDITION02
       DiscworldDutch02 DiscworldDutchCh01 DiscworldDutCh01 DiscworldCollectors02 DiscworldAudiobooks02 DiscworldEditions02
@@ -8362,6 +8368,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       MP3Discworld01To02 MP3Discworld1of3 Discworld0144100HzTo02
       Camp3of4 Camp3To4 Swamp3of4 Camp03of4 MP3of4
       BookIINewEdition PartIINewEdition BookTwoTheLightFantastic Book2NewEdition BOOKIIIEQUALRITES BOOKIILARGEPRINT
+      BOOKVSOURCERY DiscworldBOOKVSOURCERY BOOKVLARGEPRINT BOOKILARGEPRINT
       Discworld01Part244kHz Discworld01Vol288kHz Discworld01Disc244kHz Discworld01Part299kHz
       Discworld01Part2320kHz Discworld01Part2999kHz Discworld01Vol2999kHz Discworld01Disc2999kHz
       Discworld01Part299kbps Discworld01Part2123kbps
@@ -8389,7 +8396,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
 
     wyrd = Book.create!(title: "Wyrd Sisters", author: "Terry Pratchett", series: "Discworld", series_position: "6", book_type: :audiobook)
     wyrd_req = Request.create!(book: wyrd, user: @user, status: :pending, language: "en")
-    %w[DiscworldSIXTHEDITION02 DiscworldSixthEdition02 DiscworldSIXTHEDITION01 DiscworldBOOKTWONEWEDITION DiscworldTWONEWEDITION DiscworldTWOBOOKS DiscworldTwoTheLightFantastic DiscworldBOOKIINEWEDITION DiscworldVFIINEWEDITION DiscworldBOOKIIIEQUALRITES DiscworldBOOKIILARGEPRINT].each do |bad_wyrd|
+    %w[DiscworldSIXTHEDITION02 DiscworldSixthEdition02 DiscworldSIXTHEDITION01 DiscworldSIXTHEN02 DiscworldSIXTHEN01 DiscworldBOOKTWONEWEDITION DiscworldTWONEWEDITION DiscworldTWOBOOKS DiscworldTwoTheLightFantastic DiscworldBOOKIINEWEDITION DiscworldVFIINEWEDITION DiscworldBOOKIIIEQUALRITES DiscworldBOOKIILARGEPRINT DiscworldIILLUSTRATED DiscworldIIILLUSTRATED DiscworldIVMORT].each do |bad_wyrd|
       res = SearchResult.new(title: "Terry Pratchett - Wyrd Sisters English M4B-#{bad_wyrd}-xpost.zip", seeders: 25)
       assert_equal true, ReleaseScorer.extra_title_words?(res, wyrd_req), bad_wyrd
       assert_equal false, ReleaseScorer.score(res, wyrd_req).breakdown[:auto_select_allowed], bad_wyrd
@@ -8398,6 +8405,19 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       res = SearchResult.new(title: "Terry Pratchett - Wyrd Sisters English M4B-#{ok_wyrd}-xpost.zip", seeders: 25)
       assert_equal false, ReleaseScorer.extra_title_words?(res, wyrd_req), ok_wyrd
       assert_equal true, ReleaseScorer.score(res, wyrd_req).breakdown[:auto_select_allowed], ok_wyrd
+    end
+
+    discworld2 = Book.create!(title: "The Light Fantastic", author: "Terry Pratchett", series: "Discworld", series_position: "2", book_type: :ebook)
+    discworld2_req = Request.create!(book: discworld2, user: @user, status: :pending, language: "en")
+    %w[DiscworldIILLUSTRATED DiscworldIITALIAN DiscworldBOOKIILLUSTRATED].each do |bad_dw2|
+      res = SearchResult.new(title: "Terry Pratchett - The Light Fantastic English EPUB-#{bad_dw2}-xpost.zip", seeders: 25)
+      assert_equal true, ReleaseScorer.extra_title_words?(res, discworld2_req), bad_dw2
+      assert_equal false, ReleaseScorer.score(res, discworld2_req).breakdown[:auto_select_allowed], bad_dw2
+    end
+    %w[DiscworldIIILLUSTRATED DiscworldBOOKIIILLUSTRATED DiscworldSIXTHEN02].each do |ok_dw2|
+      res = SearchResult.new(title: "Terry Pratchett - The Light Fantastic English EPUB-#{ok_dw2}-xpost.zip", seeders: 25)
+      assert_equal false, ReleaseScorer.extra_title_words?(res, discworld2_req), ok_dw2
+      assert_equal true, ReleaseScorer.score(res, discworld2_req).breakdown[:auto_select_allowed], ok_dw2
     end
   end
 

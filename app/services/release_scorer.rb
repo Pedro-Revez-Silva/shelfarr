@@ -1815,7 +1815,18 @@ class ReleaseScorer
   COMPACT_ABBREV_SEQUENCE_TOKEN = /\A(?:s\d{1,3}(?:e\d\d?\d?\d?)+|(?:s|e|eps?|ch(?:aps?)?|pts?|secs?|bks?)\d+(?:(?:through|hasta|thru|and|plus|with|von|bis|und|sur|van|tot|del|of|to|de|di|do|et|en|y|e|a)(?:eps?|ch(?:aps?)?|pts?|secs?|bks?|books?|vols?|parts?)?\d+)*|side[a-z]|disc[a-np-rt-z]|disk[a-rt-z]|tape[a-z]|cassette[a-z]|reel[a-z]|part[a-rt-xz]|cd[a-rt-z])\z/
   COMPACT_SINGLE_LARGE_ROMAN = %w[l c d m cd dc].to_set.freeze
   COMPACT_UNAMBIGUOUS_UPPER_ROMAN = %w[
-    II III VII VIII IX XI XII XIII XIV XV XVI XVII XVIII XIX XX
+    II III IV VI VII VIII IX XI XII XIII XIV XV XVI XVII XVIII XIX XX
+  ].to_set.freeze
+  COMPACT_UPPER_ROMAN_WORD_EXCLUSIONS = %w[
+    video videos vintage vinyl visual vision visions victory victorious viking vikings
+    violin vital vivid visit visitor visitors viper vigor virtue virtuous virus vista vixen
+    villa village villain violet virtual visible vibrant vicious victim victims victorian
+    view views viewer vigil vigilant vignette vine vines vineyard violence violent virgin
+    virgins visa viscount visor vitality ivory ivories ivy
+  ].to_set.freeze
+  COMPACT_STRONG_UPPER_ROMAN_UNITS = %w[
+    book books bk bks volume volumes vol vols tome tomes tomo tomos
+    livre livres libro libros livro livros
   ].to_set.freeze
   USENET_SUBJECT_FILE_INDEX = /\A\s*\[\s*\p{Nd}{1,3}\s*\/\s*\p{Nd}{1,3}\s*\]\s*[-\u2010-\u2015\u2212]\s*(?<quote>["“'‘])/
   USENET_CLOSING_QUOTES = { '"' => '"', "“" => "”", "'" => "'", "‘" => "’" }.freeze
@@ -8296,6 +8307,26 @@ class ReleaseScorer
     nil
   end
 
+  def compact_leading_two_letter_lang_valid?(cur_down, cur_raw, prefixes:)
+    return false unless cur_down.bytesize > 2 && cur_down.match?(COMPACT_TWO_LETTER_LANG_PREFIX)
+
+    after_lang_down = cur_down.byteslice(2..)
+    after_lang_raw = cur_raw.byteslice(2..)
+    next_byte = after_lang_raw.getbyte(0)
+    if cur_raw.match?(COMPACT_LEADING_UPPER_LANG)
+      (next_byte >= 48 && next_byte <= 57) ||
+        after_lang_raw.match?(/\A[A-Z][a-z]/) ||
+        prefixes.any? { |word| after_lang_down.start_with?(word) } ||
+        extract_compact_series_unit(after_lang_down, raw_rest: after_lang_raw).first.present? ||
+        extract_leading_alpha_position(after_lang_raw, allow_large_roman: false, allow_bare_upper_roman_tail: false).present?
+    else
+      next_byte >= 65 && next_byte <= 90 && (
+        prefixes.any? { |word| after_lang_down.start_with?(word) } ||
+        extract_compact_series_unit(after_lang_down, raw_rest: after_lang_raw).first.present?
+      )
+    end
+  end
+
   def compact_intervening_series_prefix_remainders(rest, raw_rest, prefixes:)
     len = rest.bytesize
     return [] if len.zero? || len > 31
@@ -8354,27 +8385,12 @@ class ReleaseScorer
           end
         end
         if cur_down.bytesize > 2 && cur_down.match?(COMPACT_TWO_LETTER_LANG_PREFIX) && !prefixes.include?(cur_down)
-          after_lang_down = cur_down.byteslice(2..)
-          after_lang_raw = cur_raw.byteslice(2..)
-          next_byte = after_lang_raw.getbyte(0)
+          next_byte = cur_raw.getbyte(2)
           lang_camel_split = cur_raw.getbyte(1) >= 97 && cur_raw.getbyte(1) <= 122 && next_byte >= 65 && next_byte <= 90
-          if longest_prefix_len.nil? || longest_prefix_len <= 3 || lang_camel_split
-            lang_ok = if cur_raw.match?(COMPACT_LEADING_UPPER_LANG)
-              (next_byte >= 48 && next_byte <= 57) ||
-                after_lang_raw.match?(/\A[A-Z][a-z]/) ||
-                prefixes.any? { |word| after_lang_down.start_with?(word) } ||
-                extract_compact_series_unit(after_lang_down, raw_rest: after_lang_raw).first.present? ||
-                extract_leading_alpha_position(after_lang_raw, allow_large_roman: false).present?
-            else
-              next_byte >= 65 && next_byte <= 90 && (
-                prefixes.any? { |word| after_lang_down.start_with?(word) } ||
-                extract_compact_series_unit(after_lang_down, raw_rest: after_lang_raw).first.present?
-              )
-            end
-            if lang_ok
-              reachable[pos + 2] = true
-              has_next[pos] = true
-            end
+          if (longest_prefix_len.nil? || longest_prefix_len <= 3 || lang_camel_split) &&
+            compact_leading_two_letter_lang_valid?(cur_down, cur_raw, prefixes: prefixes)
+            reachable[pos + 2] = true
+            has_next[pos] = true
           end
         end
       end
@@ -8675,7 +8691,11 @@ class ReleaseScorer
       return (allow_match && compact_benign_tail?(tail, raw_tail: raw_tail, suffixes: affixes)) ? :match : :matched_non_benign
     end
 
-    if (alpha_parsed = extract_leading_alpha_position(raw_after_unit, allow_large_roman: unit_prefix.present?))
+    if (alpha_parsed = extract_leading_alpha_position(
+      raw_after_unit,
+      allow_large_roman: unit_prefix.present?,
+      allow_single_upper_roman_tail: unit_prefix.present? && COMPACT_STRONG_UPPER_ROMAN_UNITS.include?(unit_prefix)
+    ))
       pos_tuple, alpha_tail, alpha_tail_raw = alpha_parsed
       alpha_lang_year_tail = alpha_tail_raw&.match?(/\A(?:EN|DE)(?:1[4-9]\d{2}|20\d{2})\z/)
       if alpha_tail.present? && (
@@ -8827,7 +8847,11 @@ class ReleaseScorer
         after_unit.match?(/\A\d/) ||
           parse_compact_single_position(after_unit, allow_large_roman: true).present? ||
           compact_sequence_number_suffix?(after_unit) ||
-          extract_leading_alpha_position(raw_after, allow_large_roman: true).present?
+          extract_leading_alpha_position(
+            raw_after,
+            allow_large_roman: true,
+            allow_single_upper_roman_tail: COMPACT_STRONG_UPPER_ROMAN_UNITS.include?(unit)
+          ).present?
       end
     end
     unit_prefix ? [ unit_prefix, rest.delete_prefix(unit_prefix) ] : [ nil, rest ]
@@ -8843,7 +8867,7 @@ class ReleaseScorer
 
   def compact_leading_subdivision?(tail, raw_tail)
     return false if tail.nil? || tail.empty?
-    return true if matches_compact_sequence_prefix?(tail)
+    return true if matches_compact_sequence_prefix?(tail, raw_candidate: raw_tail)
     return true if compact_leading_lettered_subdivision?(raw_tail)
 
     COMPACT_REPEATED_UNIT_PREFIXES.any? do |unit|
@@ -9105,7 +9129,7 @@ class ReleaseScorer
     false
   end
 
-  def extract_leading_alpha_position(raw_str, check_range: true, allow_large_roman: false, allow_upper_roman_tail: false)
+  def extract_leading_alpha_position(raw_str, check_range: true, allow_large_roman: false, allow_upper_roman_tail: false, allow_single_upper_roman_tail: false, allow_bare_upper_roman_tail: true)
     return nil if raw_str.nil? || raw_str.empty?
 
     down = raw_str.downcase
@@ -9125,6 +9149,7 @@ class ReleaseScorer
         after_affix.empty? ||
           after_affix.match?(/\A\d/) ||
           COMPACT_BENIGN_SERIES_AFFIXES.any? { |w2| after_affix.start_with?(w2) } ||
+          compact_leading_two_letter_lang_valid?(after_affix, after_affix_raw, prefixes: COMPACT_BENIGN_SERIES_AFFIXES) ||
           (after_affix.start_with?("ed") && after_affix.bytesize > 2 &&
             (after_affix_raw.byteslice(2..).match?(/\A\d/) ||
               extract_compact_series_unit(after_affix.byteslice(2..), raw_rest: after_affix_raw.byteslice(2..)).first.present?)) ||
@@ -9158,32 +9183,44 @@ class ReleaseScorer
       end
       return nil if roman.empty?
 
-      roman.bytesize.downto(1) do |k|
+      upper_fallback = nil
+      max_prefix = roman.bytesize < 15 ? roman.bytesize : 15
+      max_prefix.downto(1) do |k|
         prefix = roman.byteslice(0...k)
         pos = parse_compact_single_position(prefix.downcase, allow_large_roman: allow_large_roman)
         next unless pos
 
         split_raw_tail = "#{roman.byteslice(k..)}#{raw_tail}"
         split_tail = split_raw_tail.downcase
-        if !split_raw_tail.empty?
-          next if split_raw_tail.bytesize == 1
-          next if split_raw_tail.match?(/\A\d+\z/) && !split_raw_tail.match?(PUBLICATION_YEAR_TOKEN)
-
-          upper_roman_delimited = split_raw_tail.match?(/\A[A-Z]{2,}[A-Z0-9]*\z/) && (
-            COMPACT_UNAMBIGUOUS_UPPER_ROMAN.include?(prefix) ||
-            ((allow_large_roman || allow_upper_roman_tail) && prefix.bytesize >= 2 && pos.first <= 20)
-          )
-          delimited = upper_roman_delimited ||
-            split_raw_tail.match?(/\A(?:(?i:\d+(?:st|nd|rd|th|kbps|khz|kbit|bit))|[A-Z][a-z]|(?i:(?:ver|rev|v)\d))/) ||
-            compact_leading_year_tail?(split_raw_tail) ||
-            compact_leading_tech_tail?(split_tail, split_raw_tail) ||
-            compact_all_metadata_tail?(split_tail, split_raw_tail, single_letter_roman: prefix.bytesize == 1) ||
-            compact_tail_has_continuation_conflict?(split_tail, split_raw_tail, check_range: check_range) ||
-            compact_benign_tail?(split_tail, raw_tail: split_raw_tail, suffixes: COMPACT_BROAD_SERIES_AFFIXES)
-          next unless delimited
+        if split_raw_tail.empty?
+          return [ pos, split_tail, split_raw_tail ]
         end
-        return [ pos, split_tail, split_raw_tail ]
+
+        next if split_raw_tail.bytesize == 1
+        next if split_raw_tail.match?(/\A\d+\z/) && !split_raw_tail.match?(PUBLICATION_YEAR_TOKEN)
+
+        regular_delimited = split_raw_tail.match?(/\A(?:(?i:\d+(?:st|nd|rd|th|kbps|khz|kbit|bit))|[A-Z][a-z]|(?i:(?:ver|rev|v)\d))/) ||
+          compact_leading_year_tail?(split_raw_tail) ||
+          compact_leading_tech_tail?(split_tail, split_raw_tail) ||
+          compact_all_metadata_tail?(split_tail, split_raw_tail, single_letter_roman: prefix.bytesize == 1) ||
+          compact_tail_has_continuation_conflict?(split_tail, split_raw_tail, check_range: check_range) ||
+          compact_benign_tail?(split_tail, raw_tail: split_raw_tail, suffixes: COMPACT_BROAD_SERIES_AFFIXES)
+        return [ pos, split_tail, split_raw_tail ] if regular_delimited
+
+        if upper_fallback.nil? && split_raw_tail.match?(/\A[A-Z]{2,}[A-Z0-9]*\z/)
+          upper_roman_delimited = if allow_single_upper_roman_tail
+            pos.first <= 20
+          elsif allow_large_roman || allow_upper_roman_tail
+            prefix.bytesize >= 2 && pos.first <= 20
+          elsif allow_bare_upper_roman_tail
+            COMPACT_UNAMBIGUOUS_UPPER_ROMAN.include?(prefix) && !COMPACT_UPPER_ROMAN_WORD_EXCLUSIONS.include?(down)
+          else
+            false
+          end
+          upper_fallback = [ pos, split_tail, split_raw_tail ] if upper_roman_delimited
+        end
       end
+      return upper_fallback if upper_fallback
     end
 
     nil
@@ -9284,7 +9321,12 @@ class ReleaseScorer
         compact_single_alpha_sequence_number?(rest)
       next true if !COMPACT_DIGIT_OR_COMPOUND_ABBREV_PREFIXES.include?(prefix) &&
         raw_candidate &&
-        extract_leading_alpha_position(raw_candidate.byteslice(prefix.bytesize..), allow_large_roman: false, allow_upper_roman_tail: true).present?
+        extract_leading_alpha_position(
+          raw_candidate.byteslice(prefix.bytesize..),
+          allow_large_roman: false,
+          allow_upper_roman_tail: true,
+          allow_single_upper_roman_tail: COMPACT_STRONG_UPPER_ROMAN_UNITS.include?(prefix)
+        ).present?
 
       compact_sequence_number_suffix?(rest)
     end
@@ -9298,7 +9340,12 @@ class ReleaseScorer
       raw_after = raw_candidate ? raw_candidate.byteslice(prefix.bytesize..) : nil
       compact_leading_sequence_digits?(rest) ||
         compact_sequence_number_suffix?(rest) ||
-        (raw_after.present? && extract_leading_alpha_position(raw_after, allow_large_roman: false, allow_upper_roman_tail: true).present?)
+        (raw_after.present? && extract_leading_alpha_position(
+          raw_after,
+          allow_large_roman: false,
+          allow_upper_roman_tail: true,
+          allow_single_upper_roman_tail: COMPACT_STRONG_UPPER_ROMAN_UNITS.include?(prefix)
+        ).present?)
     end
   end
 
