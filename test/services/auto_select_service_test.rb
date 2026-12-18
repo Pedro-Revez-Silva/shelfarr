@@ -6336,6 +6336,48 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
         assert_equal ok_row, selection.search_result, ok_title
       end
     end
+
+    np1_book = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", narrator: "Nigel Planer", book_type: :audiobook)
+    pos1_noseries = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", series_position: "1", book_type: :ebook)
+    [
+      [ discworld2_ebook, "Terry Pratchett - The Light Fantastic English EPUB-DiscworldVikingPublishers04Mort-xpost.zip", "Terry Pratchett - The Light Fantastic English EPUB" ],
+      [ discworld2_ebook, "Terry Pratchett - The Light Fantastic English EPUB-DiscworldViking04Mort-xpost.zip", "Terry Pratchett - The Light Fantastic English EPUB" ],
+      [ np1_book, "Terry Pratchett - The Colour of Magic English M4B-NODE (Read by Nigel Planer and Small Gods)", "Terry Pratchett - The Colour of Magic English M4B" ],
+      [ np1_book, "Terry Pratchett - The Colour of Magic English M4B-xpost [Narrated by Nigel Planer and Equal Rites]", "Terry Pratchett - The Colour of Magic English M4B" ],
+      [ two_narr_book, "Terry Pratchett - The Colour of Magic (Read by Nigel.Planer.and.Small.Gods) English M4B-NODE-xpost.zip", "Terry Pratchett - The Colour of Magic English M4B" ],
+      [ two_narr_book, "Terry Pratchett - The Colour of Magic (Read by Nigel Planer-and-Small Gods) English M4B-NODE-xpost.zip", "Terry Pratchett - The Colour of Magic English M4B" ],
+      [ plain_ebook, "Terry Pratchett - The Colour of Magic (Illustrated by Small Gods, and Terry Pratchett) English EPUB", "Terry Pratchett - The Colour of Magic English EPUB" ],
+      [ plain_ebook, "Terry Pratchett - The Colour of Magic (Illustrated by Small Gods; Terry Pratchett) English EPUB", "Terry Pratchett - The Colour of Magic English EPUB" ],
+      [ plain_audio, "Terry Pratchett - The Colour of Magic English M4B-PlusASecondNovel-xpost.zip", "Terry Pratchett - The Colour of Magic English M4B" ],
+      [ plain_audio, "Terry Pratchett - The Colour of Magic English M4B-WithAnUnseenStory-xpost.zip", "Terry Pratchett - The Colour of Magic English M4B" ],
+      [ plain_ebook, "Terry Pratchett - The Colour of Magic English EPUB-Discworld04Mort-xpost.zip", "Terry Pratchett - The Colour of Magic English EPUB" ],
+      [ pos1_noseries, "Terry Pratchett - The Colour of Magic English EPUB-Discworld04Mort-xpost.zip", "Terry Pratchett - The Colour of Magic English EPUB" ]
+    ].each_with_index do |(book_item, bad_title, clean_title), idx|
+      req_item = Request.create!(book: book_item, user: @user, status: :searching, language: "en")
+      bad_row = req_item.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: bad_title,
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 100,
+        magnet_url: "magnet:?xt=urn:btih:rev10bad#{idx}"
+      )
+      good_row = req_item.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: clean_title,
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 25,
+        magnet_url: "magnet:?xt=urn:btih:rev10good#{idx}"
+      )
+      bad_row.update_columns(confidence_score: 99, score_breakdown: { "title" => 100, "auto_select_allowed" => false })
+      good_row.calculate_score!
+      assert_enqueued_with(job: DownloadJob) do
+        selection = AutoSelectService.call(req_item)
+        assert selection.success?, bad_title
+        assert_equal good_row, selection.search_result, bad_title
+      end
+    end
   end
 
   def sized_ebook_result(size_bytes:, magnet_url:, download_url: nil, seeders: 20)

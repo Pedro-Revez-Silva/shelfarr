@@ -9013,6 +9013,157 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     assert_equal true, ReleaseScorer.score(socratic_res, socratic_req).breakdown[:auto_select_allowed]
   end
 
+  test "closes publisher boundary suffixes, post-group narrator legacy bypass, punctuated narrator conjunctions, illustrator comma-and/semicolon continuations, connected qualified extra works, uncorroborated compact series groups, and quadratic narrator lookups" do
+    SettingsService.set(:ebook_approved_formats, [])
+    SettingsService.set(:ebook_rejected_formats, [])
+    SettingsService.set(:ebook_preferred_formats, [])
+    SettingsService.set(:audiobook_approved_formats, [])
+    SettingsService.set(:audiobook_rejected_formats, [])
+    SettingsService.set(:audiobook_preferred_formats, [])
+
+    discworld2 = Book.create!(title: "The Light Fantastic", author: "Terry Pratchett", series: "Discworld", series_position: "2", book_type: :ebook)
+    discworld2_req = Request.create!(book: discworld2, user: @user, status: :pending, language: "en")
+    %w[
+      DiscworldVikingPublishers04Mort
+      DiscworldVikingPublisher04Mort
+      DiscworldVikingEditions04Mort
+      DiscworldVikingReleases04Mort
+      DiscworldViking04Mort
+      DiscworldVintage04Mort
+      DiscworldVikingPress04Mort
+      DiscworldGollancz04Mort
+    ].each do |bad_pub|
+      res = SearchResult.new(title: "Terry Pratchett - The Light Fantastic English EPUB-#{bad_pub}-xpost.zip", seeders: 25)
+      assert_equal true, ReleaseScorer.extra_title_words?(res, discworld2_req), bad_pub
+      assert_equal false, ReleaseScorer.score(res, discworld2_req).breakdown[:auto_select_allowed], bad_pub
+    end
+    ok_pub = SearchResult.new(title: "Terry Pratchett - The Light Fantastic English EPUB-Discworld02VikingPress-xpost.zip", seeders: 25)
+    assert_equal false, ReleaseScorer.extra_title_words?(ok_pub, discworld2_req)
+    assert_equal true, ReleaseScorer.score(ok_pub, discworld2_req).breakdown[:auto_select_allowed]
+
+    np1_book = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", narrator: "Nigel Planer", book_type: :audiobook)
+    np1_req = Request.create!(book: np1_book, user: @user, status: :pending, language: "en")
+    [
+      "Terry Pratchett - The Colour of Magic English M4B-NODE (Read by Nigel Planer and Small Gods)",
+      "Terry Pratchett - The Colour of Magic English M4B-NODE.zip (Read by Nigel Planer and Small Gods)",
+      "Terry Pratchett - The Colour of Magic English M4B-xpost [Narrated by Nigel Planer and Equal Rites]"
+    ].each do |bad_post_group|
+      res = SearchResult.new(title: bad_post_group, seeders: 25)
+      assert_equal true, ReleaseScorer.extra_title_words?(res, np1_req), bad_post_group
+      assert_equal false, ReleaseScorer.score(res, np1_req).breakdown[:auto_select_allowed], bad_post_group
+    end
+
+    np2_book = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", narrator: "Nigel Planer, Stephen Briggs", book_type: :audiobook)
+    np2_req = Request.create!(book: np2_book, user: @user, status: :pending, language: "en")
+    [
+      "Terry Pratchett - The Colour of Magic (Read by Nigel.Planer.and.Small.Gods) English M4B-NODE-xpost.zip",
+      "Terry Pratchett - The Colour of Magic (Read by Nigel Planer.and.Small.Gods) English M4B-NODE-xpost.zip",
+      "Terry Pratchett - The Colour of Magic (Read by Nigel Planer.and.Equal Rites) English M4B-NODE-xpost.zip",
+      "Terry Pratchett - The Colour of Magic (Read by Nigel Planer-and-Small Gods) English M4B-NODE-xpost.zip"
+    ].each do |bad_punct_narr|
+      res = SearchResult.new(title: bad_punct_narr, seeders: 25)
+      assert_equal true, ReleaseScorer.extra_title_words?(res, np2_req), bad_punct_narr
+      assert_equal false, ReleaseScorer.score(res, np2_req).breakdown[:auto_select_allowed], bad_punct_narr
+    end
+    ok_punct_narr = SearchResult.new(title: "Terry Pratchett - The Colour of Magic (Read by Nigel.Planer.and.Stephen.Briggs) English M4B-NODE-xpost.zip", seeders: 25)
+    assert_equal false, ReleaseScorer.extra_title_words?(ok_punct_narr, np2_req)
+    assert_equal true, ReleaseScorer.score(ok_punct_narr, np2_req).breakdown[:auto_select_allowed]
+
+    plain_ebook = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", book_type: :ebook)
+    plain_ebook_req = Request.create!(book: plain_ebook, user: @user, status: :pending, language: "en")
+    [
+      "Terry Pratchett - The Colour of Magic (Illustrated by Small Gods, and Terry Pratchett) English EPUB",
+      "Terry Pratchett - The Colour of Magic Illustrated by Small Gods, and Terry Pratchett English EPUB",
+      "Terry Pratchett - The Colour of Magic (Illustrated by Small Gods; Terry Pratchett) English EPUB",
+      "Terry Pratchett - The Colour of Magic Illustrated by Small Gods; Terry Pratchett English EPUB",
+      "Terry Pratchett - The Colour of Magic (Illustrated by Small Gods - Terry Pratchett) English EPUB"
+    ].each do |bad_illus_sep|
+      res = SearchResult.new(title: bad_illus_sep, seeders: 25)
+      assert_equal true, ReleaseScorer.extra_title_words?(res, plain_ebook_req), bad_illus_sep
+      assert_equal false, ReleaseScorer.score(res, plain_ebook_req).breakdown[:auto_select_allowed], bad_illus_sep
+    end
+    [
+      "Terry Pratchett - The Colour of Magic (Illustrated by Josh Kirby; Collector's Edition) English EPUB",
+      "Terry Pratchett - The Colour of Magic (Illustrated by Josh Kirby, 75th Anniversary Edition) English EPUB"
+    ].each do |ok_illus_sep|
+      res = SearchResult.new(title: ok_illus_sep, seeders: 25)
+      assert_equal false, ReleaseScorer.extra_title_words?(res, plain_ebook_req), ok_illus_sep
+      assert_equal true, ReleaseScorer.score(res, plain_ebook_req).breakdown[:auto_select_allowed], ok_illus_sep
+    end
+
+    plain_audio = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", book_type: :audiobook)
+    plain_audio_req = Request.create!(book: plain_audio, user: @user, status: :pending, language: "en")
+    %w[
+      PlusASecondNovel
+      PlusUnreleasedNovella
+      PlusUnseenStoriesIncluded
+      WithAnUnseenStory
+      AndAnUnseenNovella
+      plusasecondnovel
+      plusunreleasednovella
+      plusunseenstoriesincluded
+      withanunseenstory
+      andanunseennovella
+    ].each do |bad_conn_qual|
+      res = SearchResult.new(title: "Terry Pratchett - The Colour of Magic English M4B-#{bad_conn_qual}-xpost.zip", seeders: 25)
+      assert_equal true, ReleaseScorer.extra_title_words?(res, plain_audio_req), bad_conn_qual
+      assert_equal false, ReleaseScorer.score(res, plain_audio_req).breakdown[:auto_select_allowed], bad_conn_qual
+    end
+    %w[AndersenBooks AndersonBooks WitherspoonBooks MotherBookshop BookishClub].each do |ok_group|
+      res = SearchResult.new(title: "Terry Pratchett - The Colour of Magic English M4B-#{ok_group}-xpost.zip", seeders: 25)
+      assert_equal false, ReleaseScorer.extra_title_words?(res, plain_audio_req), ok_group
+      assert_equal true, ReleaseScorer.score(res, plain_audio_req).breakdown[:auto_select_allowed], ok_group
+    end
+
+    pos1_noseries_book = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", series_position: "1", book_type: :ebook)
+    pos1_noseries_req = Request.create!(book: pos1_noseries_book, user: @user, status: :pending, language: "en")
+    [ plain_ebook_req, pos1_noseries_req ].each do |req_item|
+      %w[Discworld04Mort Discworld4Mort Discworld14Mort].each do |bad_uncorr_series|
+        res = SearchResult.new(title: "Terry Pratchett - The Colour of Magic English EPUB-#{bad_uncorr_series}-xpost.zip", seeders: 25)
+        assert_equal true, ReleaseScorer.extra_title_words?(res, req_item), bad_uncorr_series
+        assert_equal false, ReleaseScorer.score(res, req_item).breakdown[:auto_select_allowed], bad_uncorr_series
+      end
+    end
+    %w[NODE1 SAGA2 NODE01Retail SAGA02EPUB NODE1stEdition].each do |ok_numbered_group|
+      res = SearchResult.new(title: "Terry Pratchett - The Colour of Magic English EPUB-#{ok_numbered_group}-xpost.zip", seeders: 25)
+      assert_equal false, ReleaseScorer.extra_title_words?(res, plain_ebook_req), ok_numbered_group
+      assert_equal true, ReleaseScorer.score(res, plain_ebook_req).breakdown[:auto_select_allowed], ok_numbered_group
+    end
+
+    counts = [ 16, 32, 64 ]
+    [ "", "-NODE-xpost.zip" ].each do |suffix|
+      passes_by_count = counts.to_h do |count|
+        repeated = "(Read by Nigel Planer and Jim Dale) " * count
+        repeated_title = "Terry Pratchett - The Colour of Magic #{repeated}English M4B#{suffix}"
+        legacy_passes = 0
+        tp_legacy = TracePoint.new(:call) do |tp|
+          legacy_passes += 1 if tp.defined_class == ReleaseScorer && tp.method_id == :strip_legacy_metadata_tags
+        end
+        tp_legacy.enable { ReleaseScorer.score(SearchResult.new(title: repeated_title, seeders: 25), np1_req) }
+        [ count, legacy_passes ]
+      end
+      assert_equal passes_by_count[16], passes_by_count[32], "suffix=#{suffix} #{passes_by_count.inspect}"
+      assert_equal passes_by_count[16], passes_by_count[64], "suffix=#{suffix} #{passes_by_count.inspect}"
+      assert_operator passes_by_count[64], :<=, 12, "suffix=#{suffix} #{passes_by_count.inspect}"
+    end
+
+    counts.each do |count|
+      repeated = "(Read by Nigel Planer and Jim Dale) " * count
+      narrators = (1..count).map { |i| "Narrator#{i} Surname#{i}" }
+      phrase_calls = 0
+      tp_phrase = TracePoint.new(:call) do |tp|
+        phrase_calls += 1 if tp.defined_class == ReleaseScorer && tp.method_id == :phrase_lists_for
+      end
+      res = SearchResult.new(
+        title: "Terry Pratchett - The Colour of Magic #{repeated}English M4B",
+        seeders: 25,
+        provider_payload: { "narrators" => narrators }
+      )
+      tp_phrase.enable { ReleaseScorer.score(res, plain_audio_req) }
+      assert_operator phrase_calls, :<=, count + 10, "count=#{count} phrase_calls=#{phrase_calls}"
+    end
+  end
+
   def wind_score(size_bytes:)
     ReleaseScorer.score(
       SearchResult.new(
