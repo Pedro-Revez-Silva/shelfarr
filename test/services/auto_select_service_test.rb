@@ -1842,13 +1842,13 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     end
 
     [
-      [ "12 Rules for Life", "Jordan Peterson", "Jordan Peterson - [Disc 1/1] - 12 Rules for Life English M4B" ],
-      [ "11/22/63", "Stephen King", "Stephen King - [Disc 1/1] - 11/22/63 English M4B" ],
-      [ "On Writing", "Stephen King", "Stephen King - On Writing English MP3 [Read by the Author]" ],
-      [ "On Writing", "Stephen King", "Stephen King - On Writing English MP3 [Narrated by the Author]" ],
-      [ "The Shining", "Stephen King", "Stephen King - The Shining English M4B-xpost.m4b [Campbell Scott]" ]
-    ].each_with_index do |(title, author, release_title), idx|
-      num_book = Book.create!(title: title, author: author, book_type: :audiobook)
+      [ "12 Rules for Life", "Jordan Peterson", "Jordan Peterson - [Disc 1/1] - 12 Rules for Life English M4B", nil ],
+      [ "11/22/63", "Stephen King", "Stephen King - [Disc 1/1] - 11/22/63 English M4B", nil ],
+      [ "On Writing", "Stephen King", "Stephen King - On Writing English MP3 [Read by the Author]", nil ],
+      [ "On Writing", "Stephen King", "Stephen King - On Writing English MP3 [Narrated by the Author]", nil ],
+      [ "The Shining", "Stephen King", "Stephen King - The Shining English M4B-xpost.m4b [Campbell Scott]", "Campbell Scott" ]
+    ].each_with_index do |(title, author, release_title, narrator), idx|
+      num_book = Book.create!(title: title, author: author, narrator: narrator, book_type: :audiobook)
       num_request = Request.create!(book: num_book, user: @user, status: :searching, language: "en")
       candidate = num_request.search_results.create!(
         guid: SecureRandom.uuid,
@@ -2196,7 +2196,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English M4B [Audio CD 2024] [MP3 \u0661\u0662\u0668]",
       "J. R. R. Tolkien - The Hobbit English M4B [Audio CD 2024] [MP3 \u0967\u0968\u096e]"
     ].each_with_index do |valid_title, idx|
-      ok_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook)
+      ok_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", series: "Middle Earth", narrator: "Andy Serkis", book_type: :audiobook)
       ok_request = Request.create!(book: ok_book, user: @user, status: :searching, language: "en")
       ok_candidate = ok_request.search_results.create!(
         guid: SecureRandom.uuid,
@@ -2225,7 +2225,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English M4B [File 1/1] [M4B] / 128",
       "J. R. R. Tolkien - The Hobbit English M4B [14 tracks 128] / [M4B]",
       "J. R. R. Tolkien - The Hobbit English M4B [14 tracks M4B] 128",
-      "J. R. R. Tolkien - The Hobbit [Middle Earth \u0660\u0661] English M4B"
+      "J. R. R. Tolkien - [Middle Earth \u0660\u0661] - The Hobbit English M4B"
     ].each_with_index do |valid_title, idx|
       ok_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook)
       ok_request = Request.create!(book: ok_book, user: @user, status: :searching, language: "en")
@@ -2458,7 +2458,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English MP3 [2 CDs] [2024] [128]",
       "J. R. R. Tolkien - The Hobbit - [Andy Serkis] English M4B"
     ].each_with_index do |valid_title, idx|
-      ok_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook)
+      ok_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", narrator: "Andy Serkis", book_type: :audiobook)
       ok_request = Request.create!(book: ok_book, user: @user, status: :searching, language: "en")
       ok_candidate = ok_request.search_results.create!(
         guid: SecureRandom.uuid,
@@ -2676,7 +2676,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     end
     ebook_ok = ebook_request.search_results.create!(
       guid: SecureRandom.uuid,
-      title: "J. R. R. Tolkien - The Hobbit English [Middle Earth 01] EPUB",
+      title: "J. R. R. Tolkien - [Middle Earth 01] - The Hobbit English EPUB",
       indexer: "TestIndexer",
       status: :pending,
       seeders: 25,
@@ -3502,7 +3502,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
 
     stale_series = request.search_results.create!(
       guid: SecureRandom.uuid,
-      title: "J. R. R. Tolkien - The Hobbit English [Middle Earth 01] EPUB",
+      title: "J. R. R. Tolkien - [Middle Earth 01] - The Hobbit English EPUB",
       indexer: "TestIndexer",
       status: :rejected,
       seeders: 25,
@@ -3556,7 +3556,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     SettingsService.set(:audiobook_rejected_formats, [])
     SettingsService.set(:audiobook_preferred_formats, [])
 
-    audio_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", series: nil, narrator: nil, book_type: :audiobook)
+    audio_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", series: nil, narrator: "Andy Serkis", book_type: :audiobook)
     audio_request = Request.create!(book: audio_book, user: @user, status: :searching, language: "en")
     stale_word_search = audio_request.search_results.create!(
       guid: SecureRandom.uuid,
@@ -3902,7 +3902,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       assert bitrate_result.reload.selected?, title
     end
 
-    isolated_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", series: nil, narrator: nil, book_type: :audiobook)
+    isolated_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", series: nil, narrator: "Rob Inglis", book_type: :audiobook)
     isolated_request = Request.create!(book: isolated_book, user: @user, status: :searching, language: "en")
     bad_stale = isolated_request.search_results.create!(
       guid: SecureRandom.uuid,
@@ -3943,7 +3943,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     end
     SettingsService.set(:audiobook_max_file_size, "")
 
-    eval_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", series: nil, narrator: nil, book_type: :audiobook)
+    eval_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", series: nil, narrator: "Rob Inglis", book_type: :audiobook)
     eval_request = Request.create!(book: eval_book, user: @user, status: :searching, language: "en")
     eval_request.search_results.create!(
       guid: SecureRandom.uuid,
@@ -3989,7 +3989,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     SettingsService.set(:audiobook_min_file_size, "")
     SettingsService.set(:audiobook_max_file_size, "")
 
-    hobbit = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook)
+    hobbit = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", narrator: "Rob Inglis", book_type: :audiobook)
     request = Request.create!(book: hobbit, user: @user, status: :searching, language: "en")
 
     stale_sequel = request.search_results.create!(
@@ -4110,7 +4110,8 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     SettingsService.set(:ebook_max_file_size, "")
 
     hobbit_audio = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook)
-    de_audio_request = Request.create!(book: hobbit_audio, user: @user, status: :searching, language: "de")
+    de_audio_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", narrator: "David Nathan", book_type: :audiobook)
+    de_audio_request = Request.create!(book: de_audio_book, user: @user, status: :searching, language: "de")
     stale_de_condensed = de_audio_request.search_results.create!(
       guid: SecureRandom.uuid,
       title: "J. R. R. Tolkien - The Hobbit German [Kompaktfassung Deutsch] M4B",
@@ -4139,7 +4140,8 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     assert_equal false, stale_de_condensed.reload.score_breakdown["auto_select_allowed"]
     assert valid_de_audio.reload.selected?
 
-    ru_audio_request = Request.create!(book: hobbit_audio, user: @user, status: :searching, language: "ru")
+    ru_audio_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", narrator: "Владимир Левашёв", book_type: :audiobook)
+    ru_audio_request = Request.create!(book: ru_audio_book, user: @user, status: :searching, language: "ru")
     stale_ru_drama = ru_audio_request.search_results.create!(
       guid: SecureRandom.uuid,
       title: "J. R. R. Tolkien - The Hobbit Russian [Звуковая Инсценировка] M4B",
@@ -4183,7 +4185,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     )
     valid_de_ebook = de_ebook_request.search_results.create!(
       guid: SecureRandom.uuid,
-      title: "J. R. R. Tolkien - The Hobbit German [Mittelerde 01] EPUB",
+      title: "J. R. R. Tolkien - [Mittelerde 01] - The Hobbit German EPUB",
       indexer: "TestIndexer",
       status: :pending,
       seeders: 25,
@@ -4225,6 +4227,142 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     assert_equal false, usenet_partial.reload.score_breakdown["auto_select_allowed"]
     assert_equal true, usenet_chaptered.reload.score_breakdown["auto_select_allowed"]
     assert usenet_chaptered.selected?
+
+    dot_usenet_request = Request.create!(book: hobbit_audio, user: @user, status: :searching, language: "en")
+    dot_usenet_chaptered = dot_usenet_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English.Unabridged.[Chaptered].M4B",
+      indexer: "TestIndexer",
+      status: :pending,
+      download_url: "http://example.com/hobbit-dot-chaptered.nzb",
+      confidence_score: 100,
+      detected_language: "en",
+      score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 100, "auto_select_allowed" => true }
+    )
+    assert_enqueued_with(job: DownloadJob) do
+      assert_equal :selected_next, dot_usenet_request.send(:attempt_next_candidate!, failure_reason: "tracker error")
+    end
+    assert_equal true, dot_usenet_chaptered.reload.score_breakdown["auto_select_allowed"]
+    assert dot_usenet_chaptered.selected?
+
+    hg_audio = Book.create!(title: "The Hunger Games", author: "Suzanne Collins", series: "The Hunger Games", series_position: "1", book_type: :audiobook)
+    hg_audio_request = Request.create!(book: hg_audio, user: @user, status: :searching, language: "en")
+    stale_catching_fire = hg_audio_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "Suzanne Collins - The Hunger Games English [Catching Fire] M4B",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 100,
+      magnet_url: "magnet:?xt=urn:btih:stalecatchingfire",
+      confidence_score: 100,
+      detected_language: "en",
+      score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 100, "auto_select_allowed" => false }
+    )
+    valid_hg_audio = hg_audio_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "Suzanne Collins - The Hunger Games English M4B",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 25,
+      magnet_url: "magnet:?xt=urn:btih:validhgaudio",
+      confidence_score: 98,
+      detected_language: "en",
+      score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 90, "auto_select_allowed" => true }
+    )
+    assert_enqueued_with(job: DownloadJob) do
+      assert_equal :selected_next, hg_audio_request.send(:attempt_next_candidate!, failure_reason: "tracker error")
+    end
+    assert_equal false, stale_catching_fire.reload.score_breakdown["auto_select_allowed"]
+    assert valid_hg_audio.reload.selected?
+
+    twilight = Book.create!(title: "Twilight", author: "Stephenie Meyer", book_type: :audiobook)
+    twilight_request = Request.create!(book: twilight, user: @user, status: :searching, language: "en")
+    stale_midnight_sun = twilight_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "Stephenie Meyer - Twilight English [Midnight Sun] M4B",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 100,
+      magnet_url: "magnet:?xt=urn:btih:stalemidnightsun",
+      confidence_score: 100,
+      detected_language: "en",
+      score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 100, "auto_select_allowed" => false }
+    )
+    valid_twilight = twilight_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "Stephenie Meyer - Twilight English M4B",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 25,
+      magnet_url: "magnet:?xt=urn:btih:validtwilight",
+      confidence_score: 98,
+      detected_language: "en",
+      score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 90, "auto_select_allowed" => true }
+    )
+    assert_enqueued_with(job: DownloadJob) do
+      assert_equal :selected_next, twilight_request.send(:attempt_next_candidate!, failure_reason: "tracker error")
+    end
+    assert_equal false, stale_midnight_sun.reload.score_breakdown["auto_select_allowed"]
+    assert valid_twilight.reload.selected?
+
+    cz_request = Request.create!(book: hobbit_audio, user: @user, status: :searching, language: "cs")
+    stale_cz_drama = cz_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit Czech [Dramatizovaná Četba] M4B",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 100,
+      magnet_url: "magnet:?xt=urn:btih:staleczdrama",
+      confidence_score: 100,
+      detected_language: "cs",
+      score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 100, "auto_select_allowed" => false }
+    )
+    valid_cz_audio = cz_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit Czech M4B",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 25,
+      magnet_url: "magnet:?xt=urn:btih:validczaudio",
+      confidence_score: 98,
+      detected_language: "cs",
+      score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 90, "auto_select_allowed" => true }
+    )
+    assert_enqueued_with(job: DownloadJob) do
+      assert_equal :selected_next, cz_request.send(:attempt_next_candidate!, failure_reason: "tracker error")
+    end
+    assert_equal false, stale_cz_drama.reload.score_breakdown["auto_select_allowed"]
+    assert valid_cz_audio.reload.selected?
+
+    hg_ebook = Book.create!(title: "The Hunger Games", author: "Suzanne Collins", series: nil, book_type: :ebook)
+    hg_ebook_request = Request.create!(book: hg_ebook, user: @user, status: :searching, language: "en")
+    stale_catching_fire_02 = hg_ebook_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "Suzanne Collins - The Hunger Games English [Catching Fire 02] EPUB",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 100,
+      magnet_url: "magnet:?xt=urn:btih:stalecf02",
+      confidence_score: 100,
+      detected_language: "en",
+      score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 100, "auto_select_allowed" => false }
+    )
+    valid_hg_ebook = hg_ebook_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "Suzanne Collins - The Hunger Games English EPUB",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 25,
+      magnet_url: "magnet:?xt=urn:btih:validhgebook",
+      confidence_score: 98,
+      detected_language: "en",
+      score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 90, "auto_select_allowed" => true }
+    )
+    assert_enqueued_with(job: DownloadJob) do
+      assert_equal :selected_next, hg_ebook_request.send(:attempt_next_candidate!, failure_reason: "tracker error")
+    end
+    assert_equal false, stale_catching_fire_02.reload.score_breakdown["auto_select_allowed"]
+    assert valid_hg_ebook.reload.selected?
   end
 
   def sized_ebook_result(size_bytes:, magnet_url:, download_url: nil, seeders: 20)

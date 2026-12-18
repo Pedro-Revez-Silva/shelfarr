@@ -2610,8 +2610,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       "J R R Tolkien - The Hobbit (Anniversary Edition) English EPUB",
       "J R R Tolkien - The Hobbit (Deluxe Edition) English EPUB",
       "J R R Tolkien - The Hobbit English EPUB-NODE.epub (retail)",
-      "J R R Tolkien - The Hobbit English EPUB-NODE.epub [Middle Earth 01]",
-      "J R R Tolkien - The Hobbit English EPUB-NODE.zip [Middle Earth 01]",
+      "J R R Tolkien - [Middle Earth 01] - The Hobbit English EPUB-NODE.epub",
+      "J R R Tolkien - [Middle Earth 01] - The Hobbit English EPUB-NODE.zip",
       "J R R Tolkien - The Hobbit English EPUB-NODE-xpost.epub.zip (retail)",
       "J R R Tolkien - The Hobbit English EPUB-NODE (２０２４)",
       "J R R Tolkien - The Hobbit Illustrated by Agustín de la Peña English EPUB",
@@ -2626,7 +2626,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit-xpost.epub (75th Anniversary Edition)",
       "J R R Tolkien - The Hobbit English-xpost.epub (Illustrated by Alan Lee)",
       "J R R Tolkien - The Hobbit English-xpost.epub (Illustrated by Alan Lee, 75th Anniversary Edition)",
-      "J R R Tolkien - The Hobbit English-xpost.epub [Middle Earth 01]",
+      "J R R Tolkien - [Middle Earth 01] - The Hobbit English-xpost.epub",
       "J R R Tolkien - The Hobbit English-xpost.epub [Multi]"
     ].each do |release_title|
       result = SearchResult.new(title: release_title, seeders: nil, download_url: "http://example.com/book.nzb")
@@ -2658,7 +2658,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       assert score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
     end
 
-    hobbit.update!(book_type: :audiobook)
+    hobbit.update!(book_type: :audiobook, narrator: "Andy Serkis")
     [
       "[1/3] - \"J. R. R. Tolkien - The Hobbit (1937) [Andy Serkis] [Chaptered].mp3\"",
       "J.R.R.Tolkien-The.Hobbit.Unabr-FLAC.[2020]",
@@ -2671,7 +2671,6 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       "J R R Tolkien - The Hobbit (Read by John French and Andy Serkis) English M4B",
       "J R R Tolkien - The Hobbit [Narrated by Elizabeth Klett and Rob Inglis] English M4B",
       "J R R Tolkien - The Hobbit [A. R. Serkis] English M4B",
-      "J R R Tolkien - The Hobbit [Óscar de la Fuente] English M4B",
       "J R R Tolkien - The Hobbit [Unabridged] [Andy Serkis] English M4B",
       "J R R Tolkien - The Hobbit [UNABR] English M4B",
       "J R R Tolkien - The Hobbit [Chapters] [128 kbps] English M4B",
@@ -2801,7 +2800,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     assert_equal false, ReleaseScorer.extra_title_words?(full_cast_unabridged, american_gods_request)
     assert full_cast_score.breakdown[:auto_select_allowed], full_cast_score.breakdown.inspect
 
-    christie = Book.create!(title: "And Then There Were None", author: "Agatha Christie", book_type: :audiobook)
+    christie = Book.create!(title: "And Then There Were None", author: "Agatha Christie", narrator: "Dan Stevens", book_type: :audiobook)
     christie_request = Request.create!(book: christie, user: @user, status: :pending, language: "en")
     dan_stevens = SearchResult.new(title: "Agatha Christie - And Then There Were None [Dan Stevens] English M4B", seeders: 25)
     dan_stevens_score = ReleaseScorer.score(dan_stevens, christie_request)
@@ -3124,9 +3123,9 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     SettingsService.set(:audiobook_approved_formats, [])
     SettingsService.set(:audiobook_rejected_formats, [])
     SettingsService.set(:audiobook_preferred_formats, [])
-    ebook = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :ebook)
+    ebook = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", series: "Middle Earth", book_type: :ebook)
     ebook_request = Request.create!(book: ebook, user: @user, status: :pending, language: "en")
-    audiobook = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook)
+    audiobook = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", narrator: "Andy Serkis", book_type: :audiobook)
     audiobook_request = Request.create!(book: audiobook, user: @user, status: :pending, language: "en")
 
     [
@@ -3142,7 +3141,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ ebook_request, "epub", "(Stormlight Archive Book 1)", true ],
       [ ebook_request, "epub", "[Andy Serkis]", true ],
       [ audiobook_request, "m4b", "[Andy Serkis]", false ],
-      [ audiobook_request, "m4b", "[Dan Stevens]", false ],
+      [ audiobook_request, "m4b", "[Dan Stevens]", true ],
       [ audiobook_request, "m4b", "[Multi-File]", false ],
       [ audiobook_request, "m4b", "[Single File]", false ],
       [ audiobook_request, "m4b", "[Narrated by Stage Performance]", true ],
@@ -3461,7 +3460,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
 
     [
       "J R R Tolkien - The Hobbit English M4B-NODE-xpost.m4b",
-      "J R R Tolkien - The Hobbit [Middle Earth 01] English M4B"
+      "J R R Tolkien - [Middle Earth 01] - The Hobbit English M4B"
     ].each do |release_title|
       result = SearchResult.new(title: release_title, seeders: 25)
       score = ReleaseScorer.score(result, audiobook_request)
@@ -3508,7 +3507,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     SettingsService.set(:audiobook_preferred_formats, [])
     ebook = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :ebook)
     ebook_request = Request.create!(book: ebook, user: @user, status: :pending, language: "en")
-    audiobook = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook)
+    audiobook = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", narrator: "Andy Serkis", book_type: :audiobook)
     audiobook_request = Request.create!(book: audiobook, user: @user, status: :pending, language: "en")
 
     [
@@ -3561,7 +3560,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       assert score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
     end
 
-    hobbit_audio = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook)
+    hobbit_audio = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", narrator: "Andy Serkis", book_type: :audiobook)
     hobbit_audio_request = Request.create!(book: hobbit_audio, user: @user, status: :pending, language: "en")
     [
       "J R R Tolkien - The Hobbit [Un-abridged] [Andy Serkis] English M4B",
@@ -3833,16 +3832,16 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit English EPUB-NODE-xpost.epub [Middle Earth Delen 1]", true ],
       [ "J. R. R. Tolkien - The Hobbit English EPUB-NODE-xpost.epub [Middle Earth Томы 1]", true ],
       [ "J. R. R. Tolkien - The Hobbit English EPUB-xpost.epub [Middle Earth Part 1]", true ],
-      [ "J. R. R. Tolkien - The Hobbit English EPUB-xpost.epub [Discworld 01]", false ],
+      [ "J. R. R. Tolkien - [Discworld 01] - The Hobbit English EPUB-xpost.epub", false ],
       [ "J. R. R. Tolkien - The Hobbit (Illustrated by Antonín Dvořák) English EPUB", false ],
-      [ "J. R. R. Tolkien - The Hobbit [Dvořák Cycle 01] English EPUB", false ],
-      [ "J. R. R. Tolkien - The Hobbit [Dvořákof 01] English EPUB", false ],
+      [ "J. R. R. Tolkien - [Dvořák Cycle 01] - The Hobbit English EPUB", false ],
+      [ "J. R. R. Tolkien - [Dvořákof 01] - The Hobbit English EPUB", false ],
       [ "J. R. R. Tolkien - The Hobbit English EPUB-NODE.epub [English].zip", false ],
       [ "J. R. R. Tolkien - The Hobbit English EPUB-CHAPTERS.epub [English].zip", true ],
       [ "J. R. R. Tolkien - The Hobbit English EPUB-NODE.epub (retail)-xpost", false ],
       [ "J. R. R. Tolkien - The Hobbit English EPUB-CHAPTERS.epub (retail)-xpost", true ],
       [ "J. R. R. Tolkien - The Hobbit English EPUB-NODE.epub \" [ ae4f95443 ] \".zip (retail)", false ],
-      [ "J. R. R. Tolkien - The Hobbit English EPUB-xpost.epub [Twenty Thousand Leagues 01]", false ],
+      [ "J. R. R. Tolkien - [Twenty Thousand Leagues 01] - The Hobbit English EPUB-xpost.epub", false ],
       [ "J. R. R. Tolkien - The Hobbit English EPUB-NODE-xpost.epub [ae4f95443].zip (retail)", false ],
       [ "J. R. R. Tolkien - The Hobbit English EPUB-NODE-xpost.epub-xpost (retail)", false ],
       [ "J. R. R. Tolkien - The Hobbit English EPUB-NODE-xpost.epub [ae4f95443]-xpost.zip (retail)", false ],
@@ -3859,10 +3858,10 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit English EPUB-xpost.epub [PartXVI 01]", true ],
       [ "J. R. R. Tolkien - The Hobbit English EPUB-xpost.epub [XVI 01]", true ],
       [ "J. R. R. Tolkien - The Hobbit English EPUB-xpost.epub [Middle Earth Part XVI 01]", true ],
-      [ "J. R. R. Tolkien - The Hobbit English EPUB-xpost.epub [Middle Earth 01]", false ],
-      [ "J. R. R. Tolkien - The Hobbit English EPUB [ae4f95443] [Middle Earth 01]", false ],
-      [ "J. R. R. Tolkien - The Hobbit English EPUB-xpost.epub [Band of Brothers 01]", false ],
-      [ "J. R. R. Tolkien - The Hobbit English EPUB-xpost.epub [World War II 01]", false ],
+      [ "J. R. R. Tolkien - [Middle Earth 01] - The Hobbit English EPUB-xpost.epub", false ],
+      [ "J. R. R. Tolkien - [Middle Earth 01] - The Hobbit English EPUB [ae4f95443]", false ],
+      [ "J. R. R. Tolkien - [Band of Brothers 01] - The Hobbit English EPUB-xpost.epub", false ],
+      [ "J. R. R. Tolkien - [World War II 01] - The Hobbit English EPUB-xpost.epub", false ],
       [ "J. R. R. Tolkien - The Hobbit English EPUB-NODE-xpost.epub (retail)", false ],
       [ "J. R. R. Tolkien - The Hobbit English EPUB-BookMix-xpost.epub (retail)", false ],
       [ "J R R Tolkien - The Hobbit English EPUB-NODE-xpost.epub [Collected Novels]", true ],
@@ -3893,7 +3892,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - [3 files] The Hobbit English EPUB-NODE-xpost.epub", false ],
       [ "J. R. R. Tolkien - The Hobbit English EPUB [Middle Earth 01] [Middle Earth 02]", true ],
       [ "J. R. R. Tolkien - [Middle Earth 01] [Middle Earth 02] The Hobbit English EPUB", true ],
-      [ "J. R. R. Tolkien - The Hobbit English EPUB [Middle Earth 01] [Middle Earth 1]", false ],
+      [ "J. R. R. Tolkien - [Middle Earth 01] [Middle Earth 1] The Hobbit English EPUB", false ],
       [ "J. R. R. Tolkien - [2024] The Hobbit English EPUB-NODE-xpost.epub", false ],
       [ "J. R. R. Tolkien - (2024-05-12) The Hobbit English EPUB-NODE-xpost.epub", false ],
       [ "J. R. R. Tolkien - (978-0-14-118280-3) The Hobbit English EPUB-NODE-xpost.epub", false ],
@@ -3916,7 +3915,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     assert_equal false, ReleaseScorer.extra_title_words?(complete_novels_result, complete_novels_request)
     assert complete_novels_score.breakdown[:auto_select_allowed]
 
-    hobbit_audio = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook)
+    hobbit_audio = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", narrator: "Andy Serkis", book_type: :audiobook)
     hobbit_audio_request = Request.create!(book: hobbit_audio, user: @user, status: :pending, language: "en")
     [
       [ "J. R. R. Tolkien - The Hobbit English M4B-AUDIOABRIDGED-xpost.m4b (retail)", true ],
@@ -4012,7 +4011,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b (Read by Jim Dale and A New-Adventure)", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B [Narrated by Jim Dale and A New Adventure]", true ],
       [ "J. R. R. Tolkien - The Hobbit [Narrated by Antonín Dvořák] English M4B", false ],
-      [ "J. R. R. Tolkien - The Hobbit [Antonín Dvořák] English M4B", false ],
+      [ "J. R. R. Tolkien - The Hobbit [Antonín Dvořák] English M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-CD1OF2.zip (retail)", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-DISC1OF2 [ae4f95443] (retail)", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-DISCTWOOFTHREE-xpost.m4b (retail)", true ],
@@ -4028,7 +4027,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth Bücher 1]", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth Bände 1]", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth Banden 1]", true ],
-      [ "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth Bandersnatch 1]", false ],
+      [ "[Middle Earth Bandersnatch 1] J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b", false ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth Teile 1]", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth Delen 1]", true ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-NODE-xpost.m4b [Middle Earth Boeken 1]", true ],
@@ -4244,7 +4243,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - [3 files] The Hobbit English M4B-NODE-xpost.m4b", false ],
       [ "J. R. R. Tolkien - The Hobbit English M4B [Middle Earth 01] [Middle Earth 02]", true ],
       [ "J. R. R. Tolkien - [Middle Earth 01] [Middle Earth 02] The Hobbit English M4B", true ],
-      [ "J. R. R. Tolkien - The Hobbit English M4B [Middle Earth 01] [Middle Earth 1]", false ],
+      [ "J. R. R. Tolkien - [Middle Earth 01] [Middle Earth 1] - The Hobbit English M4B", false ],
       [ "J. R. R. Tolkien - (0-8044-2957-X) The Hobbit English M4B-NODE-xpost.m4b", false ],
       [ "J. R. R. Tolkien - (0-8044-2957-x) The Hobbit English M4B-NODE-xpost.m4b", false ],
       [ "J. R. R. Tolkien - (080442957X) The Hobbit English M4B-NODE-xpost.m4b", false ],
@@ -4432,7 +4431,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     assert_equal false, ReleaseScorer.extra_title_words?(curly_result, curly_request)
     assert_equal true, curly_score.breakdown[:auto_select_allowed]
 
-    worlds_book = Book.create!(title: "The War of the Worlds", author: "H. G. Wells", book_type: :audiobook)
+    worlds_book = Book.create!(title: "The War of the Worlds", author: "H. G. Wells", narrator: "Simon Vance", book_type: :audiobook)
     worlds_request = Request.create!(book: worlds_book, user: @user, status: :pending, language: "en")
     [
       [ "[1/3] - ‘H. G. Wells - The War of the Worlds’ English M4B", false ],
@@ -4458,7 +4457,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - El hobbit [Muestra 01] Spanish EPUB", true ],
       [ "J. R. R. Tolkien - El hobbit Spanish EPUB-NODE-xpost.epub [Muestra 01]", true ],
       [ "J. R. R. Tolkien - El hobbit [Edición Abreviada 01] Spanish EPUB", true ],
-      [ "J. R. R. Tolkien - El hobbit [El Señor de los Anillos 01] Spanish EPUB", false ]
+      [ "J. R. R. Tolkien - [El Señor de los Anillos 01] - El hobbit Spanish EPUB", false ]
     ].each do |release_title, expected_extra|
       result = SearchResult.new(title: release_title, seeders: 25)
       score = ReleaseScorer.score(result, spanish_request)
@@ -4471,7 +4470,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     [
       [ "J. R. R. Tolkien - Der Hobbit [Kapitel 01] German EPUB", true ],
       [ "J. R. R. Tolkien - Der Hobbit German EPUB-NODE-xpost.epub [Kapitel 01]", true ],
-      [ "J. R. R. Tolkien - Der Hobbit [Der Herr der Ringe 01] German EPUB", false ]
+      [ "J. R. R. Tolkien - [Der Herr der Ringe 01] - Der Hobbit German EPUB", false ]
     ].each do |release_title, expected_extra|
       result = SearchResult.new(title: release_title, seeders: 25)
       score = ReleaseScorer.score(result, german_request)
@@ -4479,7 +4478,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
     end
 
-    german_audio_book = Book.create!(title: "Der Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook)
+    german_audio_book = Book.create!(title: "Der Hobbit", author: "J. R. R. Tolkien", narrator: "Gert Heidenreich", book_type: :audiobook)
     german_audio_request = Request.create!(book: german_audio_book, user: @user, status: :pending, language: "de")
     [
       [ "J. R. R. Tolkien - Der Hobbit [Gekürzte Lesung] German M4B", true ],
@@ -4533,12 +4532,12 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     carry_on_audio = Book.create!(title: "Carry On", author: "Rainbow Rowell", book_type: :audiobook)
     carry_on_audio_request = Request.create!(book: carry_on_audio, user: @user, status: :pending, language: "en")
     [
-      [ carry_on_ebook_request, "Rainbow Rowell - Carry On [Simon Snow 01] English EPUB", false ],
-      [ carry_on_ebook_request, "Rainbow Rowell - Carry On English EPUB-NODE-xpost.epub [Simon Snow 01]", false ],
+      [ carry_on_ebook_request, "Rainbow Rowell - [Simon Snow 01] - Carry On English EPUB", false ],
+      [ carry_on_ebook_request, "Rainbow Rowell - [Simon Snow 01] - Carry On English EPUB-NODE-xpost.epub", false ],
       [ carry_on_ebook_request, "Rainbow Rowell - Carry On and [Simon Snow 01] English EPUB", true ],
       [ carry_on_ebook_request, "Rainbow Rowell - Carry On and English EPUB-NODE-xpost.epub [Simon Snow 01]", true ],
-      [ carry_on_audio_request, "Rainbow Rowell - Carry On [Simon Snow 01] English M4B", false ],
-      [ carry_on_audio_request, "Rainbow Rowell - Carry On English M4B-NODE-xpost.m4b [Simon Snow 01]", false ]
+      [ carry_on_audio_request, "Rainbow Rowell - [Simon Snow 01] - Carry On English M4B", false ],
+      [ carry_on_audio_request, "Rainbow Rowell - [Simon Snow 01] - Carry On English M4B-NODE-xpost.m4b", false ]
     ].each do |request, release_title, expected_extra|
       result = SearchResult.new(title: release_title, seeders: 25)
       score = ReleaseScorer.score(result, request)
@@ -4576,9 +4575,9 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     blank_discworld_audio = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", book_type: :audiobook)
     blank_discworld_audio_request = Request.create!(book: blank_discworld_audio, user: @user, status: :pending, language: "en")
     [
-      [ blank_discworld_audio_request, "Terry Pratchett - The Colour of Magic [Discworld 01], [03 files] English M4B", false ],
+      [ blank_discworld_audio_request, "Terry Pratchett - [Discworld 01], [03 files] The Colour of Magic English M4B", false ],
       [ blank_discworld_audio_request, "Terry Pratchett - The Colour of Magic [Discworld 01], [03] English M4B", true ],
-      [ blank_discworld_ebook_request, "Terry Pratchett - The Colour of Magic [Discworld 01], [03 files] English EPUB", false ],
+      [ blank_discworld_ebook_request, "Terry Pratchett - [Discworld 01], [03 files] The Colour of Magic English EPUB", false ],
       [ blank_discworld_ebook_request, "Terry Pratchett - The Colour of Magic [Discworld 01], [03] English EPUB", true ]
     ].each do |request, release_title, expected_extra|
       result = SearchResult.new(title: release_title, seeders: 25)
@@ -4616,10 +4615,9 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ hobbit_ebook_request, "J. R. R. Tolkien - The Hobbit [Middle-Earth 01] English EPUB-xpost.epub [MiddleEarth 02]", true ],
       [ hobbit_ebook_request, "J. R. R. Tolkien - The Hobbit [The Middle Earth 01] English EPUB-NODE-xpost.epub [TheMiddleEarth 02]", true ],
       [ hobbit_ebook_request, "J. R. R. Tolkien - The Hobbit [The Middle Earth 01] [TheMiddleEarth 02] English EPUB", true ],
-      [ hobbit_ebook_request, "J. R. R. Tolkien - The Hobbit [Middle-Earth 01] [MiddleEarth 01] English EPUB", false ],
-      [ hobbit_ebook_request, "J. R. R. Tolkien - The Hobbit English EPUB-xpost.epub [Middle-Earth 01] [MiddleEarth 01]", false ],
-      [ hobbit_ebook_request, "J. R. R. Tolkien - The Hobbit [Middle-Earth 01] English EPUB-xpost.epub [MiddleEarth 01]", false ],
-      [ hobbit_ebook_request, "J. R. R. Tolkien - The Hobbit [The Middle Earth 01] English EPUB-NODE-xpost.epub [TheMiddleEarth 01]", false ],
+      [ hobbit_ebook_request, "J. R. R. Tolkien - [Middle-Earth 01] [MiddleEarth 01] - The Hobbit English EPUB", false ],
+      [ hobbit_ebook_request, "J. R. R. Tolkien - [Middle-Earth 01] [MiddleEarth 01] - The Hobbit English EPUB-xpost.epub", false ],
+      [ hobbit_ebook_request, "J. R. R. Tolkien - [The Middle Earth 01] [TheMiddleEarth 01] - The Hobbit English EPUB-NODE-xpost.epub", false ],
       [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit [Middle Earth] [01, 03 files] English M4B", true ],
       [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit [Middle Earth] (01, 03 files) English M4B", true ],
       [ hobbit_audio_request, "J. R. R. Tolkien - The Hobbit [Middle Earth] [#{" " * 17}01, 03 files] English M4B", true ],
@@ -4808,7 +4806,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{release_title} #{score.breakdown.inspect}"
     end
 
-    hobbit_plain_audio = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :audiobook)
+    hobbit_plain_audio = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", series: "Middle Earth", narrator: "Andy Serkis", book_type: :audiobook)
     hobbit_plain_audio_request = Request.create!(book: hobbit_plain_audio, user: @user, status: :pending, language: "en")
     [
       [ "J. R. R. Tolkien - The Hobbit English M4B [Disc 1 of 1]", false ],
@@ -5394,7 +5392,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     date_title_request = Request.create!(book: date_title_book, user: @user, status: :pending, language: "en")
     on_writing_book = Book.create!(title: "On Writing", author: "Stephen King", book_type: :audiobook)
     on_writing_request = Request.create!(book: on_writing_book, user: @user, status: :pending, language: "en")
-    shining_book = Book.create!(title: "The Shining", author: "Stephen King", book_type: :audiobook)
+    shining_book = Book.create!(title: "The Shining", author: "Stephen King", narrator: "Campbell Scott", book_type: :audiobook)
     shining_request = Request.create!(book: shining_book, user: @user, status: :pending, language: "en")
     [
       [ rules_request, "Jordan Peterson - [Disc 1/1] - 12 Rules for Life English M4B", false ],
@@ -5414,12 +5412,12 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ shining_request, "Stephen King - The Shining English M4B [AABBCCDD] [Campbell Scott]", false ],
       [
         Request.create!(book: Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :ebook), user: @user, status: :pending, language: "hi"),
-        "J. R. R. Tolkien - The Hobbit Hindi EPUB [\u092e\u0927\u094d\u092f \u092a\u0943\u0925\u094d\u0935\u0940 01]",
+        "J. R. R. Tolkien - [\u092e\u0927\u094d\u092f \u092a\u0943\u0925\u094d\u0935\u0940 01] - The Hobbit Hindi EPUB",
         false
       ],
       [
         Request.create!(book: Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :ebook), user: @user, status: :pending, language: "hi"),
-        "J. R. R. Tolkien - The Hobbit Hindi EPUB [\u092e\u0927\u094d\u092f-\u092a\u0943\u0925\u094d\u0935\u0940 01]",
+        "J. R. R. Tolkien - [\u092e\u0927\u094d\u092f-\u092a\u0943\u0925\u094d\u0935\u0940 01] - The Hobbit Hindi EPUB",
         false
       ],
       [
@@ -6138,12 +6136,12 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     ebook = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", series: nil, book_type: :ebook)
     ebook_request = Request.create!(book: ebook, user: @user, status: :pending, language: "en")
     [
-      [ "J. R. R. Tolkien - The Hobbit -> [Middle Earth 01] English EPUB", true ],
-      [ "J. R. R. Tolkien - The Hobbit => [Middle Earth 01] English EPUB", true ],
-      [ "J. R. R. Tolkien - The Hobbit → [Middle Earth 01] English EPUB", true ],
-      [ "J. R. R. Tolkien - The Hobbit \u279c [Zombies 01] English EPUB", true ],
-      [ "J. R. R. Tolkien - The Hobbit ; [Zombies 01] English EPUB", true ],
-      [ "J. R. R. Tolkien - The Hobbit - [Middle Earth 01] English EPUB", false ]
+      [ "J. R. R. Tolkien -> [Middle Earth 01] - The Hobbit English EPUB", true ],
+      [ "J. R. R. Tolkien => [Middle Earth 01] - The Hobbit English EPUB", true ],
+      [ "J. R. R. Tolkien → [Middle Earth 01] - The Hobbit English EPUB", true ],
+      [ "J. R. R. Tolkien \u279c [Zombies 01] - The Hobbit English EPUB", true ],
+      [ "J. R. R. Tolkien ; [Zombies 01] - The Hobbit English EPUB", true ],
+      [ "J. R. R. Tolkien - [Middle Earth 01] - The Hobbit English EPUB", false ]
     ].each do |title, expected_extra|
       result = SearchResult.new(title: title, seeders: 25)
       score = ReleaseScorer.score(result, ebook_request)
@@ -6151,7 +6149,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{title} #{score.breakdown.inspect}"
     end
 
-    audiobook = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", narrator: nil, book_type: :audiobook)
+    audiobook = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", narrator: "Andy Serkis", book_type: :audiobook)
     audio_request = Request.create!(book: audiobook, user: @user, status: :pending, language: "en")
     [
       [ "J. R. R. Tolkien - The Hobbit -> [Peter Pan] English M4B", true ],
@@ -6496,12 +6494,13 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit English [Crossword Puzzles 01] EPUB", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Escape Room 01] EPUB", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Tarot Deck 01] EPUB", true ],
-      [ "J. R. R. Tolkien - The Hobbit English [The Hunger Games 01] EPUB", false ],
+      [ "J. R. R. Tolkien - [The Hunger Games 01] - The Hobbit English EPUB", false ],
       [ "J. R. R. Tolkien - The Hobbit English [Instructor's Manual 01] EPUB", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Instructor’s Manual 01] EPUB", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Instructor\u02BCs Manual 01] EPUB", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Teacher's Guide 01] EPUB", true ],
-      [ "J. R. R. Tolkien - The Hobbit English [Middle Earth 01] EPUB", false ],
+      [ "J. R. R. Tolkien - [Middle Earth 01] - The Hobbit English EPUB", false ],
+      [ "J. R. R. Tolkien - The Hobbit English [Middle Earth 01] EPUB", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Illustrated by Alan Lee and J. R. R. Tolkien, Retail] EPUB", false ]
     ].each do |title, expected_extra|
       result = SearchResult.new(title: title, seeders: 25)
@@ -6569,7 +6568,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit English M4B-CHAPTERED", false ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-CHAPTERED.zip", false ],
       [ "J. R. R. Tolkien - The Hobbit English M4B-CHAPTERED [ABCDEF12]", false ],
-      [ "J. R. R. Tolkien - The Hobbit English [Ian McDonald] M4B", false ],
+      [ "J. R. R. Tolkien - The Hobbit English [Ian McDonald] M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Unabridged] [CDs 1-9 of 9] MP3", false ],
       [ "J. R. R. Tolkien - The Hobbit English [Unabridged] (Discs 1-9 of 9) MP3", false ],
       [ "J. R. R. Tolkien - The Hobbit English [Unabridged] [CDs 1 to 9 of 9] MP3", false ],
@@ -6603,13 +6602,26 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit English 128-192kbps [Retail] M4B", false ],
       [ "J. R. R. Tolkien - The Hobbit English [192-128kbps] [Retail] M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit English [2-4kbps] [Retail] M4B", true ],
-      [ "J. R. R. Tolkien - The Hobbit English [Richard O’Brien] M4B", false ],
-      [ "J. R. R. Tolkien - The Hobbit English [John van Smith] M4B", false ]
+      [ "J. R. R. Tolkien - The Hobbit English [Richard O’Brien] M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [John van Smith] M4B", true ]
     ].each do |title, expected_extra|
       result = SearchResult.new(title: title, seeders: 25)
       score = ReleaseScorer.score(result, audio_request)
       assert_equal expected_extra, ReleaseScorer.extra_title_words?(result, audio_request), title
       assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{title} #{score.breakdown.inspect}"
+    end
+
+    [
+      [ "Ian McDonald", "J. R. R. Tolkien - The Hobbit English [Ian McDonald] M4B" ],
+      [ "Richard O’Brien", "J. R. R. Tolkien - The Hobbit English [Richard O’Brien] M4B" ],
+      [ "John van Smith", "J. R. R. Tolkien - The Hobbit English [John van Smith] M4B" ]
+    ].each do |narrator_name, title|
+      narrator_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", series: nil, narrator: narrator_name, book_type: :audiobook)
+      narrator_request = Request.create!(book: narrator_book, user: @user, status: :pending, language: "en")
+      result = SearchResult.new(title: title, seeders: 25)
+      score = ReleaseScorer.score(result, narrator_request)
+      assert_equal false, ReleaseScorer.extra_title_words?(result, narrator_request), title
+      assert_equal true, score.breakdown[:auto_select_allowed], title
     end
 
     [
@@ -7010,8 +7022,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit English [Literaturkritik Kompakt] M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Werkanalyse Kompakt] M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Boekbespreking Compleet] M4B", true ],
-      [ "J. R. R. Tolkien - The Hobbit English [Владимир Левашёв] M4B", false ],
-      [ "J. R. R. Tolkien - The Hobbit English [David Nathan] M4B", false ],
+      [ "J. R. R. Tolkien - The Hobbit English [Владимир Левашёв] M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [David Nathan] M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit English [#64–128kbps] [Abridged] M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit English [64–128kbps] [Abridged] M4B", false ],
       [ "J. R. R. Tolkien - The Hobbit English [Abridged] M4B", false ]
@@ -7022,7 +7034,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       assert_equal !expected_extra, score.breakdown[:auto_select_allowed], title
     end
 
-    de_audio_request = Request.create!(book: hobbit_audio, user: @user, status: :pending, language: "de")
+    de_audio_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", narrator: "David Nathan", book_type: :audiobook)
+    de_audio_request = Request.create!(book: de_audio_book, user: @user, status: :pending, language: "de")
     [
       [ "J. R. R. Tolkien - The Hobbit German [Kompaktfassung Deutsch] M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit German [Hörspielfassung Komplett] M4B", true ],
@@ -7034,7 +7047,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       assert_equal !expected_extra, score.breakdown[:auto_select_allowed], title
     end
 
-    ru_audio_request = Request.create!(book: hobbit_audio, user: @user, status: :pending, language: "ru")
+    ru_audio_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", narrator: "Владимир Левашёв", book_type: :audiobook)
+    ru_audio_request = Request.create!(book: ru_audio_book, user: @user, status: :pending, language: "ru")
     [
       [ "J. R. R. Tolkien - The Hobbit Russian [Звуковая Инсценировка] M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit Russian [Радиопостановка Полная] M4B", true ],
@@ -7046,11 +7060,44 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       assert_equal !expected_extra, score.breakdown[:auto_select_allowed], title
     end
 
+    payload_corroborated = SearchResult.new(
+      title: "[1/3] - \"J. R. R. Tolkien - The Hobbit (1937) [Andy Serkis] [Chaptered].mp3\"",
+      provider_payload: { "narrator" => "Andy Serkis" },
+      seeders: 25
+    )
+    payload_score = ReleaseScorer.score(payload_corroborated, hobbit_request)
+    assert_equal false, ReleaseScorer.extra_title_words?(payload_corroborated, hobbit_request)
+    assert_equal true, payload_score.breakdown[:auto_select_allowed]
+
+    hg_audio = Book.create!(title: "The Hunger Games", author: "Suzanne Collins", series: "The Hunger Games", series_position: "1", book_type: :audiobook)
+    hg_audio_request = Request.create!(book: hg_audio, user: @user, status: :pending, language: "en")
+    cf_audio = SearchResult.new(title: "Suzanne Collins - The Hunger Games English [Catching Fire] M4B", seeders: 25)
+    assert_equal true, ReleaseScorer.extra_title_words?(cf_audio, hg_audio_request)
+    assert_equal false, ReleaseScorer.score(cf_audio, hg_audio_request).breakdown[:auto_select_allowed]
+
+    twilight = Book.create!(title: "Twilight", author: "Stephenie Meyer", book_type: :audiobook)
+    twilight_request = Request.create!(book: twilight, user: @user, status: :pending, language: "en")
+    ms_audio = SearchResult.new(title: "Stephenie Meyer - Twilight English [Midnight Sun] M4B", seeders: 25)
+    assert_equal true, ReleaseScorer.extra_title_words?(ms_audio, twilight_request)
+    assert_equal false, ReleaseScorer.score(ms_audio, twilight_request).breakdown[:auto_select_allowed]
+
+    scarlet_cz = Book.create!(title: "Šarlatové písmeno", author: "Nathaniel Hawthorne", book_type: :audiobook)
+    scarlet_cz_request = Request.create!(book: scarlet_cz, user: @user, status: :pending, language: "cs")
+    cz_drama = SearchResult.new(title: "Nathaniel Hawthorne - Šarlatové písmeno Czech [Dramatizovaná Četba] M4B", seeders: 25)
+    assert_equal true, ReleaseScorer.extra_title_words?(cz_drama, scarlet_cz_request)
+    assert_equal false, ReleaseScorer.score(cz_drama, scarlet_cz_request).breakdown[:auto_select_allowed]
+
+    hg_ebook = Book.create!(title: "The Hunger Games", author: "Suzanne Collins", series: nil, book_type: :ebook)
+    hg_ebook_request = Request.create!(book: hg_ebook, user: @user, status: :pending, language: "en")
+    cf_ebook = SearchResult.new(title: "Suzanne Collins - The Hunger Games English [Catching Fire 02] EPUB", seeders: 25)
+    assert_equal true, ReleaseScorer.extra_title_words?(cf_ebook, hg_ebook_request)
+    assert_equal false, ReleaseScorer.score(cf_ebook, hg_ebook_request).breakdown[:auto_select_allowed]
+
     hobbit_ebook = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :ebook)
     de_ebook_request = Request.create!(book: hobbit_ebook, user: @user, status: :pending, language: "de")
     [
       [ "J. R. R. Tolkien - The Hobbit German [Lektüreschlüssel Komplett 01] EPUB", true ],
-      [ "J. R. R. Tolkien - The Hobbit German [Mittelerde 01] EPUB", false ]
+      [ "J. R. R. Tolkien - [Mittelerde 01] - The Hobbit German EPUB", false ]
     ].each do |title, expected_extra|
       candidate = SearchResult.new(title: title, seeders: 25)
       score = ReleaseScorer.score(candidate, de_ebook_request)
@@ -7061,6 +7108,9 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     [
       [ hobbit_request, "J. R. R. Tolkien - The Hobbit English Unabridged [Chaptered] M4B", false ],
       [ hobbit_request, "J. R. R. Tolkien - The Hobbit English Unabridged (Chaptered) M4B", false ],
+      [ hobbit_request, "J. R. R. Tolkien - The Hobbit English.Unabridged.[Chaptered].M4B", false ],
+      [ hobbit_request, "J. R. R. Tolkien - The Hobbit English_Unabridged_[Chaptered]_M4B", false ],
+      [ hobbit_request, "J. R. R. Tolkien - The Hobbit English [\tChaptered\t] M4B", false ],
       [ hobbit_request, "J. R. R. Tolkien - The Hobbit English [Chapter 2] M4B", true ],
       [ hobbit_request, "J. R. R. Tolkien - The Hobbit English M4B-CHAPTERED", true ],
       [ hobbit_request, "[CHAPTERED] J. R. R. Tolkien - The Hobbit English M4B", true ],

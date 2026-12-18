@@ -4049,7 +4049,7 @@ class ReleaseScorer
     allow_bare_narrator = (@parsed[:format] == :audiobook || @book.audiobook?) &&
       !explicit_narrator_stripped &&
       !explicitly_abridged &&
-      @book.narrator.blank?
+      corroborated_narrator_names.any?
     wrapper_stripped = false
     wrapper_vetoed = false
     wrapper_usenet = false
@@ -4456,7 +4456,7 @@ class ReleaseScorer
     allow_bare_narrator_trailer = (@parsed[:format] == :audiobook || @book.audiobook?) &&
       !explicit_narrator_stripped &&
       !explicitly_abridged &&
-      @book.narrator.blank?
+      corroborated_narrator_names.any?
     wrapper_stripped = false
     wrapper_vetoed = false
     wrapper_usenet = false
@@ -4484,7 +4484,7 @@ class ReleaseScorer
     if (@parsed[:format] == :audiobook || @book.audiobook?) &&
         !explicit_narrator_stripped &&
         !explicitly_abridged &&
-        @book.narrator.blank?
+        corroborated_narrator_names.any?
       cleaned = strip_bare_audiobook_narrator_tag(cleaned)
     end
     cleaned = normalize_recorded_series_roman_one(cleaned)
@@ -5256,7 +5256,7 @@ class ReleaseScorer
     return false unless (@parsed[:format] == :audiobook || @book.audiobook?) && first_title_end && span_start >= first_title_end
 
     open_pos = span_start - 1
-    open_pos -= 1 while open_pos >= 0 && source.getbyte(open_pos) == 0x20
+    open_pos -= 1 while open_pos >= 0 && [ 0x20, 0x09, 0x0A, 0x0D ].include?(source.getbyte(open_pos))
     return false if open_pos < first_title_end
 
     open_byte = source.getbyte(open_pos)
@@ -5264,16 +5264,16 @@ class ReleaseScorer
     return false unless expected_close
 
     prev_byte = open_pos.positive? ? source.getbyte(open_pos - 1) : nil
-    return false if prev_byte && ![ 0x20, 0x09, 0x29, 0x5D ].include?(prev_byte)
+    return false if prev_byte && ![ 0x20, 0x09, 0x0A, 0x0D, 0x2E, 0x5F, 0x29, 0x5D ].include?(prev_byte)
 
     close_pos = span_end
-    close_pos += 1 while close_pos < source.bytesize && source.getbyte(close_pos) == 0x20
+    close_pos += 1 while close_pos < source.bytesize && [ 0x20, 0x09, 0x0A, 0x0D ].include?(source.getbyte(close_pos))
     return false unless close_pos < source.bytesize && source.getbyte(close_pos) == expected_close
 
     after_close = source.byteslice((close_pos + 1)..).to_s
     return false if after_close.match?(/\A-(?:xpost|postbot|obfuscated|scrambled|asrequested)(?![[:alnum:]])/i)
 
-    after_close.empty? || after_close.match?(/\A(?:\s|["”\(\[]|\.(?:m4b|m4a|mp3|flac|aac|ogg|opus|wma|wav|alac|zip)(?![[:alnum:]]))/i)
+    after_close.empty? || after_close.match?(/\A(?:[\s._]|["”\(\[])/)
   end
 
   def protected_chaptered_metadata_spans(source)
@@ -5745,10 +5745,12 @@ class ReleaseScorer
         position_numbers.any? &&
         canonical_tokens.any? &&
         canonical_tokens.all? { |t| t == "volume" || t.match?(/\A\d+\z/) }
+      forbidden_sep_before_bracket = (slash_before_bracket || gap_before.match?(SERIES_GAP_FORBIDDEN_SEP)) && seg[:text].match?(/\A[\(\[]/)
+      effective_metadata_phrases = forbidden_sep_before_bracket ? sorted_series_phrases : sorted_metadata_phrases
       valid = segment_forms.any? do |form|
         metadata_only_trailer_form?(
           form,
-          sorted_metadata_phrases,
+          effective_metadata_phrases,
           sorted_series_phrases,
           non_series_numbers: position_numbers,
           allowed_quantity_tokens: allowed_quantity_tokens,
@@ -7668,6 +7670,7 @@ class ReleaseScorer
       span = span_start...span_end
       span_index += 1 while span_index < title_spans.length && title_spans[span_index].end <= span.begin
       next if span_index < title_spans.length && spans_overlap?(span, title_spans[span_index])
+      next unless first_title && span_end <= first_title.begin
 
       if span_start > scan_pos
         gap = mask_series_gap_slice(source.byteslice(scan_pos...span_start), masked_spans, boundary_span: first_title, offset: scan_pos)
@@ -8136,6 +8139,7 @@ class ReleaseScorer
 
   def plausible_bare_narrator_name?(names)
     return false if recorded_series_matches_segment?(names)
+    return false unless corroborated_narrator_match?(names)
 
     plausible_person_name_tokens?(
       names.to_s.split,
@@ -8144,6 +8148,68 @@ class ReleaseScorer
       disallowed_words: active_non_bare_narrator_words,
       count_hyphen_parts: true
     )
+  end
+
+  def corroborated_narrator_names
+    @corroborated_narrator_names ||= begin
+      names = []
+      names << @book.narrator if @book.narrator.present?
+      if @search_result.respond_to?(:provider_payload) && @search_result.provider_payload.is_a?(Hash)
+        payload = @search_result.provider_payload
+        raw_narrators = payload["narrator"] || payload[:narrator] || payload["narrators"] || payload[:narrators]
+        Array(raw_narrators).each do |entry|
+          text = entry.is_a?(Hash) ? (entry["name"] || entry[:name]) : entry
+          names << text.to_s if text.present?
+        end
+      end
+      names.map(&:strip).reject(&:empty?).uniq
+    end
+  end
+
+  def corroborated_narrator_match?(names)
+    return false if corroborated_narrator_names.empty?
+
+    candidate_forms = TitleKey.new(SequenceMarker.neutralize(names.to_s)).phrase_forms
+    return false if candidate_forms.empty?
+
+    corroborated_narrator_names.any? do |recorded|
+      recorded_lists = phrase_lists_for(recorded)
+      next true if candidate_forms.any? { |form| recorded_lists.include?(form.tokens) }
+
+      abbreviated_narrator_match?(names, recorded)
+    end
+  end
+
+  def abbreviated_narrator_match?(candidate, recorded)
+    candidate_tokens = normalized_person_name_tokens(candidate)
+    recorded_tokens = normalized_person_name_tokens(recorded)
+    return false if candidate_tokens.length < 2 || recorded_tokens.length < 2
+    return false unless candidate_tokens.last == recorded_tokens.last
+
+    cand_first = candidate_tokens.first
+    rec_first = recorded_tokens.first
+    first_matches = cand_first == rec_first ||
+      (cand_first.length == 1 && rec_first.start_with?(cand_first)) ||
+      (rec_first.length == 1 && cand_first.start_with?(rec_first)) ||
+      (cand_first.length == 2 && rec_first.length == 2 && cand_first == rec_first)
+    return false unless first_matches
+
+    cand_initials = candidate_tokens[0...-1].map { |tok| tok.length == 1 ? tok : tok[0] }
+    rec_initials = recorded_tokens[0...-1].map { |tok| tok.length == 1 ? tok : tok[0] }
+    return true if candidate_tokens.length == 2 && recorded_tokens.length == 2
+    return true if cand_initials.join == rec_first || rec_initials.join == cand_first
+
+    candidate_tokens[1...-1].all? do |mid|
+      mid.length == 1 ? rec_initials.include?(mid) || recorded_tokens[1...-1].empty? : recorded_tokens[1...-1].include?(mid)
+    end
+  end
+
+  def normalized_person_name_tokens(text)
+    raw = text.to_s.downcase
+    tokens = raw.scan(/[[:alpha:]]+/)
+    return tokens if tokens.any? { |token| !token.ascii_only? && ActiveSupport::Inflector.transliterate(token).delete("?").empty? }
+
+    ActiveSupport::Inflector.transliterate(raw).scan(/[a-z]+/)
   end
 
   def recorded_series_matches_segment?(segment)
