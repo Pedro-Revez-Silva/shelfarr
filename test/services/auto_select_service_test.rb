@@ -4817,6 +4817,14 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English retail-AudioBookRip-xpost.zip",
       "J. R. R. Tolkien - The Hobbit English retail-AudioMP3-xpost.zip",
       "J. R. R. Tolkien - The Hobbit English retail-CDMP3-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-MP3Stereo-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-StereoMP3-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-MP3Mono-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-FLACStereo-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-MP3Unabridged-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-UnabridgedMP3-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-M4BUnabridged-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-M4BSingleFile-xpost.zip",
       "J. R. R. Tolkien - The Hobbit English [\u0661\u0662\u0668 kbps]-xpost.zip"
     ].each_with_index do |audio_title, idx|
       ebook_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :ebook)
@@ -4855,6 +4863,11 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "Alan Moore - Watchmen English CBR",
       "Alan Moore - Watchmen English.cbr",
       "Alan Moore - Watchmen English (retail).cbr",
+      "Alan Moore - Watchmen English 1987.cbr",
+      "Alan Moore - Watchmen English 1987 CBR",
+      "Alan Moore - Watchmen English CBR 1987",
+      "Alan Moore - Watchmen English 2024.CBR",
+      "Alan Moore - Watchmen English CBR-2024",
       "Alan Moore - Watchmen English CBZ",
       "Alan Moore - Watchmen English (retail).cbz"
     ].each_with_index do |comic_title, idx|

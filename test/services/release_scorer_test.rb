@@ -7568,6 +7568,15 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English retail-AudioBookRip-xpost.zip",
       "J. R. R. Tolkien - The Hobbit English retail-AudioMP3-xpost.zip",
       "J. R. R. Tolkien - The Hobbit English retail-CDMP3-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-MP3Stereo-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-StereoMP3-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-MP3Mono-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-FLACStereo-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-MP3Unabridged-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-UnabridgedMP3-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-M4BUnabridged-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-M4BSingleFile-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-SingleFileM4B-xpost.zip",
       "J. R. R. Tolkien - The Hobbit English [128 kb/s]",
       "J. R. R. Tolkien - The Hobbit English [\u0661\u0662\u0668 kbps]-xpost.zip"
     ].each do |audio_title|
@@ -7590,12 +7599,27 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       "Alan Moore - Watchmen English CBR",
       "Alan Moore - Watchmen English.cbr",
       "Alan Moore - Watchmen English (retail).cbr",
+      "Alan Moore - Watchmen English 1987.cbr",
+      "Alan Moore - Watchmen English 1987 CBR",
+      "Alan Moore - Watchmen English CBR 1987",
+      "Alan Moore - Watchmen English 2024.CBR",
+      "Alan Moore - Watchmen English CBR-2024",
       "Alan Moore - Watchmen English CBZ",
       "Alan Moore - Watchmen English (retail).cbz"
     ].each do |comic_title|
       comic_candidate = SearchResult.new(title: comic_title, seeders: 25)
       assert_equal false, ReleaseScorer.extra_title_words?(comic_candidate, watchmen_req), comic_title
       assert_equal true, ReleaseScorer.score(comic_candidate, watchmen_req).breakdown[:auto_select_allowed], comic_title
+    end
+
+    [
+      "Alan Moore - Watchmen English 1987.cbr [128 kbps]",
+      "Alan Moore - Watchmen English 128 CBR",
+      "Alan Moore - Watchmen English CBR 128"
+    ].each do |bad_comic_title|
+      bad_comic = SearchResult.new(title: bad_comic_title, seeders: 25)
+      assert_equal true, ReleaseScorer.new(bad_comic, watchmen_req).send(:unprotected_audio_format_cue_for_non_audiobook?, bad_comic_title), bad_comic_title
+      assert_equal false, ReleaseScorer.score(bad_comic, watchmen_req).breakdown[:auto_select_allowed], bad_comic_title
     end
 
     opus_book = Book.create!(title: "Opus", author: "J. R. R. Tolkien", book_type: :ebook)

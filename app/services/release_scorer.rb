@@ -7831,7 +7831,9 @@ class ReleaseScorer
     down = token.to_s.downcase
     len = down.bytesize
     return false unless len.between?(2, 31) && down.match?(/\A[a-z0-9]+\z/)
-    return true if down.match?(/\A(?:\d{2,4}cbr|cbr\d{2,4})\z/)
+    if down.match?(/\A(?:\d{2,4}cbr|cbr\d{2,4})\z/)
+      return !(@book.comicbook? && @parsed[:format] == :comicbook && down.delete("cbr").match?(PUBLICATION_YEAR_TOKEN))
+    end
 
     dp = Array.new(len + 1, 0)
     dp[0] = 1
@@ -8256,10 +8258,14 @@ class ReleaseScorer
     AUDIO_FILE_EXTENSIONS.to_a +
     %w[ac3 dts vbr kbps kbit kbits khz audio audiobook audiobooks audible unabr cdrip lossless podcast]
   ).uniq.freeze
-  AUDIO_LABEL_MODIFIER_COMPONENTS = %w[
-    cbr cd cds disc discs disk disks rip rips book books
-    hq hd web digital retail proper repack multi dual chaptered chapters ch k bit bits hz
-  ].freeze
+  AUDIO_LABEL_MODIFIER_COMPONENTS = (
+    (
+      SCENE_GROUP_CHAIN_QUALIFIERS.to_a -
+      %w[epub ebook pdf mobi azw3 azw fb2 cbz] +
+      %w[cbr cd cds disc discs disk disks rip rips book books single file files mono stereo unabridged abridged chapters chaptered ch k bit bits hz]
+    ).select { |tok| tok.match?(/\A[a-z0-9]{2,}\z/) || tok == "k" } -
+    AUDIO_LABEL_CORE_COMPONENTS
+  ).uniq.freeze
   AUDIO_LABEL_DIGIT_TOKEN = /\A\d{1,4}/
   UNPROTECTED_AUDIO_ONLY_CUE = /
     (?<![[:alnum:]])
@@ -8274,6 +8280,14 @@ class ReleaseScorer
     (?![[:alnum:]])
   /ix
 
+  def comic_year_cbr_match?(matched_text)
+    return false unless @book.comicbook? && @parsed[:format] == :comicbook
+    return false unless matched_text.match?(/\Acbr[\s._\-\u2010-\u2015]*\p{Nd}{4}\z|\A\p{Nd}{4}[\s._\-\u2010-\u2015]*cbr\z/i)
+
+    digits = TitleKey.normalize_decimal_digits(matched_text.gsub(/[^\p{Nd}]/, ""))
+    digits.match?(PUBLICATION_YEAR_TOKEN)
+  end
+
   def unprotected_audio_format_cue_for_non_audiobook?(raw_title)
     return false if @book.audiobook?
     return false unless UNPROTECTED_AUDIO_ONLY_CUE.match?(raw_title)
@@ -8282,10 +8296,12 @@ class ReleaseScorer
     span_index = 0
     found = false
     raw_title.scan(UNPROTECTED_AUDIO_ONLY_CUE) do
-      span_start, span_end = Regexp.last_match.byteoffset(0)
+      match = Regexp.last_match
+      span_start, span_end = match.byteoffset(0)
       span = span_start...span_end
       span_index += 1 while span_index < protected_spans.length && protected_spans[span_index].end <= span.begin
       next if span_index < protected_spans.length && spans_overlap?(span, protected_spans[span_index])
+      next if comic_year_cbr_match?(match[0])
 
       found = true
       break
