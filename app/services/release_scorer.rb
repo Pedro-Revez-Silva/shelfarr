@@ -1824,7 +1824,11 @@ class ReleaseScorer
     /\Apt[a-z]/,
     /\Acd[a-rt-z]/
   ].freeze
-  COMPACT_ABBREV_SEQUENCE_TOKEN = /\A(?:s\d{1,3}(?:e\d\d?\d?\d?)+|(?:s|e|eps?|ch(?:aps?)?|pts?|secs?|bks?)\d+(?:(?:through|hasta|thru|and|plus|with|von|bis|und|sur|van|tot|del|of|to|de|di|do|et|en|y|e|a)(?:eps?|ch(?:aps?)?|pts?|secs?|bks?|books?|vols?|parts?)?\d+)*|side[a-z]|disc[a-np-rt-z]|disk[a-rt-z]|tape[a-z]|cassette[a-z]|reel[a-z]|part[a-rt-xz]|cd[a-rt-z])\z/
+  COMPACT_ABBREV_LETTERED_UNIT = /\A(?:side[a-z]|disc[a-np-rt-z]|disk[a-rt-z]|tape[a-z]|cassette[a-z]|reel[a-z]|part[a-rt-xz]|cd[a-rt-z])\z/
+  COMPACT_ABBREV_SE_HEAD = /\As\d{1,3}/
+  COMPACT_ABBREV_SE_PART = /e\d{1,4}/
+  COMPACT_ABBREV_SEQ_HEAD = /\A(?:s|e|eps?|ch(?:aps?)?|pts?|secs?|bks?)\d+/
+  COMPACT_ABBREV_SEQ_STEP = /(?:through|hasta|thru|and|plus|with|von|bis|und|sur|van|tot|del|of|to|de|di|do|et|en|y|e|a)(?:eps?|ch(?:aps?)?|pts?|secs?|bks?|books?|vols?|parts?)?\d+/
   COMPACT_SINGLE_LARGE_ROMAN = %w[l c d m cd dc].to_set.freeze
   COMPACT_STRICT_UPPER_ROMAN = %w[
     II III VII VIII IX XI XII XIII XIV XV XVI XVII XVIII XIX XX
@@ -2349,7 +2353,7 @@ class ReleaseScorer
     :COMPACT_SEQUENCE_PREFIXES, :LOCALIZED_SEQUENCE_PLURALS, :SEQUENCE_MARKER_WORDS_SET, :CARDINAL_ONES, :CARDINAL_TEENS, :CARDINAL_TENS, :ENGLISH_CARDINAL_WORDS, :ENGLISH_CARDINAL_ALTERNATION,
     :COMPACT_REVISION_SUFFIX, :COMPACT_REVISION_PREFIX, :COMPACT_BITRATE_UNIT, :COMPACT_HZ_UNIT,
     :COMPACT_DECIMAL_KHZ_3, :COMPACT_DECIMAL_KHZ_2, :COMPACT_BITRATE_PREFIX, :COMPACT_DIGITS_SUFFIX, :COMPACT_LIST_CONNECTORS,
-    :COMPACT_ABBREV_SEQUENCE_TOKEN, :COMPACT_SINGLE_LARGE_ROMAN, :USENET_SUBJECT_FILE_INDEX, :USENET_CLOSING_QUOTES, :USENET_YENC_SUFFIX,
+    :COMPACT_ABBREV_LETTERED_UNIT, :COMPACT_ABBREV_SE_HEAD, :COMPACT_ABBREV_SE_PART, :COMPACT_ABBREV_SEQ_HEAD, :COMPACT_ABBREV_SEQ_STEP, :COMPACT_SINGLE_LARGE_ROMAN, :USENET_SUBJECT_FILE_INDEX, :USENET_CLOSING_QUOTES, :USENET_YENC_SUFFIX,
     :SPLIT_POSITION_RATIO, :BRACKETED_DATE_SPAN, :BRACKETED_HYPHENATED_ISBN, :BRACKETED_ANY_ISBN, :QUANTITY_BRACKETED_BETWEEN, :QUANTITY_RANGE_BETWEEN, :QUANTITY_RANGE_SEPARATOR_ONLY, :SERIES_STANDALONE_BRACKET_OPEN, :BRACKETED_NUMBER_OPEN, :NUMBER_RANGE_OR_LIST_BEFORE_TAG, :STANDALONE_DURATION_OR_BITRATE, :SPLIT_MEDIA_UNIT_LABEL, :TRAILING_BRACKET_YEAR_SEPARATORS, :SPLIT_UNIT_WORD_AT_END, :TRAILING_QUANTITY_OR_FILE_STRUCTURE, :LEADING_QUANTITY_MEDIA_UNIT_ONLY, :BRACKETED_YEAR_METADATA_TAIL, :BRACKETED_YEAR_LED_SEGMENT, :COMPACT_AUDIO_TECH_TOKEN, :AUDIOBOOK_CLOCK_DURATION_TAG, :INNER_CLOCK_DURATION_TOKEN, :EXACT_CLOCK_DURATION_TOKEN, :INNER_DECIMAL_QUANTITY_TOKEN, :BRACKETED_RATIO_TAG, :UNBRACKETED_MEDIA_RATIO_TAG, :COMPLETE_RATIO_FOLLOWER, :RATIO_ADJ_SEP_CHAR, :RATIO_CONTINUATION_NEXT_SEP, :RATIO_CODEC_RESET_SEP, :PRECEDING_CODEC_RESET_SEP, :RATIO_CONTINUATION_FOLLOWER, :FILE_OR_TRACK_UNIT_FOLLOWER, :RATIO_ADJACENT_META_SEGMENT, :RATIO_ADJACENT_WORD_SEGMENT, :RATIO_SLASH_BRACKET_SEGMENT, :AUDIOBOOK_TRACK_COUNT_TAG, :AUDIOBOOK_MEDIA_COUNT_TAG, :INLINE_DATE_TOKEN, :SINGULAR_DISC_UNIT_WORDS, :TRACK_COUNT_ATTACHED_NUMBER_TAIL, :TRACK_COUNT_ATTACHED_CLOCK_TAIL, :TRACK_COUNT_ATTACHED_WORD_TAIL, :TRACK_COUNT_ATTACHED_BRACKET_TAIL, :TRACK_COUNT_ROMAN_TOKEN, :TRACK_COUNT_TAIL_CLOSER, :SAME_BRACKET_REMAINDER, :AUDIO_BITRATE_CONTEXT_WORDS, :AUDIOBOOK_BITRATE_CONTEXT_WORDS, :EMPTY_BRACKET_SEGMENT, :USENET_YENC_PREFIX, :READ_BY_AUTHOR_SEGMENT, :ISO_DATE_TAIL_AFTER_YEAR, :RATIO_SLASH_CLOCK_SEGMENT, :RATIO_SLASH_DATE_SEGMENT, :RATIO_SLASH_META_SEGMENT, :NUMBERED_CHAPTER_NON_POSITION_FOLLOWERS, :SPLIT_MEDIUM_UNIT_WORDS, :QUANTITY_FIRST_MEDIA_LABEL, :EXPLICIT_MEDIA_UNIT_FOLLOWER,
     :AUDIO_BITRATE_DURATION_FOLLOWER, :AUDIO_COMMA_DURATION_FOLLOWER,
     :SERIES_SEQUENCE_UNIT_WORDS, :SEQUENCE_TOKEN_PUNCTUATION,
@@ -9030,8 +9034,8 @@ class ReleaseScorer
 
           dp[pos + comp.bytesize] |= states
         end
-        if (range_match = rest.match(COLLECTION_RANGE_TOKEN))
-          target = pos + range_match[0].bytesize
+        if (range_len = collection_range_match_length(rest, exact: false))
+          target = pos + range_len
           dp[target] |= ((states & 0b0011_0011) << 2) | (states & 0b1100_1100)
         end
         if (count_match = rest.match(COLLECTION_COUNT_PLURAL_UNIT))
@@ -9842,7 +9846,7 @@ class ReleaseScorer
 
       stripped_after_unit = strip_compact_series_suffixes(after_unit, suffixes: affixes, raw_stem: raw_after_unit)
       lang_year_tail = raw_tail&.match?(/\A(?:EN|DE)(?:1[4-9]\d{2}|20\d{2})\z/)
-      return :conflict if (!lang_year_tail && after_unit.match?(EXACT_COLLECTION_RANGE_TOKEN)) || stripped_after_unit.match?(EXACT_COLLECTION_RANGE_TOKEN)
+      return :conflict if (!lang_year_tail && exact_collection_range_token?(after_unit)) || exact_collection_range_token?(stripped_after_unit)
       return :conflict if tail.present? && (
         compact_tail_has_continuation_conflict?(tail, raw_tail) ||
         (!after_unit.match?(/\A\d+\z/) && !lang_year_tail && compact_sequence_number_suffix?(after_unit))
@@ -9900,7 +9904,7 @@ class ReleaseScorer
 
     u2, rest = extract_compact_series_unit(rest)
     return nil if rest.match?(PUBLICATION_YEAR_TOKEN)
-    return :conflict if rest.match?(EXACT_COLLECTION_RANGE_TOKEN)
+    return :conflict if exact_collection_range_token?(rest)
 
     pos_tuple = parse_compact_single_position(rest, allow_large_roman: u2.present?)
     return :conflict if pos_tuple.nil? && compact_sequence_number_suffix?(rest)
@@ -11261,8 +11265,78 @@ class ReleaseScorer
     true
   end
 
+  def compact_abbrev_sequence_token?(candidate)
+    return true if candidate.match?(COMPACT_ABBREV_LETTERED_UNIT)
+
+    scanner = StringScanner.new(candidate)
+    if scanner.scan(COMPACT_ABBREV_SE_HEAD)
+      se_count = 0
+      se_count += 1 while scanner.scan(COMPACT_ABBREV_SE_PART)
+      return true if se_count.positive? && scanner.eos?
+    end
+
+    scanner.pos = 0
+    return false unless scanner.scan(COMPACT_ABBREV_SEQ_HEAD)
+
+    nil while scanner.scan(COMPACT_ABBREV_SEQ_STEP)
+    scanner.eos?
+  end
+
+  def collection_range_match_length(str, exact: false)
+    return nil if str.nil? || str.empty? || str.bytesize > 256
+
+    len = str.bytesize
+    after_atom = Array.new(len + 1, 0)
+    after_conn = Array.new(len + 1, false)
+    after_unit = Array.new(len + 1, false)
+
+    scan_collection_number_atoms(str, 0) { |next_pos| after_atom[next_pos] |= 1 }
+    pos = 1
+    while pos < len
+      if after_atom[pos].positive?
+        rest = str.byteslice(pos..)
+        COLLECTION_LIST_CONNECTORS.each do |conn|
+          after_conn[pos + conn.bytesize] = true if rest.start_with?(conn)
+        end
+      end
+      if after_conn[pos]
+        rest = str.byteslice(pos..)
+        scan_collection_number_atoms(str, pos) { |next_pos| after_atom[next_pos] |= 2 }
+        COLLECTION_LIST_UNITS.each do |unit|
+          after_unit[pos + unit.bytesize] = true if rest.start_with?(unit)
+        end
+      end
+      if after_unit[pos]
+        scan_collection_number_atoms(str, pos) { |next_pos| after_atom[next_pos] |= 2 }
+      end
+      pos += 1
+    end
+
+    if exact
+      (after_atom[len] & 2).positive? ? len : nil
+    else
+      len.downto(1) { |idx| return idx if (after_atom[idx] & 2).positive? }
+      nil
+    end
+  end
+
+  def scan_collection_number_atoms(str, pos)
+    rest = str.byteslice(pos..)
+    if (dm = rest.match(COLLECTION_LEADING_DIGITS))
+      yield pos + dm[0].bytesize
+    else
+      COLLECTION_NUMBER_WORDS.each do |word|
+        yield pos + word.bytesize if rest.start_with?(word)
+      end
+    end
+  end
+
+  def exact_collection_range_token?(str)
+    collection_range_match_length(str, exact: true).present?
+  end
+
   def matches_compact_sequence_prefix?(candidate, raw_candidate: nil)
-    return true if candidate.match?(COMPACT_ABBREV_SEQUENCE_TOKEN)
+    return true if compact_abbrev_sequence_token?(candidate)
     return true if candidate.match?(COMPACT_LETTERED_UNIT_LIST)
 
     if COMPACT_SHORT_ABBREV_PREFIXES.any? do |prefix|
@@ -11992,11 +12066,19 @@ class ReleaseScorer
     retail proper repack deluxe special digital web hq hd unabridged abridged
     english german french spanish epub pdf mobi azw3 m4b mp3 flac cbz cbr
   ].freeze
-  COLLECTION_NUMBER_ATOM = "(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten|xv|xiv|xiii|xii|xi|ix|x|viii|vii|vi|iv|v|iii|ii|i)"
+  COLLECTION_NUMBER_WORDS = %w[
+    three seven eight four five nine xiii viii one two six ten xiv xii vii iii xv xi ix vi iv ii x v i
+  ].freeze
+  COLLECTION_LIST_CONNECTORS = %w[
+    through thru and plus with oraz und to et en og och
+  ].freeze
+  COLLECTION_LIST_UNITS = %w[
+    audiobooks audiobook novellas novella volumes volume stories ebooks ebook
+    novels novel comics comic issues issue books book parts part tomes tome
+    tales tale discs disc story vols vol bks bk pts pt cds cd
+  ].freeze
+  COLLECTION_LEADING_DIGITS = /\A\d+/
   COLLECTION_LIST_UNIT_PREFIX = "(?:books?|bks?|novels?|novellas?|volumes?|vols?|parts?|pts?|tomes?|stories|story|tales?|issues?|discs?|cds?|ebooks?|audiobooks?|comics?)"
-  COLLECTION_LIST_CONNECTOR = "(?:to|thru|through|and|plus|with|und|et|en|og|och|oraz)"
-  COLLECTION_RANGE_TOKEN = /\A#{COLLECTION_NUMBER_ATOM}(?:#{COLLECTION_LIST_CONNECTOR}#{COLLECTION_LIST_UNIT_PREFIX}?#{COLLECTION_NUMBER_ATOM})+/
-  EXACT_COLLECTION_RANGE_TOKEN = /\A#{COLLECTION_NUMBER_ATOM}(?:#{COLLECTION_LIST_CONNECTOR}#{COLLECTION_LIST_UNIT_PREFIX}?#{COLLECTION_NUMBER_ATOM})+\z/
   COMPACT_LEADING_DIGIT_RANGE_CONTINUATION = /\A(?:#{COMPACT_RANGE_OR_PARTIAL_CONNECTORS.join("|")})(?:#{COLLECTION_LIST_UNIT_PREFIX}|v|t|no)?(?<digits>\d+)/
   COLLECTION_COUNT_PLURAL_UNIT = /\A(?:[2-9]|[1-9]\d)(?:books|novels|novellas|volumes|vols|stories|tales|works|editions|audiobooks|ebooks|comics|issues|parts|tomes|discs|cds)/
   COLLECTION_PHRASE_TOKEN = /\A(?:(?:set|pack|box|bundle|collection)of(?:#{COLLECTION_CARDINAL_COUNT_WORDS.join("|")}|dozen|[2-9]|[1-9]\d)|(?:#{COLLECTION_CARDINAL_COUNT_WORDS.join("|")}|all|[2-9]|[1-9]\d)in(?:one|1))/

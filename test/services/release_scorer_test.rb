@@ -10894,7 +10894,10 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ lf2_req, "Terry Pratchett - The Light Fantastic English EPUB-DiscworldVersoBooks03", true ],
       [ mort_plain_req, "Terry Pratchett - Mort English EPUB-PenguinBooks02", true ],
       [ mort4_req, "Terry Pratchett - Mort English EPUB-DiscworldOpusPress2024", false ],
-      [ mort4_req, "Terry Pratchett - Mort English EPUB-DiscworldOPUSPress2024", true ]
+      [ mort4_req, "Terry Pratchett - Mort English EPUB-DiscworldOPUSPress2024", true ],
+      [ mort4_req, "Terry Pratchett - Mort English EPUB-Discworldxtobook#{'sixenbook' * 15}x", true ],
+      [ mort_plain_req, "Terry Pratchett - Mort English EPUB-s0#{'e0' * 10}", true ],
+      [ mort_plain_req, "Terry Pratchett - Mort English EPUB-s0#{'e0' * 10}x", false ]
     ].each do |req_item, title, expected_extra|
       res = SearchResult.new(title: title, seeders: 25)
       assert_equal expected_extra, ReleaseScorer.extra_title_words?(res, req_item), title
