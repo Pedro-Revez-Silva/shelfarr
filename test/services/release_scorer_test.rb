@@ -6489,6 +6489,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit English [Action Figures 01] EPUB", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Quickstart 01] PDF", true ],
       [ "J. R. R. Tolkien - The Hobbit English [CDs 1-9 of 9] EPUB", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [128-192kbps] [Retail] EPUB", true ],
       [ "J. R. R. Tolkien - The Hobbit English [OVA 01] EPUB", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Memory Match 01] EPUB", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Word Search 01] EPUB", true ],
@@ -6576,6 +6577,12 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit English [Unabridged] [CDs 1-9 of 10] MP3", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Unabridged] [1-9 of 9] MP3", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Unabridged] [CDs 1-9 of 9] [Disc 2] MP3", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [128-192kbps] [Retail] M4B", false ],
+      [ "J. R. R. Tolkien - The Hobbit English [128-192kbps].m4b", false ],
+      [ "J. R. R. Tolkien - The Hobbit English [64-128kbps] [Retail] MP3", false ],
+      [ "J. R. R. Tolkien - The Hobbit English 128-192kbps [Retail] M4B", false ],
+      [ "J. R. R. Tolkien - The Hobbit English [192-128kbps] [Retail] M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [2-4kbps] [Retail] M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Richard O’Brien] M4B", false ],
       [ "J. R. R. Tolkien - The Hobbit English [John van Smith] M4B", false ]
     ].each do |title, expected_extra|
@@ -6584,6 +6591,11 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       assert_equal expected_extra, ReleaseScorer.extra_title_words?(result, audio_request), title
       assert_equal !expected_extra, score.breakdown[:auto_select_allowed], "#{title} #{score.breakdown.inspect}"
     end
+
+    book_num_bitrate = SearchResult.new(title: "J. R. R. Tolkien - The Hobbit Book 64 - 128kbps M4B", seeders: 25)
+    book_num_bitrate_score = ReleaseScorer.score(book_num_bitrate, audio_request)
+    assert_equal 0, book_num_bitrate_score.breakdown[:title]
+    assert_equal false, book_num_bitrate_score.breakdown[:auto_select_allowed]
 
     starborn = Book.create!(title: "Starborn", author: "John Martin Smith", series: nil, book_type: :ebook)
     starborn_request = Request.create!(book: starborn, user: @user, status: :pending, language: "en")

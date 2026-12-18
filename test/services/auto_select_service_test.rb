@@ -3691,6 +3691,39 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     end
     assert cd_set_complete.reload.selected?
     assert_not cd_set_incomplete.reload.selected?
+
+    [
+      "J. R. R. Tolkien - The Hobbit English [128-192kbps] [Retail] M4B",
+      "J. R. R. Tolkien - The Hobbit English [128-192kbps].m4b"
+    ].each_with_index do |title, idx|
+      bitrate_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", series: nil, narrator: nil, book_type: :audiobook)
+      bitrate_request = Request.create!(book: bitrate_book, user: @user, status: :searching, language: "en")
+      bitrate_result = bitrate_request.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: title,
+        indexer: "TestIndexer",
+        status: :rejected,
+        seeders: 25,
+        magnet_url: "magnet:?xt=urn:btih:bitraterange#{idx}",
+        confidence_score: 99,
+        detected_language: "en",
+        score_breakdown: {
+          "title" => 100,
+          "author" => 100,
+          "language" => 100,
+          "format" => 100,
+          "health" => 90,
+          "auto_select_allowed" => true,
+          "file_size_adjustment" => 0,
+          "file_size_status" => "unknown"
+        }
+      )
+      assert_enqueued_with(job: DownloadJob) do
+        outcome = bitrate_request.send(:attempt_next_candidate!, failure_reason: "tracker error")
+        assert_equal :selected_next, outcome
+      end
+      assert bitrate_result.reload.selected?, title
+    end
   end
 
   def sized_ebook_result(size_bytes:, magnet_url:, download_url: nil, seeders: 20)

@@ -2269,12 +2269,53 @@ class ReleaseScorer
     if QUANTITY_FIRST_MEDIA_LABEL.match?(normalized) || STANDALONE_DURATION_OR_BITRATE.match?(normalized)
       protected_spans = merge_spans(protected_title_spans(normalized))
       qty_spans = quantity_first_media_spans(normalized, protected_spans)
+      bitrate_range_spans = if @book.audiobook? && VBR_BITRATE_RANGE.match?(normalized)
+        validated_bitrate_range_spans(normalized, protected_spans)
+      else
+        []
+      end
       dur_spans = STANDALONE_DURATION_OR_BITRATE.match?(normalized) ? quantity_first_media_spans(normalized, protected_spans, pattern: STANDALONE_DURATION_OR_BITRATE) : []
-      normalized = mask_spans_preserving_bytes(normalized, merge_spans(qty_spans + dur_spans))
+      normalized = mask_spans_preserving_bytes(normalized, merge_spans(qty_spans + bitrate_range_spans + dur_spans))
     end
     comparable_titles.all? do |title|
       SequenceMarker.conflict?(title, normalized) || SequenceMarker.sequel_conflict?(title, normalized)
     end
+  end
+
+  def validated_bitrate_range_spans(source, protected_spans)
+    series_offsets = if @book.series.present?
+      first_title = protected_spans.first
+      series_spans = merge_spans(phrase_spans_for_texts(source, recorded_series_span_texts))
+      active_series_spans = first_title ? series_spans.reject { |s| spans_overlap?(s, first_title) } : series_spans
+      active_series_spans.any? ? adjacent_series_position_offsets(source, active_series_spans) : EMPTY_SET
+    else
+      EMPTY_SET
+    end
+
+    spans = []
+    span_index = 0
+    source.scan(VBR_BITRATE_RANGE) do
+      match = Regexp.last_match
+      span_start, span_end = match.byteoffset(0)
+      span = span_start...span_end
+      span_index += 1 while span_index < protected_spans.length && protected_spans[span_index].end <= span.begin
+      next if span_index < protected_spans.length && spans_overlap?(span, protected_spans[span_index])
+
+      lower = TitleKey.normalize_decimal_digits(match[:lower]).to_i
+      upper = TitleKey.normalize_decimal_digits(match[:upper]).to_i
+      next unless valid_bitrate_range?(lower, upper)
+
+      if match[0].match?(/\A\p{Nd}+\s+[\-\u2010-\u2015\u2212]\s+/)
+        win_start = [ span_start - 32, 0 ].max
+        win_start += 1 while win_start < span_start && (source.getbyte(win_start) & 0xC0) == 0x80
+        before_win = source.byteslice(win_start...span_start)
+        next if series_offsets.include?(span_start) ||
+          before_win.match?(/(?:[#№]|\b(?:book|bk|vol|volume|part|pt|no|nr|num|number|tome|band|deel|libro|livre|tomo)\.?)\s*\z/i)
+      end
+
+      spans << span
+    end
+    spans
   end
 
   def exposed_split_position_label?(source, raw_title: source)
