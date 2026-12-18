@@ -5593,6 +5593,8 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     discworld1 = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", series: "Discworld", series_position: "1", book_type: :ebook)
     %w[
       DiscworldIIenglish DiscworldIIREISSUE DiscworldV02
+      DiscworldV01toV02 DiscworldV01andV02 DiscworldV01toV02Retail Discworld01toV02
+      DiscworldIV2024Retail DiscworldII2024EN DiscworldIIpart2Retail DiscworldIIpartTwoReissue
       DiscworldBkIIReissue DiscworldBkTwoReissue
       Discworld01PartTwoReissue Discworld01ChIIReissue
     ].each_with_index do |bad_label, idx|
@@ -5650,7 +5652,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       end
     end
 
-    %w[Discworld0164kbpsRetail Discworld0196kbpsv2].each_with_index do |ok_audio, idx|
+    %w[Discworld0164kbpsRetail Discworld0196kbpsv2 Discworld128kbpsEN Discworld128kbpsRetail Discworld448kbpsEN Discworld448kbpsRetail].each_with_index do |ok_audio, idx|
       req = Request.create!(book: discworld1_audio, user: @user, status: :searching, language: "en")
       ok_row = req.search_results.create!(
         guid: SecureRandom.uuid,

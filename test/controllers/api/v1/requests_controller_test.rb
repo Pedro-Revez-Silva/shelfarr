@@ -528,7 +528,7 @@ class API::V1::RequestsControllerTest < ActionDispatch::IntegrationTest
     request = requests(:pending_request)
     selected = search_results(:selected_result)
     fallback = search_results(:pending_result)
-    fallback.update!(confidence_score: 95, detected_language: "en")
+    fallback.update!(title: "Another Author - The Pending Ebook English EPUB", confidence_score: 95, detected_language: "en")
 
     assert_enqueued_with(job: DownloadJob) do
       post blocklist_and_next_api_v1_request_path(request),
@@ -560,7 +560,7 @@ class API::V1::RequestsControllerTest < ActionDispatch::IntegrationTest
     request = requests(:pending_request)
     selected = search_results(:selected_result)
     fallback = search_results(:pending_result)
-    fallback.update!(confidence_score: 95, detected_language: "en")
+    fallback.update!(title: "Another Author - The Pending Ebook English EPUB", confidence_score: 95, detected_language: "en")
 
     assert_no_enqueued_jobs only: DownloadJob do
       post blocklist_and_next_api_v1_request_path(request),

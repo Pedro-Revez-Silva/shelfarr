@@ -7969,7 +7969,10 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       DiscworldBkV DiscworldBkX DiscworldBkVEnglish
       DiscworldIIReissue DiscworldIIOCR DiscworldIINewEdition DiscworldII1stEdition DiscworldTwoReissue
       DiscworldIIenglish DiscworldIIretail DiscworldIIillustrated DiscworldIIREISSUE DiscworldIIreissue DiscworldIIILLUSTRATED
-      DiscworldV02 DiscworldBkIIReissue DiscworldVolIIReissue DiscworldBkVReissue DiscworldBkTwoReissue DiscworldVolumeTwoReissue
+      DiscworldV02 DiscworldV01toV02 DiscworldV01andV02 DiscworldV01toV02Retail Discworld01toV02
+      DiscworldIV2024Retail DiscworldIV2024English DiscworldII2024Retail DiscworldII2024EN
+      DiscworldIIpart2Retail DiscworldIIpart2Reissue DiscworldIIpartTwoReissue
+      DiscworldBkIIReissue DiscworldVolIIReissue DiscworldBkVReissue DiscworldBkTwoReissue DiscworldVolumeTwoReissue
       Discworld01PartTwoReissue Discworld01PtTwoReissue Discworld01ChIIReissue
       Discworld01of02Reissue Discworld01of02OCR Discworld01PartAReissue Discworld01PtBReissue Discworld01DiscAReissue
       DiscworldBkII DiscworldBkIandBkII DiscworldBk2Pt1 DiscworldBook1Part1
@@ -7996,7 +7999,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       Discworld01 DiscworldBook1 DiscworldBook1Illustrated RetailDiscworld01
       DiscworldBk01 DiscworldBk1 DiscworldBkOne DiscworldIllustrated DiscworldILLUSTRATED DiscworldVIP
       DiscworldVIDEO DiscworldCLASSIC DiscworldLIMITED DiscworldVINTAGE
-      DiscworldV01 DiscworldV1 Discworldv01 DiscworldIV02 DiscworldIv02 DiscworldIV02Retail
+      DiscworldV01 DiscworldV1 Discworldv01 Discworld01V02 Discworld01ENv2 Discworld01ENv02
+      DiscworldIV02 DiscworldIv02 DiscworldIV02Retail
       Discworld0001 Discworld0001English DiscworldIEN DiscworldOneEN DiscworldBookIEN
       DiscworldT01 DiscworldLivre01 DiscworldBand01 DiscworldTeil01
       Discworld01FirstEdition Discworld01UKEdition Discworld01VF
@@ -8016,8 +8020,9 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       Discworld01Unabr Discworld01128kbps Discworld0164kbps Discworld0196kbps
       Discworld0164kbpsRetail Discworld0196kbpsv2 Discworld01128kbpsEN
       Discworld01MP3128kbps Discworld01MP364kbps
-      Discworld01EN128kbps Discworld01MP320kbps Discworld01FLAC24bit96kHz
+      Discworld01EN128kbps Discworld01EN128kbpsRetail Discworld01MP320kbps Discworld01FLAC24bit96kHz
       Discworld64kbps Discworld128kbps Discworld448kbps
+      Discworld128kbpsEN Discworld128kbpsRetail Discworld448kbpsEN Discworld448kbpsRetail
     ].each do |audio_ok_group|
       audio_res = SearchResult.new(title: "Terry Pratchett - The Colour of Magic English M4B-#{audio_ok_group}-xpost.zip", seeders: 25)
       assert_equal false, ReleaseScorer.extra_title_words?(audio_res, discworld_audio_req), "audio #{audio_ok_group}"
@@ -8058,7 +8063,11 @@ class ReleaseScorerTest < ActiveSupport::TestCase
         assert_equal false, ReleaseScorer.extra_title_words?(ok_prov, prov_req), "provider ok #{btype} pos=#{pos_val}"
         assert_equal true, ReleaseScorer.score(ok_prov, prov_req).breakdown[:auto_select_allowed], "provider ok #{btype} pos=#{pos_val}"
 
-        %w[Discworld0002 DiscworldIIEN DiscworldBkV DiscworldIIReissue DiscworldIIenglish DiscworldIIretail DiscworldIIillustrated DiscworldBkIIReissue].each do |extra_prov_bad|
+        %w[
+          Discworld0002 DiscworldIIEN DiscworldBkV DiscworldIIReissue
+          DiscworldIIenglish DiscworldIIretail DiscworldIIillustrated DiscworldBkIIReissue
+          DiscworldV01toV02 DiscworldII2024EN DiscworldIIpart2Retail
+        ].each do |extra_prov_bad|
           bad_extra = SearchResult.new(
             title: "Terry Pratchett - [Discworld 01] - The Colour of Magic English #{fmt}-#{extra_prov_bad}-xpost.zip",
             seeders: 25,
@@ -8138,7 +8147,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     light_fantastic_req = Request.create!(book: light_fantastic, user: @user, status: :pending, language: "en")
     light_fantastic_audio = Book.create!(title: "The Light Fantastic", author: "Terry Pratchett", series: "Discworld", series_position: "2", book_type: :audiobook)
     light_fantastic_audio_req = Request.create!(book: light_fantastic_audio, user: @user, status: :pending, language: "en")
-    %w[DiscworldIIenglish DiscworldIIretail DiscworldIIillustrated DiscworldIIREISSUE DiscworldV02].each do |ok_pos2|
+    %w[DiscworldIIenglish DiscworldIIretail DiscworldIIillustrated DiscworldIIREISSUE DiscworldV02 DiscworldII2024Retail DiscworldII2024EN].each do |ok_pos2|
       res = SearchResult.new(title: "Terry Pratchett - The Light Fantastic English EPUB-#{ok_pos2}-xpost.zip", seeders: 25)
       assert_equal false, ReleaseScorer.extra_title_words?(res, light_fantastic_req), ok_pos2
       assert_equal true, ReleaseScorer.score(res, light_fantastic_req).breakdown[:auto_select_allowed], ok_pos2
@@ -8168,9 +8177,16 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     mort_iv02 = SearchResult.new(title: "Terry Pratchett - Mort English EPUB-DiscworldIV02-xpost.zip", seeders: 25)
     assert_equal true, ReleaseScorer.extra_title_words?(mort_iv02, mort_req)
     assert_equal false, ReleaseScorer.score(mort_iv02, mort_req).breakdown[:auto_select_allowed]
-    mort_iv2024 = SearchResult.new(title: "Terry Pratchett - Mort English EPUB-DiscworldIV2024-xpost.zip", seeders: 25)
-    assert_equal false, ReleaseScorer.extra_title_words?(mort_iv2024, mort_req)
-    assert_equal true, ReleaseScorer.score(mort_iv2024, mort_req).breakdown[:auto_select_allowed]
+    %w[DiscworldIV2024 DiscworldIV2024Retail DiscworldIV2024English].each do |mort_ok|
+      mort_res = SearchResult.new(title: "Terry Pratchett - Mort English EPUB-#{mort_ok}-xpost.zip", seeders: 25)
+      assert_equal false, ReleaseScorer.extra_title_words?(mort_res, mort_req), mort_ok
+      assert_equal true, ReleaseScorer.score(mort_res, mort_req).breakdown[:auto_select_allowed], mort_ok
+    end
+    %w[Discworld128kbpsEN Discworld128kbpsRetail Discworld448kbpsEN Discworld448kbpsRetail].each do |unwrap_br_ok|
+      res = SearchResult.new(title: "Terry Pratchett - The Colour of Magic English M4B-#{unwrap_br_ok}", seeders: 25)
+      assert_equal false, ReleaseScorer.extra_title_words?(res, discworld_audio_req), unwrap_br_ok
+      assert_equal true, ReleaseScorer.score(res, discworld_audio_req).breakdown[:auto_select_allowed], unwrap_br_ok
+    end
 
     %w[DiscworldV01].each do |unwrap_ok|
       res = SearchResult.new(title: "Terry Pratchett - The Colour of Magic English EPUB-#{unwrap_ok}", seeders: 25)

@@ -8346,10 +8346,49 @@ class ReleaseScorer
     end
   end
 
+  def compact_direct_tech_tail?(tail, raw_tail = nil, digits: nil)
+    return false if tail.nil? || tail.empty?
+    return true if tail.match?(COMPACT_DIRECT_TECH_UNIT_PREFIX)
+    return true if digits && tail == "k" && BARE_AUDIO_BITRATES.include?(digits)
+
+    if (m = tail.match(COMPACT_LEADING_TECH_UNIT))
+      after_down = tail.byteslice(m[0].bytesize..)
+      return true if after_down.empty?
+
+      after_raw = raw_tail ? raw_tail.byteslice(m[0].bytesize..) : nil
+      return true if compact_benign_tail?(after_down, raw_tail: after_raw, suffixes: COMPACT_BROAD_SERIES_AFFIXES)
+    elsif digits && BARE_AUDIO_BITRATES.include?(digits) && tail.start_with?("k") && raw_tail && raw_tail.bytesize > 1
+      after_raw = raw_tail.byteslice(1..)
+      first_byte = after_raw.getbyte(0)
+      if first_byte && first_byte >= 65 && first_byte <= 90
+        return true if compact_benign_tail?(after_raw.downcase, raw_tail: after_raw, suffixes: COMPACT_BROAD_SERIES_AFFIXES)
+      end
+    end
+    false
+  end
+
+  def compact_leading_year_tail?(raw_tail)
+    return false if raw_tail.nil? || raw_tail.bytesize < 4
+    return false unless (m = raw_tail.match(COMPACT_LEADING_PUBLICATION_YEAR))
+
+    after_year_raw = raw_tail.byteslice(m[0].bytesize..)
+    return true if after_year_raw.empty?
+    return false if after_year_raw.getbyte(0) >= 48 && after_year_raw.getbyte(0) <= 57
+
+    after_year_down = after_year_raw.downcase
+    after_year_raw.match?(/\A[A-Z][a-z]/) ||
+      compact_benign_tail?(after_year_down, raw_tail: after_year_raw, suffixes: COMPACT_BROAD_SERIES_AFFIXES) ||
+      compact_leading_subdivision?(after_year_down, after_year_raw) ||
+      compact_leading_range_continuation?(after_year_down, after_year_raw)
+  end
+
   def compact_leading_range_continuation?(tail, raw_tail, allow_alpha: true)
     if (m = tail.match(COMPACT_LEADING_DIGIT_RANGE_CONTINUATION))
-      after_num = tail.byteslice(m[0].bytesize..)
-      return true unless after_num.match?(COMPACT_DIRECT_TECH_UNIT_PREFIX)
+      unless raw_tail&.match?(/\A(?:EN|DE)(?i:(?:ver|rev|v)\d)/)
+        after_num = tail.byteslice(m[0].bytesize..)
+        raw_after_num = raw_tail&.byteslice(m[0].bytesize..)
+        return true unless compact_direct_tech_tail?(after_num, raw_after_num)
+      end
     end
     return false unless allow_alpha
 
@@ -8398,6 +8437,7 @@ class ReleaseScorer
         tail_down = raw_tail.downcase
         keep_full = raw_tail.match?(/\A(?:ver|rev|v)\d/i) ||
           compact_benign_tail?(tail_down, raw_tail: raw_tail, suffixes: COMPACT_BROAD_SERIES_AFFIXES) ||
+          compact_leading_subdivision?(tail_down, raw_tail) ||
           (check_range && compact_leading_range_continuation?(tail_down, raw_tail))
         unless keep_full
           raw_tail = "#{roman[-1]}#{raw_tail}"
@@ -8418,7 +8458,7 @@ class ReleaseScorer
           next if split_raw_tail.match?(/\A\d+\z/) && !split_raw_tail.match?(PUBLICATION_YEAR_TOKEN)
 
           delimited = split_raw_tail.match?(/\A(?:(?i:\d+(?:st|nd|rd|th|kbps|khz|kbit|bit))|[A-Z][a-z]|(?i:(?:ver|rev|v)\d))/) ||
-            split_raw_tail.match?(PUBLICATION_YEAR_TOKEN) ||
+            compact_leading_year_tail?(split_raw_tail) ||
             compact_leading_subdivision?(split_tail, split_raw_tail) ||
             (check_range && compact_leading_range_continuation?(split_tail, split_raw_tail)) ||
             compact_benign_tail?(split_tail, raw_tail: split_raw_tail, suffixes: COMPACT_BROAD_SERIES_AFFIXES)
@@ -8498,7 +8538,7 @@ class ReleaseScorer
               tail = ""
               raw_tail = ""
             else
-              next if unit_prefix.nil? && !digits.start_with?("0") && (tail.match?(COMPACT_DIRECT_TECH_UNIT_PREFIX) || (tail == "k" && BARE_AUDIO_BITRATES.include?(digits)))
+              next if unit_prefix.nil? && !digits.start_with?("0") && compact_direct_tech_tail?(tail, raw_tail, digits: digits)
             end
 
             stripped_after_unit = strip_compact_series_suffixes(after_unit, suffixes: affixes, raw_stem: raw_after_unit)
@@ -8573,7 +8613,7 @@ class ReleaseScorer
 
     significant = digits.sub(/\A0+(?=\d)/, "")
     return false unless significant.length <= 3
-    return false if !digits.start_with?("0") && (tail.match?(COMPACT_DIRECT_TECH_UNIT_PREFIX) || (tail == "k" && BARE_AUDIO_BITRATES.include?(digits)))
+    return false if !digits.start_with?("0") && compact_direct_tech_tail?(tail, nil, digits: digits)
 
     true
   end
@@ -9061,6 +9101,8 @@ class ReleaseScorer
   COMPACT_UPPERCASE_LANGUAGE_SUFFIX = /(?<=\d)(?-i:EN|NL|DE|FR|ES|IT|PT|RU|PL|CZ|BG)(?:(?i:ver|rev|v)\d+)?\z/
   COMPACT_UPPERCASE_TWO_LETTER_LANG = /(?-i:EN|NL|DE|FR|ES|IT|PT|RU|PL|CZ|BG)\z/
   COMPACT_DIRECT_TECH_UNIT_PREFIX = /\A(?:kbps|khz|kbit|hz|bit|bits|dpi|ppi|px|pixels?|fps|mb|gb|kb|k\d)(?![a-z])/i
+  COMPACT_LEADING_TECH_UNIT = /\A(?:kbps|khz|kbit|bits?|dpi|ppi|fps|mb|gb|kb)/i
+  COMPACT_LEADING_PUBLICATION_YEAR = /\A(?:1[4-9]\d{2}|20\d{2})/
   COMPACT_SERIES_REVISION_SUFFIX = /(?:(?<=\d)r|ver|rev|v)\d+\z/
   COMPACT_SERIES_STANDARD_BITRATE_SUFFIX = /(?:32|48|56|64|80|96|112|128|160|192|224|256|320)(?:kbps|kbit|k)\z/
   COMPACT_SERIES_CODEC_BITRATE_SUFFIX = /(?<=mp3)\d{2,4}(?:kbps|khz|kbit)\z/
@@ -9131,7 +9173,7 @@ class ReleaseScorer
   COLLECTION_LIST_CONNECTOR = "(?:to|thru|through|and|plus|with|und|et|en|og|och|oraz)"
   COLLECTION_RANGE_TOKEN = /\A#{COLLECTION_NUMBER_ATOM}(?:#{COLLECTION_LIST_CONNECTOR}#{COLLECTION_LIST_UNIT_PREFIX}?#{COLLECTION_NUMBER_ATOM})+/
   EXACT_COLLECTION_RANGE_TOKEN = /\A#{COLLECTION_NUMBER_ATOM}(?:#{COLLECTION_LIST_CONNECTOR}#{COLLECTION_LIST_UNIT_PREFIX}?#{COLLECTION_NUMBER_ATOM})+\z/
-  COMPACT_LEADING_DIGIT_RANGE_CONTINUATION = /\A(?:#{COMPACT_RANGE_OR_PARTIAL_CONNECTORS.join("|")})#{COLLECTION_LIST_UNIT_PREFIX}?\d+/
+  COMPACT_LEADING_DIGIT_RANGE_CONTINUATION = /\A(?:#{COMPACT_RANGE_OR_PARTIAL_CONNECTORS.join("|")})(?:#{COLLECTION_LIST_UNIT_PREFIX}|v|t|no)?\d+/
   COLLECTION_COUNT_PLURAL_UNIT = /\A(?:[2-9]|[1-9]\d)(?:books|novels|volumes|vols|stories|tales|works|editions|audiobooks|ebooks|comics|issues|parts|tomes|discs|cds)/
   COLLECTION_PHRASE_TOKEN = /\A(?:(?:set|pack|box|bundle|collection)of(?:two|three|four|five|six|seven|eight|nine|ten|dozen|[2-9]|[1-9]\d)|(?:two|three|four|five|six|seven|eight|nine|ten|all|[2-9]|[1-9]\d)in(?:one|1))/
   COLLECTION_DIGIT_TOKEN = /\A\d{1,2}/
