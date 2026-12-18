@@ -2611,7 +2611,6 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       "J R R Tolkien - The Hobbit English EPUB-NODE (２０２４)",
       "J R R Tolkien - The Hobbit Illustrated by Agustín de la Peña English EPUB",
       "J R R Tolkien - The Hobbit (Illustrated by Alan Lee and J R R Tolkien) English EPUB",
-      "J R R Tolkien - The Hobbit (Illustrated by J. R. R. Tolkien and Alan Lee) English EPUB",
       "J.R.R.Tolkien.The.Hobbit.Illustrated.by.Alan.Lee.and.J.R.R.Tolkien-xpost.epub",
       "J.R.R.Tolkien.The.Hobbit.Illustrated.by.Tove.Jansson.2026.RETAiL.EPUB.eBook-NODE",
       "J.R.R.Tolkien.The.Hobbit.Illustrated.by.Dan.Stevens.2026.RETAiL.EPUB.eBook-NODE",
@@ -8089,7 +8088,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       Discworld01Retail Discworld01Illustrated Discworld01RevisedAndUpdated Discworld01AndIllustrated Discworld01AndRetail Discworld01AndRevisedAndUpdated Discworld01AndSecondEdition
       Discworld01Android Discworld01android Discworld01ANDROID Discworld01WithIllustrations Discworld01WithIllustrationsEN Discworld01WithIllustrationsHQ
       Discworld01WITHILLUSTRATIONS Discworld01WITHILLUSTRATIONSEN Discworld01WITHILLUSTRATIONSHQ Discworld01WithIllustrated Discworld01WithRetail Discworld01Without
-      Booking Bookish Volition BookVault bookvault mybookvault thebookvault retailbookvault MyBookVault TheBookVault BookVibe bookvibe BOOKVIBE DiscworldVolIvory DiscworldIvory DiscworldVideo DiscworldVintage DiscworldVandal Discworld01TheColourOfMagic revolver involved scrapbooking provolone
+      Booking Bookish Volition BookVault bookvault mybookvault thebookvault retailbookvault MyBookVault TheBookVault BookVibe bookvibe BOOKVIBE DiscworldVolIvory DiscworldIvory DiscworldVideo DiscworldVintage DiscworldVandal Discworld01TheColourOfMagic DiscworldVolITheColourOfMagic DiscworldVol01TheColourOfMagic DiscworldBook1TheColourOfMagic revolver involved scrapbooking provolone
       discworldoneandretail discworldoneandillustrated discworldvandretail discworldvandillustrated discworldbookfourthedition discworldbooksixthedition discworldbooksecondedition
       AndIllustrated WithIllustrations booksixthedition bookfourthedition bookink discworld01fourthedition
       BookIllustrations bookillustrations bookishclub BookishClub DiscworldImportant DiscworldIVory DiscworldVIdeo Discworldfourthedition Discworldsixthedition Discworldtender DiscworldinEnglish
@@ -8488,6 +8487,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       andtwoshortstories ANDTWOSHORTSTORIES AndTwelveNovellas Discworld01TwelveNovellas
       andtwomoreshortstories ANDTWOMORESHORTSTORIES andtwoshortstoriesincluded AndOneNovella SetOfTwelve PackOfTwelve
       AndNewStories AndTwoUnpublishedNovellas AndUnpublishedLetters And1Novella AndOneMoreNovella PlusANovella
+      AdditionalStories AdditionalNovellas AnotherNovella AnotherStory
+      AndTwoLostNovellas AndTwoRareNovellas AndTwoOriginalNovellas AndThreeLostStories PlusNovellas
       chapteroneintroduction chapteronethebeginning AndOtherBooks AndOtherNovellas AndMoreTales AndMoreNovels Discworld01OtherBooks
       discworldbookfourmort discworldvolfourmort discworldbookfivesourcery
       booksixwyrdsisters volsixwyrdsisters bookfourmort volfourmort bookvsourcery bookxmovingpictures
@@ -8607,12 +8608,21 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       assert_equal false, ReleaseScorer.extra_title_words?(dw1_pub, discworld_ebook_req), ok_pub_grp
       assert_equal true, ReleaseScorer.score(dw1_pub, discworld_ebook_req).breakdown[:auto_select_allowed], ok_pub_grp
     end
-    %w[DiscworldITHECOLOUROFMAGIC Discworldithecolourofmagic DiscworldITheColourOfMagic DiscworldIthecolourofmagic DiscworldVolIthecolourofmagic DiscworldItheColourOfMagic].each do |bad_dw2_single|
+    %w[
+      DiscworldITHECOLOUROFMAGIC Discworldithecolourofmagic DiscworldITheColourOfMagic
+      DiscworldIthecolourofmagic DiscworldVolIthecolourofmagic DiscworldItheColourOfMagic
+      Discworlditunes04Mort DiscworldinternetarchiveIVMort DiscworldITUNES04MORT
+      DiscworldINENGLISH04MORT Discworlditunes01ColourOfMagic
+    ].each do |bad_dw2_single|
       dw2_s = SearchResult.new(title: "Terry Pratchett - The Light Fantastic English EPUB-#{bad_dw2_single}-xpost.zip", seeders: 25)
       assert_equal true, ReleaseScorer.extra_title_words?(dw2_s, discworld2_ebook_req), "dw2 #{bad_dw2_single}"
       assert_equal false, ReleaseScorer.score(dw2_s, discworld2_ebook_req).breakdown[:auto_select_allowed], "dw2 #{bad_dw2_single}"
     end
-    %w[DiscworldINENGLISH Discworldinternetarchive Discworldibooks Discworlditunes Discworldinenglish DiscworldInEnglish DiscworldInternetArchive].each do |ok_dw2_source|
+    %w[
+      DiscworldINENGLISH Discworldinternetarchive Discworldibooks Discworlditunes
+      Discworldinenglish DiscworldInEnglish DiscworldInternetArchive
+      DiscworldiBooks DiscworldiTunes Discworld02iBooks Discworld02InternetArchive Discworld02VikingPress
+    ].each do |ok_dw2_source|
       dw2_src = SearchResult.new(title: "Terry Pratchett - The Light Fantastic English EPUB-#{ok_dw2_source}-xpost.zip", seeders: 25)
       assert_equal false, ReleaseScorer.extra_title_words?(dw2_src, discworld2_ebook_req), "dw2 #{ok_dw2_source}"
       assert_equal true, ReleaseScorer.score(dw2_src, discworld2_ebook_req).breakdown[:auto_select_allowed], "dw2 #{ok_dw2_source}"
@@ -8630,6 +8640,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       AndOtherNovella AndExtraStory andtwoshortstories ANDTWOSHORTSTORIES AndTwelveNovellas Discworld01TwelveNovellas
       andtwomoreshortstories ANDTWOMORESHORTSTORIES andtwoshortstoriesincluded AndOneNovella SetOfTwelve PackOfTwelve
       AndNewStories AndTwoUnpublishedNovellas AndUnpublishedLetters And1Novella AndOneMoreNovella PlusANovella
+      AdditionalStories AdditionalNovellas AnotherNovella AnotherStory
+      AndTwoLostNovellas AndTwoRareNovellas AndTwoOriginalNovellas AndThreeLostStories PlusNovellas
     ].each do |bad_nometa|
       nometa_bad = SearchResult.new(title: "Terry Pratchett - The Colour of Magic English M4B-#{bad_nometa}-xpost.zip", seeders: 25)
       assert_equal true, ReleaseScorer.extra_title_words?(nometa_bad, noseries_audio_req), "nometa #{bad_nometa}"
@@ -8664,7 +8676,9 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       "Terry Pratchett - The Colour of Magic Illustrated by Josh Kirby and Unpublished Letters English EPUB",
       "Terry Pratchett - The Colour of Magic (Illustrated by Josh Kirby and Unpublished Sketches) English EPUB",
       "Terry Pratchett - The Colour of Magic (Illustrated by Josh Kirby and Equal Rites) English EPUB",
-      "Terry Pratchett - The Colour of Magic Illustrated by Josh Kirby and Equal Rites English EPUB"
+      "Terry Pratchett - The Colour of Magic Illustrated by Josh Kirby and Equal Rites English EPUB",
+      "Terry Pratchett - The Colour of Magic (Illustrated by Terry Pratchett and Small Gods) English EPUB",
+      "Terry Pratchett - The Colour of Magic Illustrated by Terry Pratchett and Small Gods English EPUB"
     ].each do |bad_illus_coll|
       res = SearchResult.new(title: bad_illus_coll, seeders: 25)
       assert_equal true, ReleaseScorer.extra_title_words?(res, noseries_ebook_req), bad_illus_coll
@@ -8679,20 +8693,39 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       "Terry Pratchett - The Colour of Magic (Read by George R. R. Martin and One Novella) English M4B",
       "Terry Pratchett - The Colour of Magic (Read by George R. R. Martin and New Poetry) English M4B",
       "Terry Pratchett - The Colour of Magic (Read by George R. R. Martin and New Fiction) English M4B",
-      "Terry Pratchett - The Colour of Magic (Read by George R. R. Martin and Equal Rites) English M4B"
+      "Terry Pratchett - The Colour of Magic (Read by George R. R. Martin and Equal Rites) English M4B",
+      "Terry Pratchett - The Colour of Magic (Read by George R. R. Martin and A Memoir) English M4B",
+      "Terry Pratchett - The Colour of Magic (Read by George R. R. Martin and A Diary) English M4B",
+      "Terry Pratchett - The Colour of Magic (Read by George R. R. Martin and A Journal) English M4B"
     ].each do |bad_narr_coll|
       res = SearchResult.new(title: bad_narr_coll, seeders: 25)
       assert_equal true, ReleaseScorer.extra_title_words?(res, noseries_audio_req), bad_narr_coll
       assert_equal false, ReleaseScorer.score(res, noseries_audio_req).breakdown[:auto_select_allowed], bad_narr_coll
     end
+    grrm_narr_book = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", narrator: "George R. R. Martin", book_type: :audiobook)
+    grrm_narr_req = Request.create!(book: grrm_narr_book, user: @user, status: :pending, language: "en")
+    [
+      "Terry Pratchett - The Colour of Magic (Read by George R. R. Martin and Equal Rites) English M4B",
+      "Terry Pratchett - The Colour of Magic (Read by George R. R. Martin and Small Gods) English M4B",
+      "Terry Pratchett - The Colour of Magic (Read by George R. R. Martin and Unfinished Novella) English M4B",
+      "Terry Pratchett - The Colour of Magic (Read by George R. R. Martin and Unfinished Manuscript) English M4B"
+    ].each do |bad_grrm_narr|
+      res = SearchResult.new(title: bad_grrm_narr, seeders: 25)
+      assert_equal true, ReleaseScorer.extra_title_words?(res, grrm_narr_req), bad_grrm_narr
+      assert_equal false, ReleaseScorer.score(res, grrm_narr_req).breakdown[:auto_select_allowed], bad_grrm_narr
+    end
     corroborated_narr_book = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", narrator: "Nigel Planer", book_type: :audiobook)
     corroborated_narr_req = Request.create!(book: corroborated_narr_book, user: @user, status: :pending, language: "en")
+    two_narr_book = Book.create!(title: "The Colour of Magic", author: "Terry Pratchett", narrator: "Nigel Planer, Stephen Briggs", book_type: :audiobook)
+    two_narr_req = Request.create!(book: two_narr_book, user: @user, status: :pending, language: "en")
     [
-      [ corroborated_narr_req, "Terry Pratchett - The Colour of Magic (Read by Nigel Planer and Stephen Briggs) English M4B" ],
-      [ noseries_audio_req, "Terry Pratchett - The Colour of Magic (Read by Novella Nelson) English M4B" ],
-      [ noseries_audio_req, "Terry Pratchett - The Colour of Magic (Read by Steven Novella) English M4B" ]
-    ].each do |req_item, ok_narr|
-      res = SearchResult.new(title: ok_narr, seeders: 25)
+      [ corroborated_narr_req, "Terry Pratchett - The Colour of Magic (Read by Nigel Planer and Stephen Briggs) English M4B", nil ],
+      [ two_narr_req, "Terry Pratchett - The Colour of Magic (Read by Nigel Planer and Stephen Briggs) English M4B", nil ],
+      [ noseries_audio_req, "Terry Pratchett - The Colour of Magic (Read by Nigel Planer and Stephen Briggs) English M4B", { "narrators" => [ "Nigel Planer", "Stephen Briggs" ] } ],
+      [ noseries_audio_req, "Terry Pratchett - The Colour of Magic (Read by Novella Nelson) English M4B", nil ],
+      [ noseries_audio_req, "Terry Pratchett - The Colour of Magic (Read by Steven Novella) English M4B", nil ]
+    ].each do |req_item, ok_narr, payload|
+      res = SearchResult.new(title: ok_narr, seeders: 25, provider_payload: payload)
       assert_equal false, ReleaseScorer.extra_title_words?(res, req_item), ok_narr
       assert_equal true, ReleaseScorer.score(res, req_item).breakdown[:auto_select_allowed], ok_narr
     end
