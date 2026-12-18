@@ -364,6 +364,18 @@ class ReleaseScorer
     %w[author profile],
     %w[book briefing],
     %w[chapter briefing],
+    %w[debate brief],
+    %w[debate guide],
+    %w[policy brief],
+    %w[research brief],
+    %w[executive brief],
+    %w[book brief],
+    %w[summary brief],
+    %w[resume detaille],
+    %w[comentario literario],
+    %w[fiche de lecture],
+    %w[guia de lectura],
+    %w[guia de estudio],
     %w[scholarly article],
     %w[scholarly articles],
     %w[journal article],
@@ -1305,6 +1317,7 @@ class ReleaseScorer
     dossier dossiers characterprofile characterprofiles characterdossier characterdossiers readerresponse readerresponses
     takeaway takeaways keytakeaway keytakeaways thematic worldbuilding soundscape soundscapes mixtape mixtapes playlist playlists devotional devotionals affirmation affirmations webinar webinars seminar seminars symposium briefing briefings exegesis deconstruction asmr binaural
     midterm midterms scholarly whitepaper whitepapers pamphlet pamphlets brochure brochures booklet booklets leaflet leaflets newsletter newsletters periodical periodicals editorial editorials exam exams
+    debate debates resume resumes comentario comentarios analisis analise analises resena resenas resenha resenhas litteraire litteraires studienfuhrer arbeitsbuch ubungsbuch uebungsbuch rezension rezensionen handbuch kompendium recensione recensioni studiegids werkboek commentaar
   ].freeze
   FULL_CAST_PHRASES = [ %w[full cast] ].to_set.freeze
   FULL_CAST_COMPACT_WORDS = %w[fullcast].to_set.freeze
@@ -1459,6 +1472,7 @@ class ReleaseScorer
     dossier dossiers characterprofile characterprofiles characterdossier characterdossiers readerresponse readerresponses
     takeaway takeaways keytakeaway keytakeaways thematic worldbuilding soundscape soundscapes mixtape mixtapes playlist playlists devotional devotionals affirmation affirmations webinar webinars seminar seminars symposium briefing briefings exegesis deconstruction asmr binaural
     midterm midterms scholarly whitepaper whitepapers pamphlet pamphlets brochure brochures booklet booklets leaflet leaflets newsletter newsletters periodical periodicals editorial editorials exam exams
+    debate debates resume resumes comentario comentarios analisis analise analises resena resenas resenha resenhas litteraire litteraires studienfuhrer arbeitsbuch ubungsbuch uebungsbuch rezension rezensionen handbuch kompendium recensione recensioni studiegids werkboek commentaar
   ].freeze
   SERIES_DISQUALIFYING_WORDS = (
     NON_NARRATOR_CREDIT_WORDS.to_a + COMPACT_DISQUALIFYING_PHRASES + ADAPTATION_DISQUALIFYING_WORDS + UNLABELED_SUPPLEMENT_DISQUALIFYING_WORDS + LOCALIZED_PARTIAL_CONTENT_WORDS + %w[
@@ -1550,6 +1564,11 @@ class ReleaseScorer
       article articles paper papers academic research abstract abstracts bulletin bulletins
       magazine magazines column columns test tests mock packet packets faculty student students
       class classes course courses
+      brief briefs detaille detaillee detailles detaillees literario literaria literarios literarias
+      guia guias estudio estudios estudo estudos ensayo ensayos ensaio ensaios etude etudes
+      fiche fiches cahier cahiers reponses biographie glossaire encyclopedie letterario letteraria
+      analisi saggio saggi quaderno esercizi domande risposte glossario manuale manuali
+      riassunti dettagliato dettagliata samenvattingen oefeningen vragen antwoorden handboek
     ]
   ).to_set.freeze
   NAME_PARTICLES = %w[de del della da di du la le van von der den ter st st. ste ste.].to_set.freeze
@@ -2136,6 +2155,7 @@ class ReleaseScorer
   SEQUEL_PUBLICATION_YEAR = /\A(?:1[89]\d{2}|20\d{2})\z/
   AUDIO_FILE_EXTENSIONS = %w[m4b m4a mp3 flac aac ogg opus wma wav aax alac].to_set.freeze
   SOURCE_CODEC_TRIGGER = /(?<![[:alnum:]])(?:from|via|source|src|rip|master|transcode|input|to)(?![[:alnum:]])|#{SOURCE_CODEC_ARROW_DELIMITER}/i
+  BITRATE_SEQUENCE_PRECEDER = /(?:[#№]|(?<![[:alnum:]])(?:book|bk|vol|volume|part|pt|no|nr|num|number|tome|partie|livre|band|teil|buch|tomo|parte|libro|livro|volumen|deel|boek|том|часть|книга|выпуск|t))[\s._\-\u2010-\u2015\u2212#]*\z/i
   private_constant :LEGACY_RELEASE_NOISE_WORDS, :LEGACY_RELEASE_NOISE_WORDS_SET, :RELEASE_NOISE_WORDS, :RELEASE_NOISE_WORDS_SET, :EXPLICIT_NARRATOR_NOISE_WORDS, :RELEASE_STOPWORDS,
     :TRAILING_SCENE_TRAILER, :UNWRAPPED_SCENE_TRAILER, :WRAPPED_PREFIX_SCENE_TRAILER, :SCENE_GROUP_RUN_PATTERN, :SCENE_GROUP_RUN_SEGMENT, :SCENE_GROUP_FORMAT_TOKENS,
     :SCENE_GROUP_CHAIN_QUALIFIERS, :SCENE_GROUP_TECH_TOKEN, :SCENE_GROUP_NAME_PATTERN,
@@ -2184,7 +2204,7 @@ class ReleaseScorer
     :LEADING_CONTINUATION_SEPARATOR, :INTRA_TAG_LEADING_CONTINUATION, :INTRA_TAG_TRAILING_CONTINUATION, :INTRA_TAG_LEADING_PIPE, :INTRA_TAG_TRAILING_PIPE, :TRAILING_CONTINUATION_SEPARATOR, :CROSS_BRACKET_LIST_SEPARATOR, :TRAILING_CROSS_BRACKET_LIST_SEPARATOR, :LEADING_FORBIDDEN_POSITION_SEPARATOR, :INTRA_BRACKET_TRAILING_FORBIDDEN_SEP, :TITLE_CASE_NAME_SEGMENT,
     :BRACKET_DELIMITER_PATTERN, :BRACKET_SKELETON_SEGMENT,
     :SEQUEL_AUDIO_FORMAT_WORDS, :SEQUEL_FORMAT_WORDS, :SEQUEL_LANGUAGE_TAG_WORDS, :SEQUEL_RELEASE_TAG_WORDS, :SEQUEL_RELEASE_METADATA,
-    :SEQUEL_PUBLICATION_YEAR, :AUDIO_FILE_EXTENSIONS, :SOURCE_CODEC_TRIGGER
+    :SEQUEL_PUBLICATION_YEAR, :AUDIO_FILE_EXTENSIONS, :SOURCE_CODEC_TRIGGER, :BITRATE_SEQUENCE_PRECEDER
 
   Result = Data.define(:total, :breakdown, :detected_languages, :detected_format, :total_before_file_size) do
     def initialize(total:, breakdown:, detected_languages:, detected_format:, total_before_file_size: total)
@@ -2442,7 +2462,7 @@ class ReleaseScorer
     return true if conflicting_recorded_series_position?(cleaned)
     return true if exposed_split_position_label?(cleaned, raw_title: raw_title)
 
-    phrase_forms = TitleKey.new(SequenceMarker.neutralize(cleaned)).phrase_forms
+    phrase_forms = TitleKey.new(SequenceMarker.neutralize(mask_validated_audiobook_bitrate_ranges(cleaned))).phrase_forms
     return false if phrase_forms.empty?
     return true if any_form_has_numbered_partial_chapter?(phrase_forms)
     return true if any_form_has_collection_phrase?(phrase_forms)
@@ -2743,8 +2763,7 @@ class ReleaseScorer
       win_start = [ span_start - 32, 0 ].max
       win_start += 1 while win_start < span_start && (source.getbyte(win_start) & 0xC0) == 0x80
       before_win = mask_spans_in_slice(source.byteslice(win_start...span_start), protected_spans, offset: win_start)
-      next if series_offsets.include?(span_start) ||
-        before_win.match?(/(?:[#№]|\b(?:book|bk|vol|volume|part|pt|no|nr|num|number|tome|band|deel|libro|livre|tomo)\.?)\s*\z/i)
+      next if series_offsets.include?(span_start) || before_win.match?(BITRATE_SEQUENCE_PRECEDER)
 
       spans << span
     end
@@ -2757,12 +2776,14 @@ class ReleaseScorer
     has_ratio = SPLIT_POSITION_RATIO.match?(source)
     has_unit = SPLIT_MEDIA_UNIT_LABEL.match?(source)
     has_qty = QUANTITY_FIRST_MEDIA_LABEL.match?(source)
+    has_bitrate_range = audiobook_bitrate_range_allowed? && VBR_BITRATE_RANGE.match?(source)
     protected_spans = nil
     unit_source = source
-    if has_unit || has_qty
+    if has_unit || has_qty || has_bitrate_range
       protected_spans = merge_spans(protected_metadata_spans(source))
       quantity_spans = has_qty ? quantity_first_media_spans(source, protected_spans) : []
-      unit_source = mask_spans_preserving_bytes(source, quantity_spans)
+      bitrate_spans = has_bitrate_range ? validated_bitrate_range_spans(source, protected_spans) : []
+      unit_source = mask_spans_preserving_bytes(source, merge_spans(quantity_spans + bitrate_spans))
     end
     neutralized = SequenceMarker.neutralize(unit_source)
     has_explicit_seq = neutralized.include?("#{SequenceMarker::NEUTRAL_MARKER} ")
@@ -4444,10 +4465,7 @@ class ReleaseScorer
         win_start = [ span_start - 32, 0 ].max
         win_start += 1 while win_start < span_start && (source.getbyte(win_start) & 0xC0) == 0x80
         before_win = mask_spans_in_slice(source.byteslice(win_start...span_start), title_spans, offset: win_start)
-        if series_offsets.include?(span_start) ||
-            before_win.match?(/(?:[#№]|\b(?:book|bk|vol|volume|part|pt|no|nr|num|number|tome|band|deel|libro|livre|tomo)\.?)\s*\z/i)
-          next match[0]
-        end
+        next match[0] if series_offsets.include?(span_start) || before_win.match?(BITRATE_SEQUENCE_PRECEDER)
 
         "#{lower}-#{upper}kbps"
       else

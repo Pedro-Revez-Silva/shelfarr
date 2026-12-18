@@ -6548,6 +6548,9 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ "J. R. R. Tolkien - The Hobbit English [Thematic Exploration] M4B", true ],
       [ "[English] J. R. R. Tolkien - The Hobbit [Scholarly Article] M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Midterm Exam] M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [Debate Brief] M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [R\u00E9sum\u00E9 D\u00E9taill\u00E9] M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [Comentario Literario] M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit English [128~192kbps] [Retail] EPUB", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Trivia Night] M4B", true ],
       [ "J. R. R. Tolkien - The Hobbit English [Coloring Pages] M4B", true ],
@@ -6610,13 +6613,25 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit Book 64-128kbps M4B",
       "J. R. R. Tolkien - The Hobbit Book 64\u2013128kbps M4B",
       "J. R. R. Tolkien - The Hobbit Book 64~128kbps M4B",
-      "J. R. R. Tolkien - The Hobbit Book 64 -128kbps M4B"
+      "J. R. R. Tolkien - The Hobbit Book 64 -128kbps M4B",
+      "J. R. R. Tolkien - The Hobbit English Book_64-128kbps M4B",
+      "J. R. R. Tolkien - The Hobbit English Teil 64\u2013128kbps M4B",
+      "J. R. R. Tolkien - The Hobbit English Partie.64-128kbps M4B",
+      "J. R. R. Tolkien - The Hobbit English T.64-128kbps M4B"
     ].each do |title|
       book_num_bitrate = SearchResult.new(title: title, seeders: 25)
       book_num_bitrate_score = ReleaseScorer.score(book_num_bitrate, audio_request)
       assert_equal 0, book_num_bitrate_score.breakdown[:title], title
       assert_equal false, book_num_bitrate_score.breakdown[:auto_select_allowed], title
     end
+
+    red_book = Book.create!(title: "The Red Book", author: "Carl Gustav Jung", book_type: :audiobook)
+    red_book_request = Request.create!(book: red_book, user: @user, status: :pending, language: "en")
+    red_book_bitrate = SearchResult.new(title: "Carl Gustav Jung - The Red Book 64\u2013128kbps English M4B", seeders: 25)
+    red_book_score = ReleaseScorer.score(red_book_bitrate, red_book_request)
+    assert_equal 100, red_book_score.breakdown[:title]
+    assert_equal false, ReleaseScorer.extra_title_words?(red_book_bitrate, red_book_request)
+    assert_equal true, red_book_score.breakdown[:auto_select_allowed]
 
     leading_codec_range = SearchResult.new(
       title: "MP3 to FLAC J. R. R. Tolkien - The Hobbit English [640\u2013900kbps]",
