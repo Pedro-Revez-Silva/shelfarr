@@ -7200,6 +7200,14 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ hobbit_request, "J. R. R. Tolkien - The Hobbit English M4B [Chaptered/Unabridged]", false ],
       [ hobbit_request, "J. R. R. Tolkien - The Hobbit English M4B [Chaptered/128 kbps]", false ],
       [ hobbit_request, "J. R. R. Tolkien - The Hobbit English M4B [Chaptered|Unabridged]", false ],
+      [ hobbit_request, "J. R. R. Tolkien - The Hobbit English M4B [Chaptered, 128 kbps]-[Unabridged]", false ],
+      [ hobbit_request, "J. R. R. Tolkien - The Hobbit English M4B [Chaptered]-[Unabridged]", false ],
+      [ hobbit_request, "J. R. R. Tolkien - The Hobbit English M4B [Unabridged]-[Chaptered]", false ],
+      [ hobbit_request, "J. R. R. Tolkien - The Hobbit English M4B [Chaptered]-[128 kbps]", false ],
+      [ hobbit_request, "J. R. R. Tolkien - The Hobbit English M4B [Chaptered: 128 kbps]", false ],
+      [ hobbit_request, "J. R. R. Tolkien - The Hobbit English M4B [Unabridged+Chaptered]", false ],
+      [ hobbit_request, "J. R. R. Tolkien - The Hobbit English M4B [Unabridged&Chaptered]", false ],
+      [ hobbit_request, "J. R. R. Tolkien - The Hobbit English M4B-[Chaptered]", true ],
       [ hobbit_request, "J. R. R. Tolkien - The Hobbit English M4B [Chaptered (128 kbps)]-xpost.m4b", true ],
       [ hobbit_request, "J. R. R. Tolkien - The Hobbit English M4B [Chaptered, 128 kbps]-xpost.m4b", true ],
       [ hobbit_request, "J. R. R. Tolkien - The Hobbit English [Chapter 2] M4B", true ],
@@ -7276,22 +7284,55 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     implausible_scorer.send(:extra_title_words?)
     assert_equal 0, corrob_calls
 
-    plausible_tags = Array.new(field_count) { "[John Other Smith]" }.join(" ")
+    jej_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", narrator: "James Earl Jones", book_type: :audiobook)
+    jej_request = Request.create!(book: jej_book, user: @user, status: :pending, language: "en")
+    [
+      [ "J. R. R. Tolkien - The Hobbit English [John Edward Jones] M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [James Edward Jones] M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [John E. Jones] M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [John Jones] M4B", true ],
+      [ "J. R. R. Tolkien - The Hobbit English [J. E. Jones] M4B", false ],
+      [ "J. R. R. Tolkien - The Hobbit English [James E. Jones] M4B", false ]
+    ].each do |title, expected_extra|
+      candidate = SearchResult.new(title: title, seeders: 25)
+      score = ReleaseScorer.score(candidate, jej_request)
+      assert_equal expected_extra, ReleaseScorer.extra_title_words?(candidate, jej_request), title
+      assert_equal !expected_extra, score.breakdown[:auto_select_allowed], title
+    end
+
+    mj_provider_bad = SearchResult.new(
+      title: "J. R. R. Tolkien - The Hobbit English [Mary Jo Smith] M4B",
+      provider_payload: { "narrators" => [ "Mary Jane Smith" ] },
+      seeders: 25
+    )
+    assert_equal true, ReleaseScorer.extra_title_words?(mj_provider_bad, hobbit_request)
+    assert_equal false, ReleaseScorer.score(mj_provider_bad, hobbit_request).breakdown[:auto_select_allowed]
+
     plausible_res = SearchResult.new(
-      title: "J. R. R. Tolkien - The Hobbit #{plausible_tags} M4B",
+      title: "J. R. R. Tolkien - The Hobbit English M4B",
       provider_payload: { "narrators" => shared_narrators },
       seeders: 25
     )
     plausible_scorer = ReleaseScorer.new(plausible_res, hobbit_request)
+    plausible_corrob_calls = 0
     key_lookups = 0
+    original_plausible_corrob = plausible_scorer.method(:corroborated_narrator_match?)
+    plausible_scorer.define_singleton_method(:corroborated_narrator_match?) do |text|
+      plausible_corrob_calls += 1
+      original_plausible_corrob.call(text)
+    end
     original_lookup = plausible_scorer.method(:narrator_abbreviation_lookup_keys)
     plausible_scorer.define_singleton_method(:narrator_abbreviation_lookup_keys) do |tokens|
       keys = original_lookup.call(tokens)
       key_lookups += keys.length
       keys
     end
-    assert_equal true, plausible_scorer.send(:extra_title_words?)
-    assert_operator key_lookups, :<=, field_count * 8
+    field_count.times do |i|
+      candidate_name = "John Midval#{(i + 1).to_s.tr('0123456789', 'bcdfghjklm')}a Smith"
+      assert_equal false, plausible_scorer.send(:plausible_bare_narrator_name?, candidate_name)
+    end
+    assert_equal field_count, plausible_corrob_calls
+    assert_equal field_count * 5, key_lookups
 
     many_chaptered = SearchResult.new(
       title: "J. R. R. Tolkien - The Hobbit English #{'Chaptered ' * 2048}M4B",
@@ -7300,8 +7341,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     )
     chaptered_scorer = ReleaseScorer.new(many_chaptered, hobbit_request)
     bracket_passes = 0
-    original_brackets = chaptered_scorer.method(:vetoed_chaptered_bracket_spans)
-    chaptered_scorer.define_singleton_method(:vetoed_chaptered_bracket_spans) do |src|
+    original_brackets = chaptered_scorer.method(:vetoed_chaptered_mask)
+    chaptered_scorer.define_singleton_method(:vetoed_chaptered_mask) do |src|
       bracket_passes += 1
       original_brackets.call(src)
     end

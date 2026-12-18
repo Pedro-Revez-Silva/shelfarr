@@ -4507,7 +4507,14 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English M4B [Unabridged/Chaptered]",
       "J. R. R. Tolkien - The Hobbit English M4B [Chaptered/Unabridged]",
       "J. R. R. Tolkien - The Hobbit English M4B [Chaptered/128 kbps]",
-      "J. R. R. Tolkien - The Hobbit English M4B [Chaptered|Unabridged]"
+      "J. R. R. Tolkien - The Hobbit English M4B [Chaptered|Unabridged]",
+      "J. R. R. Tolkien - The Hobbit English M4B [Chaptered, 128 kbps]-[Unabridged]",
+      "J. R. R. Tolkien - The Hobbit English M4B [Chaptered]-[Unabridged]",
+      "J. R. R. Tolkien - The Hobbit English M4B [Unabridged]-[Chaptered]",
+      "J. R. R. Tolkien - The Hobbit English M4B [Chaptered]-[128 kbps]",
+      "J. R. R. Tolkien - The Hobbit English M4B [Chaptered: 128 kbps]",
+      "J. R. R. Tolkien - The Hobbit English M4B [Unabridged+Chaptered]",
+      "J. R. R. Tolkien - The Hobbit English M4B [Unabridged&Chaptered]"
     ].each_with_index do |bare_title, idx|
       bare_req = Request.create!(book: hobbit_audio, user: @user, status: :searching, language: "en")
       bare_nzb = bare_req.search_results.create!(
@@ -4572,6 +4579,36 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     end
     assert_equal false, inverted_partial.reload.score_breakdown["auto_select_allowed"]
     assert inverted_full.reload.selected?
+
+    jej_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", narrator: "James Earl Jones", book_type: :audiobook)
+    jej_req = Request.create!(book: jej_book, user: @user, status: :searching, language: "en")
+    jej_conflict = jej_req.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English [John Edward Jones] M4B",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 100,
+      magnet_url: "magnet:?xt=urn:btih:jejconflict",
+      confidence_score: 100,
+      detected_language: "en",
+      score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 100, "auto_select_allowed" => false }
+    )
+    jej_valid = jej_req.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "J. R. R. Tolkien - The Hobbit English [J. E. Jones] M4B",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 25,
+      magnet_url: "magnet:?xt=urn:btih:jejvalid",
+      confidence_score: 99,
+      detected_language: "en",
+      score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 90, "auto_select_allowed" => false }
+    )
+    assert_enqueued_with(job: DownloadJob) do
+      assert_equal :selected_next, jej_req.send(:attempt_next_candidate!, failure_reason: "tracker error")
+    end
+    assert_equal false, jej_conflict.reload.score_breakdown["auto_select_allowed"]
+    assert jej_valid.reload.selected?
   end
 
   def sized_ebook_result(size_bytes:, magnet_url:, download_url: nil, seeders: 20)

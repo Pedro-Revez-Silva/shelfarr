@@ -5238,9 +5238,8 @@ class ReleaseScorer
     first_title_end = title_spans.first&.end
     protected_spans = merge_spans(title_spans + protected_chaptered_metadata_spans(source))
     audiobook = @parsed[:format] == :audiobook || @book.audiobook?
-    vetoed_bracket_spans = audiobook && first_title_end ? vetoed_chaptered_bracket_spans(source) : nil
+    vetoed_mask = audiobook && first_title_end ? vetoed_chaptered_mask(source) : nil
     span_index = 0
-    veto_index = 0
     found = false
     source.scan(/(?<![[:alnum:]])chaptered(?![[:alnum:]])/i) do
       span_start, span_end = Regexp.last_match.byteoffset(0)
@@ -5249,8 +5248,7 @@ class ReleaseScorer
       next if span_index < protected_spans.length && spans_overlap?(span, protected_spans[span_index])
 
       if audiobook && first_title_end && span_start >= first_title_end
-        veto_index += 1 while veto_index < vetoed_bracket_spans.length && vetoed_bracket_spans[veto_index].end <= span.begin
-        in_vetoed_group = veto_index < vetoed_bracket_spans.length && spans_overlap?(span, vetoed_bracket_spans[veto_index])
+        in_vetoed_group = vetoed_mask && vetoed_mask[span_start].positive?
         next if !in_vetoed_group && valid_audiobook_chaptered_boundaries?(source, span_start, span_end)
       end
 
@@ -5260,12 +5258,13 @@ class ReleaseScorer
     found
   end
 
-  def vetoed_chaptered_bracket_spans(source)
+  def vetoed_chaptered_mask(source)
+    limit = source.bytesize
+    diff = Array.new(limit + 1, 0)
     square_stack = []
     paren_stack = []
-    vetoed = []
+    has_veto = false
     pos = 0
-    limit = source.bytesize
     while pos < limit
       byte = source.getbyte(pos)
       if byte == 0x5B
@@ -5275,27 +5274,38 @@ class ReleaseScorer
       elsif byte == 0x5D || byte == 0x29
         open_pos = byte == 0x5D ? square_stack.pop : paren_stack.pop
         if open_pos
-          prefixed_dash = open_pos.positive? && source.getbyte(open_pos - 1) == 0x2D
-          suffixed_dash = pos + 1 < limit && source.getbyte(pos + 1) == 0x2D
-          vetoed << (open_pos...(pos + 1)) if prefixed_dash || suffixed_dash
+          prefixed_dash = open_pos >= 1 && source.getbyte(open_pos - 1) == 0x2D &&
+            !(open_pos >= 2 && (source.getbyte(open_pos - 2) == 0x5D || source.getbyte(open_pos - 2) == 0x29))
+          suffixed_dash = pos + 1 < limit && source.getbyte(pos + 1) == 0x2D &&
+            !(pos + 2 < limit && (source.getbyte(pos + 2) == 0x5B || source.getbyte(pos + 2) == 0x28))
+          if prefixed_dash || suffixed_dash
+            diff[open_pos] += 1
+            diff[pos + 1] -= 1
+            has_veto = true
+          end
         end
       end
       pos += 1
     end
-    vetoed.empty? ? [] : merge_spans(vetoed)
+    return nil unless has_veto
+
+    running = 0
+    pos = 0
+    while pos < limit
+      running += diff[pos]
+      diff[pos] = running
+      pos += 1
+    end
+    diff
   end
 
   def valid_audiobook_chaptered_boundaries?(source, span_start, span_end)
     prev_raw = span_start.positive? ? source.getbyte(span_start - 1) : nil
-    return false unless prev_raw && [ 0x20, 0x09, 0x0A, 0x0D, 0x2E, 0x5F, 0x28, 0x5B, 0x2C, 0x3B, 0x2F, 0x7C ].include?(prev_raw)
+    return false if prev_raw.nil? || prev_raw == 0x2D
 
     return true if span_end >= source.bytesize
 
-    next_raw = source.getbyte(span_end)
-    return false if next_raw == 0x2D
-    return true if [ 0x20, 0x09, 0x0A, 0x0D, 0x2E, 0x5F, 0x29, 0x5D, 0x28, 0x5B, 0x2C, 0x3B, 0x2F, 0x7C, 0x22 ].include?(next_raw)
-
-    next_raw == 0xE2 && source.byteslice(span_end, 3) == "\u201D"
+    source.getbyte(span_end) != 0x2D
   end
 
   def protected_chaptered_metadata_spans(source)
@@ -8293,11 +8303,11 @@ class ReleaseScorer
     if mids.empty?
       abbr_keys << [ :no_mid, first_tag, first, last ]
       abbr_keys << [ :no_mid, :full_init, first[0], last ] if first.length > 1
-      abbr_keys << [ :combined_inits, first, last ] if first.length == 2
+      abbr_keys << [ :compact_inits, first, last ] if first.length == 2
     else
       abbr_keys << [ :drop_mids, first_tag, first, last ]
       abbr_keys << [ :drop_mids, :full_init, first[0], last ] if first.length > 1
-      abbr_keys << [ :combined_inits, tokens[0...-1].map { |tok| tok[0] }.join, last ]
+      abbr_keys << [ :expanded_inits, tokens[0...-1].map { |tok| tok[0] }.join, last ]
       mid_inits = mids.map { |mid| mid[0] }
       abbr_keys << [ :exact_mids, first_tag, first, mids, last ]
       abbr_keys << [ :exact_mids, :full_init, first[0], mids, last ] if first.length > 1
@@ -8340,10 +8350,10 @@ class ReleaseScorer
         keys << [ :no_mid, :init, first[0], last ]
         keys << [ :drop_mids, :full, first, last ]
         keys << [ :drop_mids, :init, first[0], last ]
-        keys << [ :combined_inits, first, last ] if first.length == 2
+        keys << [ :expanded_inits, first, last ] if first.length == 2
       end
     else
-      keys << [ :combined_inits, tokens[0...-1].map { |tok| tok[0] }.join, last ]
+      keys << [ :compact_inits, tokens[0...-1].map { |tok| tok[0] }.join, last ]
       first_pairs = first.length == 1 ? [ [ :init, first ], [ :full_init, first ] ] : [ [ :full, first ], [ :init, first[0] ] ]
       if mids.all? { |mid| mid.length == 1 }
         first_pairs.each do |tag, fk|
