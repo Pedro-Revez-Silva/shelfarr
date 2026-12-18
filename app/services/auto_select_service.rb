@@ -28,7 +28,8 @@ class AutoSelectService
   end
 
   def call
-    refresh_file_size_scores!
+    @failed_refresh_ids = Set.new
+    refresh_stale_scores!
     matching_results = find_matching_results
     candidates = matching_results.select(&:downloadable?)
 
@@ -66,11 +67,14 @@ class AutoSelectService
 
   # Scores are stored at search time. Fallback selection must use the size
   # limits configured now, including a limit that was cleared.
-  def refresh_file_size_scores!
-    return unless file_size_scores_might_be_stale?
+  def refresh_stale_scores!
+    check_file_size = file_size_scores_might_be_stale?
 
     @request.search_results.pending.not_blocklisted.find_each do |result|
-      refresh_file_size_score!(result)
+      refresh_result_score_if_stale!(result, check_file_size: check_file_size)
+    rescue StandardError => e
+      @failed_refresh_ids << result.id
+      Rails.logger.error "[AutoSelectService] Failed refreshing stale score for result ##{result.id}: #{e.class}: #{e.message}"
     end
   end
 
@@ -81,9 +85,13 @@ class AutoSelectService
     @request.search_results.pending.not_blocklisted.any? { |result| result.file_size_adjustment.nonzero? }
   end
 
-  def refresh_file_size_score!(result)
-    assessment = ReleaseScorer.file_size_assessment(result.size_bytes, @request.book.book_type)
-    return if file_size_score_current?(result.score_breakdown, assessment)
+  def refresh_result_score_if_stale!(result, check_file_size:)
+    stale_size = check_file_size && !file_size_score_current?(
+      result.score_breakdown,
+      ReleaseScorer.file_size_assessment(result.size_bytes, @request.book.book_type)
+    )
+    stale_eligibility = stale_auto_select_eligibility?(result.score_breakdown)
+    return unless stale_size || stale_eligibility
 
     fresh = ReleaseScorer.score(result, @request)
     metadata = preserved_search_metadata(result.score_breakdown)
@@ -93,6 +101,11 @@ class AutoSelectService
       confidence_score: [ fresh.total - penalty, 0 ].max,
       score_breakdown: fresh.breakdown.stringify_keys.merge(metadata)
     )
+  end
+
+  def stale_auto_select_eligibility?(breakdown)
+    (!breakdown_value(breakdown, "auto_select_allowed").nil? || !breakdown_value(breakdown, "title").nil?) &&
+      breakdown_value(breakdown, "scorer_version").to_i < ReleaseScorer::SCORE_VERSION
   end
 
   def file_size_score_current?(breakdown, assessment)
@@ -120,15 +133,26 @@ class AutoSelectService
   def find_matching_results
     blocked_hashes = @request.blocked_torrent_info_hashes
     blocked_guids = @request.blocked_release_guids
-    @request.search_results
+    candidates = @request.search_results
       .pending
       .not_blocklisted
       .auto_selectable(@confidence_threshold)
       .matches_language(@requested_language)
       .best_first
-      .select(&:auto_select_allowed_by_preferences?)
-      .reject { |result| ReleaseScorer.extra_title_words?(result, @request) }
-      .reject { |result| previously_failed?(result, blocked_hashes, blocked_guids) }
+
+    candidates.each_with_object([]) do |result, eligible|
+      eligible << result if result_eligible_for_auto_select?(result, blocked_hashes, blocked_guids)
+    rescue StandardError => e
+      Rails.logger.error "[AutoSelectService] Failed evaluating result ##{result.id}: #{e.class}: #{e.message}"
+    end
+  end
+
+  def result_eligible_for_auto_select?(result, blocked_hashes, blocked_guids)
+    return false if @failed_refresh_ids&.include?(result.id)
+    return false unless result.auto_select_allowed_by_preferences?
+    return false if ReleaseScorer.extra_title_words?(result, @request)
+
+    !previously_failed?(result, blocked_hashes, blocked_guids)
   end
 
   def previously_failed?(result, blocked_hashes, blocked_guids)

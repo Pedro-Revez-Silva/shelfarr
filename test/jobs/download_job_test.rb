@@ -221,7 +221,7 @@ class DownloadJobTest < ActiveJob::TestCase
     SettingsService.set(:ebook_rejected_formats, [])
     SettingsService.set(:ebook_preferred_formats, [])
     fallback = search_results(:pending_result)
-    fallback.update!(confidence_score: 95, detected_language: "en")
+    fallback.update!(title: "Another Author - The Pending Ebook English EPUB", confidence_score: 95, detected_language: "en")
     job = DownloadJob.new
 
     assert_enqueued_with(job: DownloadJob) do
@@ -699,7 +699,7 @@ class DownloadJobTest < ActiveJob::TestCase
     SettingsService.set(:ebook_preferred_formats, [])
     @selected_result.update!(download_url: nil, magnet_url: "magnet:?xt=urn:btih:abcdef")
     fallback = search_results(:pending_result)
-    fallback.update!(confidence_score: 95, detected_language: "en")
+    fallback.update!(title: "Another Author - The Pending Ebook English EPUB", confidence_score: 95, detected_language: "en")
 
     VCR.turned_off do
       stub_transmission_jsonrpc_handshake
@@ -738,7 +738,7 @@ class DownloadJobTest < ActiveJob::TestCase
     SettingsService.set(:ebook_preferred_formats, [])
     @selected_result.update!(download_url: nil, magnet_url: "magnet:?xt=urn:btih:abcdef")
     fallback = search_results(:pending_result)
-    fallback.update!(confidence_score: 95, detected_language: "en")
+    fallback.update!(title: "Another Author - The Pending Ebook English EPUB", confidence_score: 95, detected_language: "en")
 
     VCR.turned_off do
       stub_transmission_jsonrpc_handshake
