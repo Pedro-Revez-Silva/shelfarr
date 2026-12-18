@@ -8320,11 +8320,8 @@ class ReleaseScorer
               camel_split = prev_byte >= 97 && prev_byte <= 122 && next_byte >= 65 && next_byte <= 90
               after_short = cur_down.byteslice(word.bytesize..)
               after_short_raw = cur_raw.byteslice(word.bytesize..)
-              short_pos_tail = parse_compact_single_position(after_short, allow_large_roman: false).present? ||
-                parse_compact_single_position(
-                  strip_compact_series_suffixes(after_short, suffixes: prefixes, raw_stem: after_short_raw),
-                  allow_large_roman: false
-                ).present?
+              short_pos_tail = extract_leading_alpha_position(after_short_raw, allow_large_roman: false).present? ||
+                parse_compact_single_position(after_short, allow_large_roman: false).present?
               next unless camel_split ||
                 short_pos_tail ||
                 prefixes.any? { |w2| after_short.start_with?(w2) && after_short.bytesize > w2.bytesize }
@@ -9113,13 +9110,12 @@ class ReleaseScorer
 
       raw_tail = raw_str.byteslice(word.bytesize..)
       tail = raw_tail.downcase
+      next if tail.match?(/\Ath(?!r)/)
+
       next_byte = raw_tail.getbyte(0)
-      prev_byte = raw_str.getbyte(word.bytesize - 1)
-      camel_boundary = !raw_tail.empty? && prev_byte >= 97 && prev_byte <= 122 && next_byte >= 65 && next_byte <= 90
       delimited = raw_tail.empty? ||
         (next_byte >= 48 && next_byte <= 57) ||
-        camel_boundary ||
-        raw_tail.match?(/\A[A-Z][a-z]/) ||
+        (next_byte >= 65 && next_byte <= 90) ||
         compact_tail_has_continuation_conflict?(tail, raw_tail, check_range: check_range) ||
         compact_all_metadata_tail?(tail, raw_tail) ||
         compact_benign_tail?(tail, raw_tail: raw_tail, suffixes: COMPACT_BROAD_SERIES_AFFIXES)
@@ -9712,6 +9708,7 @@ class ReleaseScorer
       commemorative definitive extended restored uncut uncensored
       hardcover paperback digital signed limited edition editions printing reissue reissues reprint reprints
       first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth
+      thirteenth fourteenth fifteenth sixteenth seventeenth eighteenth nineteenth
       twentieth twentyfifth thirtieth fortieth fiftieth sixtieth seventieth seventyfifth
       eightieth ninetieth hundredth uk us
       unabridged retail repack proper deluxe special

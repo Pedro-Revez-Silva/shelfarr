@@ -8104,7 +8104,9 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       ENDiscworld02 RetailENDiscworld02 ENRetailDiscworld02 ENFLACDiscworld02 ENDISCWORLD02 enDiscworld02
       DiscworldPTVol02 DiscworldPTBook02 DiscworldPTRetail02 DiscworldPt2 DiscworldPtA
       DiscworldPTSpecial02 DiscworldPTStereo02 DiscworldPts1to2 DiscworldVFII DiscworldVFIIRETAIL
-      DiscworldDEFINITIVE02 DiscworldSIXTHEDITION02 DiscworldFOURTHEDITION02 DiscworldEIGHTHEDITION02 DiscworldTENTHEDITION02
+      DiscworldVFII1stEdition DiscworldVFII2ndEdition DiscworldVFII2024 DiscworldVFII128kbps DiscworldVFIIEN
+      DiscworldBOOKTWONEWEDITION DiscworldBookTwoNewEdition DiscworldTWONEWEDITION DiscworldTWOBOOKS
+      DiscworldDEFINITIVE02 DiscworldSIXTHEDITION02 DiscworldFOURTHEDITION02 DiscworldEIGHTHEDITION02 DiscworldTENTHEDITION02 DiscworldFOURTEENTHEDITION02
       DiscworldDutch02 DiscworldDutchCh01 DiscworldDutCh01 DiscworldCollectors02 DiscworldAudiobooks02 DiscworldEditions02
       DiscworldFRII DiscworldFRTWO DiscworldFRITOII DiscworldFRONEANDTWO DiscworldFRIPART2
       Discworld01Part2320kHz Discworld01Part2999kHz Discworld01Vol2999kHz Discworld01Disc2999kHz
@@ -8382,7 +8384,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
 
     wyrd = Book.create!(title: "Wyrd Sisters", author: "Terry Pratchett", series: "Discworld", series_position: "6", book_type: :audiobook)
     wyrd_req = Request.create!(book: wyrd, user: @user, status: :pending, language: "en")
-    %w[DiscworldSIXTHEDITION02 DiscworldSixthEdition02 DiscworldSIXTHEDITION01].each do |bad_wyrd|
+    %w[DiscworldSIXTHEDITION02 DiscworldSixthEdition02 DiscworldSIXTHEDITION01 DiscworldBOOKTWONEWEDITION DiscworldTWONEWEDITION DiscworldTWOBOOKS].each do |bad_wyrd|
       res = SearchResult.new(title: "Terry Pratchett - Wyrd Sisters English M4B-#{bad_wyrd}-xpost.zip", seeders: 25)
       assert_equal true, ReleaseScorer.extra_title_words?(res, wyrd_req), bad_wyrd
       assert_equal false, ReleaseScorer.score(res, wyrd_req).breakdown[:auto_select_allowed], bad_wyrd
