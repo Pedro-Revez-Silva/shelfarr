@@ -4840,6 +4840,9 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "J. R. R. Tolkien - The Hobbit English retail-ScannedCBR-xpost.zip",
       "J. R. R. Tolkien - The Hobbit English retail-CBRScans-xpost.zip",
       "J. R. R. Tolkien - The Hobbit English retail-ScansCBR-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-CBRC2C-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-C2CCBR-xpost.zip",
+      "J. R. R. Tolkien - The Hobbit English retail-NoAdsCBR-xpost.zip",
       "J. R. R. Tolkien - The Hobbit English [\u0661\u0662\u0668 kbps]-xpost.zip"
     ].each_with_index do |audio_title, idx|
       ebook_book = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :ebook)
@@ -4932,6 +4935,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
         Trilogy Duology TrilogyPack CompleteSaga BookPack ThreeBookSet TwoBookSet BookSet3
         FullSeriesPack MultiBookPack Novels1to3 Quadrilogy SeriesComplete
         CompletePack FullPack FullSet CollectedSet CompleteBox FullBox Novels1and2 RetailThreeBookSet
+        Retail3Books SetOfThree Novels1and2and3 ThreeInOne
       ].each_with_index do |col_label, idx|
         col_book = Book.create!(title: "The Hunger Games", author: "Suzanne Collins", series: "The Hunger Games", series_position: "1", book_type: btype)
         col_req = Request.create!(book: col_book, user: @user, status: :searching, language: "en")
@@ -4966,12 +4970,23 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     end
 
     SettingsService.set(:audiobook_approved_formats, [ "m4b" ])
-    %w[cbz cbr epub pdf].each_with_index do |bad_ext, idx|
+    [
+      "Suzanne Collins - The Hunger Games English M4B-NODE-xpost.cbz",
+      "Suzanne Collins - The Hunger Games English M4B-NODE-xpost.cbr",
+      "Suzanne Collins - The Hunger Games English M4B-NODE-xpost.epub",
+      "Suzanne Collins - The Hunger Games English M4B-NODE-xpost.pdf",
+      "Suzanne Collins - The Hunger Games English M4B [CBZ]-xpost.zip",
+      "Suzanne Collins - The Hunger Games English M4B CBZ-NODE-xpost.zip",
+      "Suzanne Collins - The Hunger Games English M4B-NODE-xpost [EPUB].zip",
+      "Suzanne Collins - The Hunger Games English M4B [PDF] (75th Anniversary Edition)",
+      "Suzanne Collins - The Hunger Games English M4B (75th Anniversary Edition) [128].cbr",
+      "Suzanne Collins - The Hunger Games English M4B (75th Anniversary Edition) 128.cbr"
+    ].each_with_index do |bad_title, idx|
       ext_book = Book.create!(title: "The Hunger Games", author: "Suzanne Collins", series: "The Hunger Games", series_position: "1", book_type: :audiobook)
       ext_req = Request.create!(book: ext_book, user: @user, status: :searching, language: "en")
       bad_row = ext_req.search_results.create!(
         guid: SecureRandom.uuid,
-        title: "Suzanne Collins - The Hunger Games English M4B-NODE-xpost.#{bad_ext}",
+        title: bad_title,
         indexer: "TestIndexer",
         status: :pending,
         seeders: 100,
@@ -4994,8 +5009,32 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       assert_enqueued_with(job: DownloadJob) do
         assert_equal :selected_next, ext_req.send(:attempt_next_candidate!, failure_reason: "tracker error")
       end
-      assert_equal false, bad_row.reload.score_breakdown["auto_select_allowed"], bad_ext
-      assert good_row.reload.selected?, bad_ext
+      assert_equal false, bad_row.reload.score_breakdown["auto_select_allowed"], bad_title
+      assert good_row.reload.selected?, bad_title
+    end
+    [
+      "Suzanne Collins - The Hunger Games English M4B.CBR.128kbps.m4b",
+      "Suzanne Collins - The Hunger Games English M4B.128kbps.CBR.m4b",
+      "Suzanne Collins - The Hunger Games English M4B.CBR.128.m4b"
+    ].each_with_index do |good_cbr_title, idx|
+      cbr_book = Book.create!(title: "The Hunger Games", author: "Suzanne Collins", series: "The Hunger Games", series_position: "1", book_type: :audiobook)
+      cbr_req = Request.create!(book: cbr_book, user: @user, status: :searching, language: "en")
+      cbr_row = cbr_req.search_results.create!(
+        guid: SecureRandom.uuid,
+        title: good_cbr_title,
+        indexer: "TestIndexer",
+        status: :pending,
+        seeders: 100,
+        magnet_url: "magnet:?xt=urn:btih:cbrgood#{idx}",
+        confidence_score: 100,
+        detected_language: "en",
+        score_breakdown: { "title" => 100, "author" => 100, "language" => 100, "format" => 100, "health" => 100, "auto_select_allowed" => true }
+      )
+      assert_enqueued_with(job: DownloadJob) do
+        assert_equal :selected_next, cbr_req.send(:attempt_next_candidate!, failure_reason: "tracker error")
+      end
+      assert_equal true, cbr_row.reload.score_breakdown["auto_select_allowed"], good_cbr_title
+      assert cbr_row.selected?, good_cbr_title
     end
     SettingsService.set(:audiobook_approved_formats, [])
 

@@ -7633,6 +7633,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       Trilogy Duology TrilogyPack CompleteSaga BookPack ThreeBookSet TwoBookSet BookSet3
       FullSeriesPack MultiBookPack Novels1to3 Quadrilogy SeriesComplete
       CompletePack FullPack FullSet CollectedSet CompleteBox FullBox Novels1and2 RetailThreeBookSet
+      Retail3Books SetOfThree Novels1and2and3 ThreeInOne
     ].each do |col_label|
       ebook_col = SearchResult.new(title: "Suzanne Collins - The Hunger Games English EPUB-#{col_label}-xpost.zip", seeders: 25)
       assert_equal true, ReleaseScorer.extra_title_words?(ebook_col, hg_ebook_series_req), col_label
@@ -7645,7 +7646,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
 
     hobbit_comic = Book.create!(title: "The Hobbit", author: "J. R. R. Tolkien", book_type: :comicbook)
     hobbit_comic_req = Request.create!(book: hobbit_comic, user: @user, status: :pending, language: "en")
-    %w[ScannedCBZ CBZDigital CBZ2024 CBZRetail RetailCBZ CBZRip ScannedCBR CBRScans ScansCBR].each do |cbz_label|
+    %w[ScannedCBZ CBZDigital CBZ2024 CBZRetail RetailCBZ CBZRip ScannedCBR CBRScans ScansCBR CBRC2C C2CCBR NoAdsCBR].each do |cbz_label|
       cbz_title = "J. R. R. Tolkien - The Hobbit English retail-#{cbz_label}-xpost.zip"
       ebook_cbz = SearchResult.new(title: cbz_title, seeders: 25)
       assert_equal true, ReleaseScorer.extra_title_words?(ebook_cbz, ebook_req), "ebook #{cbz_label}"
@@ -7672,11 +7673,29 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     end
     [
       "Suzanne Collins - The Hunger Games English M4B [128 CBR]",
-      "Suzanne Collins - The Hunger Games English M4B [CBR 128]"
+      "Suzanne Collins - The Hunger Games English M4B [CBR 128]",
+      "Suzanne Collins - The Hunger Games English M4B.CBR.128kbps.m4b",
+      "Suzanne Collins - The Hunger Games English M4B.128kbps.CBR.m4b",
+      "Suzanne Collins - The Hunger Games English M4B.CBR.128.m4b"
     ].each do |audio_cbr_title|
       audio_cbr_res = SearchResult.new(title: audio_cbr_title, seeders: 25)
       assert_equal false, ReleaseScorer.extra_title_words?(audio_cbr_res, hg_audio_request), audio_cbr_title
       assert_equal true, ReleaseScorer.score(audio_cbr_res, hg_audio_request).breakdown[:auto_select_allowed], audio_cbr_title
+    end
+
+    [
+      "Suzanne Collins - The Hunger Games English Unabridged [CBZ]-xpost.zip",
+      "Suzanne Collins - The Hunger Games English Unabridged [EPUB]-xpost.zip",
+      "Suzanne Collins - The Hunger Games English M4B [CBZ]-xpost.zip",
+      "Suzanne Collins - The Hunger Games English M4B CBZ-NODE-xpost.zip",
+      "Suzanne Collins - The Hunger Games English M4B-NODE-xpost [EPUB].zip",
+      "Suzanne Collins - The Hunger Games English M4B [PDF] (75th Anniversary Edition)",
+      "Suzanne Collins - The Hunger Games English M4B (75th Anniversary Edition) [128].cbr",
+      "Suzanne Collins - The Hunger Games English M4B (75th Anniversary Edition) 128.cbr"
+    ].each do |mixed_audio_title|
+      mixed_res = SearchResult.new(title: mixed_audio_title, seeders: 25)
+      assert_equal true, ReleaseScorer.extra_title_words?(mixed_res, hg_audio_request), mixed_audio_title
+      assert_equal false, ReleaseScorer.score(mixed_res, hg_audio_request).breakdown[:auto_select_allowed], mixed_audio_title
     end
 
     watchmen_comic = Book.create!(title: "Watchmen", author: "Alan Moore", book_type: :comicbook)
