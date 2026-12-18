@@ -5759,6 +5759,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       BookIllustrations bookillustrations bookishclub BookishClub
       MotherBookshop MotherBookshelf motherbookshop motherbookshelf MOTHERBOOKSHOP MOTHERBOOKSHELF
       Discworldvintageretail Discworldvikingpress Discworldiillustrated Discworldiillustrations
+      Discworldxmasedition DiscworldXMASEDITION Discworldxrayenabled
       Discworld01Android Discworld01android Discworld01ANDROID
     ].each_with_index do |ok_audio, idx|
       req = Request.create!(book: discworld1_audio, user: @user, status: :searching, language: "en")
@@ -5983,6 +5984,7 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       BookIllustrations bookillustrations bookishclub BookishClub
       MotherBookshop MotherBookshelf motherbookshop motherbookshelf MOTHERBOOKSHOP MOTHERBOOKSHELF
       Discworldvintageretail Discworldvikingpress Discworldiillustrated Discworldiillustrations
+      Discworldxmasedition DiscworldXMASEDITION Discworldxrayenabled
       Discworld01Android Discworld01android Discworld01ANDROID
     ].each_with_index do |ok_prov, idx|
       req_prov = Request.create!(book: noseries_audio, user: @user, status: :searching, language: "en")
@@ -6048,10 +6050,11 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     %w[
       DiscworldBook2 DiscworldVolII DiscworldVolV DiscworldVol999 DiscworldIvMort DiscworldIiTheLightFantastic
       DiscworldivMort DiscworldiiTheLightFantastic Discworldivmort Discworldiithelightfantastic Discworldxxijingo
-      Discworldvsourcery DiscworldXMOVINGPICTURES
+      Discworldvsourcery DiscworldXMOVINGPICTURES DiscworldVolVIKingdomCome DiscworldVolXLargePrint DiscworldVsourcery DiscworldVolVsourcery DiscworldXmovingpictures
       chapteriithejourney chapterivthejourney chapteriiithebeginning
       AndTwoBooks AndTwoNovels AndTwoStories AndTwoNovellas TwoNovellas ThreeNovellas Discworld01TwoNovellas
       andtwoshortstories ANDTWOSHORTSTORIES AndTwelveNovellas Discworld01TwelveNovellas
+      andtwomoreshortstories ANDTWOMORESHORTSTORIES andtwoshortstoriesincluded AndOneNovella SetOfTwelve PackOfTwelve
       discworldbookfourmort discworldbookfivesourcery
     ].each_with_index do |bad_po, idx|
       req_po = Request.create!(book: noseries_audio, user: @user, status: :searching, language: "en")
@@ -6117,7 +6120,10 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       "Terry Pratchett - The Colour of Magic (Illustrated by Josh Kirby and Two Fables) English EPUB",
       "Terry Pratchett - The Colour of Magic (Illustrated by Josh Kirby, Two Fables) English EPUB",
       "Terry Pratchett - The Colour of Magic Illustrated by Josh Kirby and Two Fables English EPUB",
-      "Terry Pratchett - The Colour of Magic (Illustrated by Josh Kirby and Other Writings) English EPUB"
+      "Terry Pratchett - The Colour of Magic (Illustrated by Josh Kirby and Other Writings) English EPUB",
+      "Terry Pratchett - The Colour of Magic (Illustrated by Josh Kirby and Unpublished Letters) English EPUB",
+      "Terry Pratchett - The Colour of Magic Illustrated by Josh Kirby and Unpublished Letters English EPUB",
+      "Terry Pratchett - The Colour of Magic (Illustrated by Josh Kirby and Unpublished Sketches) English EPUB"
     ].each_with_index do |bad_illus_title, idx|
       req_ic = Request.create!(book: noseries_ebook, user: @user, status: :searching, language: "en")
       bad_row = req_ic.search_results.create!(
@@ -6147,7 +6153,10 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
 
     [
       "Terry Pratchett - The Colour of Magic (Read by Nigel Planer and Two More Novellas Included) English M4B",
-      "Terry Pratchett - The Colour of Magic (Read by George R. R. Martin and Two Novellas) English M4B"
+      "Terry Pratchett - The Colour of Magic (Read by George R. R. Martin and Two Novellas) English M4B",
+      "Terry Pratchett - The Colour of Magic (Read by George R. R. Martin and Unpublished Novellas) English M4B",
+      "Terry Pratchett - The Colour of Magic (Read by George R. R. Martin and New Stories) English M4B",
+      "Terry Pratchett - The Colour of Magic (Read by George R. R. Martin and One Novella) English M4B"
     ].each_with_index do |bad_narr_title, idx|
       req_nc = Request.create!(book: noseries_audio, user: @user, status: :searching, language: "en")
       bad_row = req_nc.search_results.create!(
