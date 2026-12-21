@@ -22,7 +22,9 @@
 
 ---
 
-Think Jellyseerr, but for books. Your users request ebooks and audiobooks; Shelfarr searches your indexers and direct sources, downloads the best release and delivers it to Audiobookshelf — the same request-and-automate workflow the video stack gets from Jellyseerr + Sonarr/Radarr.
+Think Jellyseerr, but for books. Your users request ebooks and audiobooks; Shelfarr searches your indexers and direct sources, downloads the best release and delivers it to Audiobookshelf — the same request-and-automate workflow the video stack gets from Jellyseerr + Sonarr/Radarr. 
+
+This fork adds a [Kindle-friendly library page and GHCR build workflow](docs/kindle.md).
 
 <p align="center">
   <a href="https://shelfarr.org"><strong>Website</strong></a> &nbsp;·&nbsp;
@@ -40,6 +42,7 @@ Think Jellyseerr, but for books. Your users request ebooks and audiobooks; Shelf
 - **Hardcover Discover, Reading Lists & Authors** — Browse trending books, releases, genres, public lists, and author catalogs; preview your Hardcover Want to Read shelf or lists and request what you choose; follow authors for new releases. Nothing is requested until you confirm a preview. See [Hardcover discovery, reading lists, and authors](docs/hardcover.md)
 - **Smart Acquisition** — Search Prowlarr, Jackett or Newznab/NZBHydra2 indexers; download via qBittorrent, Decypharr, Deluge, Transmission, SABnzbd or NZBGet
 - **Direct Downloads** — Ebooks and audiobooks from Anna's Archive, ebooks from Z-Library, and public-domain audiobooks from LibriVox — no torrent client needed
+- **Library downloads** — Folder-backed ebooks download directly as EPUB/MOBI or another supported format (EPUB preferred); audiobook ZIPs include a naturally ordered `playlist.m3u` if none is supplied. Extract the ZIP before opening the playlist. Library files remain unchanged.
 - **Auto-Selection & Format Preferences** — Pick the best release automatically, scored by your preferred formats, bitrate and language
 - **Auto-Processing** — Rename and organize files with path/filename templates, then deliver to Audiobookshelf, BookOrbit or Grimmory watched folders
 - **Library Sync** — Automatic Audiobookshelf, BookOrbit or Grimmory scans after downloads complete

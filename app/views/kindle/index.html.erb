@@ -1,0 +1,38 @@
+<h1>Kindle Library</h1>
+<p><%= Current.user.admin? ? "All acquired ebooks, newest first. Download or manage any title." : "Your requested ebooks, newest first. Choose a book to save to your Kindle." %></p>
+<% if Current.user.admin? %>
+  <p><a href="<%= requests_path %>">Manage all requests</a> | <a href="<%= library_index_path %>">Manage full library</a></p>
+<% end %>
+<% if flash[:alert].present? %><p role="alert"><%= flash[:alert] %></p><% end %>
+
+<form action="<%= kindle_path %>" method="get">
+  <label for="q">Search by title or author</label><br>
+  <input id="q" name="q" type="text" value="<%= @query %>">
+  <button type="submit">Search</button>
+</form>
+
+<% if @books.empty? %>
+  <p><%= Current.user.admin? ? "No acquired ebooks found." : "No acquired ebooks from your requests found." %></p>
+<% end %>
+
+<% @books.each do |book| %>
+  <% selected = @downloads[book.id] %>
+  <% format = selected.last.upcase if selected && !RemoteResult.failed?(selected) %>
+  <div class="book">
+    <h2><%= book.title %></h2>
+    <p><%= book.author %><% if format %> &middot; <%= KindleController::CONVERTIBLE_FORMATS.include?(format.downcase) ? "MOBI (from #{format})" : format %><% end %></p>
+    <% if format %>
+      <a class="download" href="<%= kindle_download_path(book) %>">Download book</a>
+    <% else %>
+      <p>No supported ebook file is available for this title.</p>
+    <% end %>
+    <% if Current.user.admin? %>
+      <p><a href="<%= library_path(book) %>">Manage in library</a></p>
+    <% end %>
+  </div>
+<% end %>
+
+<nav>
+  <% if @page > 1 %><a class="page-link" href="<%= kindle_path(q: @query.presence, page: @page - 1) %>">Previous</a><% end %>
+  <% if @next_page %><a class="page-link" href="<%= kindle_path(q: @query.presence, page: @page + 1) %>">Next</a><% end %>
+</nav>
