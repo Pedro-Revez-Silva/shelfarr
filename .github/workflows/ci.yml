@@ -9,19 +9,75 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  quality:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      ruby: ${{ steps.detect.outputs.ruby }}
+      companion: ${{ steps.detect.outputs.companion }}
+      filesystem: ${{ steps.detect.outputs.filesystem }}
+      container: ${{ steps.detect.outputs.container }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0
+        with:
+          fetch-depth: 2
+
+      - name: Classify changed paths
+        id: detect
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_EVENT_NAME}" != "pull_request" ]]; then
+            ruby bin/ci-changes --all >> "${GITHUB_OUTPUT}"
+          elif git rev-parse --verify HEAD^1 >/dev/null 2>&1 && git rev-parse --verify HEAD^2 >/dev/null 2>&1; then
+            git diff --no-renames -z --name-only HEAD^1 HEAD | ruby bin/ci-changes --null >> "${GITHUB_OUTPUT}"
+          else
+            ruby bin/ci-changes --all >> "${GITHUB_OUTPUT}"
+          fi
+
+  lint:
+    needs: [changes]
+    if: ${{ github.event_name == 'push' || needs.changes.outputs.ruby == 'true' }}
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0
+
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199
+        with:
+          bundler-cache: true
+
+      - name: Run RuboCop and Brakeman
+        env:
+          RAILS_ENV: test
+        run: bin/quality lint
+
+  test:
+    needs: [changes]
+    if: ${{ github.event_name == 'push' || needs.changes.outputs.ruby == 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0
 
       - name: Install native dependencies
         run: sudo apt-get update && sudo apt-get install --no-install-recommends -y iptables libvips
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199 # v1.338.0
+        uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199
         with:
           bundler-cache: true
 
@@ -30,22 +86,94 @@ jobs:
           RAILS_ENV: test
         run: bin/rails db:test:prepare
 
-      - name: Run quality gate
+      - name: Run test shard ${{ matrix.shard }}/2 with coverage
         env:
           RAILS_ENV: test
-        run: bin/quality push
+        run: bin/quality test --shard ${{ matrix.shard }}/2 --coverage
 
-  companion:
+      - name: Upload shard coverage
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: coverage-shard-${{ matrix.shard }}
+          path: coverage/.resultset.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  coverage:
+    needs: [changes, test]
+    if: ${{ github.event_name == 'push' || needs.changes.outputs.ruby == 'true' }}
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0
+
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199
+        with:
+          bundler-cache: true
+
+      - name: Download shard coverage
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: coverage-shard-*
+          path: tmp/coverage-shards
+
+      - name: Collate coverage and enforce minimums
+        run: bin/quality collate-coverage --expected 2 tmp/coverage-shards/*/.resultset.json
+
+  system-tests:
+    needs: [changes]
+    if: ${{ github.event_name == 'push' || needs.changes.outputs.ruby == 'true' }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0
+
+      - name: Install native dependencies
+        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y iptables libvips
+
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199
+        with:
+          bundler-cache: true
+
+      - name: Prepare test database
+        env:
+          RAILS_ENV: test
+        run: bin/rails db:test:prepare
+
+      - name: Run system tests
+        env:
+          RAILS_ENV: test
+        run: bin/quality system
+
+      - name: Upload system test failure screenshots
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: system-test-failures
+          if-no-files-found: ignore
+          retention-days: 7
+          path: tmp/screenshots
+
+  companion:
+    needs: [changes]
+    if: ${{ github.event_name == 'push' || needs.changes.outputs.companion == 'true' }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0
 
       - name: Set up .NET
-        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
         with:
           dotnet-version: 10.0.404
+          cache: true
+          cache-dependency-path: services/libation_companion/**/packages.lock.json
 
       - name: Restore locked dependencies
         working-directory: services/libation_companion
@@ -75,7 +203,8 @@ jobs:
         run: ./tests/container-smoke.sh
 
   filesystem-contracts:
-    needs: [quality]
+    needs: [changes]
+    if: ${{ github.event_name == 'push' || needs.changes.outputs.filesystem == 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -85,13 +214,13 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0
 
       - name: Install native dependencies
         run: sudo apt-get update && sudo apt-get install --no-install-recommends -y cifs-utils libvips
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199 # v1.338.0
+        uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199
         with:
           bundler-cache: true
 
@@ -104,35 +233,38 @@ jobs:
         run: test/filesystem_contracts/cifs-smoke.sh
 
   container:
-    needs: [quality, companion, filesystem-contracts]
+    needs: [changes, lint, test, coverage, system-tests, companion, filesystem-contracts]
+    if: ${{ !failure() && !cancelled() && (github.event_name == 'push' || needs.changes.outputs.container == 'true') }}
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
 
       - name: Build Shelfarr image
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
         with:
           context: .
           push: false
           build-args: |
             APP_VERSION=ci
-          cache-from: type=gha,scope=shelfarr
-          cache-to: type=gha,mode=max,scope=shelfarr
+          cache-from: |
+            type=gha,scope=shelfarr-${{ github.event_name == 'pull_request' && github.base_ref || github.ref_name }}
+            type=gha,scope=shelfarr
+          cache-to: ${{ github.event_name == 'push' && format('type=gha,mode=max,scope=shelfarr-{0}', github.ref_name) || '' }}
 
   security:
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199 # v1.338.0
+        uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199
         with:
           bundler-cache: true
 

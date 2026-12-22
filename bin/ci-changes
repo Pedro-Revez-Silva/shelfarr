@@ -1,0 +1,118 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+module CiChanges
+  module_function
+
+  KEYS = %w[
+    ruby
+    companion
+    filesystem
+    container
+  ].freeze
+
+  DOCS_ONLY_PATTERNS = [
+    %r{\Adocs/},
+    %r{\A\.github/ISSUE_TEMPLATE/},
+    %r{\A\.github/FUNDING\.yml\z},
+    %r{\A[^/]+\.md\z}
+  ].freeze
+
+  NON_RUBY_ISOLATED_PATTERNS = [
+    %r{\Aservices/libation_companion/(?!Dockerfile\z|global\.json\z|THIRD_PARTY_NOTICES\.md\z)}
+  ].freeze
+
+  COMPANION_PATTERNS = [
+    %r{\Aservices/libation_companion/},
+    %r{\A\.github/workflows/ci\.yml\z},
+    %r{\Abin/ci-changes\z}
+  ].freeze
+
+  FILESYSTEM_PATTERNS = [
+    %r{\Atest/filesystem_contracts/},
+    %r{\A\.dockerignore\z},
+    %r{\Aapp/models/setting\.rb\z},
+    %r{\Aapp/services/settings_service\.rb\z},
+    %r{\Aapp/services/.*(?:file|import|post_process|archive|library|storage|smb|cifs|filesystem|media|epub|comic|audiobook|direct_download|download_client|upload|temp_file|path_template|zip)},
+    %r{\Aapp/services/download_clients/},
+    %r{\Aapp/jobs/.*(?:import|post_process|scan|library|download|upload|temp_file)},
+    %r{\Aconfig/initializers/},
+    %r{\Alib/},
+    %r{\AGemfile(?:\.lock)?\z},
+    %r{\A\.ruby-version\z},
+    %r{\A\.github/workflows/ci\.yml\z},
+    %r{\Abin/ci-changes\z}
+  ].freeze
+
+  CONTAINER_PATTERNS = [
+    %r{\ADockerfile\z},
+    %r{\A\.dockerignore\z},
+    %r{\AGemfile(?:\.lock)?\z},
+    %r{\A\.ruby-version\z},
+    %r{\ARakefile\z},
+    %r{\Aconfig\.ru\z},
+    %r{\Aapp/},
+    %r{\Abin/},
+    %r{\Aconfig/},
+    %r{\Adb/},
+    %r{\Alib/},
+    %r{\Apublic/},
+    %r{\Avendor/},
+    %r{\A\.github/workflows/ci\.yml\z}
+  ].freeze
+
+  def all_true
+    KEYS.each_with_object({}) { |key, result| result[key] = true }
+  end
+
+  def classify(paths)
+    normalized = paths.map { |path| path.to_s.delete_suffix("\r") }.reject(&:empty?).uniq
+    return all_true if normalized.empty?
+
+    {
+      "ruby" => normalized.any? { |path| ruby_path?(path) },
+      "companion" => normalized.any? { |path| matches_any?(path, COMPANION_PATTERNS) },
+      "filesystem" => normalized.any? { |path| matches_any?(path, FILESYSTEM_PATTERNS) },
+      "container" => normalized.any? { |path| matches_any?(path, CONTAINER_PATTERNS) }
+    }
+  end
+
+  def ruby_path?(path)
+    return false if matches_any?(path, DOCS_ONLY_PATTERNS)
+    return false if matches_any?(path, NON_RUBY_ISOLATED_PATTERNS)
+
+    true
+  end
+
+  def matches_any?(path, patterns)
+    patterns.any? { |pattern| pattern.match?(path) }
+  end
+
+  def format_outputs(flags)
+    KEYS.map { |key| "#{key}=#{flags.fetch(key) ? 'true' : 'false'}" }.join("\n") + "\n"
+  end
+
+  def read_paths(input, nul_delimited: false)
+    raw = input.read
+    return [] if raw.nil? || raw.empty?
+
+    if nul_delimited
+      raw.b.split("\0".b).map { |entry| entry.force_encoding(Encoding::UTF_8).scrub }
+    else
+      raw.b.force_encoding(Encoding::UTF_8).scrub.lines.map { |line| line.delete_suffix("\n").delete_suffix("\r") }
+    end
+  end
+
+  def main(argv, input: $stdin, output: $stdout)
+    flags =
+      if argv.include?("--all")
+        all_true
+      else
+        classify(read_paths(input, nul_delimited: argv.include?("--null")))
+      end
+    output.write(format_outputs(flags))
+    0
+  end
+end
+
+exit CiChanges.main(ARGV) if $PROGRAM_NAME == __FILE__

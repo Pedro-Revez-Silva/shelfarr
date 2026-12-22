@@ -1,6 +1,8 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
+require "fileutils"
+require "json"
 require "open3"
 require "set"
 
@@ -43,8 +45,16 @@ module Quality
       run_deep ? 0 : 1
     when "fast"
       run_fast(argv)
+    when "lint"
+      run_lint ? 0 : 1
+    when "test"
+      run_tests(argv) ? 0 : 1
+    when "system"
+      run_system(argv) ? 0 : 1
     when "coverage"
       run_coverage(argv) ? 0 : 1
+    when "collate-coverage"
+      run_collate_coverage(argv) ? 0 : 1
     when "mutant"
       run_mutant(argv)
     when "push"
@@ -78,43 +88,236 @@ module Quality
   end
 
   def run_commit(argv)
-    success = run_fast(argv)
-    success &&= run_coverage
-    success ? 0 : 1
+    return 1 unless run_fast(argv).zero?
+
+    run_coverage ? 0 : 1
   end
 
   def run_deep
-    success = true
-    success &&= run_push
+    return false unless run_push.zero?
 
     expressions = all_mutant_expressions
-    success &&= run_mutant_command(expressions) unless expressions.empty?
+    expressions.empty? || run_mutant_command(expressions)
+  end
 
+  def run_lint
+    success = true
+    success &&= run("RuboCop", "bin/rubocop", "--force-exclusion", "--format", "quiet", "--fail-level", "warning")
+    success &&= run_brakeman
     success
   end
 
   def run_push
     success = true
-    success &&= run("RuboCop", "bin/rubocop", "--force-exclusion", "--format", "quiet", "--fail-level", "warning")
-    success &&= run_brakeman
-    success &&= run("Tests", "bin/rails", "test")
-    success &&= run("System tests", "bin/rails", "test:system")
+    success &&= run_lint
     success &&= run_coverage
+    success &&= run_system
     success ? 0 : 1
   end
 
-  def run_coverage(argv = [])
-    tests =
-      if argv.delete("--staged")
-        related_test_files(staged_files)
+  def run_tests(argv = [])
+    args = argv.dup
+    coverage = !args.delete("--coverage").nil?
+    shard_spec = extract_option!(args, "--shard")
+    files =
+      if shard_spec
+        shard_index, shard_total = parse_shard!(shard_spec)
+        candidates = args.empty? ? unit_test_files : args
+        selected = select_shard(candidates, shard_index, shard_total)
+        return true if selected.empty?
+
+        selected
       else
-        argv
+        args
       end
 
-    command = ["bin/rails", "test"]
+    command = [ "bin/rails", "test" ]
+    command.concat(files) unless files.empty?
+
+    env = {}
+    if coverage
+      clear_coverage_results!
+      env["COVERAGE"] = "1"
+      if shard_spec
+        shard_index, shard_total = parse_shard!(shard_spec)
+        env["COVERAGE_COMMAND_NAME"] = "shard-#{shard_index}-of-#{shard_total}"
+        env["COVERAGE_SKIP_MINIMUM"] = "1"
+      end
+    end
+
+    label = coverage ? "Tests (with coverage)" : "Tests"
+    run(label, *command, env: env)
+  rescue ArgumentError => e
+    warn e.message
+    false
+  end
+
+  def run_system(argv = [])
+    args = argv.dup
+    shard_spec = extract_option!(args, "--shard")
+    if shard_spec
+      shard_index, shard_total = parse_shard!(shard_spec)
+      candidates = args.empty? ? system_test_files : args
+      files = select_shard(candidates, shard_index, shard_total)
+      return true if files.empty?
+
+      run("System tests (shard #{shard_index}/#{shard_total})", "bin/rails", "test", *files)
+    elsif args.empty?
+      run("System tests", "bin/rails", "test:system")
+    else
+      run("System tests", "bin/rails", "test", *args)
+    end
+  rescue ArgumentError => e
+    warn e.message
+    false
+  end
+
+  def run_coverage(argv = [])
+    args = argv.dup
+    tests =
+      if args.delete("--staged")
+        related_test_files(staged_files)
+      else
+        args
+      end
+
+    clear_coverage_results!
+
+    command = [ "bin/rails", "test" ]
     command.concat(tests) unless tests.empty?
 
-    run("Coverage", *command, env: { "COVERAGE" => "1", "PARALLEL_WORKERS" => "1" })
+    run("Coverage", *command, env: { "COVERAGE" => "1" })
+  end
+
+  def run_collate_coverage(argv = [])
+    args = argv.dup
+    expected_raw = extract_option!(args, "--expected")
+    files = args.uniq.sort
+    if expected_raw
+      expected = Integer(expected_raw, 10)
+      raise ArgumentError, "expected shard count must be positive" if expected < 1
+      if files.size != expected
+        warn "Coverage collation failed: expected #{expected} shard resultsets, got #{files.size}"
+        return false
+      end
+    elsif files.empty?
+      warn "Coverage collation failed: no resultset files provided"
+      return false
+    end
+
+    missing = files.reject { |path| File.file?(path) && File.size?(path) }
+    unless missing.empty?
+      warn "Coverage collation failed: missing or empty resultsets: #{missing.join(', ')}"
+      return false
+    end
+
+    expected = expected_raw ? Integer(expected_raw, 10) : nil
+    seen_shards = Set.new
+    files.each do |path|
+      parsed = JSON.parse(File.read(path))
+      unless parsed.is_a?(Hash) && !parsed.empty?
+        warn "Coverage collation failed: empty resultset in #{path}"
+        return false
+      end
+
+      covered_names = parsed.each_with_object([]) do |(name, entry), names|
+        next unless entry.is_a?(Hash) && entry["coverage"].is_a?(Hash) && !entry["coverage"].empty?
+
+        names << name.to_s
+      end
+      if covered_names.empty?
+        warn "Coverage collation failed: no coverage entries in #{path}"
+        return false
+      end
+
+      next unless expected
+
+      file_shards = covered_names.filter_map do |name|
+        match = /\Ashard-(\d+)-of-#{expected}(?:-|\z)/.match(name)
+        shard = match && match[1].to_i
+        shard if shard && shard >= 1 && shard <= expected
+      end.uniq
+      unless file_shards.size == 1
+        warn "Coverage collation failed: #{path} must contain covered entries for exactly one expected shard of #{expected}"
+        return false
+      end
+      seen_shards << file_shards.first
+    rescue JSON::ParserError => e
+      warn "Coverage collation failed: invalid JSON in #{path}: #{e.message}"
+      return false
+    end
+
+    if expected
+      missing_shards = (1..expected).reject { |index| seen_shards.include?(index) }
+      unless missing_shards.empty?
+        warn "Coverage collation failed: missing shard identities #{missing_shards.join(', ')} of #{expected}"
+        return false
+      end
+    end
+
+    run(
+      "Coverage collation",
+      "bundle", "exec", "ruby", "-e",
+      'require "simplecov"; SimpleCov.collate(ARGV, ignore_timeout: true)',
+      "--", *files,
+      env: { "SIMPLECOV_COLLATE" => "1", "COVERAGE_SKIP_MINIMUM" => nil }
+    )
+  rescue ArgumentError => e
+    warn "Coverage collation failed: #{e.message}"
+    false
+  end
+
+  def unit_test_files
+    Dir.glob("test/**/*_test.rb").reject do |path|
+      path.start_with?("test/system/", "test/dummy/", "test/fixtures/")
+    end.sort
+  end
+
+  def system_test_files
+    Dir.glob("test/system/**/*_test.rb").sort
+  end
+
+  def parse_shard!(spec)
+    match = /\A(\d+)\/(\d+)\z/.match(spec.to_s)
+    raise ArgumentError, "Invalid --shard #{spec.inspect}; expected K/N" unless match
+
+    index = match[1].to_i
+    total = match[2].to_i
+    raise ArgumentError, "Invalid --shard #{spec.inspect}; expected 1 <= K <= N" if index < 1 || total < 1 || index > total
+
+    [ index, total ]
+  end
+
+  def select_shard(files, shard_index, shard_total)
+    buckets = Array.new(shard_total) { [] }
+    weights = Array.new(shard_total, 0)
+
+    ordered = files.sort_by { |path| [ -(File.exist?(path) ? File.size(path) : 0), path ] }
+    ordered.each do |path|
+      target = weights.each_with_index.min_by { |weight, idx| [ weight, idx ] }.last
+      buckets[target] << path
+      weights[target] += File.exist?(path) ? File.size(path) : 1
+    end
+
+    buckets.fetch(shard_index - 1).sort
+  end
+
+  def extract_option!(args, flag)
+    index = args.index(flag)
+    return nil unless index
+
+    value = args[index + 1]
+    raise ArgumentError, "Missing value for #{flag}" if value.nil? || value.start_with?("--")
+
+    args.slice!(index, 2)
+    value
+  end
+
+  def clear_coverage_results!
+    dir = ENV["COVERAGE_DIR"]
+    dir = File.join(ROOT, "coverage") if dir.nil? || dir.empty?
+    FileUtils.rm_f(File.join(dir, ".resultset.json"))
+    FileUtils.rm_f(File.join(dir, ".resultset.json.lock"))
   end
 
   def run_mutant(argv)
@@ -216,7 +419,7 @@ module Quality
     return true if %w[Gemfile Rakefile].include?(file)
     return true if file.start_with?("bin/") && File.file?(file)
 
-    [".rb", ".rake"].include?(File.extname(file))
+    [ ".rb", ".rake" ].include?(File.extname(file))
   end
 
   def related_test_files(files)
@@ -253,12 +456,12 @@ module Quality
   end
 
   def mutant_expressions_from_argument(argument)
-    return [argument] unless argument.end_with?(".rb")
+    return [ argument ] unless argument.end_with?(".rb")
 
     MUTANT_TARGET_MAPPINGS.each do |pattern|
       next unless (match = pattern.match(argument))
 
-      return ["#{camelize_path(match[1])}*"]
+      return [ "#{camelize_path(match[1])}*" ]
     end
 
     []
@@ -272,7 +475,7 @@ module Quality
   end
 
   def strip_brakeman_version_notice(output)
-    strip_noise(output, [/\ABrakeman \S+ is not the latest version \S+\s*\z/])
+    strip_noise(output, [ /\ABrakeman \S+ is not the latest version \S+\s*\z/ ])
   end
 
   def strip_noise(output, patterns)
@@ -289,9 +492,13 @@ module Quality
         bin/quality commit --staged
         bin/quality fast --staged
         bin/quality fast path/to/file.rb test/models/example_test.rb
+        bin/quality lint
+        bin/quality test [--shard K/N] [--coverage]
+        bin/quality system [--shard K/N]
         bin/quality coverage
         bin/quality coverage --staged
         bin/quality coverage test/services/settings_service_test.rb
+        bin/quality collate-coverage --expected N path/to/.resultset.json ...
         bin/quality mutant --all
         bin/quality mutant --staged
         bin/quality mutant SettingsService*
@@ -302,4 +509,4 @@ module Quality
   end
 end
 
-exit Quality.main(ARGV)
+exit Quality.main(ARGV) if $PROGRAM_NAME == __FILE__
