@@ -242,6 +242,34 @@ jobs:
       - name: Install native dependencies
         run: sudo apt-get update && sudo apt-get install --no-install-recommends -y libvips
 
+      - name: Cache built web preview
+        id: web-dist
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: app/assets/builds/web
+          key: web-dist-1.4.4-${{ runner.os }}-${{ hashFiles('apps/web/package.json', 'apps/web/bun.lock', 'apps/web/build.ts', 'apps/web/tsconfig.json', 'apps/web/src/**', 'app/javascript/consumer_progress_sync.js', 'app/javascript/consumer_epub_places.js', 'app/javascript/consumer_page_reader.js', 'app/javascript/consumer_read_along.js', 'app/javascript/consumer_offline.js', 'app/javascript/web_app_install.js') }}
+
+      - name: Set up Bun
+        if: steps.web-dist.outputs.cache-hit != 'true'
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.4.4
+
+      - name: Cache Bun packages
+        if: steps.web-dist.outputs.cache-hit != 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.bun/install/cache
+          key: bun-web-${{ runner.os }}-${{ hashFiles('apps/web/bun.lock') }}
+          restore-keys: bun-web-${{ runner.os }}-
+
+      - name: Build the static web preview
+        if: steps.web-dist.outputs.cache-hit != 'true'
+        working-directory: apps/web
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+
       - name: Set up Ruby
         uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199
         with:

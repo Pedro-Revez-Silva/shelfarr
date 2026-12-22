@@ -170,7 +170,7 @@ class DockerWorkflowTest < ActiveSupport::TestCase
     build = steps.index { |step| step["working-directory"] == "apps/web" && step["run"]&.include?("bun run build") }
     quality = steps.index { |step| step["run"]&.include?("bin/quality push") }
 
-    %w[web-preview test system-tests].each do |job_name|
+    %w[web-preview lint test system-tests].each do |job_name|
       ci_bun = ci_jobs.fetch(job_name).fetch("steps").find { |step| step["uses"]&.start_with?("oven-sh/setup-bun@") }
       assert_equal ci_bun.slice("uses", "with"), steps.fetch(bun).slice("uses", "with"), job_name
     end
@@ -247,7 +247,7 @@ class DockerWorkflowTest < ActiveSupport::TestCase
     assert_equal "coverage/.resultset.json", upload_coverage.dig("with", "path")
     assert_equal "error", upload_coverage.dig("with", "if-no-files-found")
 
-    %w[web-preview test system-tests].each do |job_name|
+    %w[web-preview lint test system-tests].each do |job_name|
       cache_step = jobs.fetch(job_name).fetch("steps").find { |step| step["name"] == "Cache built web preview" }
       assert_equal "app/assets/builds/web", cache_step.dig("with", "path"), job_name
     end
