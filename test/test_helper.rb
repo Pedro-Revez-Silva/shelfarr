@@ -15,7 +15,17 @@ OutboundUrlGuard.resolver = ->(host) { [ "203.0.113.10" ] }
 
 module ActiveSupport
   class TestCase
-    parallelize(workers: :number_of_processors) unless ENV["COVERAGE"]
+    parallelize(workers: :number_of_processors)
+
+    if ENV["COVERAGE"]
+      parallelize_setup do |worker|
+        SimpleCov.command_name "#{SimpleCov.command_name}-#{worker}"
+      end
+
+      parallelize_teardown do |_worker|
+        SimpleCov.result
+      end
+    end
 
     fixtures :all
 

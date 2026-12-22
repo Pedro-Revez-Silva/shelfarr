@@ -164,14 +164,16 @@ class DockerWorkflowTest < ActiveSupport::TestCase
   end
 
   test "release validation builds the web preview with CI's Bun before the Rails quality gate" do
-    ci_quality = YAML.safe_load_file(Rails.root.join(".github/workflows/ci.yml"), aliases: true).dig("jobs", "quality", "steps")
+    ci_jobs = YAML.safe_load_file(Rails.root.join(".github/workflows/ci.yml"), aliases: true).fetch("jobs")
     steps = @jobs.fetch("validate").fetch("steps")
     bun = steps.index { |step| step["uses"]&.start_with?("oven-sh/setup-bun@") }
     build = steps.index { |step| step["working-directory"] == "apps/web" && step["run"]&.include?("bun run build") }
     quality = steps.index { |step| step["run"]&.include?("bin/quality push") }
-    ci_bun = ci_quality.find { |step| step["uses"]&.start_with?("oven-sh/setup-bun@") }
 
-    assert_equal ci_bun.slice("uses", "with"), steps.fetch(bun).slice("uses", "with")
+    %w[web-preview test system-tests].each do |job_name|
+      ci_bun = ci_jobs.fetch(job_name).fetch("steps").find { |step| step["uses"]&.start_with?("oven-sh/setup-bun@") }
+      assert_equal ci_bun.slice("uses", "with"), steps.fetch(bun).slice("uses", "with"), job_name
+    end
     assert_includes steps.fetch(build).fetch("run"), "bun install --frozen-lockfile"
     assert_operator bun, :<, build
     assert_operator build, :<, quality
@@ -195,7 +197,7 @@ class DockerWorkflowTest < ActiveSupport::TestCase
   end
 
   test "all workflow actions use immutable commit references" do
-    %w[ci.yml docker.yml pr-authorization.yml].each do |filename|
+    %w[ci.yml docker.yml native-consumer.yml pr-authorization.yml].each do |filename|
       workflow = YAML.safe_load_file(
         Rails.root.join(".github/workflows", filename),
         aliases: true
@@ -236,16 +238,75 @@ class DockerWorkflowTest < ActiveSupport::TestCase
       step["name"] == "Build Shelfarr image"
     end
 
+    assert_equal "ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}",
+      workflow.dig("concurrency", "group")
+    assert_equal "${{ github.event_name == 'pull_request' }}", workflow.dig("concurrency", "cancel-in-progress")
+
+    upload_coverage = jobs.fetch("test").fetch("steps").find { |step| step["name"] == "Upload shard coverage" }
+    assert_equal true, upload_coverage.dig("with", "include-hidden-files")
+    assert_equal "coverage/.resultset.json", upload_coverage.dig("with", "path")
+    assert_equal "error", upload_coverage.dig("with", "if-no-files-found")
+
+    %w[web-preview test system-tests].each do |job_name|
+      cache_step = jobs.fetch(job_name).fetch("steps").find { |step| step["name"] == "Cache built web preview" }
+      assert_equal "app/assets/builds/web", cache_step.dig("with", "path"), job_name
+    end
+
+    detect_run = jobs.fetch("changes").fetch("steps").find { |step| step["id"] == "detect" }.fetch("run")
+    assert_includes detect_run, "git diff --no-renames -z --name-only HEAD^1 HEAD"
+    assert_includes detect_run, "ruby bin/ci-changes --null"
+
+    assert_equal [ 1, 2 ], jobs.dig("test", "strategy", "matrix", "shard")
+    assert_equal [ 1, 2 ], jobs.dig("system-tests", "strategy", "matrix", "shard")
+    assert_includes jobs.fetch("coverage").fetch("needs"), "test"
+    assert jobs.fetch("lint").fetch("steps").filter_map { |step| step["run"] }.any? { |command| command.include?("bin/quality lint") }
+    assert jobs.fetch("coverage").fetch("steps").filter_map { |step| step["run"] }.any? { |command| command.include?("bin/quality collate-coverage --expected 2") }
+
     assert companion_commands.any? { |command| command.include?("dotnet restore") && command.include?("--locked-mode") }
     assert companion_commands.any? { |command| command.include?("dotnet format") && command.include?("--verify-no-changes") }
     assert companion_commands.any? { |command| command.include?("dotnet test") && command.include?("--no-restore") }
     assert companion_commands.any? { |command| command.include?("container-smoke.sh") }
     assert filesystem_commands.any? { |command| command.include?("cifs-utils") }
     assert filesystem_commands.any? { |command| command.include?("cifs-smoke.sh") }
-    assert_equal [ "quality" ], jobs.fetch("filesystem-contracts").fetch("needs")
+    assert_equal [ "changes" ], jobs.fetch("filesystem-contracts").fetch("needs")
     assert_includes jobs.dig("filesystem-contracts", "strategy", "matrix", "runner"), "ubuntu-24.04-arm"
     assert_includes jobs.fetch("container").fetch("needs"), "filesystem-contracts"
+    assert_includes jobs.fetch("container").fetch("needs"), "coverage"
+    assert_includes jobs.fetch("container").fetch("needs"), "lint"
+    assert_includes jobs.fetch("container").fetch("needs"), "system-tests"
     assert_equal false, container_build.dig("with", "push")
+    assert_includes container_build.dig("with", "cache-from"),
+      "scope=shelfarr-${{ github.event_name == 'pull_request' && github.base_ref || github.ref_name }}"
+  end
+
+  test "native consumer workflow triggers only on native paths and gates Android and iOS independently" do
+    workflow = YAML.safe_load_file(
+      Rails.root.join(".github/workflows/native-consumer.yml"),
+      aliases: true
+    )
+    triggers = workflow["on"] || workflow.fetch(true)
+    jobs = workflow.fetch("jobs")
+
+    %w[pull_request push].each do |event|
+      paths = triggers.dig(event, "paths")
+      refute_includes paths, "apps/**"
+      assert_includes paths, "apps/android/**"
+      assert_includes paths, "apps/ios/**"
+      assert_includes paths, "apps/design/**"
+      assert_includes paths, "apps/scripts/**"
+      assert_includes paths, "bin/ci-changes"
+    end
+
+    assert_equal "native-consumer-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}",
+      workflow.dig("concurrency", "group")
+    assert_equal "${{ github.event_name == 'pull_request' }}", workflow.dig("concurrency", "cancel-in-progress")
+    detect_run = jobs.fetch("changes").fetch("steps").find { |step| step["id"] == "detect" }.fetch("run")
+    assert_includes detect_run, "git diff --no-renames -z --name-only HEAD^1 HEAD"
+    assert_includes detect_run, "ruby bin/ci-changes --null"
+    assert_equal [ "changes" ], jobs.fetch("android").fetch("needs")
+    assert_equal [ "changes" ], jobs.fetch("ios").fetch("needs")
+    assert_includes jobs.fetch("android").fetch("if"), "needs.changes.outputs.native_android == 'true'"
+    assert_includes jobs.fetch("ios").fetch("if"), "needs.changes.outputs.native_ios == 'true'"
   end
 
   test "companion build inputs and upstream source are immutable" do
