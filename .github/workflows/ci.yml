@@ -50,6 +50,9 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0
 
+      - name: Install native dependencies
+        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y libvips
+
       - name: Set up Ruby
         uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199
         with:
@@ -81,10 +84,10 @@ jobs:
         with:
           bundler-cache: true
 
-      - name: Prepare test database
+      - name: Prepare test environment
         env:
           RAILS_ENV: test
-        run: bin/rails db:test:prepare
+        run: bin/rails test:prepare
 
       - name: Run test shard ${{ matrix.shard }}/2 with coverage
         env:
@@ -140,10 +143,10 @@ jobs:
         with:
           bundler-cache: true
 
-      - name: Prepare test database
+      - name: Prepare test environment
         env:
           RAILS_ENV: test
-        run: bin/rails db:test:prepare
+        run: bin/rails test:prepare
 
       - name: Run system tests
         env:

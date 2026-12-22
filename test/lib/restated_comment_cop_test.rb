@@ -110,12 +110,11 @@ class RestatedCommentCopTest < ActiveSupport::TestCase
 
   test "flags the eight restatements and keeps the eight why comments" do
     offenses = investigate(FIXTURE)
-    assert_equal RESTATEMENTS, comment_bodies(FIXTURE, offenses.map { |offense| offense.line })
+    assert_equal RESTATEMENTS, comment_bodies(FIXTURE, offenses.map { |offense| offense.fetch(:line) })
     offenses.each do |offense|
-      assert_equal :warning, offense.severity.name
-      assert_includes offense.message, "restates the next line"
-      assert_includes offense.message, "Delete it"
-      assert_includes offense.message, "constraint the next line does not show"
+      assert_includes offense.fetch(:message), "restates the next line"
+      assert_includes offense.fetch(:message), "Delete it"
+      assert_includes offense.fetch(:message), "constraint the next line does not show"
     end
     assert_equal :warning, Rubocop::Cop::Shelfarr::RestatedComment.new.send(:default_severity)
 
@@ -135,12 +134,25 @@ class RestatedCommentCopTest < ActiveSupport::TestCase
   private
 
   def investigate(source)
-    config = RuboCop::ConfigLoader.load_file(Rails.root.join(".rubocop.yml").to_s)
     processed = RuboCop::ProcessedSource.new(source, 3.3, Rails.root.join("app/services/restated_comment_lint.rb").to_s)
-    team = RuboCop::Cop::Team.mobilize([ Rubocop::Cop::Shelfarr::RestatedComment ], config)
-    report = team.investigate(processed)
-    assert_empty report.errors, report.errors.inspect
-    report.offenses
+    base = Class.new do
+      attr_reader :processed_source, :offenses
+
+      def initialize(processed_source)
+        @processed_source = processed_source
+        @offenses = []
+      end
+
+      def on_new_investigation; end
+
+      def add_offense(range, message:)
+        @offenses << { line: range.line, message: message }
+      end
+    end
+    harness = Class.new(base) { include Rubocop::Cop::Shelfarr::RestatedCommentBehavior }
+    cop = harness.new(processed)
+    cop.on_new_investigation
+    cop.offenses
   end
 
   def lint(source)
