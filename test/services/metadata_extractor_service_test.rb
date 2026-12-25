@@ -232,33 +232,29 @@ class MetadataExtractorServiceTest < ActiveSupport::TestCase
     end
   end
 
-  test "does not send a user PDF to the unbounded in-process parser" do
-    require "pdf-reader"
+  test "does not send a user PDF to an unbounded in-process parser" do
+    assert_not Gem.loaded_specs.key?("pdf-reader")
     Tempfile.create([ "metadata-", ".pdf" ]) do |file|
       file.binmode
       file.write("%PDF-1.7\n1 0 obj<</Filter/FlateDecode>>stream\ncompressed\nendstream\n")
       file.flush
 
-      PDF::Reader.stub(:new, ->(*) { flunk "PDF::Reader must not parse untrusted metadata in-process" }) do
-        result = MetadataExtractorService.extract(file.path)
+      result = MetadataExtractorService.extract(file.path)
 
-        assert_not result.success
-        assert_nil result.title
-      end
+      assert_not result.success
+      assert_nil result.title
     end
   end
 
-  test "rejects oversized PDF metadata before any parser is invoked" do
-    require "pdf-reader"
+  test "rejects oversized PDF metadata without invoking a parser" do
+    assert_not Gem.loaded_specs.key?("pdf-reader")
     Tempfile.create([ "oversized-metadata-", ".pdf" ]) do |file|
       file.truncate(MetadataExtractorService::MAX_PDF_METADATA_FILE_BYTES + 1)
       file.flush
 
-      PDF::Reader.stub(:new, ->(*) { flunk "oversized PDF reached PDF::Reader" }) do
-        result = MetadataExtractorService.extract(file.path)
+      result = MetadataExtractorService.extract(file.path)
 
-        assert_not result.success
-      end
+      assert_not result.success
     end
   end
 

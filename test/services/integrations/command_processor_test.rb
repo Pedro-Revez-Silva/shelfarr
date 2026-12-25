@@ -50,6 +50,24 @@ class Integrations::CommandProcessorTest < ActiveSupport::TestCase
     end
   end
 
+  test "search command explains dnb failures" do
+    {
+      DnbClient::ConnectionError => "Shelfarr could not reach the metadata service.",
+      DnbClient::RateLimitError => "Search failed. Try again later."
+    }.each do |error, message|
+      MetadataService.stub(:search, ->(*, **) { raise error, "dnb failed" }) do
+        result = Integrations::CommandProcessor.call(
+          command: "/search",
+          arguments: "tintenherz",
+          user: @user,
+          origin: { created_via: "telegram" }
+        )
+
+        assert_equal message, result.text
+      end
+    end
+  end
+
   test "processes cached telegram request selection with source work ids" do
     book = Book.create!(
       title: "Existing Google Book",

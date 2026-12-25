@@ -177,7 +177,8 @@ class CustomAcquisitionProviderClient
         open_library_work_id: book.open_library_work_id,
         open_library_edition_id: book.open_library_edition_id,
         google_books_id: book.google_books_id,
-        hardcover_id: book.hardcover_id
+        hardcover_id: book.hardcover_id,
+        dnb_id: book.dnb_id
       }.compact
     }
   end
