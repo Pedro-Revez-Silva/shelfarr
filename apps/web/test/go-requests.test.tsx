@@ -317,7 +317,7 @@ describe("the Requests page", () => {
     expect(await screen.findByRole("heading", { name: "Cached Completed", level: 3 })).toBeTruthy();
     failing = true;
     await act(async () => services.revalidate());
-    await waitFor(() => expect(screen.queryByText("Cached Completed")).toBeNull(), { timeout: 4000 });
+    await waitFor(() => expect(screen.queryByText("Cached Completed") === null).toBe(true), { timeout: 4000 });
     expect(services.queryClient.getQueriesData({ queryKey: services.keys.requestsAll }).filter(([, data]) => data !== undefined)).toEqual([]);
     await userEvent.click(screen.getByRole("link", { name: "All" }));
     await new Promise((resolve) => setTimeout(resolve, 200));

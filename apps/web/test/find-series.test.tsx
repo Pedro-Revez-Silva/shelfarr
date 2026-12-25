@@ -214,7 +214,7 @@ describe("a series on the Book page", () => {
     await userEvent.click(within(series).getByRole("button", { name: "Check this series again" }));
     await waitFor(() => expect(server.called("GET", /books\/comic_vine\/4000-77\?/).length).toBe(bookLoads + 1));
     await waitFor(() => expect(within(series).getByRole("checkbox", { name: "Saga - #5" })).toBeTruthy());
-    await waitFor(() => expect(within(series).queryByRole("checkbox", { name: "Saga - #1" })).toBeNull());
+    await waitFor(() => expect(within(series).queryByRole("checkbox", { name: "Saga - #1" }) === null).toBe(true));
     expect(within(series).getByRole("checkbox", { name: "Saga - #5" })).toHaveProperty("checked", false);
   });
 
@@ -269,7 +269,7 @@ describe("a series on the Book page", () => {
     expect(within(series).getByRole("checkbox", { name: "Saga - #77" })).toBeTruthy();
     await userEvent.click(within(screen.getByRole("region", { name: "On this server" })).getByRole("button", { name: "Request comic of Saga - #1" }));
     await waitFor(() => expect(server.called("GET", /collection/)).toHaveLength(2));
-    await waitFor(() => expect(within(series).queryByRole("checkbox", { name: "Saga - #77" })).toBeNull());
+    await waitFor(() => expect(within(series).queryByRole("checkbox", { name: "Saga - #77" }) === null).toBe(true));
     expect(within(series).getByRole("button", { name: "Request 1 issue" })).toBeTruthy();
   });
 
@@ -292,7 +292,7 @@ describe("a series on the Book page", () => {
     first.resolve({ body: { account: ACCOUNT, collection: saga([issue(77), issue(2)]) } });
     await waitFor(() => expect(server.called("GET", /collection/)).toHaveLength(2));
     const series = await screen.findByRole("region", { name: "Issues in Saga" });
-    await waitFor(() => expect(within(series).queryByRole("checkbox", { name: "Saga - #77" })).toBeNull());
+    await waitFor(() => expect(within(series).queryByRole("checkbox", { name: "Saga - #77" }) === null).toBe(true));
     expect(within(series).getByRole("button", { name: "Request 1 issue" })).toBeTruthy();
   });
 
@@ -301,7 +301,7 @@ describe("a series on the Book page", () => {
     renderApp({ server: none, url: "/sub/preview/books/comic_vine/4000-77" });
     await screen.findByRole("heading", { level: 1, name: "Saga - #1" });
     await waitFor(() => expect(none.called("GET", /collection/)).toHaveLength(1));
-    await waitFor(() => expect(screen.queryByText("Looking for the rest of this series…")).toBeNull());
+    await waitFor(() => expect(screen.queryByText("Looking for the rest of this series…") === null).toBe(true));
     expect(screen.queryByRole("region", { name: /in this series|Issues in/ })).toBeNull();
     cleanup();
 

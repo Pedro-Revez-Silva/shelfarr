@@ -12,7 +12,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 )
 
 func normaliseJSON(value any) any {
@@ -315,7 +314,7 @@ func (r *replay) login(s step) []string {
 }
 
 func (r *replay) logout(s step) []string {
-	setClock(r.t, r.clock, time.Date(2026, 11, 15, 12, 30, 0, 0, time.UTC).Format(time.RFC3339Nano))
+	setClock(r.t, r.clock, s.At)
 	client := r.instance.bare()
 	cookie := map[string]string{"Cookie": r.cookieHeader(s.Persona)}
 	boot := client.do("GET", "/preview/api/v1/auth/bootstrap", cookie, nil)

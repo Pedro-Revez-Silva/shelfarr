@@ -9,7 +9,7 @@ require_relative "../../http/lib/http_cases"
 module Migration
   module Pairing
     class Cases < Migration::Http::Cases
-      NOON = Time.utc(2026, 11, 15, 12, 0, 0, 123_456)
+      NOON = Time.now.utc.yesterday.change(hour: 12, usec: 123_456)
       CONNECT = "/consumer/connect"
       FLOW_SPACING = 5 * 60
       SECRET_FIELDS = %w[device_code user_code access_token].freeze
@@ -354,7 +354,7 @@ module Migration
         prepare_handoff
       end
 
-      HANDOFF_AT = Time.utc(2026, 11, 16, 9, 0, 0, 250_000)
+      HANDOFF_AT = NOON.tomorrow.change(hour: 9, usec: 250_000)
 
       def issue_credential(label, user, scopes: %w[library:read progress:write], replaces: nil)
         token, raw = APIToken.issue!(name: label, user: user, scopes: scopes, issued_via: APIToken::CONSUMER_DEVICE, replaces: replaces)

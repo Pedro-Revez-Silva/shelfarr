@@ -200,7 +200,7 @@ describe("the library page", () => {
     expect(image.getAttribute("src")).toBe("https://covers.test/a.jpg");
     expect(image.getAttribute("referrerpolicy")).toBe("no-referrer");
     fireEvent.error(image);
-    await waitFor(() => expect(view.container.querySelector("img")).toBeNull());
+    await waitFor(() => expect(view.container.querySelector("img") === null).toBe(true));
     expect(view.container.querySelector(".cover--plum .cover-title")?.textContent).toBe("The Quiet Library");
   });
 

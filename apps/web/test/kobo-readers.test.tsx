@@ -371,7 +371,7 @@ describe("a Kobo reader's page", () => {
   test("an answer for another account locks the page and shows nothing from it", async () => {
     const server = koboServer().on("GET", /\/account\/kobo_readers\/\d+$/, () => ({ body: { account: "99", reader: reader({ name: "Someone else's Kobo" }) } }));
     renderApp({ server, url: "/sub/preview/account/devices/kobo/3" });
-    await waitFor(() => expect(screen.queryByText("Someone else's Kobo")).toBeNull());
+    await waitFor(() => expect(screen.queryByText("Someone else's Kobo") === null).toBe(true));
     expect(await screen.findByText(/signed-in account changed|different account|another account/i)).toBeTruthy();
   });
 });

@@ -340,7 +340,7 @@ describe("the server settings page", () => {
     await screen.findByText("Metadata settings saved.");
     act(() => history.push("/preview/discover"));
     await waitFor(() => expect(server.called("GET", DISCOVER).length).toBe(2));
-    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("alert") === null).toBe(true));
   });
 
   test("a save the server confirmed with an unreadable answer is reported as unknown, not as unchanged", async () => {
