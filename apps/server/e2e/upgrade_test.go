@@ -255,7 +255,7 @@ func TestReleasedDataTamperedInTheUpgradedDatabaseIsRejectedByTheRightCheck(t *t
 			v.editDatabase("UPDATE api_tokens SET revoked_at = '2026-01-01 00:00:00' WHERE name = 'legacy-bob-future-expiry'")
 		}, expectation{1, []string{"consumer-projection"}}},
 		{"migrations bypassed leaving the last version unrecorded", func(t *testing.T, v *variant) {
-			v.editDatabase("DELETE FROM schema_migrations WHERE version = '20261130103000'")
+			v.editDatabase("DELETE FROM schema_migrations WHERE version = '20261210120000'")
 		}, expectation{1, []string{"schema-revision"}}},
 		{"released database presented as upgraded", func(t *testing.T, v *variant) {
 			writeFile(t, v.path("db/primary.sqlite3"), readFile(t, filepath.Join(upgraded, releasedSource)), 0o640)

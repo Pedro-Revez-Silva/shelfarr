@@ -24,7 +24,7 @@ module Admin::SettingsHelper
     "integrations" => {
       label: "Integrations",
       summary: "Library platform, metadata providers and notifications",
-      categories: %w[audiobookshelf hardcover google_books open_library comic_vine discord telegram]
+      categories: %w[audiobookshelf hardcover google_books open_library dnb comic_vine discord telegram]
     },
     "system" => {
       label: "Queue & System",

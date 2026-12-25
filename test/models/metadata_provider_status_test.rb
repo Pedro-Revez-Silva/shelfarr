@@ -127,6 +127,26 @@ class MetadataProviderStatusTest < ActiveSupport::TestCase
     assert_equal "healthy", openlibrary_status.reload.status
   end
 
+  test "changing a dnb setting resets only dnb" do
+    dnb_status = MetadataProviderStatus.create!(provider: "dnb", status: "down")
+    google_status = MetadataProviderStatus.create!(provider: "google_books", status: "down")
+
+    MetadataProviderStatus.clear_after_credential_change_for_settings!([ "dnb_enabled" ])
+
+    assert_equal "unknown", dnb_status.reload.status
+    assert_equal "down", google_status.reload.status
+  end
+
+  test "changing the metadata source resets dnb but a ranking preference resets nothing" do
+    status = MetadataProviderStatus.create!(provider: "dnb", status: "down")
+
+    MetadataProviderStatus.clear_after_credential_change_for_settings!([ "metadata_prefer_default_language" ])
+    assert_equal "down", status.reload.status
+
+    MetadataProviderStatus.clear_after_credential_change_for_settings!([ "metadata_source" ])
+    assert_equal "unknown", status.reload.status
+  end
+
   test "expired rate limit is available again" do
     status = MetadataProviderStatus.create!(provider: "google_books", status: "rate_limited", rate_limited_until: 1.minute.ago)
 

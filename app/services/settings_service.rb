@@ -200,6 +200,9 @@ class SettingsService
     google_books_api_key: { type: "string", default: "", category: "google_books", description: "Optional Google Books API key. Leave blank to use anonymous public access; add a key for dedicated quota and more reliable requests." },
     google_books_search_limit: { type: "integer", default: 20, category: "google_books", description: "Maximum number of Google Books search results to return" },
 
+    dnb_enabled: { type: "boolean", default: false, category: "dnb", description: "Enable the Deutsche Nationalbibliothek (German National Library) as a metadata provider. Best coverage for German-language books. No API key required." },
+    dnb_search_limit: { type: "integer", default: 20, category: "dnb", description: "Maximum number of Deutsche Nationalbibliothek search results to return (1-100)" },
+
     comic_vine_enabled: { type: "boolean", default: true, category: "comic_vine", description: "Enable Comic Vine as a Comics & Manga metadata provider when an API key is configured" },
     comic_vine_api_key: { type: "string", default: "", category: "comic_vine", description: "Comic Vine API key for Comics & Manga metadata" },
     comic_vine_search_limit: { type: "integer", default: 10, category: "comic_vine", description: "Maximum number of Comic Vine search results to return" },
@@ -225,6 +228,7 @@ class SettingsService
 
     default_language: { type: "string", default: "en", category: "language", description: "Default language for new requests" },
     enabled_languages: { type: "json", default: '["en"]', category: "language", description: "Languages available for selection when creating requests" },
+    metadata_prefer_default_language: { type: "boolean", default: false, category: "language", description: "Rank metadata search results in the default language above editions in other languages. Deutsche Nationalbibliothek and Google Books report the edition language; results without one count as another language." },
     min_match_confidence: { type: "integer", default: 50, category: "language", description: "Minimum confidence score (0-100) for keeping results from category-less indexer searches. When nothing clears it, the best few low-confidence results are kept for manual review instead of returning an empty search." },
 
     github_repo: { type: "string", default: "Pedro-Revez-Silva/shelfarr", category: "updates", description: "GitHub repository for update notifications" },
@@ -263,7 +267,7 @@ class SettingsService
     hardcover_enabled: { type: "boolean", default: true, category: "hardcover", description: "Enable Hardcover as a metadata provider when an API token is configured" },
     hardcover_api_token: { type: "string", default: "", category: "hardcover", description: "API token from Hardcover account settings (hardcover.app/account/api)" },
     metadata_source: { type: "string", default: "auto", category: "hardcover", description: "Legacy metadata source selector. Auto uses all enabled providers; selecting a provider restricts metadata search to that provider." },
-    metadata_provider_priority: { type: "string", default: "hardcover,openlibrary,google_books,comic_vine", category: "hardcover", description: "Comma-separated metadata provider priority used when merging duplicate search results." },
+    metadata_provider_priority: { type: "string", default: "hardcover,openlibrary,google_books,dnb,comic_vine", category: "hardcover", description: "Comma-separated metadata provider priority used when merging duplicate search results. Available providers: hardcover, openlibrary, google_books, dnb, comic_vine." },
     hardcover_search_limit: { type: "integer", default: 10, category: "hardcover", description: "Maximum number of search results from Hardcover" },
     hardcover_oauth_client_id: { type: "string", default: "", category: "hardcover", description: "Client ID of the Hardcover developer app you registered for this Shelfarr instance. Lets each user connect their own Hardcover account for Want to Read and private lists.", env_overridable: true },
     hardcover_oauth_client_secret: { type: "string", default: "", category: "hardcover", description: "Client secret for a \"Web app (server-side)\" Hardcover app. Leave blank for a \"Mobile, desktop, or CLI\" (public) app.", env_overridable: true },
@@ -315,6 +319,7 @@ class SettingsService
     "ebooks_com" => "eBooks.com Store (Beta)",
     "hardcover" => "Hardcover",
     "google_books" => "Google Books",
+    "dnb" => "Deutsche Nationalbibliothek",
     "comic_vine" => "Comic Vine",
     "paths" => "Output Paths",
     "queue" => "Queue Settings",
@@ -367,6 +372,9 @@ class SettingsService
     audiobookshelf_library_sync_interval: "Library Sync Interval",
     zlibrary_remix_userid: "Z-Library User ID",
     zlibrary_remix_userkey: "Z-Library User Key",
+    dnb_enabled: "Deutsche Nationalbibliothek Enabled",
+    dnb_search_limit: "Deutsche Nationalbibliothek Search Limit",
+    metadata_prefer_default_language: "Prefer Default Language in Search Results",
     hardcover_oauth_client_id: "Hardcover OAuth Client ID",
     hardcover_oauth_client_secret: "Hardcover OAuth Client Secret",
     hardcover_oauth_redirect_uri: "Hardcover OAuth Redirect URI",
@@ -726,6 +734,10 @@ class SettingsService
       get(:comic_vine_enabled, default: true) && configured?(:comic_vine_api_key)
     end
 
+    def dnb_configured?
+      get(:dnb_enabled, default: false) || get(:metadata_source, default: "auto").to_s.strip == "dnb"
+    end
+
     def metadata_provider_priority
       providers = normalize_metadata_providers(get(:metadata_provider_priority))
       providers = default_metadata_provider_priority if providers.empty?
@@ -873,6 +885,8 @@ class SettingsService
         get(:google_books_enabled, default: true)
       when "openlibrary"
         get(:open_library_enabled, default: true)
+      when "dnb"
+        dnb_configured?
       when "comic_vine"
         comic_vine_configured?
       else
@@ -888,11 +902,11 @@ class SettingsService
     end
 
     def default_metadata_provider_priority
-      %w[hardcover openlibrary google_books comic_vine]
+      %w[hardcover openlibrary google_books dnb comic_vine]
     end
 
     def metadata_provider_keys
-      %w[hardcover openlibrary google_books comic_vine]
+      %w[hardcover openlibrary google_books dnb comic_vine]
     end
 
     def raw_setting_value(key)

@@ -12,7 +12,7 @@ module ServerSettings
     end
 
     NAMES = %w[
-      indexer audiobookshelf flaresolverr hardcover google_books open_library comic_vine zlibrary
+      indexer audiobookshelf flaresolverr hardcover google_books open_library dnb comic_vine zlibrary
       librivox gutenberg ebooks_com oidc webhook discord telegram telegram_webhook
     ].freeze
 
@@ -131,6 +131,10 @@ module ServerSettings
 
     def open_library
       metadata_probe("openlibrary", "Open Library", OpenLibraryClient, "Open Library is not enabled.")
+    end
+
+    def dnb
+      metadata_probe("dnb", "Deutsche Nationalbibliothek", DnbClient, "Deutsche Nationalbibliothek is not enabled.")
     end
 
     def comic_vine

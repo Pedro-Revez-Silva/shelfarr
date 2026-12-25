@@ -202,7 +202,7 @@ describe("Discover in the Go preview", () => {
     expect(Object.keys(sent[0]?.headers ?? {}).sort()).toEqual(["Accept", "Accept-Encoding", "Connection", "User-Agent"]);
     expect(sent[0]?.headers?.["Connection"]).toEqual(["close"]);
     expect(sent[0]?.headers?.["User-Agent"]).toEqual([`Shelfarr/${fixture.serverVersion}`]);
-    expect(cases.rails_request).toEqual({ q: "reader sampler", limit: "20", fields: `${FIELDS},subject` });
+    expect(cases.rails_request).toEqual({ q: "reader sampler", limit: "20", fields: `${FIELDS},subject,isbn` });
 
     const results = page.getByRole("region", { name: "Results from Open Library" });
     const articles = results.getByRole("article");

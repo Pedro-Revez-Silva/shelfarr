@@ -8,11 +8,11 @@ module WebPreview
     SOURCE_ID = /\A[A-Za-z0-9_-]{1,64}\z/
     WORK_ID = /\A(?<source>#{SOURCES.join("|")}):(?<id>[A-Za-z0-9_-]{1,64})\z/
     MAX_LINKS = 9
-    ID_COLUMNS = { "hardcover" => :hardcover_id, "google_books" => :google_books_id, "comic_vine" => :comic_vine_id, "openlibrary" => :open_library_work_id }.freeze
+    ID_COLUMNS = { "hardcover" => :hardcover_id, "google_books" => :google_books_id, "comic_vine" => :comic_vine_id, "openlibrary" => :open_library_work_id, "dnb" => :dnb_id }.freeze
     COPY_STATUSES = %w[searching not_found].freeze
     ACTIVE_DOWNLOADS = %i[queued downloading paused].freeze
     COVER_STYLES = %w[clay moss slate oat plum stone].freeze
-    METADATA_ERRORS = [ HardcoverClient::Error, GoogleBooksClient::Error, OpenLibraryClient::Error, ComicVineClient::Error, MetadataService::Error, ArgumentError ].freeze
+    METADATA_ERRORS = [ HardcoverClient::Error, GoogleBooksClient::Error, OpenLibraryClient::Error, DnbClient::Error, ComicVineClient::Error, MetadataService::Error, ArgumentError ].freeze
 
     def self.work_id(source, source_id)
       "#{source}:#{source_id}" if SOURCES.include?(source) && source_id.is_a?(String) && source_id.match?(SOURCE_ID)

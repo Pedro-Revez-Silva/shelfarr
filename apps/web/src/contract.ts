@@ -76,9 +76,9 @@ export const publicationFileSchema = z.object({
 });
 export type PublicationFile = z.infer<typeof publicationFileSchema>;
 
-export const workSources = ["hardcover", "google_books", "openlibrary", "comic_vine"] as const;
+export const workSources = ["hardcover", "google_books", "openlibrary", "dnb", "comic_vine"] as const;
 const workSourceId = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
-const workIdentifier = z.string().regex(/^(?:hardcover|google_books|openlibrary|comic_vine):[A-Za-z0-9_-]{1,64}$/);
+const workIdentifier = z.string().regex(/^(?:hardcover|google_books|openlibrary|dnb|comic_vine):[A-Za-z0-9_-]{1,64}$/);
 
 export const bookAddressSchema = z.object({ source: z.enum(workSources), id: workSourceId });
 export type BookAddress = z.infer<typeof bookAddressSchema>;

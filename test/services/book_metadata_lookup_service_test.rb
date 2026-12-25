@@ -1,8 +1,11 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require_relative "../test_helpers/dnb_test_helper"
 
 class BookMetadataLookupServiceTest < ActiveSupport::TestCase
+  include DnbTestHelper
+
   test "fills missing primary metadata from alternate source identifiers" do
     primary = metadata_details(
       source: "openlibrary",
@@ -48,6 +51,33 @@ class BookMetadataLookupServiceTest < ActiveSupport::TestCase
 
     assert_equal "Recovered title", metadata[:title]
     assert_equal "Recovered description", metadata[:description]
+  end
+
+  test "continues with alternate identifiers when dnb fails" do
+    alternate = metadata_details(source: "google_books", source_id: "gb-123", title: "Recovered title", description: "Recovered description")
+    lookup = lambda do |work_id|
+      raise DnbClient::RateLimitError, "slow down" if work_id == "dnb:958577617"
+
+      alternate
+    end
+
+    metadata = MetadataService.stub(:book_details, lookup) do
+      BookMetadataLookupService.call([ "dnb:958577617", "google_books:gb-123" ])
+    end
+
+    assert_equal "Recovered title", metadata[:title]
+  end
+
+  test "carries the DNB publisher once DNB is enabled" do
+    VCR.turned_off do
+      request = stub_dnb(dnb_fixture("print_book"))
+
+      assert_equal({}, BookMetadataLookupService.call([ "dnb:958577617" ]))
+      assert_not_requested request
+
+      SettingsService.set(:dnb_enabled, true)
+      assert_equal "Carlsen", BookMetadataLookupService.call([ "dnb:958577617" ])[:publisher]
+    end
   end
 
   test "skips alternate lookups when primary and fallback metadata are complete" do
