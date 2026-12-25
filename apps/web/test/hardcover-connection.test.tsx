@@ -455,7 +455,7 @@ describe("Hardcover in Account ▸ Connections", () => {
     renderApp({ server: api, url: "/sub/preview/account/connections" });
     const hardcover = await card();
     await userEvent.setup().click(await within(hardcover).findByRole("button", { name: "Sign in with a code" }));
-    await waitFor(() => expect(screen.queryByText("ABCD-1234")).toBeNull());
+    await waitFor(() => expect(screen.queryByText("ABCD-1234") === null).toBe(true));
     expect(await screen.findByRole("heading", { name: "The signed-in account changed" })).toBeTruthy();
   });
 });

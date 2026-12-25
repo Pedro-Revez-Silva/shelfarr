@@ -114,7 +114,7 @@ describe("the unified Requests list for administrators", () => {
         ],
       },
     ]);
-    await waitFor(() => expect(screen.queryByRole("article", { name: "The Dispossessed" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("article", { name: "The Dispossessed" }) === null).toBe(true));
     expect(screen.getByText("No requests selected.")).toBeTruthy();
     expect(screen.getByText("Retried 1 of 2 requests selected.")).toBeTruthy();
   });
@@ -243,6 +243,6 @@ describe("the unified Requests list for administrators", () => {
     await user.click(screen.getByRole("button", { name: "Yes, cancel 1 request" }));
     await act(async () => services.revalidate());
     await waitFor(() => expect(services.guard.getState().status).toBe("access_changed"));
-    await waitFor(() => expect(screen.queryByRole("article", { name: "Kindred" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("article", { name: "Kindred" }) === null).toBe(true));
   }, 15000);
 });
