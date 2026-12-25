@@ -76,25 +76,29 @@ class DirectDownloadArchiveExtractor
         ) do |output|
           entry_bytes = 0
           entry_crc = 0
-          entry.get_input_stream do |input|
-            buffer = +""
-            while (chunk = input.read(FileCopyService::BUFFER_SIZE, buffer))
-              next if chunk.empty?
+          begin
+            entry.get_input_stream do |input|
+              buffer = +""
+              while (chunk = input.read(FileCopyService::BUFFER_SIZE, buffer))
+                next if chunk.empty?
 
-              pulse!
-              total_bytes += chunk.bytesize
-              entry_bytes += chunk.bytesize
-              if total_bytes > @max_bytes
-                raise Error,
-                  "ZIP archive exceeds extracted size limit of #{@max_bytes / 1.megabyte} MB"
-              end
-              if entry_bytes > entry.size
-                raise Error, "ZIP archive entry exceeds its declared size: #{entry_label(entry.name)}"
-              end
+                pulse!
+                total_bytes += chunk.bytesize
+                entry_bytes += chunk.bytesize
+                if total_bytes > @max_bytes
+                  raise Error,
+                    "ZIP archive exceeds extracted size limit of #{@max_bytes / 1.megabyte} MB"
+                end
+                if entry_bytes > entry.size
+                  raise Error, "ZIP archive entry exceeds its declared size: #{entry_label(entry.name)}"
+                end
 
-              entry_crc = Zlib.crc32(chunk, entry_crc)
-              output.write(chunk)
+                entry_crc = Zlib.crc32(chunk, entry_crc)
+                output.write(chunk)
+              end
             end
+          rescue Zip::EntrySizeError
+            raise Error, "ZIP archive entry exceeds its declared size: #{entry_label(entry.name)}"
           end
           unless entry_bytes == entry.size && entry_crc == entry.crc
             raise Error, "ZIP archive entry failed size or CRC validation: #{entry_label(entry.name)}"
