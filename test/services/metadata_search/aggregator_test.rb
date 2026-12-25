@@ -292,6 +292,155 @@ module MetadataSearch
       assert_equal 2, results.size
     end
 
+    test "merges a DNB edition into the Hardcover book that lists its ISBN" do
+      hardcover = provider_result(source: "hardcover", source_id: "hc1", title: "The Philosopher's Stone", isbns: [ "0747532699", "978-3-551-55167-2" ])
+      dnb = provider_result(source: "dnb", source_id: "958577617", title: "Der Stein der Weisen", year: 1998, isbn_13: "9783551551672", language: "de")
+
+      [ [ hardcover, dnb ], [ dnb, hardcover ] ].each do |results|
+        candidate = Aggregator.call(results, priority: %w[hardcover dnb]).sole
+
+        assert_equal %w[hardcover dnb], candidate.sources.map { |source| source[:source] }
+        assert_equal "The Philosopher's Stone", candidate.title
+        assert_equal "isbn:9783551551672", candidate.canonical_key
+        assert_equal 100, candidate.confidence
+        assert_equal "de", candidate.language
+      end
+    end
+
+    test "a listed ISBN-10 identifies the same edition as its ISBN-13" do
+      results = [
+        provider_result(source: "hardcover", source_id: "hc1", title: "One", isbns: [ "3551551677" ]),
+        provider_result(source: "dnb", source_id: "958577617", title: "Two", isbn_13: "9783551551672")
+      ]
+
+      assert_equal 1, Aggregator.call(results).size
+    end
+
+    test "an unlisted ISBN does not block a title and author match" do
+      results = [
+        provider_result(source: "hardcover", source_id: "hc1", isbns: [ "9780547928227" ]),
+        provider_result(source: "dnb", source_id: "958577617", isbn_13: "9783551551672")
+      ]
+
+      assert_equal 1, Aggregator.call(results).size
+    end
+
+    test "a listed ISBN does not join two conflicting editions" do
+      results = [
+        provider_result(source: "hardcover", source_id: "hc1", isbns: %w[9783551551672 9783551318688]),
+        provider_result(source: "dnb", source_id: "one", title: "Erste", isbn_13: "9783551551672"),
+        provider_result(source: "dnb", source_id: "two", title: "Zweite", isbn_13: "9783551318688")
+      ]
+
+      assert_equal [ %w[hardcover dnb], %w[dnb] ], Aggregator.call(results, priority: %w[hardcover dnb]).map { |candidate|
+        candidate.sources.map { |source| source[:source] }
+      }
+    end
+
+    test "an ISBN shared with DNB and a title shared with DNB form one group in any input order" do
+      google = provider_result(source: "google_books", source_id: "gb-de", title: "Der Stein der Weisen")
+      hardcover = provider_result(source: "hardcover", source_id: "hc1", title: "The Philosopher's Stone", isbns: [ "9783551551672" ])
+      dnb = provider_result(source: "dnb", source_id: "958577617", title: "Der Stein der Weisen", isbn_13: "9783551551672")
+
+      [ google, hardcover, dnb ].permutation.each do |results|
+        candidate = Aggregator.call(results, priority: results.map(&:source)).sole
+
+        assert_equal results.map(&:source), candidate.sources.pluck(:source)
+        assert_equal "isbn:9783551551672", candidate.canonical_key
+      end
+    end
+
+    test "a work joins the DNB edition whose ISBN it lists rather than another edition of the same title" do
+      work = provider_result(source: "openlibrary", source_id: "OL82563W", year: 1998, isbns: [ "9783551318688" ])
+      other = provider_result(source: "dnb", source_id: "958577617", year: 1998, isbn_13: "9783551551672")
+      listed = provider_result(source: "dnb", source_id: "1111111111", year: 1999, isbn_13: "9783551318688")
+
+      [ work, other, listed ].permutation.each do |results|
+        groups = Aggregator.call(results).map { |candidate| candidate.sources.pluck(:source_id).sort }
+
+        assert_equal [ %w[1111111111 OL82563W], %w[958577617] ], groups.sort
+      end
+    end
+
+    test "an ISBN shared with DNB does not join different kinds of resource or content" do
+      dnb = provider_result(source: "dnb", source_id: "958577617", title: "Erste", isbn_13: "9783551551672",
+        content_kind: "book", classification_confidence: 90)
+      series = provider_result(source: "hardcover", source_id: "hc1", title: "Zweite", isbns: [ "9783551551672" ], resource_kind: "series")
+      comic = provider_result(source: "openlibrary", source_id: "OL1W", title: "Dritte", isbns: [ "9783551551672" ],
+        content_kind: "graphic", classification_confidence: 100)
+
+      assert_equal 3, Aggregator.call([ dnb, series, comic ]).size
+    end
+
+    test "an ISBN shared with DNB does not join a group holding a conflicting edition" do
+      results = [
+        provider_result(source: "dnb", source_id: "958577617", title: "Der Stein der Weisen", isbn_13: "9783551551672"),
+        provider_result(source: "hardcover", source_id: "hc1", title: "The Philosopher's Stone", isbns: %w[9783551551672 9783551318688]),
+        provider_result(source: "dnb", source_id: "1111111111", title: "Harry Potter 1", isbn_13: "9783551318688")
+      ]
+
+      results.permutation.each do |ordered|
+        assert_equal [ 1, 2 ], Aggregator.call(ordered).map { |candidate| candidate.sources.size }.sort
+      end
+    end
+
+    test "editions from other providers keep joining the first group they match" do
+      hardcover = provider_result(source: "hardcover", source_id: "hc1", title: "Der Stein der Weisen")
+      variant = provider_result(source: "google_books", source_id: "gb-long", title: "Der Stein der Weisen: Roman",
+        isbn_13: "9783551551672", has_ebook: true)
+      exact = provider_result(source: "google_books", source_id: "gb-short", title: "Der Stein der Weisen",
+        isbn_13: "9783551551672", has_ebook: true)
+
+      candidates = Aggregator.call([ hardcover, variant, exact ], priority: %w[hardcover google_books])
+
+      assert_equal [ %w[hc1 gb-short], %w[gb-long] ], candidates.map { |candidate| candidate.sources.pluck(:source_id) }
+      assert_equal "isbn:9783551551672", candidates.first.canonical_key
+      assert_equal true, candidates.first.has_ebook
+    end
+
+    test "a title match does not override a conflicting ISBN within a group" do
+      results = [
+        provider_result(source: "google_books", source_id: "gb-de", title: "Der Stein der Weisen"),
+        provider_result(source: "hardcover", source_id: "hc1", title: "The Philosopher's Stone", isbns: %w[9783551551672 9780747532699]),
+        provider_result(source: "google_books", source_id: "gb-en", title: "The Philosopher's Stone", isbn_13: "9780747532699"),
+        provider_result(source: "dnb", source_id: "958577617", title: "Der Stein der Weisen", isbn_13: "9783551551672")
+      ]
+
+      assert_equal [ %w[google_books:gb-de hardcover:hc1 dnb:958577617], %w[google_books:gb-en] ],
+        Aggregator.call(results).map { |candidate| candidate.sources.pluck(:work_id) }
+    end
+
+    test "ISBNs listed for a work do not join providers other than DNB" do
+      google = provider_result(source: "google_books", source_id: "gb-de", title: "Der Stein der Weisen", isbn_13: "9783551551672")
+
+      %w[hardcover openlibrary].each do |source|
+        work = provider_result(source: source, source_id: "1", title: "The Philosopher's Stone", isbns: [ "9783551551672" ])
+
+        [ [ work, google ], [ google, work ] ].each do |results|
+          assert_equal results.map(&:title), Aggregator.call(results, priority: [ source, "google_books" ]).map(&:title)
+        end
+      end
+
+      works = [
+        provider_result(source: "hardcover", source_id: "1", title: "The Philosopher's Stone", isbns: [ "9783551551672" ]),
+        provider_result(source: "openlibrary", source_id: "2", title: "The Sorcerer's Stone", isbns: [ "9783551551672" ])
+      ]
+      assert_equal 2, Aggregator.call(works).size
+    end
+
+    test "a preferred language leads a merged result ahead of provider priority" do
+      results = [
+        provider_result(source: "hardcover", source_id: "hc1", title: "The Philosopher's Stone", isbns: [ "9783551551672" ]),
+        provider_result(source: "dnb", source_id: "958577617", title: "Der Stein der Weisen", isbn_13: "9783551551672", language: "de")
+      ]
+
+      candidate = Aggregator.call(results, priority: %w[hardcover dnb], preferred_language: "de").sole
+
+      assert_equal "Der Stein der Weisen", candidate.title
+      assert_equal "dnb:958577617", candidate.work_id
+      assert_equal "The Philosopher's Stone", Aggregator.call(results, priority: %w[hardcover dnb], preferred_language: "fr").sole.title
+    end
+
     test "returns false availability only when a provider explicitly reports false" do
       candidate = Aggregator.call([
         provider_result(source: "openlibrary", source_id: "OL123W", has_ebook: nil),
@@ -336,7 +485,7 @@ module MetadataSearch
     def provider_result(source:, source_id:, title: "The Hobbit", author: "J.R.R. Tolkien", year: 1937,
       description: nil, cover_url: nil, isbn_10: nil, isbn_13: nil, has_ebook: nil, has_audiobook: nil,
       content_kind: "book", available_book_types: nil, resource_kind: "work", classification_confidence: 10,
-      categories: [], subjects: [])
+      categories: [], subjects: [], isbns: [], language: nil)
       ProviderResult.new(
         source: source,
         source_id: source_id,
@@ -347,9 +496,10 @@ module MetadataSearch
         cover_url: cover_url,
         isbn_10: isbn_10,
         isbn_13: isbn_13,
+        isbns: isbns,
         publisher: nil,
         page_count: nil,
-        language: nil,
+        language: language,
         series_name: nil,
         series_position: nil,
         has_ebook: has_ebook,

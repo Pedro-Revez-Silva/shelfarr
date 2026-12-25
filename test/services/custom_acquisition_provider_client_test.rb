@@ -22,6 +22,7 @@ class CustomAcquisitionProviderClientTest < ActiveSupport::TestCase
           request.headers["Authorization"] == "Bearer secret" &&
             body["book"]["title"] == @request.book.title &&
             body["book"]["book_type"] == "ebook" &&
+            !body["book"].key?("dnb_id") &&
             body["request"]["language"].present?
         end
         .to_return(
@@ -51,6 +52,19 @@ class CustomAcquisitionProviderClientTest < ActiveSupport::TestCase
       assert_equal "epub", results.first.file_type
       assert_equal "direct", results.first.download_type
       assert results.first.available?
+    end
+  end
+
+  test "search sends the dnb id of books that have one" do
+    @request.book.update!(dnb_id: "958577617")
+
+    VCR.turned_off do
+      request = stub_request(:post, "http://provider.test/search")
+        .with { |sent| JSON.parse(sent.body)["book"]["dnb_id"] == "958577617" }
+        .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: { results: [] }.to_json)
+
+      assert_equal [], @client.search(@request)
+      assert_requested request
     end
   end
 
