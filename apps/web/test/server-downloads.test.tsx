@@ -490,7 +490,7 @@ describe("Server ▸ Downloads in the Rails preview", () => {
     await within(rulesCard()).findByText("Routing rule for “MyAnonaMouse” removed.");
     gate.resolve();
     await within(row("Home qBittorrent")).findByText(/successful/);
-    await waitFor(() => expect(screen.queryByRole("listitem", { name: "MyAnonaMouse" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("listitem", { name: "MyAnonaMouse" }) === null).toBe(true));
   });
 
   test("a denied list read hides the cached health too and asks the server again who is signed in", async () => {
@@ -501,7 +501,7 @@ describe("Server ▸ Downloads in the Rails preview", () => {
     const sessionReads = server.called("GET", /\/api\/v1\/session$/).length;
     server.on("GET", /\/api\/v1\/admin\/downloads$/, refused);
     await userEvent.click(within(row("Home qBittorrent")).getByRole("button", { name: "Test" }));
-    await waitFor(() => expect(screen.queryByText("Degraded")).toBeNull());
+    await waitFor(() => expect(screen.queryByText("Degraded") === null).toBe(true));
     expect(screen.queryByText("Home qBittorrent")).toBeNull();
     await waitFor(() => expect(server.called("GET", /\/api\/v1\/session$/).length).toBeGreaterThan(sessionReads));
   });
@@ -540,7 +540,7 @@ describe("Server ▸ Downloads in the Rails preview", () => {
     expect(await within(clientsCard()).findByText("Seedbox qBittorrent is now 1 of 2 qBittorrent clients.")).toBeTruthy();
     server.on("GET", /\/api\/v1\/admin\/downloads$/, refused);
     await userEvent.click(within(row("Home qBittorrent")).getByRole("button", { name: "Test" }));
-    await waitFor(() => expect(screen.queryByText("Seedbox qBittorrent is now 1 of 2 qBittorrent clients.")).toBeNull());
+    await waitFor(() => expect(screen.queryByText("Seedbox qBittorrent is now 1 of 2 qBittorrent clients.") === null).toBe(true));
     expect(screen.queryByText(/Seedbox qBittorrent/)).toBeNull();
   });
 

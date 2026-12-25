@@ -297,7 +297,7 @@ describe("uploading for a request", () => {
     const user = userEvent.setup({ applyAccept: false });
     await user.upload(await screen.findByLabelText("Choose a file"), file("The Dispossessed.epub"));
     await user.click(screen.getByRole("button", { name: "Upload" }));
-    await waitFor(() => expect(screen.queryByLabelText("Choose a file")).toBeNull());
+    await waitFor(() => expect(screen.queryByLabelText("Choose a file") === null).toBe(true));
     expect(screen.getByText("This request is already completed.")).toBeTruthy();
     expect(screen.queryByText(/This file will fulfil/)).toBeNull();
     expect(server.called("POST", /uploads$/)).toHaveLength(1);
@@ -396,7 +396,7 @@ describe("upload administration", () => {
     await user.click(within(row).getByRole("button", { name: "Delete" }));
     await user.click(within(row).getByRole("button", { name: "Delete upload" }));
     expect(await screen.findByText("Upload deleted.")).toBeTruthy();
-    await waitFor(() => expect(screen.queryByRole("article", { name: "unrecognized.m4b" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("article", { name: "unrecognized.m4b" }) === null).toBe(true));
     expect(document.activeElement).toBe(screen.getByRole("heading", { name: "All uploads" }));
   });
 
@@ -446,7 +446,7 @@ describe("upload administration", () => {
     await user.click(await within(panel).findByRole("button", { name: "Select and retry with Unrecognized Saga by A. Writer" }));
     expect(await screen.findByText("Manual match saved. Upload queued for retry.")).toBeTruthy();
     expect(server.called("POST", /match$/)[1]?.body).toEqual({ book_id: "21" });
-    await waitFor(() => expect(screen.queryByRole("region", { name: "Correct the match and retry" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Correct the match and retry" }) === null).toBe(true));
     expect(screen.getByText("Matched by hand")).toBeTruthy();
   });
 
@@ -497,7 +497,7 @@ describe("upload administration", () => {
     renderApp({ server, url: "/sub/preview/library/uploads" });
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "Retry unrecognized.m4b" }));
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Retry unrecognized.m4b" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Retry unrecognized.m4b" }) === null).toBe(true));
     expect(screen.queryByText(/Rae Reader/)).toBeNull();
     expect(screen.queryByText("No matching book")).toBeNull();
   });

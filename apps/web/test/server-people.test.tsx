@@ -291,7 +291,7 @@ describe("People in the Rails preview", () => {
     expect(router.state.location.pathname).toBe("/server/people");
     expect(server.called("POST", /\/remove$/).map((request) => request.body)).toEqual([{ version: "v-5-1" }]);
     const people = await screen.findByRole("list", { name: "People" });
-    await waitFor(() => expect(within(people).queryByText("Rowan Ash")).toBeNull());
+    await waitFor(() => expect(within(people).queryByText("Rowan Ash") === null).toBe(true));
   });
 
   test("an open removal question follows the record on screen and is withdrawn when it changes", async () => {

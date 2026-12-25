@@ -119,7 +119,7 @@ describe("notifications in the Rails preview", () => {
     const [sent] = server.called("POST", /\/notifications\/5\/read$/);
     expect(sent?.headers["x-shelfarr-account"]).toBe(ACCOUNT);
     expect(sent?.headers["x-csrf-token"]).toBe("token-123");
-    await waitFor(() => expect(within(cardFor("Book Ready")).queryByRole("button")).toBeNull());
+    await waitFor(() => expect(within(cardFor("Book Ready")).queryByRole("button") === null).toBe(true));
     await waitFor(() => expect(document.activeElement?.id).toBe("notification-5"));
     expect(server.called("GET", /\/notifications$/).length).toBeGreaterThanOrEqual(2);
     await waitFor(() => expect(server.called("GET", /\/session$/).length).toBeGreaterThanOrEqual(2));
@@ -297,7 +297,7 @@ describe("notifications in the Rails preview", () => {
       void services.queryClient.invalidateQueries({ queryKey: services.keys.notifications });
     });
     expect(await screen.findByRole("heading", { name: /^Newer/ })).toBeTruthy();
-    await waitFor(() => expect(screen.queryByRole("group", { name: /^Delete/ })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("group", { name: /^Delete/ }) === null).toBe(true));
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Clear all" }));
     expect(server.called("POST", /clear$/)).toHaveLength(0);
 
@@ -323,7 +323,7 @@ describe("notifications in the Rails preview", () => {
     const before = sessions();
     await user.click(screen.getByRole("button", { name: "Mark as read Book Ready" }));
     expect(await screen.findByText("That notification is no longer here. The list now shows what is left.")).toBeTruthy();
-    await waitFor(() => expect(screen.queryByRole("article", { name: /^Book Ready/ })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("article", { name: /^Book Ready/ }) === null).toBe(true));
     await waitFor(() => expect(sessions()).toBeGreaterThan(before));
   });
 

@@ -206,7 +206,7 @@ describe("one request in the Rails preview", () => {
     expect(await screen.findByText("private note")).toBeTruthy();
     admin = false;
     await act(async () => services.revalidate());
-    await waitFor(() => expect(screen.queryByText("private note")).toBeNull());
+    await waitFor(() => expect(screen.queryByText("private note") === null).toBe(true));
     expect(services.guard.getState().status).toBe("access_changed");
   }, 15000);
 
@@ -321,7 +321,7 @@ describe("a requester cancels and removes an unfinished request in the Rails pre
     await waitFor(() => expect(server.called("POST", /withdraw$/)).toHaveLength(1));
     gone = true;
     await act(async () => void services.queryClient.invalidateQueries({ queryKey: services.keys.request("7") }));
-    await waitFor(() => expect(screen.queryByRole("group", { name: "Cancel this request?" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("group", { name: "Cancel this request?" }) === null).toBe(true));
     await act(async () => answer());
     await waitFor(() => expect(router.state.location.pathname).toBe("/requests"));
   }, 30000);
@@ -362,7 +362,7 @@ describe("a requester cancels and removes an unfinished request in the Rails pre
     await user.click(screen.getByRole("checkbox", { name: "Also remove its download from the download client" }));
     found = offering(0, second);
     await act(async () => void services.queryClient.invalidateQueries({ queryKey: services.keys.request("7") }));
-    await waitFor(() => expect(screen.queryByRole("group", { name: "Cancel this request?" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("group", { name: "Cancel this request?" }) === null).toBe(true));
     expect(screen.getByText("This request changed while you were deciding. Check what cancelling it does now and ask again.").getAttribute("role")).toBe("status");
     expect(document.activeElement?.textContent).toBe("Cancel request");
     found = offering(1, first);
@@ -390,7 +390,7 @@ describe("a requester cancels and removes an unfinished request in the Rails pre
     await user.click(await screen.findByRole("button", { name: "Cancel request" }));
     await user.click(screen.getByRole("button", { name: "Yes, cancel it" }));
     expect((await screen.findByRole("alert")).textContent).toBe(message);
-    await waitFor(() => expect(screen.queryByRole("group", { name: "Cancel this request?" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("group", { name: "Cancel this request?" }) === null).toBe(true));
     expect(screen.queryByText(/changed while you were deciding/)).toBeNull();
     expect(document.activeElement?.textContent).toBe("Cancel request");
     expect(router.state.location.pathname).toBe("/requests/7");
@@ -409,7 +409,7 @@ describe("a requester cancels and removes an unfinished request in the Rails pre
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "Cancel request" }));
     await user.click(screen.getByRole("button", { name: "Yes, cancel it" }));
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Cancel request" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Cancel request" }) === null).toBe(true));
     expect(screen.getByRole("alert").textContent).toBe(message);
   });
 
@@ -759,7 +759,7 @@ describe("a request's copies for an administrator", () => {
     const button = screen.getByRole("button", { name: "Download this copy" });
     button.focus();
     await user.keyboard("{Enter}");
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Download this copy" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Download this copy" }) === null).toBe(true));
     await waitFor(() => expect(document.activeElement?.getAttribute("role")).toBe("region"));
     expect(screen.getByText("None of these copies can be downloaded now.")).toBeTruthy();
   });

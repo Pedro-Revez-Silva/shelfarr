@@ -216,7 +216,7 @@ describe("choosing what to request on the Book page", () => {
     const { services } = renderApp({ server, url: BOOK_URL });
     await userEvent.click(await pickRequest("ebook"));
     await waitFor(() => expect(services.guard.getState().status).toBe("account_changed"));
-    await waitFor(() => expect(screen.queryByRole("region", { name: "On this server" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("region", { name: "On this server" }) === null).toBe(true));
   });
 
   test("an answer that arrives after the session changed is not written to the page", async () => {
