@@ -809,6 +809,73 @@ class DownloadJobTest < ActiveJob::TestCase
     assert @selected_result.reload.blocklisted?
   end
 
+  test "does not blocklist when qBittorrent unguarded torrent fetch fails with a transient HTTP status" do
+    @selected_result.update!(
+      download_url: "http://prowlarr:9696/api/v1/indexer/download/503?apikey=secret-prowlarr-key",
+      magnet_url: nil
+    )
+
+    VCR.turned_off do
+      without_qbittorrent_sleep do
+        stub_qbittorrent_connection("http://localhost:8080")
+        stub_request(:get, "http://localhost:8080/api/v2/app/webapiVersion")
+          .to_return(status: 200, body: "2.8.3")
+        stub_request(:get, "http://prowlarr:9696/api/v1/indexer/download/503?apikey=secret-prowlarr-key")
+          .to_return(status: 503, body: "Service Unavailable")
+        stub_request(:post, "http://localhost:8080/api/v2/torrents/add")
+          .to_return(status: 200, body: "Ok.")
+        stub_request(:get, %r{localhost:8080/api/v2/torrents/info})
+          .to_return(
+            status: 200,
+            headers: { "Content-Type" => "application/json" },
+            body: [].to_json
+          )
+        stub_request(:post, "http://localhost:8080/api/v2/torrents/deleteTags")
+          .to_return(status: 200, body: "")
+
+        DownloadJob.perform_now(@download.id)
+      end
+    end
+
+    assert @download.reload.failed?
+    assert @request.reload.attention_needed?
+    assert_not @selected_result.reload.blocklisted?
+    assert_includes @request.issue_description, "Torrent source returned HTTP 503"
+    assert_not_includes @request.issue_description, "secret-prowlarr-key"
+  end
+
+  test "blocklists when qBittorrent unguarded torrent fetch returns 404 and URL fallback finds no torrent" do
+    @selected_result.update!(
+      download_url: "http://prowlarr:9696/api/v1/indexer/download/404",
+      magnet_url: nil
+    )
+
+    VCR.turned_off do
+      without_qbittorrent_sleep do
+        stub_qbittorrent_connection("http://localhost:8080")
+        stub_request(:get, "http://localhost:8080/api/v2/app/webapiVersion")
+          .to_return(status: 200, body: "2.8.3")
+        stub_request(:get, "http://prowlarr:9696/api/v1/indexer/download/404")
+          .to_return(status: 404, body: "Not Found")
+        stub_request(:post, "http://localhost:8080/api/v2/torrents/add")
+          .to_return(status: 200, body: "Ok.")
+        stub_request(:get, %r{localhost:8080/api/v2/torrents/info})
+          .to_return(
+            status: 200,
+            headers: { "Content-Type" => "application/json" },
+            body: [].to_json
+          )
+        stub_request(:post, "http://localhost:8080/api/v2/torrents/deleteTags")
+          .to_return(status: 200, body: "")
+
+        DownloadJob.perform_now(@download.id)
+      end
+    end
+
+    assert @download.reload.failed?
+    assert @selected_result.reload.blocklisted?
+  end
+
   test "uses book metadata as usenet job name for sabnzbd" do
     @client.destroy!
     sabnzbd = DownloadClient.create!(

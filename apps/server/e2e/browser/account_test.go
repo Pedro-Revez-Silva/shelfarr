@@ -397,9 +397,10 @@ func TestAccountPasswordChangesRecheckEverythingInsideTheWrite(t *testing.T) {
 		}
 
 		clock := filepath.Join(t.TempDir(), "clock")
-		setClock(t, clock, "2026-11-15T12:00:00Z")
+		start := time.Now().UTC().Truncate(time.Second)
+		setClock(t, clock, start.Format(time.RFC3339Nano))
 		parked = parkPasswordChange(t, f, copied, "password.checked", "Parked-Passw0rd-1", clock)
-		setClock(t, clock, "2026-12-15T12:00:00.000001Z")
+		setClock(t, clock, start.Add(30*24*time.Hour+time.Microsecond).Format(time.RFC3339Nano))
 		if response := parked.release(t, "password.checked"); response.status != http.StatusUnauthorized || response.code(t) != "signed_out" {
 			t.Fatalf("a session that expired during the check changed the password: %d %s", response.status, response.body)
 		}

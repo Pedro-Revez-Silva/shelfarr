@@ -6,11 +6,14 @@ require "fiddle"
 module FilesystemSyscalls
   LINUX_RENAME_NOREPLACE = 0x1
   DARWIN_RENAME_EXCL = 0x4
+  LINUX_O_CLOEXEC = 0x80000
+  DARWIN_O_CLOEXEC = 0x01000000
 
   class << self
     def openat(directory_fd, basename, flags:, mode: 0)
+      effective_flags = flags | cloexec_flag
       Fiddle.last_error = 0
-      descriptor = if open_requires_mode?(flags)
+      descriptor = if open_requires_mode?(effective_flags)
         # openat is variadic when O_CREAT is present. On arm64 Darwin, treating
         # mode_t as a fixed fourth argument silently creates mode-000 files.
         native_function(
@@ -18,16 +21,26 @@ module FilesystemSyscalls
           [ Fiddle::TYPE_INT, Fiddle::TYPE_VOIDP, Fiddle::TYPE_INT, Fiddle::TYPE_VARIADIC ],
           symbol: :openat,
           cache: false
-        ).call(directory_fd, path_pointer(basename), flags, Fiddle::TYPE_INT, mode)
+        ).call(directory_fd, path_pointer(basename), effective_flags, Fiddle::TYPE_INT, mode)
       else
         native_function(
           :openat,
           [ Fiddle::TYPE_INT, Fiddle::TYPE_VOIDP, Fiddle::TYPE_INT ]
-        ).call(directory_fd, path_pointer(basename), flags)
+        ).call(directory_fd, path_pointer(basename), effective_flags)
       end
       return descriptor unless descriptor == -1
 
       raise SystemCallError.new("openat", Fiddle.last_error)
+    end
+
+    def with_directory_listing(directory)
+      handle = open_directory_listing_handle(directory)
+      listing = Dir.for_fd(handle.fileno)
+      handle.autoclose = false
+      yield listing
+    ensure
+      listing&.close
+      handle&.close unless handle&.closed?
     end
 
     def mkdirat(directory_fd, basename, mode)
@@ -171,6 +184,49 @@ module FilesystemSyscalls
     def open_requires_mode?(flags)
       (flags & File::CREAT).positive? ||
         (File.const_defined?(:TMPFILE) && (flags & File::TMPFILE) == File::TMPFILE)
+    end
+
+    def cloexec_flag
+      if File.const_defined?(:CLOEXEC)
+        File::CLOEXEC
+      elsif RUBY_PLATFORM.include?("darwin")
+        DARWIN_O_CLOEXEC
+      elsif RUBY_PLATFORM.include?("linux")
+        LINUX_O_CLOEXEC
+      else
+        0
+      end
+    end
+
+    def open_directory_listing_handle(directory)
+      descriptor = openat(
+        directory.fileno,
+        ".",
+        flags: File::RDONLY | File::NOFOLLOW | File::NONBLOCK
+      )
+      IO.new(descriptor, "rb", autoclose: true)
+    rescue Errno::EACCES
+      reopen_nonsearchable_directory_handle(directory)
+    end
+
+    def reopen_nonsearchable_directory_handle(directory)
+      return directory.dup unless RUBY_PLATFORM.include?("linux")
+
+      descriptor = IO.sysopen("/proc/self/fd/#{directory.fileno}", File::RDONLY | File::NONBLOCK)
+      handle = IO.new(descriptor, "rb", autoclose: true)
+      expected = directory.stat
+      actual = handle.stat
+      unless actual.directory? && actual.dev == expected.dev && actual.ino == expected.ino
+        raise Errno::ESTALE, "pinned directory identity changed"
+      end
+
+      handle
+    rescue Errno::ENOENT, Errno::EACCES, Errno::EPERM
+      handle&.close unless handle&.closed?
+      directory.dup
+    rescue
+      handle&.close unless handle&.closed?
+      raise
     end
   end
 end

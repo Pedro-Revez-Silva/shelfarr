@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { resetFirstPage } from "../src/components/PageHeading";
 import type { GoView } from "../src/contract";
 import { GoApp } from "../src/go/GoApp";
@@ -186,7 +186,7 @@ describe("offline reading in the Go preview", () => {
     expect(screen.queryByText(/You're offline/)).toBeNull();
     await act(async () => within(item).getByRole("button", { name: "Remove Member's Saved Book" }).click());
     await act(async () => within(item).getByRole("button", { name: "Remove" }).click());
-    await waitFor(() => expect(screen.queryByRole("heading", { name: "Member's Saved Book" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Member's Saved Book" }) === null).toBe(true));
     expect([...store.saved.keys()]).toEqual(["4|8"]);
     expect(store.files.size).toBe(0);
     expect(document.activeElement?.id).toBe("downloads-heading");
@@ -450,6 +450,7 @@ describe("the online reader with a saved copy", () => {
       render(<GoApp boot={{ ...goBoot("reader"), reader_engine: "/preview/assets/reader-engine.0123456789abcdef.js", offline: OFFLINE }} fetcher={server.fetcher} store={store} />);
       const header = (await screen.findByRole("heading", { level: 1, name: "Saved Book" })).closest("header") as HTMLElement;
       expect(await within(header).findByText(/Saved on this device on/)).toBeTruthy();
+      fireEvent.click(within(header).getByRole("button", { name: "Offline copy" }));
       expect(within(header).getByRole("button", { name: "Remove saved copy" })).toBeTruthy();
       await waitFor(() => expect(store.saved.get("5|7")?.accountPlace?.version).toBe(4));
       expect(store.saved.get("5|7")?.accountPlace?.observedAt).toBe(serverProgress().observed_at);
@@ -858,7 +859,7 @@ describe("fourth review regressions in the app", () => {
       render(<GoApp boot={{ ...goBoot("reader"), reader_engine: "/preview/assets/reader-engine.0123456789abcdef.js", offline: OFFLINE }} fetcher={server.fetcher} store={store} />);
       const open = await screen.findByRole("button", { name: "Open that file at the place on this device" });
       await act(async () => open.click());
-      await waitFor(() => expect(screen.queryByRole("button", { name: "Open that file at the place on this device" })).toBeNull());
+      await waitFor(() => expect(screen.queryByRole("button", { name: "Open that file at the place on this device" }) === null).toBe(true));
     } finally {
       globalThis.fetch = network;
     }
@@ -978,7 +979,7 @@ describe("refusals answered after the page moved on", () => {
       });
       const recover = await screen.findByRole("button", { name: "Continue as the current account" });
       await act(async () => recover.click());
-      await waitFor(() => expect(screen.queryByRole("button", { name: "Continue as the current account" })).toBeNull());
+      await waitFor(() => expect(screen.queryByRole("button", { name: "Continue as the current account" }) === null).toBe(true));
       expect(store.record).not.toBeNull();
       await act(async () => answer!(new Response(JSON.stringify({ error: "signed_out" }), { status: 401, headers: { "content-type": "application/json" } })));
       await waitFor(() => expect(store.record).toBeNull());

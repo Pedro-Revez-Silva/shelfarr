@@ -8,6 +8,7 @@ import { PagesReader } from "../reader/PagesReader";
 import { LEAVE_WAIT_MS } from "../reader/progress";
 import { chosenAsset } from "../reader/ReaderApp";
 import { ReaderFrame, type BackTarget } from "../reader/ReaderFrame";
+import { classicStatusSaver, ReadingStatus, settleStatus, type StatusHandle } from "../reader/ReadingStatus";
 import { useDocumentTitle } from "../title";
 import { downloads } from "./classic";
 import type { ClassicPublication } from "./contract";
@@ -15,11 +16,10 @@ import { DownloadControl } from "./DownloadControl";
 import { ClassicProgress } from "./progress";
 import { readerPublication } from "./publication";
 import { PlaceStatusView } from "./PlaceStatusView";
-import { ReadingStatus } from "./ReadingStatus";
 
 export type Recovered = { seq: number; progress: StoredProgress | null };
 
-export type ReaderPlace = { account: string; base: string; downloads: string; maxAgeDays: number; current: () => boolean };
+export type ReaderPlace = { account: string; base: string; downloads: string; maxAgeDays: number; current: () => boolean; reloading: () => boolean };
 
 type Props = {
   publication: ClassicPublication;
@@ -174,11 +174,11 @@ export function ReadReader({ publication: classic, raw, place, online, engine, p
 
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
-      if (progress.unsaved) event.preventDefault();
+      if (progress.unsaved || (statusSave.current?.unsaved() && !place.reloading())) event.preventDefault();
     };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [progress]);
+  }, [progress, place]);
 
   const record = useCallback(
     (spot: ProgressPlace, at?: number) => {
@@ -197,8 +197,14 @@ export function ReadReader({ publication: classic, raw, place, online, engine, p
   const registerSettle = useCallback((settle: (() => void) | null) => {
     settling.current = settle;
   }, []);
+  const statusSave = useRef<StatusHandle | null>(null);
+  const registerStatus = useCallback((handle: StatusHandle | null) => {
+    statusSave.current = handle;
+  }, []);
+  const statusAddress = `${place.base}/read/${encodeURIComponent(publication.id)}/reading_status`;
+  const saveStatus = useMemo(() => classicStatusSaver(statusAddress, place.account), [statusAddress, place.account]);
   const beforeLeave = useCallback(async () => {
-    await Promise.all([leaving.current?.(), progress.drain(LEAVE_WAIT_MS)]);
+    await Promise.all([leaving.current?.(), progress.drain(LEAVE_WAIT_MS), settleStatus(statusSave.current, LEAVE_WAIT_MS)]);
   }, [progress]);
   const pairedProgress = useCallback<PairedProgress>(
     (audiobook, assets) => {
@@ -265,36 +271,11 @@ export function ReadReader({ publication: classic, raw, place, online, engine, p
       </div>
     );
 
-  const tools = online ? (
-    <>
-      <DownloadControl base={place.base} account={place.account} id={publication.id} publication={snapshot} supported={classic.offline?.supported ?? false} listening={listening} downloadsHref={place.downloads} maxAgeDays={place.maxAgeDays} current={place.current} />
-      <ReadingStatus address={`${place.base}/read/${encodeURIComponent(publication.id)}/reading_status`} account={place.account} initial={publication.reading_status} />
-    </>
-  ) : (
-    <p className="offline-copy offline-copy--compact read-download" data-offline-state="opened">
-      Opened from this device
-    </p>
-  );
-
-  return (
-    <ReaderFrame
-      id={publication.id}
-      title={publication.title}
-      author={publication.author}
-      kind={listening ? "Listening" : "Reading"}
-      footer={<PlaceStatusView status={status} onRetry={() => progress.retry()} onKeep={() => progress.keepLocal()} onUseRemote={goToRemote} onDismiss={() => progress.dismissRemote()} />}
-      tools={tools}
-      beforeLeave={beforeLeave}
-      {...(back ? { back } : {})}
-    >
-      {remoteNote ? (
-        <p className="notice reader-notice" role="status">
-          {remoteNote}
-        </p>
-      ) : null}
-      {!listening && publication.assets.length > 1 ? (
-        <details className="notice reader-notice">
-          <summary>Choose a file</summary>
+  const fileChoices =
+    !listening && publication.assets.length > 1 ? (
+      <details className="reader-menu">
+        <summary className="reader-pill">Choose a file</summary>
+        <div className="reader-menu-panel">
           <ul className="reader-file-choices">
             {publication.assets.map((file) => (
               <li key={file.id}>
@@ -302,7 +283,7 @@ export function ReadReader({ publication: classic, raw, place, online, engine, p
                   <span aria-current="true">{file.filename}</span>
                 ) : (
                   <a
-                    className="button"
+                    className="reader-file-choice"
                     href={fileAddress(file.id)}
                     onClick={(event) => {
                       if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -318,7 +299,41 @@ export function ReadReader({ publication: classic, raw, place, online, engine, p
               </li>
             ))}
           </ul>
-        </details>
+        </div>
+      </details>
+    ) : null;
+
+  const tools = online ? (
+    <>
+      {fileChoices}
+      <ReadingStatus initial={publication.reading_status} save={saveStatus} register={registerStatus} />
+      <DownloadControl base={place.base} account={place.account} id={publication.id} publication={snapshot} supported={classic.offline?.supported ?? false} listening={listening} downloadsHref={place.downloads} maxAgeDays={place.maxAgeDays} current={place.current} />
+    </>
+  ) : (
+    <>
+      {fileChoices}
+      <p className="read-download read-download--opened" data-offline-state="opened">
+        Opened from this device
+      </p>
+    </>
+  );
+
+  return (
+    <ReaderFrame
+      id={publication.id}
+      title={publication.title}
+      author={publication.author}
+      kind={listening ? "Listening" : "Reading"}
+      layout={publication.assets.length === 0 ? "plain" : listening ? "listening" : "reading"}
+      footer={<PlaceStatusView status={status} onRetry={() => progress.retry()} onKeep={() => progress.keepLocal()} onUseRemote={goToRemote} onDismiss={() => progress.dismissRemote()} />}
+      tools={tools}
+      beforeLeave={beforeLeave}
+      {...(back ? { back } : {})}
+    >
+      {remoteNote ? (
+        <p className="reader-chip reader-notes" role="status">
+          {remoteNote}
+        </p>
       ) : null}
       {body}
     </ReaderFrame>

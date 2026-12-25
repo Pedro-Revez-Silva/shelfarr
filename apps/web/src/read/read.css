@@ -22,7 +22,94 @@
     grid-column: 1 / -1;
   }
 }
-.read-download[data-offline-state="opened"] {
+.read-download[data-offline-state="opened"],
+.read-download--opened {
   margin: 0;
   color: var(--muted);
+  font-size: 0.8125rem;
+}
+.read-download {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.read-download-start {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.read-download-size {
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+.read-download-note {
+  position: absolute;
+  top: calc(100% + 8px);
+  inset-inline-end: 0;
+  z-index: 40;
+  display: grid;
+  gap: 8px;
+  width: min(86vw, 18rem);
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--danger);
+  border-inline-start-width: 4px;
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 0.875rem;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.16);
+}
+.read-download-note p {
+  margin: 0;
+}
+.read-download-note .button {
+  justify-self: start;
+  min-height: var(--reader-target);
+  padding-inline: 14px;
+}
+.read-download .popover-panel {
+  width: min(92vw, 20rem);
+}
+.read-download-summary {
+  margin: 0;
+  font-weight: 600;
+}
+.read-download .offline-copy-bytes {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.read-download .offline-copy-actions .button {
+  min-height: var(--reader-target);
+  padding-inline: 14px;
+}
+.read-download-unavailable {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 16rem;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+.read-download-unavailable-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 719px) {
+  .read-download-unavailable-text {
+    max-width: 9rem;
+  }
+  .read-download-note {
+    position: fixed;
+    inset: auto max(8px, env(safe-area-inset-right, 0px)) max(8px, env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left, 0px));
+    width: auto;
+  }
+  .read-download .popover-panel {
+    width: auto;
+  }
 }

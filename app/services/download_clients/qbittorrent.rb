@@ -23,6 +23,7 @@ module DownloadClients
       submit_url = prepared[:url]
       precomputed_hash = prepared[:hash]
       torrent_data = prepared[:torrent_data]
+      source_fetch_error = prepared[:transient_error]
 
       category = config.category.presence
       # The info hash is unknown, so this tag is the only proof the torrent came from this add.
@@ -49,7 +50,11 @@ module DownloadClients
         case response.status
         when 200, 202
           success_response = parse_add_torrent_success_response(response.body)
-          return nil unless success_response
+          unless success_response
+            raise Base::ConnectionError, source_fetch_error if source_fetch_error.present?
+
+            return nil
+          end
 
           if success_response[:torrent_id].present?
             if dispatch_tag
@@ -78,18 +83,27 @@ module DownloadClients
           if hash.present?
             tag_delete_attempted = true
             needs_tag_reconciliation = !dispatch_tag_deleted?(dispatch_tag)
+            return hash
           end
-          hash
+
+          raise Base::ConnectionError, source_fetch_error if source_fetch_error.present?
+
+          nil
         when 409
-          handle_add_conflict(precomputed_hash)
+          conflict_hash = handle_add_conflict(precomputed_hash)
+          return conflict_hash if conflict_hash.present?
+          raise Base::ConnectionError, source_fetch_error if source_fetch_error.present?
+
+          nil
         when 401, 403
           clear_session!
           raise Base::AuthenticationError, "qBittorrent authentication failed"
         else
-          Rails.logger.error "[Qbittorrent] Failed to add torrent: #{response.status} - #{response.body}"
+          Rails.logger.error "[Qbittorrent] Failed to add torrent: HTTP #{response.status}"
           if transient_http_status?(response.status)
             raise Base::ConnectionError, "qBittorrent API error: #{response.status}"
           end
+          raise Base::ConnectionError, source_fetch_error if source_fetch_error.present?
 
           nil
         end
@@ -252,7 +266,7 @@ module DownloadClients
       if RemoteResult.failed?(source) || source.blank?
         raise Base::Error, "Could not safely fetch torrent source" if validate_source_url
 
-        return { url: url }
+        return fallback_torrent_submission(url, source)
       end
 
       resolved_url = source[:url].presence || url
@@ -264,7 +278,7 @@ module DownloadClients
       if torrent_data.blank?
         raise Base::Error, "Torrent source did not return a valid torrent file" if validate_source_url
 
-        return { url: resolved_url }
+        return fallback_torrent_submission(resolved_url, source)
       end
 
       hash = extract_hash_from_torrent_data(torrent_data)
@@ -274,6 +288,32 @@ module DownloadClients
         raise Base::Error, "Torrent source did not return a valid torrent file" if validate_source_url
 
         { url: resolved_url }
+      end
+    end
+
+    def fallback_torrent_submission(url, source)
+      transient_error = transient_source_fetch_error(source)
+      return { url: url } if transient_error.blank?
+
+      { url: url, transient_error: transient_error }
+    end
+
+    def transient_source_fetch_error(source)
+      if RemoteResult.failed?(source)
+        return "Failed to fetch torrent source" if transient_faraday_error?(source.error)
+
+        return nil
+      end
+
+      source[:transient_error] if source.is_a?(Hash)
+    end
+
+    def transient_faraday_error?(error)
+      case error
+      when Faraday::ConnectionFailed, Faraday::TimeoutError, Faraday::SSLError
+        true
+      else
+        false
       end
     end
 
@@ -319,19 +359,23 @@ module DownloadClients
 
         return { url: current_url, torrent_data: response.body } if response.success? && response.body.present?
 
+        if transient_http_status?(response.status)
+          return { url: current_url, transient_error: "Torrent source returned HTTP #{response.status}" }
+        end
+
         return { url: current_url }
       end
 
-      Rails.logger.warn "[Qbittorrent] Too many redirects while fetching torrent: #{normalized_url.truncate(100)}"
+      Rails.logger.warn "[Qbittorrent] Too many redirects while fetching torrent"
       { url: current_url }
     rescue URI::InvalidURIError => e
-      Rails.logger.warn "[Qbittorrent] Invalid torrent URL for hash extraction: #{e.message}"
+      Rails.logger.warn "[Qbittorrent] Invalid torrent URL for hash extraction: #{e.class}"
       RemoteResult::Failed.new(e)
     rescue Faraday::Error => e
-      Rails.logger.warn "[Qbittorrent] Failed to download torrent file: #{e.message}"
+      Rails.logger.warn "[Qbittorrent] Failed to download torrent file: #{e.class}"
       RemoteResult::Failed.new(e)
     rescue => e
-      Rails.logger.warn "[Qbittorrent] Unexpected error extracting hash: #{e.class} - #{e.message}"
+      Rails.logger.warn "[Qbittorrent] Unexpected error extracting hash: #{e.class}"
       RemoteResult::Failed.new(e)
     end
 
@@ -358,7 +402,7 @@ module DownloadClients
 
       uri.to_s
     rescue URI::InvalidURIError => e
-      Rails.logger.warn "[Qbittorrent] Invalid torrent URL for hash extraction: #{e.message}"
+      Rails.logger.warn "[Qbittorrent] Invalid torrent URL for hash extraction: #{e.class}"
       RemoteResult::Failed.new(e)
     end
 
@@ -388,7 +432,10 @@ module DownloadClients
     end
 
     def extract_magnet_from_body(body)
-      body.match(/magnet:\?[^\s"'<>]+/i)&.to_s
+      text = body.to_s
+      return nil unless text.encoding.ascii_compatible? && text.valid_encoding?
+
+      text.match(/magnet:\?[^\s"'<>]+/i)&.to_s
     end
 
     # Upload a .torrent file directly to qBittorrent via multipart form upload.

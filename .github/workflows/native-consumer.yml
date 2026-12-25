@@ -3,30 +3,66 @@ name: Native consumer apps
 on:
   pull_request:
     paths:
-      - apps/**
+      - apps/android/**
+      - apps/ios/**
+      - apps/design/**
+      - apps/scripts/**
       - docs/native-consumer.md
+      - bin/ci-changes
       - .github/workflows/native-consumer.yml
   push:
     branches: [main, v2, master, dev]
     paths:
-      - apps/**
+      - apps/android/**
+      - apps/ios/**
+      - apps/design/**
+      - apps/scripts/**
       - docs/native-consumer.md
+      - bin/ci-changes
       - .github/workflows/native-consumer.yml
 
 permissions:
   contents: read
 
 concurrency:
-  group: native-consumer-${{ github.ref }}
-  cancel-in-progress: true
+  group: native-consumer-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      native_design: ${{ steps.detect.outputs.native_design }}
+      native_android: ${{ steps.detect.outputs.native_android }}
+      native_ios: ${{ steps.detect.outputs.native_ios }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0
+        with:
+          fetch-depth: 2
+
+      - name: Classify changed paths
+        id: detect
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_EVENT_NAME}" != "pull_request" ]]; then
+            ruby bin/ci-changes --all >> "${GITHUB_OUTPUT}"
+          elif git rev-parse --verify HEAD^1 >/dev/null 2>&1 && git rev-parse --verify HEAD^2 >/dev/null 2>&1; then
+            git diff --no-renames -z --name-only HEAD^1 HEAD | ruby bin/ci-changes --null >> "${GITHUB_OUTPUT}"
+          else
+            ruby bin/ci-changes --all >> "${GITHUB_OUTPUT}"
+          fi
+
   design:
+    needs: [changes]
+    if: ${{ github.event_name == 'push' || needs.changes.outputs.native_design == 'true' }}
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0
 
       - name: Check design tokens and contrast
         run: python3 apps/scripts/check-design-tokens.py
@@ -39,29 +75,28 @@ jobs:
           python3 -m unittest discover -s apps/scripts/tests -p 'test_mock_read_along.py' -q
 
   android:
+    needs: [changes]
+    if: ${{ github.event_name == 'push' || needs.changes.outputs.native_android == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0
         with:
-          # The upgrade check builds the last published pre-discovery app as its baseline.
           fetch-depth: 0
 
       - name: Set up Java
-        uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+        uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78
         with:
           distribution: temurin
           java-version: "21"
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
 
       - name: Accept Android SDK licenses
         run: |
-          # sdkmanager closes stdin once done; yes then exits with SIGPIPE.
-          # Keep the SDK command's result instead of the producer's exit 141.
           set +o pipefail
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
 
@@ -75,7 +110,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
 
       - name: Render and resume an EPUB, and reopen downloads offline, on Android
-        uses: reactivecircus/android-emulator-runner@4c44018e59b437e86cdfc41da381398f93ed8808 # v2
+        uses: reactivecircus/android-emulator-runner@4c44018e59b437e86cdfc41da381398f93ed8808
         with:
           api-level: 35
           arch: x86_64
@@ -89,7 +124,7 @@ jobs:
 
       - name: Upload debug build and rendered screens
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: android-debug
           if-no-files-found: ignore
@@ -105,12 +140,14 @@ jobs:
             apps/android/app/build/outputs/connected_android_test_additional_output
 
   ios:
+    needs: [changes]
+    if: ${{ github.event_name == 'push' || needs.changes.outputs.native_ios == 'true' }}
     runs-on: macos-15
     timeout-minutes: 75
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0
 
       - name: Select Xcode
         run: sudo xcode-select -s /Applications/Xcode_16.4.app
@@ -133,7 +170,7 @@ jobs:
 
       - name: Upload iOS runtime results
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: ios-runtime
           if-no-files-found: ignore

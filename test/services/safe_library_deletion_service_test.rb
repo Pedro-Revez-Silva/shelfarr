@@ -235,6 +235,61 @@ class SafeLibraryDeletionServiceTest < ActiveSupport::TestCase
     end
   end
 
+  test "children_for enumerates through a separate open file description" do
+    File.binwrite(File.join(@root, "track.mp3"), "audio bytes")
+    real_for_fd = Dir.method(:for_fd)
+
+    File.open(@root, File::RDONLY | File::NOFOLLOW | File::NONBLOCK) do |directory|
+      assert_equal 0, directory.pos
+      listing_fd = nil
+      listing_close_on_exec = nil
+      retained_listing = nil
+
+      Dir.stub(:for_fd, lambda { |fd|
+        listing_fd = fd
+        listing_close_on_exec = IO.for_fd(fd, autoclose: false).close_on_exec?
+        retained_listing = real_for_fd.call(fd)
+      }) do
+        children = SafeLibraryDeletionService.new(@book).send(:children_for, directory)
+
+        assert_includes children, "track.mp3"
+        assert_equal 0, directory.pos
+        assert_not_equal directory.fileno, listing_fd
+        assert listing_close_on_exec
+        assert_not_nil retained_listing
+        assert_raises(IOError) { retained_listing.fileno }
+        assert_raises(Errno::EBADF) { IO.for_fd(listing_fd, autoclose: false).stat }
+      end
+
+      failed_fd = nil
+
+      Dir.stub(:for_fd, lambda { |fd|
+        failed_fd = fd
+        raise Errno::EMFILE
+      }) do
+        assert_raises(Errno::EMFILE) do
+          SafeLibraryDeletionService.new(@book).send(:children_for, directory)
+        end
+      end
+
+      assert_raises(Errno::EBADF) { IO.for_fd(failed_fd, autoclose: false).stat }
+    end
+  end
+
+  test "deletes a library directory containing a readable non-searchable empty subdirectory" do
+    folder = File.join(@root, "ebook-folder")
+    empty_subdir = File.join(folder, "empty")
+    FileUtils.mkdir_p(folder)
+    File.binwrite(File.join(folder, "book.epub"), "ebook bytes")
+    Dir.mkdir(empty_subdir, 0o444)
+    @book.update!(file_path: folder)
+
+    assert SafeLibraryDeletionService.new(@book).delete!
+    assert_not File.exist?(folder)
+  ensure
+    File.chmod(0o700, empty_subdir) if File.exist?(empty_subdir)
+  end
+
   test "supports the configured comic library root" do
     SettingsService.set(:comicbook_output_path, @root)
     @book.update!(book_type: :comicbook)

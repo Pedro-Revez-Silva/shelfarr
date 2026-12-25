@@ -1,4 +1,4 @@
-import type { ReaderAsset, ReaderPublication } from "../contract";
+import { coverStyles, type ReaderAsset, type ReaderPublication } from "../contract";
 import { classicPublicationSchema, type ClassicAsset, type ClassicPublication } from "./contract";
 
 export class UnreadablePublication extends Error {}
@@ -35,6 +35,9 @@ export function readerPublication(publication: ClassicPublication): ReaderPublic
     other_formats: [],
     progress: publication.progress ?? null,
   };
+  if (publication.cover_url) value.cover_url = publication.cover_url;
+  const style = coverStyles.find((candidate) => candidate === publication.cover_style);
+  if (style) value.cover_style = style;
   if (paired) value.read_along_audiobook = { id: paired.id, title: paired.title, progress: paired.progress ?? null };
   return value;
 }

@@ -630,13 +630,9 @@ class SafeLibraryDeletionService
   end
 
   def raw_children_for(directory)
-    duplicate = directory.dup
-    listing = Dir.for_fd(duplicate.fileno)
-    duplicate.autoclose = false
-    listing.each_child.to_a
-  ensure
-    listing&.close
-    duplicate&.close unless duplicate&.closed?
+    FilesystemSyscalls.with_directory_listing(directory) do |listing|
+      listing.each_child.to_a
+    end
   end
 
   def native_openat(directory_fd, basename, flags)

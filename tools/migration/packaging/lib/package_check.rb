@@ -160,7 +160,7 @@ module Migration
         base = "#{Volume::Pins::IMAGE_REPOSITORY}/base-#{architecture}:#{@commit[0, 12]}"
         packaged = "#{Volume::Pins::IMAGE_REPOSITORY}/package-#{architecture}:#{@commit[0, 12]}"
         build = Volume::Command.capture("docker", "build", "--pull=false", "--platform", "linux/#{architecture}", "--target", "base", "--tag", base,
-                                        "--build-arg", "RUBY_VERSION=3.3.13", "--file", File.join(context, "Dockerfile"), context, timeout: 3600)
+                                        "--build-arg", "RUBY_VERSION=3.3.14", "--file", File.join(context, "Dockerfile"), context, timeout: 3600)
         record("runtime-dependency-layer-builds", architecture, EMULATED, build.success?, "production Dockerfile base stage, emulated through qemu-user")
         return unless build.success?
 

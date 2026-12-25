@@ -102,6 +102,7 @@ class Consumer::OfflineControllerTest < ActionDispatch::IntegrationTest
     asset = consumer_asset(@audiobook)
     users(:one).consumer_progresses.create!(book: @audiobook, asset_id: asset.id, position_seconds: 12, version: 3,
       client_mutation_id: SecureRandom.uuid, observed_at: 1.minute.ago)
+    @audiobook.update!(cover_url: "https://covers.example.test/listening.jpg")
     get consumer_offline_publications_path(ids: "#{@ebook.id},#{@audiobook.id},999999")
     assert_response :success
     assert_equal "private, no-store", response.headers["Cache-Control"]
@@ -114,6 +115,7 @@ class Consumer::OfflineControllerTest < ActionDispatch::IntegrationTest
     assert_equal({ "account" => users(:one).id.to_s, "base" => "" }, audio.fetch("progress_scope"))
     assert_equal 3, audio.dig("progress", "version")
     assert_equal true, audio.dig("offline", "supported")
+    assert_equal "https://covers.example.test/listening.jpg", audio.fetch("cover_url")
     assert_not_includes response.body, @root
   end
 

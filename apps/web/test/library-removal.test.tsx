@@ -131,7 +131,7 @@ describe("removing a book from the library on its details page", () => {
     revision = CHANGED;
     await user.click(within(removalSection()).getByRole("button", { name: "Remove and keep files" }));
     expect((await within(removalSection()).findByRole("alert")).textContent).toBe(CHANGED_MESSAGE);
-    await waitFor(() => expect(within(removalSection()).queryByRole("group")).toBeNull());
+    await waitFor(() => expect(within(removalSection()).queryByRole("group") === null).toBe(true));
     expect(detailReads(server)).toHaveLength(2);
     await user.click(within(removalSection()).getByRole("button", { name: "Remove from library" }));
     await user.click(within(removalSection()).getByRole("button", { name: "Remove and keep files" }));
@@ -266,7 +266,7 @@ describe("the Audible source filter", () => {
     await waitFor(() => expect(router.state.location.search).toEqual({ source: "audible" }));
     await waitFor(() => expect(server.called("GET", /\/library\?source=audible$/).length).toBeGreaterThan(0));
     expect(router.history.location.href).toBe("/sub/preview/library?source=audible");
-    await waitFor(() => expect(screen.queryByRole("heading", { name: "Keep going" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Keep going" }) === null).toBe(true));
     expect(screen.queryByText(/Audible backup/)).toBeNull();
 
     await user.selectOptions(screen.getByLabelText("Source"), "");

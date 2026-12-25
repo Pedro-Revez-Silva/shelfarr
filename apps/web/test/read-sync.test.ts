@@ -63,9 +63,18 @@ describe("classic publications", () => {
       assets: [{ id: TRACK, filename: "Part 1.mp3", format: "mp3", media_type: "audio/mpeg", size_bytes: 6, position: 0, url: `${BASE}/read/8/assets/${TRACK}` }],
       other_formats: [],
       progress: stored(3, 12, "2026-11-01T10:00:00Z"),
+      cover_style: "stone",
     };
     expect(readerPublication(server)).toEqual(expected);
     expect(readerPublication(saved)).toEqual(expected);
+  });
+
+  test("a safe cover reaches the player, and a cover or style it can't use is left out without refusing the book", () => {
+    const covered = readerPublication(parseClassicPublication(audiobook({ cover_url: "https://covers.example.test/listening.jpg", cover_style: "plum" })));
+    expect([covered.cover_url, covered.cover_style]).toEqual(["https://covers.example.test/listening.jpg", "plum"]);
+    const unsafe = readerPublication(parseClassicPublication(audiobook({ cover_url: "http://covers.example.test/listening.jpg", cover_style: "neon" })));
+    expect(["cover_url" in unsafe, "cover_style" in unsafe]).toEqual([false, false]);
+    expect(readerPublication(parseClassicPublication(downloads.snapshot(audiobook({ cover_url: "https://covers.example.test/listening.jpg" })))).cover_url).toBeUndefined();
   });
 });
 

@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { StrictMode } from "react";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReaderPublication, StoredProgress } from "../src/contract";
 import { ConsumerProgressSync, downloads } from "../src/read/classic";
@@ -188,12 +188,259 @@ describe("the reader page", () => {
     open(`${BASE}/read/8`);
     await screen.findByRole("heading", { name: "A Listening Life" });
     expect(screen.getByRole("link", { name: "Skip to content" }).getAttribute("href")).toBe("#main");
+    expect(screen.queryByRole("button", { name: "Save status" })).toBeNull();
     await userEvent.selectOptions(screen.getByLabelText("Reading status"), "finished");
-    await userEvent.click(screen.getByRole("button", { name: "Save status" }));
     expect(await screen.findByText("Reading status saved. Your saved place is kept.")).toBeTruthy();
-    const put = calls.find((call) => call.method === "PUT");
-    expect(put?.headers.get("X-CSRF-Token")).toBe("fresh-token");
-    expect(await put?.json()).toEqual({ status: "finished" });
+    const puts = calls.filter((call) => call.method === "PUT");
+    expect(puts).toHaveLength(1);
+    expect(puts[0]?.headers.get("X-CSRF-Token")).toBe("fresh-token");
+    expect(await puts[0]?.json()).toEqual({ status: "finished" });
+  });
+
+  test("a reading status error can be dismissed, leaving the status marked as not saved with a way to try again", async () => {
+    document.head.innerHTML = '<meta name="csrf-token" content="">';
+    const calls: Request[] = [];
+    globalThis.fetch = routedFetch(
+      [
+        account,
+        publications,
+        (request) => (new URL(request.url).pathname === `${BASE}/read/8/reading_status` ? new Response(JSON.stringify({ message: "That status can't be used." }), { status: 422, headers: { "Content-Type": "application/json" } }) : null),
+      ],
+      calls,
+    );
+    open(`${BASE}/read/8`);
+    await screen.findByRole("heading", { name: "A Listening Life" });
+    await userEvent.selectOptions(screen.getByLabelText("Reading status"), "finished");
+    const alert = await screen.findByRole("alert");
+    await userEvent.click(within(alert).getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByText("That status can't be used.")).toBeNull();
+    expect(document.querySelector(".read-status")?.getAttribute("data-state")).toBe("failed");
+    expect((screen.getByLabelText("Reading status") as HTMLSelectElement).value).toBe("finished");
+    await userEvent.click(screen.getByRole("button", { name: "The reading status wasn't saved. Try again" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("That status can't be used.");
+    const puts = calls.filter((call) => call.method === "PUT");
+    expect(await Promise.all(puts.map((call) => call.clone().json()))).toEqual([{ status: "finished" }, { status: "finished" }]);
+  });
+
+  test("quick changes to the reading status are saved one after another, so the last choice is the one kept", async () => {
+    document.head.innerHTML = '<meta name="csrf-token" content="">';
+    const calls: Request[] = [];
+    const answers: { status: string; release: () => void }[] = [];
+    globalThis.fetch = routedFetch(
+      [
+        account,
+        publications,
+        (request) => {
+          if (new URL(request.url).pathname !== `${BASE}/read/8/reading_status`) return null;
+          return (async () => {
+            const { status } = (await request.clone().json()) as { status: string };
+            await new Promise<void>((release) => answers.push({ status, release }));
+            return json(audiobook({ reading_status: status as "in_progress" }));
+          })();
+        },
+      ],
+      calls,
+    );
+    open(`${BASE}/read/8`);
+    await screen.findByRole("heading", { name: "A Listening Life" });
+    const field = screen.getByLabelText("Reading status");
+    await userEvent.selectOptions(field, "in_progress");
+    await userEvent.selectOptions(field, "unread");
+    await userEvent.selectOptions(field, "finished");
+    await waitFor(() => expect(answers.map((answer) => answer.status)).toEqual(["in_progress"]));
+    expect(screen.queryByText("Reading status saved. Your saved place is kept.")).toBeNull();
+    answers[0]!.release();
+    await waitFor(() => expect(answers.map((answer) => answer.status)).toEqual(["in_progress", "finished"]));
+    expect(screen.queryByText("Reading status saved. Your saved place is kept.")).toBeNull();
+    answers[1]!.release();
+    expect(await screen.findByText("Reading status saved. Your saved place is kept.")).toBeTruthy();
+    const puts = calls.filter((call) => call.method === "PUT");
+    expect(await Promise.all(puts.map((call) => call.clone().json()))).toEqual([{ status: "in_progress" }, { status: "finished" }]);
+    expect((field as HTMLSelectElement).value).toBe("finished");
+  });
+
+  test("a status chosen just before leaving the book is saved before the page goes", async () => {
+    document.head.innerHTML = '<meta name="csrf-token" content="">';
+    const calls: Request[] = [];
+    const answers: (() => void)[] = [];
+    globalThis.fetch = routedFetch(
+      [
+        account,
+        publications,
+        (request) => {
+          if (new URL(request.url).pathname !== `${BASE}/read/8/reading_status`) return null;
+          return (async () => {
+            await new Promise<void>((release) => answers.push(release));
+            return json(audiobook({ reading_status: "finished" }));
+          })();
+        },
+      ],
+      calls,
+    );
+    const left: string[] = [];
+    const assign = spyOn(window.location, "assign").mockImplementation((href: string | URL) => void left.push(String(href)));
+    const back = spyOn(window.history, "back").mockImplementation(() => void left.push("back"));
+    try {
+      open(`${BASE}/read/8`);
+      await screen.findByRole("heading", { name: "A Listening Life" });
+      const field = screen.getByLabelText("Reading status");
+      await userEvent.selectOptions(field, "in_progress");
+      await userEvent.selectOptions(field, "finished");
+      await waitFor(() => expect(answers).toHaveLength(1));
+      await userEvent.click(screen.getByRole("link", { name: /^Back/ }));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(left).toEqual([]);
+      answers[0]!();
+      await waitFor(() => expect(answers).toHaveLength(2));
+      expect(left).toEqual([]);
+      answers[1]!();
+      await waitFor(() => expect(left).toHaveLength(1));
+      const puts = calls.filter((call) => call.method === "PUT");
+      expect(await Promise.all(puts.map((call) => call.clone().json()))).toEqual([{ status: "in_progress" }, { status: "finished" }]);
+    } finally {
+      assign.mockRestore();
+      back.mockRestore();
+    }
+  });
+
+  test("closing the page while the reading status isn't saved asks first, and stops asking once it is", async () => {
+    document.head.innerHTML = '<meta name="csrf-token" content="">';
+    let refuse = true;
+    globalThis.fetch = routedFetch([
+      account,
+      publications,
+      (request) => {
+        if (new URL(request.url).pathname !== `${BASE}/read/8/reading_status`) return null;
+        return refuse ? new Response(JSON.stringify({ message: "That status can't be used." }), { status: 422, headers: { "Content-Type": "application/json" } }) : json(audiobook({ reading_status: "finished" }));
+      },
+    ]);
+    const leaving = () => {
+      const event = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    open(`${BASE}/read/8`);
+    await screen.findByRole("heading", { name: "A Listening Life" });
+    expect(leaving()).toBe(false);
+    await userEvent.selectOptions(screen.getByLabelText("Reading status"), "finished");
+    await screen.findByRole("alert");
+    expect(leaving()).toBe(true);
+    await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(leaving()).toBe(true);
+    const saved = window.localStorage.getItem(MARKER);
+    window.localStorage.removeItem(MARKER);
+    expect(leaving()).toBe(true);
+    if (saved !== null) window.localStorage.setItem(MARKER, saved);
+    refuse = false;
+    await userEvent.click(screen.getByRole("button", { name: "The reading status wasn't saved. Try again" }));
+    await screen.findByText("Reading status saved. Your saved place is kept.");
+    expect(leaving()).toBe(false);
+  });
+
+  test("a reload forced by another tab's sign-in is not held up by a reading status that wasn't saved, and a later close still asks", async () => {
+    document.head.innerHTML = '<meta name="csrf-token" content="">';
+    globalThis.fetch = routedFetch([
+      account,
+      publications,
+      (request) => (new URL(request.url).pathname === `${BASE}/read/8/reading_status` ? new Response(JSON.stringify({ message: "That status can't be used." }), { status: 422, headers: { "Content-Type": "application/json" } }) : null),
+    ]);
+    const leaving = () => {
+      const event = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    open(`${BASE}/read/8`);
+    await screen.findByRole("heading", { name: "A Listening Life" });
+    await userEvent.selectOptions(screen.getByLabelText("Reading status"), "finished");
+    await screen.findByRole("alert");
+    expect(leaving()).toBe(true);
+    const reload = spyOn(window.location, "reload").mockImplementation(() => undefined);
+    try {
+      window.localStorage.setItem(MARKER, JSON.stringify({ account: ACCOUNT, continuity: "marker-2", confirmedAt: Date.now() }));
+      setCookie(COOKIE, "marker-2");
+      document.dispatchEvent(new Event("visibilitychange"));
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(leaving()).toBe(false);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const timers = spyOn(globalThis, "setTimeout");
+      try {
+        expect(leaving()).toBe(true);
+        expect(timers).not.toHaveBeenCalled();
+      } finally {
+        timers.mockRestore();
+      }
+    } finally {
+      reload.mockRestore();
+    }
+  });
+
+  test("a reading status that couldn't reach the server, or met an ended session or a broken answer, says which", async () => {
+    document.head.innerHTML = '<meta name="csrf-token" content="">';
+    let answer: () => Response | null = () => null;
+    globalThis.fetch = routedFetch([account, publications, (request) => (new URL(request.url).pathname === `${BASE}/read/8/reading_status` ? answer() : null)]);
+    open(`${BASE}/read/8`);
+    await screen.findByRole("heading", { name: "A Listening Life" });
+    const field = screen.getByLabelText("Reading status");
+    await userEvent.selectOptions(field, "in_progress");
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("The status wasn't saved. Check your connection, then try again."));
+    answer = () => new Response(null, { status: 401 });
+    await userEvent.selectOptions(field, "finished");
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Sign in again to save the status."));
+    answer = () => new Response("Oops", { status: 500 });
+    await userEvent.selectOptions(field, "unread");
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("The status wasn't saved. Reload the page and try again."));
+    answer = () => Object.defineProperty(new Response(null, { status: 302 }), "type", { value: "opaqueredirect" });
+    await userEvent.selectOptions(field, "in_progress");
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Sign in again to save the status."));
+  });
+
+  test("a reading status that wasn't saved says why and saves the same choice again on request", async () => {
+    document.head.innerHTML = '<meta name="csrf-token" content="">';
+    const calls: Request[] = [];
+    let refuse = true;
+    globalThis.fetch = routedFetch(
+      [
+        account,
+        publications,
+        (request) => {
+          if (new URL(request.url).pathname !== `${BASE}/read/8/reading_status`) return null;
+          if (!refuse) return json(audiobook({ reading_status: "in_progress" }));
+          return new Response(JSON.stringify({ message: "That status can't be used." }), { status: 422, headers: { "Content-Type": "application/json" } });
+        },
+      ],
+      calls,
+    );
+    open(`${BASE}/read/8`);
+    await screen.findByRole("heading", { name: "A Listening Life" });
+    await userEvent.selectOptions(screen.getByLabelText("Reading status"), "in_progress");
+    expect((await screen.findByRole("alert")).textContent).toContain("That status can't be used.");
+    expect((screen.getByLabelText("Reading status") as HTMLSelectElement).value).toBe("in_progress");
+    refuse = false;
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Reading status saved. Your saved place is kept.")).toBeTruthy();
+    expect(screen.queryByText("That status can't be used.")).toBeNull();
+    const puts = calls.filter((call) => call.method === "PUT");
+    expect(await Promise.all(puts.map((call) => call.clone().json()))).toEqual([{ status: "in_progress" }, { status: "in_progress" }]);
+  });
+});
+
+describe("reconnecting as another account", () => {
+  test("a reader that opened from this device during an outage reloads when the server is back with a different account", async () => {
+    await downloadAudiobook();
+    globalThis.fetch = routedFetch([account, (request) => (new URL(request.url).pathname === readBoot.publications ? new Response(null, { status: 503 }) : null)]);
+    open(`${BASE}/read/8`);
+    expect(await screen.findByText("Opened from this device")).toBeTruthy();
+    const reload = spyOn(window.location, "reload").mockImplementation(() => undefined);
+    try {
+      globalThis.fetch = routedFetch([
+        (request) => (new URL(request.url).pathname === readBoot.account ? json(accountAnswer({ account: "9" })) : null),
+        (request) => (new URL(request.url).pathname === readBoot.publications ? json({ account: "9", missing: [], publications: [audiobook()] }) : null),
+      ]);
+      await act(async () => window.dispatchEvent(new Event("online")));
+      await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    } finally {
+      reload.mockRestore();
+    }
   });
 });
 
