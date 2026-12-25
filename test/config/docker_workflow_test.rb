@@ -154,16 +154,40 @@ class DockerWorkflowTest < ActiveSupport::TestCase
       step["name"] == "Build Shelfarr image"
     end
 
+    assert_equal "ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}",
+      workflow.dig("concurrency", "group")
+    assert_equal "${{ github.event_name == 'pull_request' }}", workflow.dig("concurrency", "cancel-in-progress")
+
+    upload_coverage = jobs.fetch("test").fetch("steps").find { |step| step["name"] == "Upload shard coverage" }
+    assert_equal true, upload_coverage.dig("with", "include-hidden-files")
+    assert_equal "coverage/.resultset.json", upload_coverage.dig("with", "path")
+    assert_equal "error", upload_coverage.dig("with", "if-no-files-found")
+
+    detect_run = jobs.fetch("changes").fetch("steps").find { |step| step["id"] == "detect" }.fetch("run")
+    assert_includes detect_run, "git diff --no-renames -z --name-only HEAD^1 HEAD"
+    assert_includes detect_run, "ruby bin/ci-changes --null"
+
+    assert_equal [ 1, 2 ], jobs.dig("test", "strategy", "matrix", "shard")
+    assert_includes jobs.fetch("coverage").fetch("needs"), "test"
+    assert jobs.fetch("lint").fetch("steps").filter_map { |step| step["run"] }.any? { |command| command.include?("bin/quality lint") }
+    assert jobs.fetch("system-tests").fetch("steps").filter_map { |step| step["run"] }.any? { |command| command.include?("bin/quality system") }
+    assert jobs.fetch("coverage").fetch("steps").filter_map { |step| step["run"] }.any? { |command| command.include?("bin/quality collate-coverage --expected 2") }
+
     assert companion_commands.any? { |command| command.include?("dotnet restore") && command.include?("--locked-mode") }
     assert companion_commands.any? { |command| command.include?("dotnet format") && command.include?("--verify-no-changes") }
     assert companion_commands.any? { |command| command.include?("dotnet test") && command.include?("--no-restore") }
     assert companion_commands.any? { |command| command.include?("container-smoke.sh") }
     assert filesystem_commands.any? { |command| command.include?("cifs-utils") }
     assert filesystem_commands.any? { |command| command.include?("cifs-smoke.sh") }
-    assert_equal [ "quality" ], jobs.fetch("filesystem-contracts").fetch("needs")
+    assert_equal [ "changes" ], jobs.fetch("filesystem-contracts").fetch("needs")
     assert_includes jobs.dig("filesystem-contracts", "strategy", "matrix", "runner"), "ubuntu-24.04-arm"
     assert_includes jobs.fetch("container").fetch("needs"), "filesystem-contracts"
+    assert_includes jobs.fetch("container").fetch("needs"), "coverage"
+    assert_includes jobs.fetch("container").fetch("needs"), "lint"
+    assert_includes jobs.fetch("container").fetch("needs"), "system-tests"
     assert_equal false, container_build.dig("with", "push")
+    assert_includes container_build.dig("with", "cache-from"),
+      "scope=shelfarr-${{ github.event_name == 'pull_request' && github.base_ref || github.ref_name }}"
   end
 
   test "companion build inputs and upstream source are immutable" do
