@@ -351,7 +351,7 @@ class DownloadMonitorJobTest < ActiveJob::TestCase
     SettingsService.set(:ebook_preferred_formats, [])
     selected = search_results(:selected_result)
     fallback = search_results(:pending_result)
-    fallback.update!(confidence_score: 95, detected_language: "en")
+    fallback.update!(title: "Another Author - The Pending Ebook English EPUB", confidence_score: 95, detected_language: "en")
     @download.update!(
       search_result: selected,
       not_found_count: DownloadMonitorJob::NOT_FOUND_THRESHOLD - 1
@@ -411,7 +411,7 @@ class DownloadMonitorJobTest < ActiveJob::TestCase
     SettingsService.set(:ebook_preferred_formats, [])
     selected = search_results(:selected_result)
     fallback = search_results(:pending_result)
-    fallback.update!(confidence_score: 95, detected_language: "en")
+    fallback.update!(title: "Another Author - The Pending Ebook English EPUB", confidence_score: 95, detected_language: "en")
     @download.update!(search_result: selected)
 
     VCR.turned_off do
