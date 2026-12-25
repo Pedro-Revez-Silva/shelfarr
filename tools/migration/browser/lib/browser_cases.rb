@@ -15,7 +15,7 @@ module Migration
       include MetadataSettings
 
       PREVIEW = "/preview/api/v1"
-      NOON = Time.utc(2026, 11, 15, 12, 0, 0, 123_456)
+      NOON = Time.now.utc.yesterday.change(hour: 12, usec: 123_456)
       MARKUP_DESCRIPTIONS = [
         "<p>First <b>bold</b> line &amp; entity</p><script>alert(1)</script><p>Second line</p>",
         "<img src=x onerror=alert(document.cookie)>text &lt;script&gt;alert(1)&lt;/script&gt; &copy; &#169; &#x41; &nbsp;end",
@@ -351,8 +351,9 @@ module Migration
 
       def logout_step(name, persona)
         session = ActionDispatch::Integration::Session.new(Rails.application)
-        session.delete "/session", headers: { "Cookie" => "session_id=#{@personas.fetch(persona).fetch('cookie')}" }
-        @steps << { "kind" => "logout", "name" => name, "persona" => persona, "status" => session.response.status, "sessions_after" => database_rows("sessions", SESSION_COLUMNS) }
+        at = NOON + 30.minutes
+        travel_to(at, with_usec: true) { session.delete "/session", headers: { "Cookie" => "session_id=#{@personas.fetch(persona).fetch('cookie')}" } }
+        @steps << { "kind" => "logout", "name" => name, "persona" => persona, "at" => at.iso8601(6), "status" => session.response.status, "sessions_after" => database_rows("sessions", SESSION_COLUMNS) }
       end
 
       def seed_account_people
