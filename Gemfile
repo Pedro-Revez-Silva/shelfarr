@@ -19,7 +19,7 @@ gem "rails-html-sanitizer", ">= 1.7.2"
 gem "propshaft"
 # sqlite3 2.9.6 can truncate a SQL string of 4 GiB or larger.
 gem "sqlite3", ">= 2.10.2"
-gem "puma", ">= 5.0"
+gem "puma", ">= 8.1.3"
 gem "importmap-rails"
 gem "turbo-rails"
 gem "stimulus-rails"
