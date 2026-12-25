@@ -118,7 +118,7 @@ jobs:
       - name: Install native dependencies
         run: sudo apt-get update && sudo apt-get install --no-install-recommends -y libvips
       - name: Set up Ruby
-        uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973
         with:
           bundler-cache: true
       - name: Set up Go
@@ -144,7 +144,7 @@ jobs:
       - name: Install native dependencies
         run: sudo apt-get update && sudo apt-get install --no-install-recommends -y libvips
       - name: Set up Ruby
-        uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973
         with:
           bundler-cache: true
       - name: Set up Go
@@ -170,7 +170,7 @@ jobs:
       - name: Install native dependencies
         run: sudo apt-get update && sudo apt-get install --no-install-recommends -y libvips
       - name: Set up Ruby
-        uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973
         with:
           bundler-cache: true
       - name: Set up Go
@@ -212,7 +212,7 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-chromium-${{ runner.os }}-${{ hashFiles('apps/web/bun.lock') }}
       - name: Set up Ruby
-        uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973
         with:
           bundler-cache: true
       - name: Set up Go
@@ -271,7 +271,7 @@ jobs:
           bun run build
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973
         with:
           bundler-cache: true
 
@@ -325,7 +325,7 @@ jobs:
           bun run build
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973
         with:
           bundler-cache: true
 
@@ -358,7 +358,7 @@ jobs:
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973
         with:
           bundler-cache: true
 
@@ -416,7 +416,7 @@ jobs:
           bun run build
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973
         with:
           bundler-cache: true
 
@@ -500,7 +500,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install --no-install-recommends -y cifs-utils libvips
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973
         with:
           bundler-cache: true
 
@@ -544,7 +544,7 @@ jobs:
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973
         with:
           bundler-cache: true
 

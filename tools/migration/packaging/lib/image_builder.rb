@@ -37,7 +37,7 @@ module Migration
       def build_rails(role, commit, tree, version)
         image = Volume::Pins.image(role, commit)
         context = export(commit, "#{role}-#{commit[0, 12]}")
-        docker_build(image, context, "Dockerfile", "APP_VERSION" => version, "RUBY_VERSION" => "3.3.13")
+        docker_build(image, context, "Dockerfile", "APP_VERSION" => version, "RUBY_VERSION" => "3.3.14")
         Result.new(role: role, commit: commit, tree: tree, image: image, image_id: image_id(image), built: true)
       end
 

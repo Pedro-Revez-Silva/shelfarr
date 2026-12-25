@@ -35,7 +35,7 @@ production data, power-loss durability, or running arm64 natively.
 | `candidate-rails` | clean `HEAD` | the production `Dockerfile`, unchanged |
 | `candidate` | `candidate-rails` plus `tools/migration/packaging/Dockerfile` | adds `/usr/local/bin/shelfarr-compat`, `shelfarr-workflows` and `shelfarr-http`; `ENTRYPOINT` and `CMD` are the production ones (asserted) |
 
-`tools/migration/packaging/build-images` builds them. Base images (`ruby:3.3.13-slim`, `golang:1.27.4`) and the
+`tools/migration/packaging/build-images` builds them. Base images (`ruby:3.3.14-slim`, `golang:1.27.4`) and the
 packages and gems the unchanged Dockerfile needs are fetched by the container build itself; no source revision is
 fetched. Images are tagged `shelfarr-m2/<role>:<commit12>`; nothing is pushed.
 
@@ -134,7 +134,7 @@ short-lived root helper container so `root:root 0600` keys are preserved.
 ## Verification
 
 ```
-tools/migration/volume/verify-volume      # Ruby 3.3.13 first on PATH, a usable container runtime
+tools/migration/volume/verify-volume      # Ruby 3.3.14 first on PATH, a usable container runtime
 ```
 
 It runs rubocop, the unit tests, builds the images, runs the container scenarios, the operator CLI test and the
