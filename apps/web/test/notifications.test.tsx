@@ -26,7 +26,7 @@ function inbox(items: NotificationItem[], overrides: Partial<NotificationList> =
 }
 
 const SAMPLE = [
-  item(),
+  item({ created_at: new Date(Date.now() - 5 * 60_000).toISOString() }),
   item({ id: "4", type: "request_attention", title: "Attention Needed", message: "“Middlemarch” needs your attention.", request: { state: "unavailable" } }),
   item({ id: "3", type: "request_failed", title: "Request Failed", message: null, read_at: "2026-11-19T08:00:00.000Z", request: null }),
 ];
@@ -80,7 +80,7 @@ describe("notifications in the Rails preview", () => {
     expect(within(ready).getByRole("link", { name: "View request for Book Ready" }).getAttribute("href")).toBe("/sub/preview/requests/7");
     expect(within(ready).getByRole("button", { name: "Mark as read Book Ready" })).toBeTruthy();
     expect(within(ready).getByText("Unread").className).toContain("badge--unread");
-    expect(within(ready).getByText(/ago$/).tagName).toBe("TIME");
+    expect(within(ready).getByText("5 minutes ago").tagName).toBe("TIME");
 
     const attention = cardFor("Attention Needed");
     expect(attention.className).toContain("notification--attention");

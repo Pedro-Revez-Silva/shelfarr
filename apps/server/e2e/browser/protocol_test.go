@@ -271,6 +271,7 @@ func startServerExpectingRefusal(t *testing.T, f fixture, copied runtimeCopy, ex
 
 func TestBrowserRuntimeNeverCreatesAKeyAndRefusesWithoutOneOrWithoutAnOrigin(t *testing.T) {
 	eachFixture(t, func(t *testing.T, f fixture, copied runtimeCopy) {
+		before := count(t, copied.database, `SELECT COUNT(*) FROM sessions`)
 		command := exec.Command(binaryPath, "-experimental", "-database", copied.database, "-lock-file", copied.lock, "-listen", "127.0.0.1:"+freePort(t), "-library-root", f.doc.BundleMediaRoot, "-preview-user-ids", "1")
 		command.Env = []string{"PATH=" + os.Getenv("PATH")}
 		output, err := command.CombinedOutput()
@@ -291,7 +292,7 @@ func TestBrowserRuntimeNeverCreatesAKeyAndRefusesWithoutOneOrWithoutAnOrigin(t *
 		if response := client.login("browser_member", f.personas.Passwords["browser_member"], token, map[string]string{"Origin": "http://127.0.0.1:1"}); response.status != http.StatusNotImplemented {
 			t.Fatalf("sign-in without a configured origin answered %d", response.status)
 		}
-		if count(t, copied.database, `SELECT COUNT(*) FROM sessions WHERE created_at > '2026-11-15 12:05:00'`) != 0 {
+		if count(t, copied.database, `SELECT COUNT(*) FROM sessions`) != before {
 			t.Fatal("a session was created")
 		}
 		rails := f.personas.Personas["alice"]

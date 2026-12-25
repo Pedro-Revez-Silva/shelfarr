@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-var epoch = time.Date(2026, 11, 15, 12, 0, 0, 123456000, time.UTC)
+var epoch = time.Now().UTC().Truncate(time.Microsecond)
 
 func stamp(moment time.Time) string {
 	text := moment.UTC().Format("2006-01-02 15:04:05")

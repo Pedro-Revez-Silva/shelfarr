@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 export type Fixture = {
   dir: string;
+  startTime: string;
   database: string;
   secretFile: string;
   libraryRoots: string[];
@@ -60,6 +61,7 @@ export function loadFixture(): Fixture {
   const secrets = JSON.parse(readFileSync(join(dir, "secrets", "personas.json"), "utf8"));
   return {
     dir,
+    startTime: cases.steps[0].at,
     database: join(dir, cases.database),
     secretFile: join(dir, "secrets", "secret_key_base"),
     libraryRoots: [cases.bundle_media_root, cases.extra_media_root],

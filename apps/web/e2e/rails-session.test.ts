@@ -13,7 +13,7 @@ beforeAll(async () => {
   browser = await launchBrowser();
   clockDirectory = mkdtempSync(join(process.env["TMPDIR"] ?? "", "clock-"));
   const clock = join(clockDirectory, "now");
-  writeFileSync(clock, "2026-11-15T12:00:30Z");
+  writeFileSync(clock, new Date(Date.parse(fixture.startTime) + 30_000).toISOString());
   server = await startServer({ fixture, seamBinary: artifacts.seamBinary(), clock });
 });
 
