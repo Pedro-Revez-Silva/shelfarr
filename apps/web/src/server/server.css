@@ -813,6 +813,121 @@
 .setup-reminder {
   border-color: var(--accent);
 }
+.setup-modes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 12px;
+}
+.setup-mode {
+  display: grid;
+  gap: 4px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--ink);
+  text-decoration: none;
+}
+.setup-mode:hover {
+  border-color: var(--accent);
+}
+.setup-mode[aria-current="page"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: inset 0 -3px 0 var(--accent);
+}
+.setup-mode-title {
+  font-weight: 600;
+}
+.setup-mode-summary {
+  color: var(--muted);
+  font-size: 0.92rem;
+}
+.agent-setup {
+  display: grid;
+  gap: 24px;
+  min-width: 0;
+}
+.agent-started {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+  padding: 16px;
+  border: 1px solid var(--advisory);
+  border-radius: 14px;
+  background: var(--paper);
+}
+.agent-started h4 {
+  margin: 0;
+}
+.agent-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.agent-snippet pre {
+  margin: 0 0 12px;
+  padding: 12px;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--sunken);
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.agent-checklist,
+.agent-activity {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.agent-check {
+  display: grid;
+  grid-template-columns: minmax(0, 9rem) minmax(0, 1fr);
+  gap: 2px 12px;
+  align-items: baseline;
+}
+.agent-check .field-hint {
+  grid-column: 2;
+  margin: 0;
+}
+.agent-check-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+.agent-check-label {
+  font-weight: 600;
+}
+.agent-check--healthy .health-dot {
+  background: var(--cover-moss);
+}
+.agent-check--configured .health-dot {
+  background: var(--accent);
+}
+.agent-check--warning .health-dot,
+.agent-check--down .health-dot {
+  background: var(--danger);
+}
+.agent-check--down .agent-check-status,
+.agent-check--warning .agent-check-status {
+  color: var(--danger);
+}
+.agent-session {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.agent-secret {
+  display: grid;
+  gap: 10px;
+}
 
 .record-form h4 {
   margin: 0;

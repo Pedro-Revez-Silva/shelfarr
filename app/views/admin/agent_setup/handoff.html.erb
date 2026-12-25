@@ -1,0 +1,21 @@
+<div class="mx-auto max-w-xl space-y-6">
+  <p class="text-sm text-gray-400"><%= link_to "Back to agent setup", admin_setup_wizard_agent_path, class: "text-blue-400 hover:text-blue-300" %></p>
+  <h1 class="font-bold text-3xl text-white">Your agent needs a secret</h1>
+  <% if @error.present? %>
+    <p id="handoff-error" role="alert" class="rounded-lg border border-red-500/40 bg-red-950/40 px-4 py-3 text-red-300"><%= @error %></p>
+  <% end %>
+  <% if @handoff.open? %>
+    <p class="text-gray-400">Type or autofill it here. Shelfarr saves it directly and only tells your agent that it is set. The request expires <%= time_ago_in_words(@handoff.expires_at) %> from now.</p>
+    <%= render "handoff_form", handoff: AgentConfig::SecretRequests.summary(@handoff) %>
+  <% else %>
+    <p role="status" class="rounded-lg border border-gray-700 bg-gray-900/60 px-4 py-3 text-gray-300">
+      <% if @handoff.effective_status == "fulfilled" %>
+        This secret was already saved.
+      <% elsif @handoff.effective_status == "cancelled" %>
+        This request was declined.
+      <% else %>
+        This request has expired. Ask your agent to request the secret again.
+      <% end %>
+    </p>
+  <% end %>
+</div>

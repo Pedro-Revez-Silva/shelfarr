@@ -352,6 +352,11 @@ Rails.application.routes.draw do
     put "setup/steps/:step", to: "setup#update", as: :setup_step, constraints: { step: /[a-z_]{1,40}/ }
     post "setup/skip", to: "setup#skip", as: :setup_skip
     post "setup/restart", to: "setup#restart", as: :setup_restart
+    get "setup/agent", to: "setup_agent#show", as: :setup_agent
+    post "setup/agent/sessions", to: "setup_agent#create_session", as: :setup_agent_sessions
+    delete "setup/agent/sessions/:id", to: "setup_agent#destroy_session", as: :setup_agent_session, constraints: { id: /[1-9]\d{0,18}/ }
+    post "setup/agent/handoffs/:public_id/fulfill", to: "setup_agent#fulfill_handoff", as: :setup_agent_handoff_fulfill, constraints: { public_id: /shh_[A-Za-z0-9]{1,40}/ }
+    post "setup/agent/handoffs/:public_id/cancel", to: "setup_agent#cancel_handoff", as: :setup_agent_handoff_cancel, constraints: { public_id: /shh_[A-Za-z0-9]{1,40}/ }
     post "overview/health_check", to: "overview#health_check", as: :health_check
     post "overview/update_check", to: "overview#update_check", as: :update_check
     get "settings", to: "settings#show"
@@ -406,6 +411,10 @@ Rails.application.routes.draw do
     end
   end
 
+  post "mcp", to: "mcp#create", as: :mcp
+  get "mcp", to: "mcp#show"
+  delete "mcp", to: "mcp#destroy"
+
   namespace :integrations, defaults: { format: :json } do
     post "telegram/webhook", to: "telegram_webhooks#create"
   end
@@ -424,6 +433,14 @@ Rails.application.routes.draw do
     resource :setup_wizard, only: [ :show, :update ], controller: "setup_wizard" do
       post :skip
       post :restart
+    end
+    get "setup_wizard/agent", to: "agent_setup#show", as: :setup_wizard_agent
+    post "setup_wizard/agent/sessions", to: "agent_setup#create_session", as: :setup_wizard_agent_sessions
+    delete "setup_wizard/agent/sessions/:id", to: "agent_setup#destroy_session", as: :setup_wizard_agent_session, constraints: { id: /[1-9]\d{0,18}/ }
+    constraints public_id: /shh_[A-Za-z0-9]{1,40}/ do
+      get "setup_wizard/secret_handoffs/:public_id", to: "agent_setup#handoff", as: :setup_wizard_secret_handoff
+      post "setup_wizard/secret_handoffs/:public_id", to: "agent_setup#fulfill", as: nil
+      post "setup_wizard/secret_handoffs/:public_id/cancel", to: "agent_setup#cancel", as: :setup_wizard_secret_handoff_cancel
     end
     resources :download_clients do
       member do
