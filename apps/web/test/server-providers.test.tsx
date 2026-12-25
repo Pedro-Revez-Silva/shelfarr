@@ -332,7 +332,7 @@ describe("Server ▸ Catalogues and sources ▸ Custom providers in the Rails pr
     await user.click(within(comics).getByRole("button", { name: "Edit" }));
     await user.click(within(comics).getByRole("button", { name: "Remove provider" }));
     await user.click(within(comics).getByRole("button", { name: "Remove" }));
-    await waitFor(() => expect(screen.queryByRole("listitem", { name: "Comic shelf" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("listitem", { name: "Comic shelf" }) === null).toBe(true));
     expect(within(card()).getByText(/Comic shelf was not removed here\. It is no longer there, or you are no longer an administrator\./)).toBeTruthy();
   });
 

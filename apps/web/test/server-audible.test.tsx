@@ -171,7 +171,7 @@ describe("Server ▸ Library and files ▸ Audible backup in the Rails preview",
     await waitFor(() => expect(server.called("PUT", /companion$/)).toHaveLength(1));
     expect(server.called("PUT", /companion$/)[0]!.body).toEqual({ companion: { url: "http://shelfarr-libation:8080", bridge_token: "", enabled: true, allow_private_network: true, timeout_seconds: "45" } });
     expect(await within(connection).findByText("Audible backup connection saved.")).toBeTruthy();
-    await waitFor(() => expect(within(connection).queryByText("Unsaved changes")).toBeNull());
+    await waitFor(() => expect(within(connection).queryByText("Unsaved changes") === null).toBe(true));
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(server.called("GET", /admin\/audible$/)).toHaveLength(1);
 

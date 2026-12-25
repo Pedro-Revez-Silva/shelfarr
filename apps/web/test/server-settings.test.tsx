@@ -400,7 +400,7 @@ describe("Server in the Rails preview", () => {
     expect((within(card("New requests")).getByRole("radio", { name: "Ebook" }) as HTMLInputElement).checked).toBe(true);
     expect(within(card("New requests")).getByText("Unsaved changes")).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
-    await waitFor(() => expect(screen.queryByText(/The latest settings could not be loaded\./)).toBeNull());
+    await waitFor(() => expect(screen.queryByText(/The latest settings could not be loaded\./) === null).toBe(true));
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Request policy", level: 1 })));
     expect((within(card("New requests")).getByRole("radio", { name: "Ebook" }) as HTMLInputElement).checked).toBe(true);
   }, 20000);
