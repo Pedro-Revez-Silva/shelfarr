@@ -1,0 +1,252 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+module CiChanges
+  module_function
+
+  KEYS = %w[
+    ruby
+    companion
+    filesystem
+    container
+    web_reader
+    web_preview
+    go_http
+    go_browser
+    go_pairing
+    go_web
+    native_design
+    native_android
+    native_ios
+  ].freeze
+
+  DOCS_ONLY_PATTERNS = [
+    %r{\Adocs/},
+    %r{\A\.github/ISSUE_TEMPLATE/},
+    %r{\A\.github/FUNDING\.yml\z},
+    %r{\A[^/]+\.md\z}
+  ].freeze
+
+  NON_RUBY_ISOLATED_PATTERNS = [
+    %r{\Aservices/libation_companion/(?!Dockerfile\z|global\.json\z|THIRD_PARTY_NOTICES\.md\z)},
+    %r{\Aapps/(?:android|ios|design|scripts|web-reader|server)/}
+  ].freeze
+
+  COMPANION_PATTERNS = [
+    %r{\Aservices/libation_companion/},
+    %r{\A\.github/workflows/ci\.yml\z},
+    %r{\Abin/ci-changes\z}
+  ].freeze
+
+  FILESYSTEM_PATTERNS = [
+    %r{\Atest/filesystem_contracts/},
+    %r{\A\.dockerignore\z},
+    %r{\Aapp/models/setting\.rb\z},
+    %r{\Aapp/services/settings_service\.rb\z},
+    %r{\Aapp/services/.*(?:file|import|post_process|archive|library|storage|smb|cifs|filesystem|media|epub|comic|audiobook|direct_download|download_client|upload|temp_file|path_template|zip)},
+    %r{\Aapp/services/download_clients/},
+    %r{\Aapp/jobs/.*(?:import|post_process|scan|library|download|upload|temp_file)},
+    %r{\Aconfig/initializers/},
+    %r{\Alib/},
+    %r{\AGemfile(?:\.lock)?\z},
+    %r{\A\.ruby-version\z},
+    %r{\A\.github/workflows/ci\.yml\z},
+    %r{\Abin/ci-changes\z}
+  ].freeze
+
+  CONTAINER_PATTERNS = [
+    %r{\ADockerfile\z},
+    %r{\A\.dockerignore\z},
+    %r{\AGemfile(?:\.lock)?\z},
+    %r{\A\.ruby-version\z},
+    %r{\ARakefile\z},
+    %r{\Aconfig\.ru\z},
+    %r{\Aapp/},
+    %r{\Abin/},
+    %r{\Aconfig/},
+    %r{\Adb/},
+    %r{\Alib/},
+    %r{\Apublic/},
+    %r{\Avendor/},
+    %r{\Aapps/web/},
+    %r{\Aapps/web-reader/},
+    %r{\Aapps/design/assets/fonts/},
+    %r{\A\.github/workflows/ci\.yml\z}
+  ].freeze
+
+  WEB_READER_PATTERNS = [
+    %r{\Aapps/web-reader/},
+    %r{\Aapp/javascript/consumer_},
+    %r{\Aapp/javascript/controllers/consumer_},
+    %r{\Avendor/javascript/consumer_reader_engine\.js\z},
+    %r{\Avendor/javascript/consumer_pdf_engine\.js\z},
+    %r{\Avendor/javascript/pdfjs/},
+    %r{\A\.github/workflows/ci\.yml\z},
+    %r{\Abin/ci-changes\z}
+  ].freeze
+
+  WEB_PREVIEW_PATTERNS = [
+    %r{\Aapps/web/},
+    %r{\Aapp/javascript/consumer_progress_sync\.js\z},
+    %r{\Aapp/javascript/consumer_epub_places\.js\z},
+    %r{\Aapp/javascript/consumer_page_reader\.js\z},
+    %r{\Aapp/javascript/consumer_read_along\.js\z},
+    %r{\Aapp/javascript/consumer_offline\.js\z},
+    %r{\Aapp/javascript/web_app_install\.js\z},
+    %r{\Aapp/javascript/web_preview_offline_release\.js\z},
+    %r{\Avendor/javascript/consumer_reader_engine\.js\z},
+    %r{\A\.github/workflows/ci\.yml\z},
+    %r{\Abin/ci-changes\z}
+  ].freeze
+
+  GO_SHARED_PATTERNS = [
+    %r{\Aapps/server/},
+    %r{\Atools/migration/},
+    %r{\Adb/},
+    %r{\Aconfig/},
+    %r{\Alib/},
+    %r{\Aapp/controllers/application_controller\.rb\z},
+    %r{\Aapp/controllers/concerns/},
+    %r{\Aapp/models/setting\.rb\z},
+    %r{\Aapp/models/user\.rb\z},
+    %r{\Aapp/models/session\.rb\z},
+    %r{\Aapp/services/settings_service\.rb\z},
+    %r{\AGemfile(?:\.lock)?\z},
+    %r{\A\.ruby-version\z},
+    %r{\A\.github/workflows/ci\.yml\z},
+    %r{\Abin/ci-changes\z}
+  ].freeze
+
+  GO_HTTP_PATTERNS = (GO_SHARED_PATTERNS + [
+    %r{\Aapp/controllers/api/consumer/},
+    %r{\Aapp/controllers/consumer},
+    %r{\Aapp/models/},
+    %r{\Aapp/services/consumer},
+    %r{\Aapp/services/web_preview/}
+  ]).freeze
+
+  GO_BROWSER_PATTERNS = (GO_SHARED_PATTERNS + [
+    %r{\Aapp/controllers/(?:sessions|registrations|two_factor|oidc|passwords|profiles|consumer|requests_controller\.rb\z)},
+    %r{\Aapp/controllers/auth/},
+    %r{\Aapp/controllers/web_preview/},
+    %r{\Aapp/models/(?:book|request|download)\.rb\z},
+    %r{\Aapp/services/oidc_},
+    %r{\Aapp/models/oidc_},
+    %r{\Aapp/services/web_preview/}
+  ]).freeze
+
+  GO_PAIRING_PATTERNS = (GO_SHARED_PATTERNS + [
+    %r{\Aapp/controllers/api/consumer/},
+    %r{\Aapp/controllers/consumer_pairings},
+    %r{\Aapp/models/consumer_}
+  ]).freeze
+
+  GO_WEB_PATTERNS = (GO_SHARED_PATTERNS + [
+    %r{\Aapps/web/},
+    %r{\Aapps/design/assets/fonts/},
+    %r{\Aapp/javascript/consumer_},
+    %r{\Aapp/javascript/web_app_install\.js\z},
+    %r{\Aapp/javascript/web_preview_offline_release\.js\z},
+    %r{\Avendor/javascript/},
+    %r{\Aapp/controllers/api/consumer/},
+    %r{\Aapp/controllers/(?:consumer|sessions|profiles|requests_controller\.rb\z)},
+    %r{\Aapp/controllers/auth/},
+    %r{\Aapp/controllers/web_preview/},
+    %r{\Aapp/models/(?:book|request|download)\.rb\z},
+    %r{\Aapp/models/consumer_},
+    %r{\Aapp/services/consumer},
+    %r{\Aapp/services/oidc_},
+    %r{\Aapp/models/oidc_},
+    %r{\Aapp/services/web_preview/}
+  ]).freeze
+
+  NATIVE_DESIGN_PATTERNS = [
+    %r{\Aapps/design/},
+    %r{\Aapps/scripts/},
+    %r{\Aapps/android/},
+    %r{\Aapps/ios/},
+    %r{\Adocs/native-consumer\.md\z},
+    %r{\A\.github/workflows/native-consumer\.yml\z},
+    %r{\Abin/ci-changes\z}
+  ].freeze
+
+  NATIVE_ANDROID_PATTERNS = [
+    %r{\Aapps/android/},
+    %r{\Aapps/design/},
+    %r{\Aapps/scripts/(?!ios-|tests/test_ios_)},
+    %r{\A\.github/workflows/native-consumer\.yml\z},
+    %r{\Abin/ci-changes\z}
+  ].freeze
+
+  NATIVE_IOS_PATTERNS = [
+    %r{\Aapps/ios/},
+    %r{\Aapps/design/},
+    %r{\Aapps/scripts/(?!android-|tests/test_android_)},
+    %r{\A\.github/workflows/native-consumer\.yml\z},
+    %r{\Abin/ci-changes\z}
+  ].freeze
+
+  def all_true
+    KEYS.each_with_object({}) { |key, result| result[key] = true }
+  end
+
+  def classify(paths)
+    normalized = paths.map { |path| path.to_s.delete_suffix("\r") }.reject(&:empty?).uniq
+    return all_true if normalized.empty?
+
+    {
+      "ruby" => normalized.any? { |path| ruby_path?(path) },
+      "companion" => normalized.any? { |path| matches_any?(path, COMPANION_PATTERNS) },
+      "filesystem" => normalized.any? { |path| matches_any?(path, FILESYSTEM_PATTERNS) },
+      "container" => normalized.any? { |path| matches_any?(path, CONTAINER_PATTERNS) },
+      "web_reader" => normalized.any? { |path| matches_any?(path, WEB_READER_PATTERNS) },
+      "web_preview" => normalized.any? { |path| matches_any?(path, WEB_PREVIEW_PATTERNS) },
+      "go_http" => normalized.any? { |path| matches_any?(path, GO_HTTP_PATTERNS) },
+      "go_browser" => normalized.any? { |path| matches_any?(path, GO_BROWSER_PATTERNS) },
+      "go_pairing" => normalized.any? { |path| matches_any?(path, GO_PAIRING_PATTERNS) },
+      "go_web" => normalized.any? { |path| matches_any?(path, GO_WEB_PATTERNS) },
+      "native_design" => normalized.any? { |path| matches_any?(path, NATIVE_DESIGN_PATTERNS) },
+      "native_android" => normalized.any? { |path| matches_any?(path, NATIVE_ANDROID_PATTERNS) },
+      "native_ios" => normalized.any? { |path| matches_any?(path, NATIVE_IOS_PATTERNS) }
+    }
+  end
+
+  def ruby_path?(path)
+    return false if matches_any?(path, DOCS_ONLY_PATTERNS)
+    return false if matches_any?(path, NON_RUBY_ISOLATED_PATTERNS)
+
+    true
+  end
+
+  def matches_any?(path, patterns)
+    patterns.any? { |pattern| pattern.match?(path) }
+  end
+
+  def format_outputs(flags)
+    KEYS.map { |key| "#{key}=#{flags.fetch(key) ? 'true' : 'false'}" }.join("\n") + "\n"
+  end
+
+  def read_paths(input, nul_delimited: false)
+    raw = input.read
+    return [] if raw.nil? || raw.empty?
+
+    if nul_delimited
+      raw.b.split("\0".b).map { |entry| entry.force_encoding(Encoding::UTF_8).scrub }
+    else
+      raw.b.force_encoding(Encoding::UTF_8).scrub.lines.map { |line| line.delete_suffix("\n").delete_suffix("\r") }
+    end
+  end
+
+  def main(argv, input: $stdin, output: $stdout)
+    flags =
+      if argv.include?("--all")
+        all_true
+      else
+        classify(read_paths(input, nul_delimited: argv.include?("--null")))
+      end
+    output.write(format_outputs(flags))
+    0
+  end
+end
+
+exit CiChanges.main(ARGV) if $PROGRAM_NAME == __FILE__
