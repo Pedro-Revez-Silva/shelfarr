@@ -7,7 +7,7 @@ gem "rack", ">= 3.2.9"
 # websocket-driver 0.8.2 buffers data after close and accepts draft handshakes by default.
 gem "websocket-driver", ">= 0.9.1", require: false
 # Loofah CSS tokenizer. 1.0.7 leaves a bad URL open after an escaped backslash.
-gem "crass", ">= 1.0.8"
+gem "crass", ">= 1.0.10"
 # HTML scrubber. 2.25.2 turns an escaped CSS url() and some SVG hrefs into live references.
 gem "loofah", ">= 2.25.3"
 # HTML parser. 1.19.4 leaves < and > unescaped in serialized attribute values.
@@ -56,14 +56,14 @@ gem "addressable", ">= 2.9.1"
 gem "public_suffix", "~> 7.0"
 gem "resolv", "~> 0.8.1"
 gem "oj"
-gem "rubyzip", ">= 3.4.0", require: "zip"
+gem "rubyzip", ">= 3.9.0", require: "zip"
 gem "bencode"
 gem "id3tag"
 gem "pdf-reader"
 gem "rotp"
 gem "rqrcode"
 # OmniAuth 2.1.4 builds OAuth callback URLs from a client-supplied host.
-gem "omniauth", ">= 2.2.0"
+gem "omniauth", ">= 2.4.3"
 gem "omniauth-rails_csrf_protection"
 gem "omniauth_openid_connect"
 
