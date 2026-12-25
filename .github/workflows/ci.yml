@@ -21,7 +21,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install --no-install-recommends -y iptables libvips
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199 # v1.338.0
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973
         with:
           bundler-cache: true
 
@@ -91,7 +91,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install --no-install-recommends -y cifs-utils libvips
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199 # v1.338.0
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973
         with:
           bundler-cache: true
 
@@ -132,7 +132,7 @@ jobs:
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199 # v1.338.0
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973
         with:
           bundler-cache: true
 

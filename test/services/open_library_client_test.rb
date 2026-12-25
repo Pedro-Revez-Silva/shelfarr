@@ -7,7 +7,7 @@ class OpenLibraryClientTest < ActiveSupport::TestCase
     VCR.turned_off do
       request = stub_request(:get, "#{OpenLibraryClient::BASE_URL}/search.json")
         .with(query: hash_including(
-          "fields" => "key,title,author_name,first_publish_year,cover_i,edition_count,subject"
+          "fields" => "key,title,author_name,first_publish_year,cover_i,edition_count,subject,isbn"
         ))
         .to_return(
           status: 200,
@@ -91,7 +91,7 @@ class OpenLibraryClientTest < ActiveSupport::TestCase
       stub_request(:get, "#{OpenLibraryClient::BASE_URL}/search.json")
         .with(query: hash_including(
           "q" => "saga",
-          "fields" => "key,title,author_name,first_publish_year,cover_i,edition_count,subject"
+          "fields" => "key,title,author_name,first_publish_year,cover_i,edition_count,subject,isbn"
         ))
         .to_return(
           status: 200,
@@ -110,6 +110,30 @@ class OpenLibraryClientTest < ActiveSupport::TestCase
       result = OpenLibraryClient.search("saga", limit: 1).first
 
       assert_equal [ "Comic books, strips, etc.", "Space opera" ], result.subjects
+    end
+  end
+
+  test "search requests and normalizes ISBNs" do
+    VCR.turned_off do
+      request = stub_request(:get, "#{OpenLibraryClient::BASE_URL}/search.json")
+        .with(query: hash_including("fields" => "key,title,author_name,first_publish_year,cover_i,edition_count,subject,isbn"))
+        .to_return(
+          status: 200,
+          headers: { "Content-Type" => "application/json" },
+          body: {
+            "docs" => [
+              { "key" => "/works/OL1W", "title" => "Listed",
+                "isbn" => [ "978-3-551-55167-2", "9783551551672", "080442957x", 3551551677, "8000", "97835515516723", "", nil ] },
+              { "key" => "/works/OL2W", "title" => "Unlisted" }
+            ]
+          }.to_json
+        )
+
+      listed, unlisted = OpenLibraryClient.search("quest")
+
+      assert_requested request
+      assert_equal %w[9783551551672 080442957X 3551551677], listed.isbns
+      assert_equal [], unlisted.isbns
     end
   end
 
@@ -165,5 +189,6 @@ class OpenLibraryClientTest < ActiveSupport::TestCase
 
     assert_equal "https://covers.openlibrary.org/b/id/12345-M.jpg", result.cover_url
     assert_equal "https://covers.openlibrary.org/b/id/12345-L.jpg", result.cover_url(size: :l)
+    assert_equal [], result.isbns
   end
 end

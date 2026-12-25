@@ -3,7 +3,7 @@
 require "test_helper"
 
 class RubyVersionTest < ActiveSupport::TestCase
-  test "runs Ruby 3.3.13 or newer" do
-    assert_operator Gem::Version.new(RUBY_VERSION), :>=, Gem::Version.new("3.3.13")
+  test "runs Ruby 3.3.14 or newer" do
+    assert_operator Gem::Version.new(RUBY_VERSION), :>=, Gem::Version.new("3.3.14")
   end
 end

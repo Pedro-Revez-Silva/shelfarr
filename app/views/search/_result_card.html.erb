@@ -66,7 +66,7 @@
   <div class="relative aspect-[2/3]">
     <%= link_to search_details_path(navigation_params.merge(modal: 1)), class: "block h-full w-full", title: "View details for #{result.title}", data: { turbo_frame: "modal" } do %>
       <% if result.cover_url.present? %>
-        <img src="<%= result.cover_url %>" alt="Cover of <%= result.title %>" class="h-full w-full object-cover" loading="lazy">
+        <img src="<%= result.cover_url %>" alt="Cover of <%= result.title %>" class="h-full w-full object-cover" loading="lazy" onerror="this.onerror=null; this.src='<%= public_asset_path('images/no-cover.svg') %>';">
       <% else %>
         <div class="flex h-full w-full items-center justify-center bg-gray-800 text-sm text-gray-500">No cover</div>
       <% end %>
