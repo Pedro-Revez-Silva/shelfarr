@@ -757,6 +757,24 @@ class MetadataServiceTest < ActiveSupport::TestCase
       MetadataService.aggregate_provider_results(sparse_results).map(&:title)
   end
 
+  test "aggregate_provider_results preserves primary edition work_id in mixed ISBN and title clusters" do
+    SettingsService.set(:metadata_provider_priority, "dnb,google_books")
+    SettingsService.set(:metadata_prefer_default_language, true)
+    SettingsService.set(:default_language, "de")
+
+    provider_results = [
+      metadata_provider_result(source: "dnb", source_id: "dnb-1", title: "Der Hobbit", author: "J.R.R. Tolkien", year: 2012, language: "en", isbn_13: "9780547928227"),
+      metadata_provider_result(source: "google_books", source_id: "no-isbn", title: "Der Hobbit", author: "J.R.R. Tolkien", year: 2012, language: "de"),
+      metadata_provider_result(source: "google_books", source_id: "isbn-match", title: "Der Hobbit", author: "J.R.R. Tolkien", year: 2012, language: "de", isbn_13: "9780547928227")
+    ]
+
+    results = MetadataService.aggregate_provider_results(provider_results)
+
+    assert_equal 1, results.size
+    assert_equal "isbn:9780547928227", results.first.canonical_key
+    assert_equal "google_books:isbn-match", results.first.work_id
+  end
+
   test "aggregate_provider_results preserves single-provider metadata results regardless of min_match_confidence" do
     SettingsService.set(:min_match_confidence, 80)
 
@@ -1277,7 +1295,7 @@ class MetadataServiceTest < ActiveSupport::TestCase
   end
 
   def metadata_provider_result(source:, source_id:, title:, author: "Author", year: 1937,
-    content_kind: "book", classification_confidence: 10, language: nil)
+    content_kind: "book", classification_confidence: 10, language: nil, isbn_13: nil)
     MetadataSearch::ProviderResult.new(
       source: source,
       source_id: source_id,
@@ -1287,7 +1305,7 @@ class MetadataServiceTest < ActiveSupport::TestCase
       description: nil,
       cover_url: nil,
       isbn_10: nil,
-      isbn_13: nil,
+      isbn_13: isbn_13,
       publisher: nil,
       page_count: nil,
       language: language,

@@ -231,7 +231,7 @@ module MetadataSearch
     end
 
     def candidate_for(group)
-      ordered = group.sort_by { |result| [ language_rank(result), provider_rank(result.source), @result_positions[result] ] }
+      ordered = group.sort_by { |result| [ language_rank(result), provider_rank(result.source) ] }
       primary = ordered.first
       classification = classification_for(ordered)
 
