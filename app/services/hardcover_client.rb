@@ -141,6 +141,7 @@ class HardcoverClient
             release_year
             cached_image
             contributions {
+              contribution
               author {
                 name
               }
@@ -192,6 +193,7 @@ class HardcoverClient
                 release_year
                 cached_image
                 contributions {
+                  contribution
                   author {
                     name
                   }
@@ -950,11 +952,34 @@ class HardcoverClient
     end
 
     def extract_author(doc)
-      doc["author_names"]&.first || doc.dig("contributions", 0, "author", "name") || doc["author"]
+      author_names = doc["author_names"]
+      primary_name = author_names.is_a?(Array) ? author_names.filter_map { |name| clean_author_name(name) }.first : nil
+      primary_name || extract_contribution_author(doc["contributions"]) || clean_author_name(doc["author"])
+    end
+
+    def extract_contribution_author(contributions)
+      entries = Array(contributions).filter_map do |contribution|
+        next unless contribution.is_a?(Hash)
+
+        author = contribution["author"]
+        next unless author.is_a?(Hash)
+
+        name = clean_author_name(author["name"])
+        next unless name
+
+        { name: name, primary: Hardcover::API.primary_role?(contribution["contribution"]) }
+      end
+
+      primary = entries.find { |entry| entry[:primary] }
+      (primary || entries.first)&.dig(:name)
+    end
+
+    def clean_author_name(value)
+      value.strip.presence if value.is_a?(String)
     end
 
     def parse_book_details(book)
-      author = book.dig("contributions", 0, "author", "name")
+      author = extract_contribution_author(book["contributions"])
 
       series = featured_or_first_series(book)
 
