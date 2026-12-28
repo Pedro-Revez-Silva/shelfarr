@@ -233,6 +233,8 @@ class DirectDownloadFileService
 
     def orphan_cleanup_action(root:, max_age:)
       parent = staging_parent_path(root: root)
+      return :repair unless FileCopyService.private_directory_modes_exact?(parent.to_s, root: root)
+
       candidates = FileCopyService.directory_children(parent.to_s, root: root).select do |child|
         v2_staging_basename?(child.name) && child.type == :directory && child.mtime <= max_age
       end

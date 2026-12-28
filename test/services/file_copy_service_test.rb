@@ -345,6 +345,29 @@ class FileCopyServiceTest < ActiveSupport::TestCase
     end
   end
 
+  test "private_directory_modes_exact? reports exact 0700 trees and flags unsafe existing ancestors" do
+    directory = File.join(@dest_dir, "exact-modes", "a", "b")
+    FileCopyService.secure_private_directory!(directory, root: @dest_dir)
+
+    assert FileCopyService.private_directory_modes_exact?(directory, root: @dest_dir)
+
+    File.chmod(0o770, File.dirname(directory))
+    assert_not FileCopyService.private_directory_modes_exact?(directory, root: @dest_dir)
+
+    File.chmod(0o700, File.dirname(directory))
+    File.chmod(0o770, directory)
+    assert_not FileCopyService.private_directory_modes_exact?(directory, root: @dest_dir)
+
+    assert_raises(Errno::ENOENT) do
+      FileCopyService.private_directory_modes_exact?(File.join(@dest_dir, "absent", "leaf"), root: @dest_dir)
+    end
+
+    partial = File.join(@dest_dir, "unsafe-partial")
+    Dir.mkdir(partial)
+    File.chmod(0o770, partial)
+    assert_not FileCopyService.private_directory_modes_exact?(File.join(partial, "missing"), root: @dest_dir)
+  end
+
   test "library publication rejects synthetic modes with special bits" do
     destination = File.join(@dest_dir, "special-mode.txt")
 

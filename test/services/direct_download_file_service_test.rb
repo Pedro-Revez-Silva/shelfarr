@@ -888,6 +888,37 @@ class DirectDownloadFileServiceTest < ActiveSupport::TestCase
     assert File.directory?(active)
   end
 
+  test "orphan cleanup repairs unsafe modes on idle staging directories without touching healthy runs" do
+    parent = DirectDownloadFileService.staging_parent(root: @output_root)
+    File.chmod(0o770, parent)
+    assert_equal 0, DirectDownloadFileService.cleanup_orphans!(root: @output_root)
+    assert_equal 0o700, File.stat(parent).mode & 0o7777
+
+    ancestor = File.join(@output_root, DirectDownloadFileService::STAGING_DIRECTORY)
+    File.chmod(0o770, ancestor)
+    assert_equal 0, DirectDownloadFileService.cleanup_orphans!(root: @output_root)
+    assert_equal 0o700, File.stat(ancestor).mode & 0o7777
+
+    real_fchmod = FileCopyService.method(:native_fchmod)
+    real_sync = FileCopyService.method(:sync_io)
+    fchmod_calls = 0
+    sync_calls = 0
+    result = FileCopyService.stub(:native_fchmod, lambda { |*args|
+      fchmod_calls += 1
+      real_fchmod.call(*args)
+    }) do
+      FileCopyService.stub(:sync_io, lambda { |*args|
+        sync_calls += 1
+        real_sync.call(*args)
+      }) do
+        DirectDownloadFileService.cleanup_orphans!(root: @output_root)
+      end
+    end
+    assert_equal 0, result
+    assert_equal 0, fchmod_calls
+    assert_equal 0, sync_calls
+  end
+
   test "orphan cleanup secures parent permissions before removing an old unreferenced orphan" do
     parent = DirectDownloadFileService.staging_parent(root: @output_root)
     orphan_id = Download.maximum(:id).to_i + 100_000

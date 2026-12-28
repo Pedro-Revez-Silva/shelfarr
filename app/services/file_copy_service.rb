@@ -664,6 +664,37 @@ class FileCopyService
       path
     end
 
+    def private_directory_modes_exact?(path, root:, mode: 0o700)
+      path = Pathname(path).expand_path
+      expanded_root, canonical_root, relative = destination_root_and_relative(path, root)
+      exact = true
+      with_pinned_absolute_directory(canonical_root) do |root_directory|
+        validate_current_directory_identity!(expanded_root, root_directory)
+        current = root_directory
+        handles = []
+        begin
+          relative.each_filename do |part|
+            next if part == "."
+            raise UnsafePathError, "parent traversal is not allowed" if part == ".."
+
+            child = open_pinned_directory_child(current, part)
+            handles << child
+            current = child
+            exact = false unless (child.stat.mode & 0o7777) == mode
+          end
+          exact = false unless (current.stat.mode & 0o7777) == mode
+          validate_current_directory_identity!(path, current)
+        rescue Errno::ENOENT
+          raise if exact
+
+          exact = false
+        ensure
+          handles.reverse_each { |handle| handle.close unless handle.closed? }
+        end
+      end
+      exact
+    end
+
     def create_private_directory(parent_path, root:, prefix:)
       unless prefix.match?(/\A[a-zA-Z0-9_-]+\z/)
         raise UnsafePathError, "private directory prefix is unsafe"
