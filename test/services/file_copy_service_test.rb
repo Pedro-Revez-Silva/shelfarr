@@ -366,6 +366,10 @@ class FileCopyServiceTest < ActiveSupport::TestCase
     Dir.mkdir(partial)
     File.chmod(0o770, partial)
     assert_not FileCopyService.private_directory_modes_exact?(File.join(partial, "missing"), root: @dest_dir)
+
+    malformed = File.join(partial, "not-a-dir")
+    File.binwrite(malformed, "file")
+    assert_not FileCopyService.private_directory_modes_exact?(File.join(malformed, "leaf"), root: @dest_dir)
   end
 
   test "library publication rejects synthetic modes with special bits" do

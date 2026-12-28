@@ -919,6 +919,19 @@ class DirectDownloadFileServiceTest < ActiveSupport::TestCase
     assert_equal 0, sync_calls
   end
 
+  test "orphan cleanup repairs an unsafe ancestor even when a descendant is a regular file" do
+    ancestor = File.join(@output_root, DirectDownloadFileService::STAGING_DIRECTORY)
+    malformed = File.join(ancestor, DirectDownloadFileService::DIRECT_DOWNLOADS_DIRECTORY)
+    Dir.mkdir(ancestor)
+    File.binwrite(malformed, "not a directory")
+    File.chmod(0o770, ancestor)
+
+    assert_equal 0, DirectDownloadFileService.cleanup_orphans!(root: @output_root)
+    assert_equal 0o700, File.stat(ancestor).mode & 0o7777
+    assert File.file?(malformed)
+    assert_equal "not a directory", File.binread(malformed)
+  end
+
   test "orphan cleanup secures parent permissions before removing an old unreferenced orphan" do
     parent = DirectDownloadFileService.staging_parent(root: @output_root)
     orphan_id = Download.maximum(:id).to_i + 100_000

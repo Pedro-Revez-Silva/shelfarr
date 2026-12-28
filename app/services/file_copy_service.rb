@@ -667,7 +667,6 @@ class FileCopyService
     def private_directory_modes_exact?(path, root:, mode: 0o700)
       path = Pathname(path).expand_path
       expanded_root, canonical_root, relative = destination_root_and_relative(path, root)
-      exact = true
       with_pinned_absolute_directory(canonical_root) do |root_directory|
         validate_current_directory_identity!(expanded_root, root_directory)
         current = root_directory
@@ -680,19 +679,16 @@ class FileCopyService
             child = open_pinned_directory_child(current, part)
             handles << child
             current = child
-            exact = false unless (child.stat.mode & 0o7777) == mode
+            return false unless (child.stat.mode & 0o7777) == mode
           end
-          exact = false unless (current.stat.mode & 0o7777) == mode
-          validate_current_directory_identity!(path, current)
-        rescue Errno::ENOENT
-          raise if exact
+          return false unless (current.stat.mode & 0o7777) == mode
 
-          exact = false
+          validate_current_directory_identity!(path, current)
+          true
         ensure
           handles.reverse_each { |handle| handle.close unless handle.closed? }
         end
       end
-      exact
     end
 
     def create_private_directory(parent_path, root:, prefix:)
