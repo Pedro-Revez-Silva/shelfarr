@@ -45,12 +45,7 @@ class DirectDownloadFileService
     end
 
     def staging_parent(root:)
-      root = Pathname(root).expand_path
-      directory = staging_parent_path(root: root)
-      FileCopyService.secure_private_directory!(directory.to_s, root: root.to_s)
-      directory
-    rescue SystemCallError, FileCopyService::UnsafePathError => error
-      raise Error, "Direct-download staging is not safely accessible: #{error.message}"
+      secure_staging_parent(root: root, create: true)
     end
 
     def reconcile!(download)
@@ -113,7 +108,7 @@ class DirectDownloadFileService
     def cleanup_orphans!(root:, max_age: ORPHAN_MAX_AGE.ago)
       return 0 unless orphan_cleanup_action(root: root, max_age: max_age).in?([ :cleanup, :repair ])
 
-      parent = staging_parent(root: root)
+      parent = secure_staging_parent(root: root, create: false)
       parent_identity = FileCopyService.directory_identity(parent.to_s, root: root)
       referenced = Download.where.not(direct_staging_path: nil).pluck(:direct_staging_path).to_set
       removed = 0
@@ -225,6 +220,15 @@ class DirectDownloadFileService
         DIRECT_DOWNLOADS_DIRECTORY,
         database_fingerprint
       )
+    end
+
+    def secure_staging_parent(root:, create:)
+      root = Pathname(root).expand_path
+      directory = staging_parent_path(root: root)
+      FileCopyService.secure_private_directory!(directory.to_s, root: root.to_s, create: create)
+      directory
+    rescue SystemCallError, FileCopyService::UnsafePathError => error
+      raise Error, "Direct-download staging is not safely accessible: #{error.message}"
     end
 
     def orphan_cleanup_action(root:, max_age:)

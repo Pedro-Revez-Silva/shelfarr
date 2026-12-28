@@ -940,20 +940,36 @@ class DirectDownloadFileServiceTest < ActiveSupport::TestCase
     ).name
     old = 2.days.ago.to_time
     File.utime(old, old, orphan)
-    original_staging_parent = DirectDownloadFileService.method(:staging_parent)
-    refresh_staging_parent = lambda do |root:|
-      secured = original_staging_parent.call(root: root)
+    original_secure_staging_parent = DirectDownloadFileService.method(:secure_staging_parent)
+    refresh_staging_parent = lambda do |root:, create:|
+      secured = original_secure_staging_parent.call(root: root, create: create)
       now = Time.current.to_time
       File.utime(now, now, orphan)
       secured
     end
 
-    result = DirectDownloadFileService.stub(:staging_parent, refresh_staging_parent) do
+    result = DirectDownloadFileService.stub(:secure_staging_parent, refresh_staging_parent) do
       DirectDownloadFileService.cleanup_orphans!(root: @output_root)
     end
 
     assert_equal 0, result
     assert File.directory?(orphan)
+  end
+
+  test "orphan cleanup repairs a non-traversable ancestor without creating missing staging subdirectories" do
+    skip "root ignores 0400 directory traversal restrictions" if Process.euid.zero?
+
+    ancestor = File.join(@output_root, DirectDownloadFileService::STAGING_DIRECTORY)
+    Dir.mkdir(ancestor)
+    File.chmod(0o400, ancestor)
+
+    begin
+      assert_equal 0, DirectDownloadFileService.cleanup_orphans!(root: @output_root)
+      assert_equal 0o700, File.stat(ancestor).mode & 0o7777
+      assert_not File.exist?(File.join(ancestor, DirectDownloadFileService::DIRECT_DOWNLOADS_DIRECTORY))
+    ensure
+      File.chmod(0o700, ancestor) if File.exist?(ancestor)
+    end
   end
 
   test "orphan cleanup returns zero when staging directory is a symlink" do

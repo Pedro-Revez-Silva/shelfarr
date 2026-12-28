@@ -50,8 +50,6 @@ class FileCopyService
   COPY_QUARANTINE_STALE_AGE = 24 * 60 * 60
   TIMESTAMP_SETTLE_ATTEMPTS = 3
   AT_REMOVEDIR = RUBY_PLATFORM.include?("darwin") ? 0x80 : 0x200
-  PENDING_DIRECTORY_SYNCS_MUTEX = Mutex.new
-  PENDING_DIRECTORY_SYNCS = Set.new
 
   class UnsafePathError < StandardError
     attr_reader :path, :root
@@ -649,16 +647,19 @@ class FileCopyService
       RemoteResult::Failed.new(error)
     end
 
-    def secure_private_directory!(path, root:)
-      with_pinned_directory(path, root: root, create: true, mode: 0o700) do |directory, _created, modified|
+    def secure_private_directory!(path, root:, create: true)
+      with_pinned_directory(
+        path,
+        root: root,
+        create: create,
+        mode: 0o700,
+        chmod_existing: true
+      ) do |directory|
         unless private_entry_owned_by_process?(directory.stat, directory)
           raise UnsafePathError, "private staging directory is owned by another user"
         end
-        previous_mode = directory.stat.mode & 0o7777
-        effective_mode = apply_directory_mode!(directory, 0o700)
-        if modified || effective_mode != previous_mode || pending_directory_sync?(directory)
-          sync_private_directory!(directory)
-        end
+        apply_directory_mode!(directory, 0o700)
+        sync_io(directory)
       end
       path
     end
@@ -5229,7 +5230,7 @@ class FileCopyService
       root:,
       create:,
       mode:,
-      chmod_existing: true,
+      chmod_existing: create,
       chmod_created: true,
       preserve_created_special_bits: false
     )
@@ -5247,9 +5248,9 @@ class FileCopyService
           chmod_created: chmod_created,
           preserve_created_special_bits: preserve_created_special_bits,
           root_path: expanded_root
-        ) do |directory, created, modified|
+        ) do |directory, created|
           validate_current_directory_identity!(path, directory)
-          yield directory, created, modified
+          yield directory, created
         end
       end
     end
@@ -5290,7 +5291,7 @@ class FileCopyService
       relative,
       create:,
       mode: DIRECTORY_MODE,
-      chmod_existing: true,
+      chmod_existing: create,
       chmod_created: true,
       preserve_created_special_bits: false,
       root_path: nil
@@ -5299,7 +5300,6 @@ class FileCopyService
       current = root
       current_path = Pathname(root_path) if root_path
       last_created = false
-      modified = false
       relative.each_filename do |part|
         next if part == "."
         raise UnsafePathError, "parent traversal is not allowed" if part == ".."
@@ -5319,18 +5319,12 @@ class FileCopyService
               RemoteResult::Failed.new(error)
             end
             child = open_pinned_directory_child(current, part)
-            begin
-              sync_io(current)
-            rescue
-              mark_pending_directory_sync(child) if created
-              raise
-            end
+            sync_io(current)
           end
           handles << child
           current = child
-          if create && ((created && chmod_created) || (!created && chmod_existing))
-            previous_mode = child.stat.mode & 0o7777
-            effective_mode = if created && preserve_created_special_bits
+          if (created && chmod_created) || (!created && chmod_existing)
+            if created && preserve_created_special_bits
               apply_created_shared_directory_mode!(
                 child,
                 mode,
@@ -5345,7 +5339,6 @@ class FileCopyService
                 root: root_path
               )
             end
-            modified = true if effective_mode != previous_mode
           end
         rescue Errno::EACCES, Errno::EPERM, Errno::EROFS => error
           raise unless current_path && root_path
@@ -5356,10 +5349,9 @@ class FileCopyService
             root: root_path
           ), cause: error
         end
-        modified = true if created
         last_created = created
       end
-      yield current, last_created, modified
+      yield current, last_created
     ensure
       handles&.reverse_each { |handle| handle.close unless handle.closed? }
     end
@@ -5870,23 +5862,6 @@ class FileCopyService
       true
     rescue Errno::EINVAL, Errno::EOPNOTSUPP => error
       RemoteResult::Failed.new(error)
-    end
-
-    def pending_directory_sync?(directory)
-      identity = file_identity(directory.stat)
-      PENDING_DIRECTORY_SYNCS_MUTEX.synchronize { PENDING_DIRECTORY_SYNCS.include?(identity) }
-    end
-
-    def mark_pending_directory_sync(directory)
-      identity = file_identity(directory.stat)
-      PENDING_DIRECTORY_SYNCS_MUTEX.synchronize { PENDING_DIRECTORY_SYNCS.add(identity) }
-    end
-
-    def sync_private_directory!(directory)
-      identity = file_identity(directory.stat)
-      PENDING_DIRECTORY_SYNCS_MUTEX.synchronize { PENDING_DIRECTORY_SYNCS.add(identity) }
-      sync_io(directory)
-      PENDING_DIRECTORY_SYNCS_MUTEX.synchronize { PENDING_DIRECTORY_SYNCS.delete(identity) }
     end
 
     def sync_io(io)

@@ -5007,7 +5007,7 @@ class FileCopyServiceTest < ActiveSupport::TestCase
     assert_equal 0o700, File.stat(created.name).mode & 0o777
   end
 
-  test "secure_private_directory! skips fchmod and fsync when directories are already 0700" do
+  test "secure_private_directory! skips fchmod when directories are already 0700" do
     directory = File.join(@dest_dir, "private-nested", "a", "b", "c")
     real_fchmod = FileCopyService.method(:native_fchmod)
     real_sync = FileCopyService.method(:sync_io)
@@ -5023,81 +5023,35 @@ class FileCopyServiceTest < ActiveSupport::TestCase
     assert_includes synced_identities, [ File.stat(directory).dev, File.stat(directory).ino ]
 
     fchmod_calls = 0
-    sync_calls = 0
 
     FileCopyService.stub(:native_fchmod, lambda { |descriptor, mode|
       fchmod_calls += 1
       real_fchmod.call(descriptor, mode)
     }) do
-      FileCopyService.stub(:sync_io, lambda { |io|
-        sync_calls += 1
-        real_sync.call(io)
-      }) do
-        FileCopyService.secure_private_directory!(directory, root: @dest_dir)
-      end
+      FileCopyService.secure_private_directory!(directory, root: @dest_dir)
     end
 
     assert_equal 0, fchmod_calls
-    assert_equal 0, sync_calls
     assert_equal 0o700, File.stat(directory).mode & 0o7777
   end
 
-  test "secure_private_directory! retries fsync after a failed leaf sync" do
-    retry_dir = File.join(@dest_dir, "retry-sync", "leaf")
-    FileUtils.mkdir_p(retry_dir)
-    File.chmod(0o700, File.dirname(retry_dir))
-    File.chmod(0o755, retry_dir)
-    leaf_identity = [ File.stat(retry_dir).dev, File.stat(retry_dir).ino ]
-    real_sync = FileCopyService.method(:sync_io)
+  test "secure_private_directory! with create false repairs existing ancestors without creating missing directories" do
+    skip "root ignores 0400 directory traversal restrictions" if Process.euid.zero?
 
-    FileCopyService.stub(:sync_io, lambda { |io|
-      raise Errno::EIO, "disk io error" if [ io.stat.dev, io.stat.ino ] == leaf_identity
+    ancestor = File.join(@dest_dir, "partial-private")
+    Dir.mkdir(ancestor)
+    File.chmod(0o400, ancestor)
+    missing = File.join(ancestor, "nested", "leaf")
 
-      real_sync.call(io)
-    }) do
-      assert_raises(Errno::EIO) do
-        FileCopyService.secure_private_directory!(retry_dir, root: @dest_dir)
+    begin
+      assert_raises(Errno::ENOENT) do
+        FileCopyService.secure_private_directory!(missing, root: @dest_dir, create: false)
       end
+      assert_equal 0o700, File.stat(ancestor).mode & 0o7777
+      assert_not File.exist?(File.join(ancestor, "nested"))
+    ensure
+      File.chmod(0o700, ancestor) if File.exist?(ancestor)
     end
-
-    assert_equal 0o700, File.stat(retry_dir).mode & 0o7777
-
-    real_fchmod = FileCopyService.method(:native_fchmod)
-    fchmod_calls = 0
-    synced_identities = []
-
-    FileCopyService.stub(:native_fchmod, lambda { |descriptor, mode|
-      fchmod_calls += 1
-      real_fchmod.call(descriptor, mode)
-    }) do
-      FileCopyService.stub(:sync_io, lambda { |io|
-        synced_identities << [ io.stat.dev, io.stat.ino ]
-        real_sync.call(io)
-      }) do
-        FileCopyService.secure_private_directory!(retry_dir, root: @dest_dir)
-      end
-    end
-
-    assert_equal 0, fchmod_calls
-    assert_includes synced_identities, leaf_identity
-
-    fchmod_calls = 0
-    sync_calls = 0
-
-    FileCopyService.stub(:native_fchmod, lambda { |descriptor, mode|
-      fchmod_calls += 1
-      real_fchmod.call(descriptor, mode)
-    }) do
-      FileCopyService.stub(:sync_io, lambda { |io|
-        sync_calls += 1
-        real_sync.call(io)
-      }) do
-        FileCopyService.secure_private_directory!(retry_dir, root: @dest_dir)
-      end
-    end
-
-    assert_equal 0, fchmod_calls
-    assert_equal 0, sync_calls
   end
 
   test "secure_private_directory! tightens mode and fsyncs when a directory has broader permissions or special bits" do
