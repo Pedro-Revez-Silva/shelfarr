@@ -906,6 +906,56 @@ class DirectDownloadFileServiceTest < ActiveSupport::TestCase
     assert_equal 0o700, File.stat(parent).mode & 0o7777
   end
 
+  test "orphan cleanup repairs non-traversable staging ancestor permissions and removes old orphans" do
+    skip "root ignores 0400 directory traversal restrictions" if Process.euid.zero?
+
+    parent = DirectDownloadFileService.staging_parent(root: @output_root)
+    orphan_id = Download.maximum(:id).to_i + 100_000
+    orphan = FileCopyService.create_private_directory(
+      parent.to_s,
+      root: @output_root,
+      prefix: "download-#{orphan_id}-"
+    ).name
+    old = 2.days.ago.to_time
+    File.utime(old, old, orphan)
+    ancestor = File.join(@output_root, DirectDownloadFileService::STAGING_DIRECTORY)
+    File.chmod(0o400, ancestor)
+
+    begin
+      assert_equal 1, DirectDownloadFileService.cleanup_orphans!(root: @output_root)
+      assert_not File.exist?(orphan)
+      assert_equal 0o700, File.stat(ancestor).mode & 0o7777
+    ensure
+      File.chmod(0o700, ancestor) if File.exist?(ancestor)
+    end
+  end
+
+  test "orphan cleanup rechecks candidate age after securing the staging parent" do
+    parent = DirectDownloadFileService.staging_parent(root: @output_root)
+    orphan_id = Download.maximum(:id).to_i + 100_000
+    orphan = FileCopyService.create_private_directory(
+      parent.to_s,
+      root: @output_root,
+      prefix: "download-#{orphan_id}-"
+    ).name
+    old = 2.days.ago.to_time
+    File.utime(old, old, orphan)
+    original_staging_parent = DirectDownloadFileService.method(:staging_parent)
+    refresh_staging_parent = lambda do |root:|
+      secured = original_staging_parent.call(root: root)
+      now = Time.current.to_time
+      File.utime(now, now, orphan)
+      secured
+    end
+
+    result = DirectDownloadFileService.stub(:staging_parent, refresh_staging_parent) do
+      DirectDownloadFileService.cleanup_orphans!(root: @output_root)
+    end
+
+    assert_equal 0, result
+    assert File.directory?(orphan)
+  end
+
   test "orphan cleanup returns zero when staging directory is a symlink" do
     target = File.join(@output_root, "staging-target")
     Dir.mkdir(target)

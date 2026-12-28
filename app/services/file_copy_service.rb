@@ -50,6 +50,8 @@ class FileCopyService
   COPY_QUARANTINE_STALE_AGE = 24 * 60 * 60
   TIMESTAMP_SETTLE_ATTEMPTS = 3
   AT_REMOVEDIR = RUBY_PLATFORM.include?("darwin") ? 0x80 : 0x200
+  PENDING_DIRECTORY_SYNCS_MUTEX = Mutex.new
+  PENDING_DIRECTORY_SYNCS = Set.new
 
   class UnsafePathError < StandardError
     attr_reader :path, :root
@@ -654,7 +656,9 @@ class FileCopyService
         end
         previous_mode = directory.stat.mode & 0o7777
         effective_mode = apply_directory_mode!(directory, 0o700)
-        sync_io(directory) if modified || effective_mode != previous_mode
+        if modified || effective_mode != previous_mode || pending_directory_sync?(directory)
+          sync_private_directory!(directory)
+        end
       end
       path
     end
@@ -5315,7 +5319,12 @@ class FileCopyService
               RemoteResult::Failed.new(error)
             end
             child = open_pinned_directory_child(current, part)
-            sync_io(current)
+            begin
+              sync_io(current)
+            rescue
+              mark_pending_directory_sync(child) if created
+              raise
+            end
           end
           handles << child
           current = child
@@ -5861,6 +5870,23 @@ class FileCopyService
       true
     rescue Errno::EINVAL, Errno::EOPNOTSUPP => error
       RemoteResult::Failed.new(error)
+    end
+
+    def pending_directory_sync?(directory)
+      identity = file_identity(directory.stat)
+      PENDING_DIRECTORY_SYNCS_MUTEX.synchronize { PENDING_DIRECTORY_SYNCS.include?(identity) }
+    end
+
+    def mark_pending_directory_sync(directory)
+      identity = file_identity(directory.stat)
+      PENDING_DIRECTORY_SYNCS_MUTEX.synchronize { PENDING_DIRECTORY_SYNCS.add(identity) }
+    end
+
+    def sync_private_directory!(directory)
+      identity = file_identity(directory.stat)
+      PENDING_DIRECTORY_SYNCS_MUTEX.synchronize { PENDING_DIRECTORY_SYNCS.add(identity) }
+      sync_io(directory)
+      PENDING_DIRECTORY_SYNCS_MUTEX.synchronize { PENDING_DIRECTORY_SYNCS.delete(identity) }
     end
 
     def sync_io(io)

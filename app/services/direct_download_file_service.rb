@@ -111,21 +111,20 @@ class DirectDownloadFileService
     end
 
     def cleanup_orphans!(root:, max_age: ORPHAN_MAX_AGE.ago)
-      parent = staging_parent_path(root: root)
-      candidates = FileCopyService.directory_children(parent.to_s, root: root).select do |child|
-        v2_staging_basename?(child.name) && child.type == :directory && child.mtime <= max_age
-      end
-      return 0 if candidates.empty?
-
-      referenced = Download.where.not(direct_staging_path: nil).pluck(:direct_staging_path).to_set
-      candidates.reject! { |child| referenced.include?(parent.join(child.name).to_s) }
-      return 0 if candidates.empty?
+      return 0 unless orphan_cleanup_action(root: root, max_age: max_age).in?([ :cleanup, :repair ])
 
       parent = staging_parent(root: root)
       parent_identity = FileCopyService.directory_identity(parent.to_s, root: root)
+      referenced = Download.where.not(direct_staging_path: nil).pluck(:direct_staging_path).to_set
       removed = 0
 
-      candidates.each do |child|
+      FileCopyService.directory_children(parent.to_s, root: root).each do |child|
+        next unless v2_staging_basename?(child.name)
+        next unless child.type == :directory && child.mtime <= max_age
+
+        path = parent.join(child.name)
+        next if referenced.include?(path.to_s)
+
         cleanup = remove_v2_staging_child(
           parent,
           child.name,
@@ -147,7 +146,7 @@ class DirectDownloadFileService
         next
       end
       removed
-    rescue Error, SystemCallError, FileCopyService::UnsafePathError
+    rescue Error, Errno::ENOENT
       0
     end
 
@@ -226,6 +225,21 @@ class DirectDownloadFileService
         DIRECT_DOWNLOADS_DIRECTORY,
         database_fingerprint
       )
+    end
+
+    def orphan_cleanup_action(root:, max_age:)
+      parent = staging_parent_path(root: root)
+      candidates = FileCopyService.directory_children(parent.to_s, root: root).select do |child|
+        v2_staging_basename?(child.name) && child.type == :directory && child.mtime <= max_age
+      end
+      return :idle if candidates.empty?
+
+      referenced = Download.where.not(direct_staging_path: nil).pluck(:direct_staging_path).to_set
+      candidates.any? { |child| !referenced.include?(parent.join(child.name).to_s) } ? :cleanup : :idle
+    rescue Errno::EACCES, FileCopyService::DirectoryNotWritableError
+      :repair
+    rescue SystemCallError, FileCopyService::UnsafePathError => error
+      RemoteResult::Failed.new(error)
     end
 
     def v2_staging_basename?(basename, download_id: nil)
