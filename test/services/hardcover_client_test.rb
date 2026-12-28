@@ -154,6 +154,166 @@ class HardcoverClientTest < ActiveSupport::TestCase
     end
   end
 
+  test "book requests contribution roles and prefers primary author over leading narrator" do
+    SettingsService.set(:hardcover_api_token, "test_token")
+
+    VCR.turned_off do
+      request_body = nil
+      stub_request(:post, HardcoverClient::BASE_URL)
+        .with { |request| request_body = request.body; true }
+        .to_return(
+          status: 200,
+          headers: { "Content-Type" => "application/json" },
+          body: {
+            "data" => {
+              "books" => [
+                {
+                  "id" => 12345,
+                  "title" => "Pandemic",
+                  "contributions" => [
+                    { "contribution" => "Narrator", "author" => { "name" => "George Guidall" } },
+                    { "contribution" => "Author", "author" => { "name" => "Robin Cook" } },
+                    { "contribution" => "Author", "author" => { "name" => "Second Author" } }
+                  ]
+                }
+              ]
+            }
+          }.to_json
+        )
+
+      book = HardcoverClient.book(12345)
+
+      assert_equal "Robin Cook", book.author
+      parsed_query = JSON.parse(request_body).fetch("query")
+      assert_match(/contributions\s*\{\s*contribution\s+author/m, parsed_query)
+    end
+  end
+
+  test "book treats blank, nil, writer, and co-author roles as primary authors and skips malformed entries" do
+    SettingsService.set(:hardcover_api_token, "test_token")
+
+    [ nil, "", "  ", " WRITER ", "Co-Author", "Coauthor" ].each do |role|
+      VCR.turned_off do
+        stub_hardcover_book(12345, {
+          "id" => 12345,
+          "title" => "Manner of Death",
+          "contributions" => [
+            "invalid",
+            { "contribution" => "Author", "author" => "not-a-hash" },
+            { "contribution" => "Author", "author" => { "name" => false } },
+            { "contribution" => "Author", "author" => { "name" => "   " } },
+            { "contribution" => "Narrator", "author" => { "name" => "Will Damron" } },
+            { "contribution" => role, "author" => { "name" => "Robin Cook" } }
+          ]
+        })
+
+        book = HardcoverClient.book(12345)
+
+        assert_equal "Robin Cook", book.author, "expected role #{role.inspect} to outrank Narrator"
+      end
+    end
+  end
+
+  test "book falls back to first named contributor when no primary author role exists" do
+    SettingsService.set(:hardcover_api_token, "test_token")
+
+    VCR.turned_off do
+      stub_hardcover_book(12345, {
+        "id" => 12345,
+        "title" => "Audio Drama",
+        "contributions" => [
+          { "contribution" => "Narrator", "author" => { "name" => "George Guidall" } },
+          { "contribution" => "Translator", "author" => { "name" => "Jane Doe" } }
+        ]
+      })
+
+      book = HardcoverClient.book(12345)
+
+      assert_equal "George Guidall", book.author
+    end
+  end
+
+  test "series_books requests contribution roles and prefers primary author over leading narrator" do
+    SettingsService.set(:hardcover_api_token, "test_token")
+
+    VCR.turned_off do
+      request_body = nil
+      stub_request(:post, HardcoverClient::BASE_URL)
+        .with { |request| request_body = request.body; request.body.include?("GetSeriesBooks") }
+        .to_return(
+          status: 200,
+          headers: { "Content-Type" => "application/json" },
+          body: {
+            "data" => {
+              "series" => [
+                {
+                  "id" => 987,
+                  "name" => "Jack Stapleton",
+                  "book_series" => [
+                    {
+                      "position" => 11,
+                      "book" => {
+                        "id" => 111,
+                        "title" => "Pandemic",
+                        "contributions" => [
+                          { "contribution" => "Narrator", "author" => { "name" => "George Guidall" } },
+                          { "contribution" => "Author", "author" => { "name" => "Robin Cook" } }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }.to_json
+        )
+
+      books = HardcoverClient.series_books(987)
+
+      assert_equal [ "Robin Cook" ], books.map(&:author)
+      parsed_query = JSON.parse(request_body).fetch("query")
+      assert_match(/contributions\s*\{\s*contribution\s+author/m, parsed_query)
+    end
+  end
+
+  test "search fallback prefers primary author over leading narrator while keeping author_names precedence" do
+    SettingsService.set(:hardcover_api_token, "test_token")
+
+    VCR.turned_off do
+      stub_hardcover_search("pandemic", [
+        {
+          "id" => 123,
+          "title" => "Pandemic",
+          "contributions" => [
+            { "contribution" => "Narrator", "author" => { "name" => "George Guidall" } },
+            { "contribution" => "Author", "author" => { "name" => "Robin Cook" } }
+          ]
+        },
+        {
+          "id" => 124,
+          "title" => "With Author Names",
+          "author_names" => [ "Preferred Author" ],
+          "contributions" => [
+            { "contribution" => "Author", "author" => { "name" => "Other Author" } }
+          ]
+        },
+        {
+          "id" => 125,
+          "title" => "Malformed Author Names",
+          "author_names" => [ false, 123, "   " ],
+          "contributions" => [
+            { "contribution" => "Author", "author" => { "name" => false } },
+            { "contribution" => "Author", "author" => { "name" => "Robin Cook" } }
+          ]
+        }
+      ])
+
+      results = HardcoverClient.search("pandemic")
+
+      assert_equal [ "Robin Cook", "Preferred Author", "Robin Cook" ], results.map(&:author)
+    end
+  end
+
   test "series_books returns books ordered within a series" do
     SettingsService.set(:hardcover_api_token, "test_token")
 

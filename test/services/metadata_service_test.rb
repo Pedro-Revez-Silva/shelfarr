@@ -495,6 +495,30 @@ class MetadataServiceTest < ActiveSupport::TestCase
     end
   end
 
+  test "book_details preserves primary author over narrator for hardcover work_id" do
+    SettingsService.set(:hardcover_api_token, "test_token")
+
+    VCR.turned_off do
+      stub_hardcover_book({
+        "id" => 12345,
+        "title" => "Pandemic",
+        "description" => "Description",
+        "release_year" => 2018,
+        "cached_image" => "https://example.com/cover.jpg",
+        "contributions" => [
+          { "contribution" => "Narrator", "author" => { "name" => "George Guidall" } },
+          { "contribution" => "Author", "author" => { "name" => "Robin Cook" } }
+        ],
+        "default_physical_edition" => nil,
+        "book_series" => []
+      })
+
+      result = MetadataService.book_details("hardcover:12345")
+
+      assert_equal "Robin Cook", result.author
+    end
+  end
+
   test "book_details handles openlibrary work_id" do
     with_cassette("open_library/work_details") do
       result = MetadataService.book_details("openlibrary:OL45804W")
