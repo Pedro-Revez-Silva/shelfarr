@@ -24,6 +24,8 @@ module MetadataSearch
       @logged_disagreements = {}
       @isbn_identities = {}.compare_by_identity
       @known_isbn_identities = {}.compare_by_identity
+      @result_positions = {}.compare_by_identity
+      results.each_with_index { |result, index| @result_positions[result] ||= index }
       log_provider_disagreements
 
       clusters.map { |cluster| candidate_for(cluster) }
@@ -229,7 +231,7 @@ module MetadataSearch
     end
 
     def candidate_for(group)
-      ordered = group.sort_by { |result| [ language_rank(result), provider_rank(result.source) ] }
+      ordered = group.sort_by { |result| [ language_rank(result), provider_rank(result.source), @result_positions[result] ] }
       primary = ordered.first
       classification = classification_for(ordered)
 
@@ -258,7 +260,8 @@ module MetadataSearch
         collection_title: first_present(ordered, :collection_title),
         issue_number: first_present(ordered, :issue_number),
         release_date: first_present(ordered, :release_date),
-        language: first_present(ordered, :language)
+        language: first_present(ordered, :language),
+        source_rank: @result_positions[primary]
       )
     end
 

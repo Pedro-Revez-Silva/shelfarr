@@ -719,6 +719,44 @@ class MetadataServiceTest < ActiveSupport::TestCase
     assert_equal %w[dnb:dnb-1 dnb:dnb-2], results.map(&:work_id)
   end
 
+  test "aggregate_provider_results preserves order when distinct candidates share or omit provider IDs" do
+    SettingsService.set(:metadata_provider_priority, "openlibrary")
+
+    repeated_id_results = [
+      metadata_provider_result(source: "openlibrary", source_id: "OL1W", title: "Alpha Novel", author: "Author A", year: 2001),
+      metadata_provider_result(source: "openlibrary", source_id: "OL2W", title: "Middle Novel", author: "Author B", year: 2002),
+      metadata_provider_result(source: "openlibrary", source_id: "OL1W", title: "Zulu Novel", author: "Author C", year: 2003)
+    ]
+
+    assert_equal [ "Alpha Novel", "Middle Novel", "Zulu Novel" ],
+      MetadataService.aggregate_provider_results(repeated_id_results).map(&:title)
+
+    missing_id_results = [
+      metadata_provider_result(source: "openlibrary", source_id: nil, title: "Alpha Novel", author: "Author A", year: 2001),
+      metadata_provider_result(source: "openlibrary", source_id: "OL2W", title: "Middle Novel", author: "Author B", year: 2002),
+      metadata_provider_result(source: "openlibrary", source_id: nil, title: "Zulu Novel", author: "Author C", year: 2003)
+    ]
+
+    assert_equal [ "Alpha Novel", "Middle Novel", "Zulu Novel" ],
+      MetadataService.aggregate_provider_results(missing_id_results).map(&:title)
+  end
+
+  test "aggregate_provider_results ignores nil entries in provider results" do
+    SettingsService.set(:metadata_provider_priority, "openlibrary")
+
+    assert_equal [], MetadataService.aggregate_provider_results([ nil ])
+
+    sparse_results = [
+      nil,
+      metadata_provider_result(source: "openlibrary", source_id: "ol-1", title: "The Hobbit", author: "J.R.R. Tolkien", year: 1937),
+      nil,
+      metadata_provider_result(source: "openlibrary", source_id: "ol-2", title: "A Guide to The Hobbit", author: "Study Guide", year: 2012)
+    ]
+
+    assert_equal [ "The Hobbit", "A Guide to The Hobbit" ],
+      MetadataService.aggregate_provider_results(sparse_results).map(&:title)
+  end
+
   test "aggregate_provider_results preserves single-provider metadata results regardless of min_match_confidence" do
     SettingsService.set(:min_match_confidence, 80)
 
