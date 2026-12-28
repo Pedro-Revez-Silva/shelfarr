@@ -822,6 +822,98 @@ class DirectDownloadFileServiceTest < ActiveSupport::TestCase
     end
   end
 
+  test "orphan cleanup does not create staging or write to disk when staging directory is absent" do
+    real_mkdir = FileCopyService.method(:native_mkdirat)
+    real_fchmod = FileCopyService.method(:native_fchmod)
+    real_sync = FileCopyService.method(:sync_io)
+    mkdir_calls = 0
+    fchmod_calls = 0
+    sync_calls = 0
+
+    result = FileCopyService.stub(:native_mkdirat, lambda { |*args|
+      mkdir_calls += 1
+      real_mkdir.call(*args)
+    }) do
+      FileCopyService.stub(:native_fchmod, lambda { |*args|
+        fchmod_calls += 1
+        real_fchmod.call(*args)
+      }) do
+        FileCopyService.stub(:sync_io, lambda { |*args|
+          sync_calls += 1
+          real_sync.call(*args)
+        }) do
+          DirectDownloadFileService.cleanup_orphans!(root: @output_root)
+        end
+      end
+    end
+
+    assert_equal 0, result
+    assert_equal 0, mkdir_calls
+    assert_equal 0, fchmod_calls
+    assert_equal 0, sync_calls
+    assert_not File.exist?(File.join(@output_root, DirectDownloadFileService::STAGING_DIRECTORY))
+  end
+
+  test "orphan cleanup skips fchmod and fsync when staging exists without eligible orphans" do
+    DirectDownloadFileService.staging_parent(root: @output_root)
+    real_fchmod = FileCopyService.method(:native_fchmod)
+    real_sync = FileCopyService.method(:sync_io)
+
+    assert_idle_cleanup = lambda do
+      fchmod_calls = 0
+      sync_calls = 0
+      result = FileCopyService.stub(:native_fchmod, lambda { |*args|
+        fchmod_calls += 1
+        real_fchmod.call(*args)
+      }) do
+        FileCopyService.stub(:sync_io, lambda { |*args|
+          sync_calls += 1
+          real_sync.call(*args)
+        }) do
+          DirectDownloadFileService.cleanup_orphans!(root: @output_root)
+        end
+      end
+      assert_equal 0, result
+      assert_equal 0, fchmod_calls
+      assert_equal 0, sync_calls
+    end
+
+    assert_idle_cleanup.call
+
+    active = @service.create_staging!
+    old = 2.days.ago.to_time
+    File.utime(old, old, active)
+
+    assert_idle_cleanup.call
+    assert File.directory?(active)
+  end
+
+  test "orphan cleanup secures parent permissions before removing an old unreferenced orphan" do
+    parent = DirectDownloadFileService.staging_parent(root: @output_root)
+    orphan_id = Download.maximum(:id).to_i + 100_000
+    orphan = FileCopyService.create_private_directory(
+      parent.to_s,
+      root: @output_root,
+      prefix: "download-#{orphan_id}-"
+    ).name
+    old = 2.days.ago.to_time
+    File.utime(old, old, orphan)
+    File.chmod(0o755, parent)
+
+    assert_equal 1, DirectDownloadFileService.cleanup_orphans!(root: @output_root)
+
+    assert_not File.exist?(orphan)
+    assert_equal 0o700, File.stat(parent).mode & 0o7777
+  end
+
+  test "orphan cleanup returns zero when staging directory is a symlink" do
+    target = File.join(@output_root, "staging-target")
+    Dir.mkdir(target)
+    File.symlink(target, File.join(@output_root, DirectDownloadFileService::STAGING_DIRECTORY))
+
+    assert_equal 0, DirectDownloadFileService.cleanup_orphans!(root: @output_root)
+  end
+
   test "DrvFS orphan cleanup retains lookalikes symlinks and special entries" do
     skip "mkfifo is unavailable" unless File.respond_to?(:mkfifo)
 

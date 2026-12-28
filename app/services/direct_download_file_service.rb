@@ -111,18 +111,21 @@ class DirectDownloadFileService
     end
 
     def cleanup_orphans!(root:, max_age: ORPHAN_MAX_AGE.ago)
+      parent = staging_parent_path(root: root)
+      candidates = FileCopyService.directory_children(parent.to_s, root: root).select do |child|
+        v2_staging_basename?(child.name) && child.type == :directory && child.mtime <= max_age
+      end
+      return 0 if candidates.empty?
+
+      referenced = Download.where.not(direct_staging_path: nil).pluck(:direct_staging_path).to_set
+      candidates.reject! { |child| referenced.include?(parent.join(child.name).to_s) }
+      return 0 if candidates.empty?
+
       parent = staging_parent(root: root)
       parent_identity = FileCopyService.directory_identity(parent.to_s, root: root)
-      referenced = Download.where.not(direct_staging_path: nil).pluck(:direct_staging_path).to_set
       removed = 0
 
-      FileCopyService.directory_children(parent.to_s, root: root).each do |child|
-        next unless v2_staging_basename?(child.name)
-        next unless child.type == :directory && child.mtime <= max_age
-
-        path = parent.join(child.name)
-        next if referenced.include?(path.to_s)
-
+      candidates.each do |child|
         cleanup = remove_v2_staging_child(
           parent,
           child.name,
@@ -144,7 +147,7 @@ class DirectDownloadFileService
         next
       end
       removed
-    rescue Error, Errno::ENOENT
+    rescue Error, SystemCallError, FileCopyService::UnsafePathError
       0
     end
 

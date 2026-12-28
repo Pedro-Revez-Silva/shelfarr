@@ -648,12 +648,13 @@ class FileCopyService
     end
 
     def secure_private_directory!(path, root:)
-      with_pinned_directory(path, root: root, create: true, mode: 0o700) do |directory|
+      with_pinned_directory(path, root: root, create: true, mode: 0o700) do |directory, _created, modified|
         unless private_entry_owned_by_process?(directory.stat, directory)
           raise UnsafePathError, "private staging directory is owned by another user"
         end
-        apply_directory_mode!(directory, 0o700)
-        sync_io(directory)
+        previous_mode = directory.stat.mode & 0o7777
+        effective_mode = apply_directory_mode!(directory, 0o700)
+        sync_io(directory) if modified || effective_mode != previous_mode
       end
       path
     end
@@ -2522,6 +2523,8 @@ class FileCopyService
       root: nil
     )
       accepted_modes ||= requested_mode == DIRECTORY_MODE ? LIBRARY_DIRECTORY_MODES : [ requested_mode ]
+      current_mode = directory.stat.mode & 0o7777
+      return current_mode if current_mode == requested_mode && current_mode.in?(accepted_modes)
       mode_error = nil
       begin
         native_fchmod(directory.fileno, requested_mode)
@@ -5240,9 +5243,9 @@ class FileCopyService
           chmod_created: chmod_created,
           preserve_created_special_bits: preserve_created_special_bits,
           root_path: expanded_root
-        ) do |directory, created|
+        ) do |directory, created, modified|
           validate_current_directory_identity!(path, directory)
-          yield directory, created
+          yield directory, created, modified
         end
       end
     end
@@ -5292,6 +5295,7 @@ class FileCopyService
       current = root
       current_path = Pathname(root_path) if root_path
       last_created = false
+      modified = false
       relative.each_filename do |part|
         next if part == "."
         raise UnsafePathError, "parent traversal is not allowed" if part == ".."
@@ -5316,7 +5320,8 @@ class FileCopyService
           handles << child
           current = child
           if create && ((created && chmod_created) || (!created && chmod_existing))
-            if created && preserve_created_special_bits
+            previous_mode = child.stat.mode & 0o7777
+            effective_mode = if created && preserve_created_special_bits
               apply_created_shared_directory_mode!(
                 child,
                 mode,
@@ -5331,6 +5336,7 @@ class FileCopyService
                 root: root_path
               )
             end
+            modified = true if effective_mode != previous_mode
           end
         rescue Errno::EACCES, Errno::EPERM, Errno::EROFS => error
           raise unless current_path && root_path
@@ -5341,9 +5347,10 @@ class FileCopyService
             root: root_path
           ), cause: error
         end
+        modified = true if created
         last_created = created
       end
-      yield current, last_created
+      yield current, last_created, modified
     ensure
       handles&.reverse_each { |handle| handle.close unless handle.closed? }
     end
