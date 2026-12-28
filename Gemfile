@@ -11,7 +11,7 @@ gem "crass", ">= 1.0.10"
 # HTML scrubber. 2.25.2 turns an escaped CSS url() and some SVG hrefs into live references.
 gem "loofah", ">= 2.25.3"
 # HTML parser. 1.19.4 leaves < and > unescaped in serialized attribute values.
-gem "nokogiri", ">= 1.19.5"
+gem "nokogiri", ">= 1.19.8"
 # msgpack before 1.8.7 sizes a container from an uncapped header count.
 gem "msgpack", ">= 1.8.7"
 # Safe-list sanitizer. 1.7.1 shares one scrubber across concurrent sanitize calls.
