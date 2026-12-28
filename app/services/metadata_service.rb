@@ -135,6 +135,7 @@ class MetadataService
 
     def aggregate_provider_results(provider_results, limit: nil, content_kind: nil)
       requested_content_kind = ContentKinds.normalize(content_kind, default: nil)
+      source_ranks = build_source_ranks(provider_results)
       candidates = MetadataSearch::Aggregator.call(
         provider_results,
         priority: provider_priority,
@@ -142,7 +143,11 @@ class MetadataService
         preferred_language: preferred_language
       )
       candidates = filter_candidates_for_content(candidates, requested_content_kind)
-      sort_candidates(candidates, requested_content_kind: requested_content_kind).first(limit || default_search_limit)
+      sort_candidates(
+        candidates,
+        requested_content_kind: requested_content_kind,
+        source_ranks: source_ranks
+      ).first(limit || default_search_limit)
     end
 
     def merge_provider_results(results_by_provider)
@@ -316,10 +321,21 @@ class MetadataService
         results_by_provider.except(*priority).values.flatten
     end
 
-    def sort_candidates(candidates, requested_content_kind: nil)
+    def build_source_ranks(provider_results)
+      ranks = {}
+      Array(provider_results).each_with_index do |result, index|
+        key = [ result.source.to_s, result.source_id.to_s ]
+        ranks[key] ||= index
+      end
+      ranks
+    end
+
+    def sort_candidates(candidates, requested_content_kind: nil, source_ranks: nil)
       priority = provider_priority
       language = preferred_language
-      candidates.sort_by do |candidate|
+      ranks = source_ranks || {}
+      candidates.each_with_index.sort_by do |candidate, index|
+        source_rank = ranks[[ candidate.source.to_s, candidate.source_id.to_s ]] || index
         [
           candidate.content_kind == requested_content_kind ? 0 : 1,
           requested_content_kind &&
@@ -327,10 +343,10 @@ class MetadataService
           language && candidate.language != language ? 1 : 0,
           priority.index(candidate.source.to_s) || priority.size,
           -candidate.confidence,
-          candidate.title.to_s.downcase,
-          candidate.canonical_key.to_s
+          source_rank,
+          index
         ]
-      end
+      end.map(&:first)
     end
 
     def preferred_language

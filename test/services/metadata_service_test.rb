@@ -671,6 +671,54 @@ class MetadataServiceTest < ActiveSupport::TestCase
     assert_equal %w[hardcover openlibrary google_books], results.map(&:source)
   end
 
+  test "aggregate_provider_results preserves provider response order when confidence ties" do
+    SettingsService.set(:metadata_provider_priority, "openlibrary,google_books")
+
+    provider_results = [
+      metadata_provider_result(source: "openlibrary", source_id: "ol-1", title: "The Hobbit", author: "J.R.R. Tolkien", year: 1937),
+      metadata_provider_result(source: "openlibrary", source_id: "ol-2", title: "A Guide to The Hobbit", author: "Study Guide", year: 2012),
+      metadata_provider_result(source: "openlibrary", source_id: "ol-3", title: "Annotated Hobbit", author: "Douglas Anderson", year: 2002)
+    ]
+
+    results = MetadataService.aggregate_provider_results(provider_results)
+
+    assert_equal [ "The Hobbit", "A Guide to The Hobbit", "Annotated Hobbit" ], results.map(&:title)
+    assert_equal [ "The Hobbit", "A Guide to The Hobbit" ], MetadataService.aggregate_provider_results(provider_results, limit: 2).map(&:title)
+  end
+
+  test "aggregate_provider_results preserves provider response order for tied merged candidates" do
+    SettingsService.set(:metadata_provider_priority, "openlibrary,google_books")
+
+    provider_results = [
+      metadata_provider_result(source: "openlibrary", source_id: "ol-1", title: "The Hobbit", author: "J.R.R. Tolkien", year: 1937),
+      metadata_provider_result(source: "openlibrary", source_id: "ol-2", title: "A Guide to The Hobbit", author: "Study Guide", year: 2012),
+      metadata_provider_result(source: "google_books", source_id: "gb-1", title: "The Hobbit", author: "J.R.R. Tolkien", year: 1937),
+      metadata_provider_result(source: "google_books", source_id: "gb-2", title: "A Guide to The Hobbit", author: "Study Guide", year: 2012)
+    ]
+
+    results = MetadataService.aggregate_provider_results(provider_results)
+
+    assert_equal [ "The Hobbit", "A Guide to The Hobbit" ], results.map(&:title)
+    assert_equal [ 90, 90 ], results.map(&:confidence)
+  end
+
+  test "aggregate_provider_results follows primary provider rank when preferred language promotes secondary source" do
+    SettingsService.set(:metadata_provider_priority, "hardcover,dnb")
+    SettingsService.set(:metadata_prefer_default_language, true)
+    SettingsService.set(:default_language, "de")
+
+    provider_results = [
+      metadata_provider_result(source: "hardcover", source_id: "hc-1", title: "Alpha Edition", author: "Author A", year: 2020, language: "en"),
+      metadata_provider_result(source: "hardcover", source_id: "hc-2", title: "Zeta Edition", author: "Author Z", year: 2020, language: "en"),
+      metadata_provider_result(source: "dnb", source_id: "dnb-1", title: "Zeta Edition", author: "Author Z", year: 2020, language: "de"),
+      metadata_provider_result(source: "dnb", source_id: "dnb-2", title: "Alpha Edition", author: "Author A", year: 2020, language: "de")
+    ]
+
+    results = MetadataService.aggregate_provider_results(provider_results)
+
+    assert_equal %w[dnb:dnb-1 dnb:dnb-2], results.map(&:work_id)
+  end
+
   test "aggregate_provider_results preserves single-provider metadata results regardless of min_match_confidence" do
     SettingsService.set(:min_match_confidence, 80)
 
