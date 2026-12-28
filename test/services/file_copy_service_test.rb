@@ -345,6 +345,33 @@ class FileCopyServiceTest < ActiveSupport::TestCase
     end
   end
 
+  test "private_directory_modes_exact? reports exact 0700 trees and flags unsafe existing ancestors" do
+    directory = File.join(@dest_dir, "exact-modes", "a", "b")
+    FileCopyService.secure_private_directory!(directory, root: @dest_dir)
+
+    assert FileCopyService.private_directory_modes_exact?(directory, root: @dest_dir)
+
+    File.chmod(0o770, File.dirname(directory))
+    assert_not FileCopyService.private_directory_modes_exact?(directory, root: @dest_dir)
+
+    File.chmod(0o700, File.dirname(directory))
+    File.chmod(0o770, directory)
+    assert_not FileCopyService.private_directory_modes_exact?(directory, root: @dest_dir)
+
+    assert_raises(Errno::ENOENT) do
+      FileCopyService.private_directory_modes_exact?(File.join(@dest_dir, "absent", "leaf"), root: @dest_dir)
+    end
+
+    partial = File.join(@dest_dir, "unsafe-partial")
+    Dir.mkdir(partial)
+    File.chmod(0o770, partial)
+    assert_not FileCopyService.private_directory_modes_exact?(File.join(partial, "missing"), root: @dest_dir)
+
+    malformed = File.join(partial, "not-a-dir")
+    File.binwrite(malformed, "file")
+    assert_not FileCopyService.private_directory_modes_exact?(File.join(malformed, "leaf"), root: @dest_dir)
+  end
+
   test "library publication rejects synthetic modes with special bits" do
     destination = File.join(@dest_dir, "special-mode.txt")
 
@@ -2066,8 +2093,7 @@ class FileCopyServiceTest < ActiveSupport::TestCase
   end
 
   test "hardlink identity probe cleanup names an unsafe quarantine mode and keeps its cause" do
-    real_fchmod = FileCopyService.method(:native_fchmod)
-    FileCopyService.stub(:native_fchmod, ->(descriptor, _mode) { real_fchmod.call(descriptor, 0o600) }) do
+    with_synthetic_library_modes(root: @dest_dir, file_mode: 0o600, directory_mode: 0o600) do
       error = assert_hardlink_probe_removal_error("mode")
 
       assert_instance_of FileCopyService::UnsafeFilePermissionsError, error
@@ -5006,6 +5032,106 @@ class FileCopyServiceTest < ActiveSupport::TestCase
     assert_equal [ created.device, created.inode ],
       [ File.stat(created.name).dev, File.stat(created.name).ino ]
     assert_equal 0o700, File.stat(created.name).mode & 0o777
+  end
+
+  test "secure_private_directory! skips fchmod when directories are already 0700" do
+    directory = File.join(@dest_dir, "private-nested", "a", "b", "c")
+    real_fchmod = FileCopyService.method(:native_fchmod)
+    real_sync = FileCopyService.method(:sync_io)
+    synced_identities = []
+
+    FileCopyService.stub(:sync_io, lambda { |io|
+      synced_identities << [ io.stat.dev, io.stat.ino ]
+      real_sync.call(io)
+    }) do
+      FileCopyService.secure_private_directory!(directory, root: @dest_dir)
+    end
+
+    assert_includes synced_identities, [ File.stat(directory).dev, File.stat(directory).ino ]
+
+    fchmod_calls = 0
+
+    FileCopyService.stub(:native_fchmod, lambda { |descriptor, mode|
+      fchmod_calls += 1
+      real_fchmod.call(descriptor, mode)
+    }) do
+      FileCopyService.secure_private_directory!(directory, root: @dest_dir)
+    end
+
+    assert_equal 0, fchmod_calls
+    assert_equal 0o700, File.stat(directory).mode & 0o7777
+  end
+
+  test "secure_private_directory! with create false repairs existing ancestors without creating missing directories" do
+    skip "root ignores 0400 directory traversal restrictions" if Process.euid.zero?
+
+    ancestor = File.join(@dest_dir, "partial-private")
+    Dir.mkdir(ancestor)
+    File.chmod(0o400, ancestor)
+    missing = File.join(ancestor, "nested", "leaf")
+
+    begin
+      assert_raises(Errno::ENOENT) do
+        FileCopyService.secure_private_directory!(missing, root: @dest_dir, create: false)
+      end
+      assert_equal 0o700, File.stat(ancestor).mode & 0o7777
+      assert_not File.exist?(File.join(ancestor, "nested"))
+    ensure
+      File.chmod(0o700, ancestor) if File.exist?(ancestor)
+    end
+  end
+
+  test "secure_private_directory! tightens mode and fsyncs when a directory has broader permissions or special bits" do
+    real_fchmod = FileCopyService.method(:native_fchmod)
+    real_sync = FileCopyService.method(:sync_io)
+
+    verify = lambda do |path, root_path, expected_modes|
+      fchmod_calls = 0
+      sync_calls = 0
+
+      FileCopyService.stub(:native_fchmod, lambda { |descriptor, mode|
+        fchmod_calls += 1
+        real_fchmod.call(descriptor, mode)
+      }) do
+        FileCopyService.stub(:sync_io, lambda { |io|
+          sync_calls += 1
+          real_sync.call(io)
+        }) do
+          FileCopyService.secure_private_directory!(path, root: root_path)
+        end
+      end
+
+      assert_operator fchmod_calls, :>, 0
+      assert_operator sync_calls, :>, 0
+      expected_modes.each do |expected_path, expected_mode|
+        assert_equal expected_mode, File.stat(expected_path).mode & 0o7777
+      end
+    end
+
+    leaf_case = File.join(@dest_dir, "leaf-case", "leaf")
+    FileUtils.mkdir_p(leaf_case)
+    File.chmod(0o700, File.dirname(leaf_case))
+    File.chmod(0o755, leaf_case)
+    verify.call(leaf_case, @dest_dir, [ [ leaf_case, 0o700 ] ])
+
+    parent_case = File.join(@dest_dir, "parent-case", "middle")
+    parent_leaf = File.join(parent_case, "leaf")
+    FileUtils.mkdir_p(parent_leaf)
+    File.chmod(0o700, File.dirname(parent_case))
+    File.chmod(0o755, parent_case)
+    File.chmod(0o700, parent_leaf)
+    verify.call(parent_leaf, @dest_dir, [ [ parent_case, 0o700 ], [ parent_leaf, 0o700 ] ])
+
+    special_case = File.join(@dest_dir, "special-case", "leaf")
+    FileUtils.mkdir_p(special_case)
+    File.chmod(0o700, File.dirname(special_case))
+    File.chmod(0o1700, special_case)
+    verify.call(special_case, @dest_dir, [ [ special_case, 0o700 ] ])
+
+    root_case = File.join(@dest_dir, "root-case")
+    FileUtils.mkdir_p(root_case)
+    File.chmod(0o755, root_case)
+    verify.call(root_case, root_case, [ [ root_case, 0o700 ] ])
   end
 
   test "private staging allows a root-squashed directory owner" do

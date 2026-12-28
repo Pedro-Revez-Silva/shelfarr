@@ -647,8 +647,14 @@ class FileCopyService
       RemoteResult::Failed.new(error)
     end
 
-    def secure_private_directory!(path, root:)
-      with_pinned_directory(path, root: root, create: true, mode: 0o700) do |directory|
+    def secure_private_directory!(path, root:, create: true)
+      with_pinned_directory(
+        path,
+        root: root,
+        create: create,
+        mode: 0o700,
+        chmod_existing: true
+      ) do |directory|
         unless private_entry_owned_by_process?(directory.stat, directory)
           raise UnsafePathError, "private staging directory is owned by another user"
         end
@@ -656,6 +662,33 @@ class FileCopyService
         sync_io(directory)
       end
       path
+    end
+
+    def private_directory_modes_exact?(path, root:, mode: 0o700)
+      path = Pathname(path).expand_path
+      expanded_root, canonical_root, relative = destination_root_and_relative(path, root)
+      with_pinned_absolute_directory(canonical_root) do |root_directory|
+        validate_current_directory_identity!(expanded_root, root_directory)
+        current = root_directory
+        handles = []
+        begin
+          relative.each_filename do |part|
+            next if part == "."
+            raise UnsafePathError, "parent traversal is not allowed" if part == ".."
+
+            child = open_pinned_directory_child(current, part)
+            handles << child
+            current = child
+            return false unless (child.stat.mode & 0o7777) == mode
+          end
+          return false unless (current.stat.mode & 0o7777) == mode
+
+          validate_current_directory_identity!(path, current)
+          true
+        ensure
+          handles.reverse_each { |handle| handle.close unless handle.closed? }
+        end
+      end
     end
 
     def create_private_directory(parent_path, root:, prefix:)
@@ -2522,6 +2555,8 @@ class FileCopyService
       root: nil
     )
       accepted_modes ||= requested_mode == DIRECTORY_MODE ? LIBRARY_DIRECTORY_MODES : [ requested_mode ]
+      current_mode = directory.stat.mode & 0o7777
+      return current_mode if current_mode == requested_mode && current_mode.in?(accepted_modes)
       mode_error = nil
       begin
         native_fchmod(directory.fileno, requested_mode)
@@ -5222,7 +5257,7 @@ class FileCopyService
       root:,
       create:,
       mode:,
-      chmod_existing: true,
+      chmod_existing: create,
       chmod_created: true,
       preserve_created_special_bits: false
     )
@@ -5283,7 +5318,7 @@ class FileCopyService
       relative,
       create:,
       mode: DIRECTORY_MODE,
-      chmod_existing: true,
+      chmod_existing: create,
       chmod_created: true,
       preserve_created_special_bits: false,
       root_path: nil
@@ -5315,7 +5350,7 @@ class FileCopyService
           end
           handles << child
           current = child
-          if create && ((created && chmod_created) || (!created && chmod_existing))
+          if (created && chmod_created) || (!created && chmod_existing)
             if created && preserve_created_special_bits
               apply_created_shared_directory_mode!(
                 child,
