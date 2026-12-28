@@ -319,7 +319,7 @@ class MetadataService
     def sort_candidates(candidates, requested_content_kind: nil)
       priority = provider_priority
       language = preferred_language
-      candidates.sort_by do |candidate|
+      candidates.each_with_index.sort_by do |candidate, index|
         [
           candidate.content_kind == requested_content_kind ? 0 : 1,
           requested_content_kind &&
@@ -327,10 +327,10 @@ class MetadataService
           language && candidate.language != language ? 1 : 0,
           priority.index(candidate.source.to_s) || priority.size,
           -candidate.confidence,
-          candidate.title.to_s.downcase,
-          candidate.canonical_key.to_s
+          candidate.source_rank.nil? ? index : candidate.source_rank,
+          index
         ]
-      end
+      end.map(&:first)
     end
 
     def preferred_language
