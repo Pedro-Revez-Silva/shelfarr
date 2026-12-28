@@ -200,6 +200,7 @@ class HardcoverClientTest < ActiveSupport::TestCase
           "contributions" => [
             "invalid",
             { "contribution" => "Author", "author" => "not-a-hash" },
+            { "contribution" => "Author", "author" => { "name" => false } },
             { "contribution" => "Author", "author" => { "name" => "   " } },
             { "contribution" => "Narrator", "author" => { "name" => "Will Damron" } },
             { "contribution" => role, "author" => { "name" => "Robin Cook" } }
@@ -295,12 +296,21 @@ class HardcoverClientTest < ActiveSupport::TestCase
           "contributions" => [
             { "contribution" => "Author", "author" => { "name" => "Other Author" } }
           ]
+        },
+        {
+          "id" => 125,
+          "title" => "Malformed Author Names",
+          "author_names" => [ false, 123, "   " ],
+          "contributions" => [
+            { "contribution" => "Author", "author" => { "name" => false } },
+            { "contribution" => "Author", "author" => { "name" => "Robin Cook" } }
+          ]
         }
       ])
 
       results = HardcoverClient.search("pandemic")
 
-      assert_equal [ "Robin Cook", "Preferred Author" ], results.map(&:author)
+      assert_equal [ "Robin Cook", "Preferred Author", "Robin Cook" ], results.map(&:author)
     end
   end
 

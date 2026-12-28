@@ -953,8 +953,8 @@ class HardcoverClient
 
     def extract_author(doc)
       author_names = doc["author_names"]
-      primary_name = author_names.is_a?(Array) ? author_names.filter_map { |name| name.to_s.strip.presence }.first : nil
-      primary_name || extract_contribution_author(doc["contributions"]) || doc["author"]
+      primary_name = author_names.is_a?(Array) ? author_names.filter_map { |name| clean_author_name(name) }.first : nil
+      primary_name || extract_contribution_author(doc["contributions"]) || clean_author_name(doc["author"])
     end
 
     def extract_contribution_author(contributions)
@@ -964,7 +964,7 @@ class HardcoverClient
         author = contribution["author"]
         next unless author.is_a?(Hash)
 
-        name = author["name"].to_s.strip.presence
+        name = clean_author_name(author["name"])
         next unless name
 
         { name: name, primary: Hardcover::API.primary_role?(contribution["contribution"]) }
@@ -972,6 +972,10 @@ class HardcoverClient
 
       primary = entries.find { |entry| entry[:primary] }
       (primary || entries.first)&.dig(:name)
+    end
+
+    def clean_author_name(value)
+      value.strip.presence if value.is_a?(String)
     end
 
     def parse_book_details(book)
