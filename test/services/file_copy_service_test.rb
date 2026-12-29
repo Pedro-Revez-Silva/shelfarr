@@ -1863,6 +1863,46 @@ class FileCopyServiceTest < ActiveSupport::TestCase
     assert_not File.exist?(journal)
   end
 
+  test "DrvFS journal status classifies recovery evidence and requires a DrvFS mount" do
+    destination = File.join(@dest_dir, "journal-book.txt")
+    other_destination = File.join(@dest_dir, "journal-other.txt")
+    journal = File.join(@dest_dir, FileCopyService::DRVFS_COPY_JOURNAL_BASENAME)
+
+    FileCopyService.stub(:drvfs_mount?, true) do
+      assert_equal :clean, FileCopyService.drvfs_journal_status(@dest_dir, destination_path: destination)
+
+      write_drvfs_journal(:copying, File.basename(destination))
+      assert_equal :interrupted_destination,
+        FileCopyService.drvfs_journal_status(@dest_dir, destination_path: destination)
+      assert_equal :interrupted_other,
+        FileCopyService.drvfs_journal_status(@dest_dir, destination_path: other_destination)
+
+      write_drvfs_journal(:conflict, File.basename(destination))
+      assert_equal :conflict_destination,
+        FileCopyService.drvfs_journal_status(@dest_dir, destination_path: destination)
+      assert_equal :clean,
+        FileCopyService.drvfs_journal_status(@dest_dir, destination_path: other_destination)
+
+      write_drvfs_journal(:complete, File.basename(destination))
+      assert_equal :clean, FileCopyService.drvfs_journal_status(@dest_dir, destination_path: destination)
+
+      File.binwrite(journal, "malformed journal evidence\n")
+      assert_equal :malformed,
+        FileCopyService.drvfs_journal_status(@dest_dir, destination_path: destination)
+    end
+
+    FileCopyService.stub(:drvfs_mount?, false) do
+      assert_raises(FileCopyService::AtomicPublicationUnsupportedError) do
+        FileCopyService.with_drvfs_publication_journal(
+          destination_parent: @dest_dir,
+          destination_path: destination,
+          root: @dest_dir,
+          journal_parent: @dest_dir
+        ) { flunk }
+      end
+    end
+  end
+
   test "DrvFS verification retains both pathname entries after destination replacement" do
     destination = File.join(@dest_dir, "drvfs-replaced.txt")
     displaced = File.join(@dest_dir, "drvfs-created-entry.txt")
@@ -6108,6 +6148,21 @@ class FileCopyServiceTest < ActiveSupport::TestCase
       file.rewind
       file.write(bytes)
       file.flush
+    end
+  end
+
+  def write_drvfs_journal(state, destination)
+    journal_path = File.join(@dest_dir, FileCopyService::DRVFS_COPY_JOURNAL_BASENAME)
+    File.open(journal_path, File::RDWR | File::CREAT, 0o600) do |journal|
+      FileCopyService.send(
+        :reset_drvfs_copy_journal!,
+        journal,
+        SecureRandom.hex(16),
+        state,
+        File.size(@src_file),
+        Digest::SHA256.hexdigest(File.binread(@src_file)),
+        destination
+      )
     end
   end
 

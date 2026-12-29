@@ -235,6 +235,8 @@ class FileCopyService
       journal_parent:,
       destination_parent_validator:,
       journal_root: nil,
+      journal: nil,
+      journal_destination: nil,
       source_validator: nil,
       expected_source_digest: nil,
       accepted_modes: LIBRARY_FILE_MODES,
@@ -242,6 +244,71 @@ class FileCopyService
       heartbeat: nil
     )
       raise Errno::EINVAL, "source is not a regular file" unless source.stat.file?
+
+      if journal
+        unless drvfs_mount?(destination_parent) == true
+          raise AtomicPublicationUnsupportedError,
+            "DrvFS direct-copy publication is only permitted on DrvFS mounts"
+        end
+        resolved_journal_root = Pathname(
+          journal_root.presence || root.presence || Pathname(destination_path).expand_path.dirname
+        ).expand_path
+        resolved_destination = journal_destination || Pathname(destination_path)
+          .expand_path
+          .relative_path_from(resolved_journal_root)
+          .to_s
+        publish_source_io_by_drvfs_exclusive_copy!(
+          source,
+          destination_parent,
+          destination_basename,
+          journal: journal,
+          journal_destination: resolved_destination,
+          destination_parent_validator: destination_parent_validator,
+          heartbeat: heartbeat,
+          source_validator: source_validator,
+          accepted_modes: accepted_modes,
+          require_durable: require_durable,
+          path: destination_path,
+          root: root,
+          expected_source_digest: expected_source_digest
+        )
+        return
+      end
+
+      with_drvfs_publication_journal(
+        destination_parent: destination_parent,
+        destination_path: destination_path,
+        root: root,
+        journal_root: journal_root,
+        journal_parent: journal_parent,
+        heartbeat: heartbeat
+      ) do |active_journal, active_destination, _journal_record|
+        publish_source_io_by_drvfs_exclusive_copy!(
+          source,
+          destination_parent,
+          destination_basename,
+          journal: active_journal,
+          journal_destination: active_destination,
+          destination_parent_validator: destination_parent_validator,
+          heartbeat: heartbeat,
+          source_validator: source_validator,
+          accepted_modes: accepted_modes,
+          require_durable: require_durable,
+          path: destination_path,
+          root: root,
+          expected_source_digest: expected_source_digest
+        )
+      end
+    end
+
+    def with_drvfs_publication_journal(
+      destination_parent:,
+      destination_path:,
+      root:,
+      journal_parent:,
+      journal_root: nil,
+      heartbeat: nil
+    )
       unless drvfs_mount?(destination_parent) == true
         raise AtomicPublicationUnsupportedError,
           "DrvFS direct-copy publication is only permitted on DrvFS mounts"
@@ -259,23 +326,53 @@ class FileCopyService
         heartbeat: heartbeat,
         path: destination_path,
         root: root
-      ) do |journal|
-        publish_source_io_by_drvfs_exclusive_copy!(
-          source,
-          destination_parent,
-          destination_basename,
-          journal: journal,
-          journal_destination: journal_destination,
-          destination_parent_validator: destination_parent_validator,
-          heartbeat: heartbeat,
-          source_validator: source_validator,
-          accepted_modes: accepted_modes,
-          require_durable: require_durable,
-          path: destination_path,
-          root: root,
-          expected_source_digest: expected_source_digest
-        )
+      ) do |journal, journal_record|
+        yield journal, journal_destination, journal_record
       end
+    end
+
+    def drvfs_journal_status(root, destination_path:)
+      journal_root = Pathname(root).expand_path
+      journal_destination = Pathname(destination_path)
+        .expand_path
+        .relative_path_from(journal_root)
+        .to_s
+        .b
+      status = :clean
+      with_pinned_directory(
+        journal_root,
+        root: journal_root,
+        create: false,
+        mode: DIRECTORY_MODE
+      ) do |journal_parent|
+        begin
+          descriptor = native_openat(
+            journal_parent.fileno,
+            DRVFS_COPY_JOURNAL_BASENAME,
+            File::RDONLY | File::NOFOLLOW | File::NONBLOCK,
+            0
+          )
+        rescue Errno::ENOENT
+          return :clean
+        end
+        journal = File.for_fd(descriptor, "rb", autoclose: true)
+        begin
+          return :malformed unless journal.stat.file?
+          return :malformed unless private_entry_owned_by_process?(journal.stat, journal_parent)
+
+          record = drvfs_copy_journal_record(journal.read)
+          if record[:state] == :malformed
+            status = :malformed
+          elsif !record[:state].in?(DRVFS_COPY_TERMINAL_STATES)
+            status = record[:destination] == journal_destination ? :interrupted_destination : :interrupted_other
+          elsif record[:state] == :conflict && record[:destination] == journal_destination
+            status = :conflict_destination
+          end
+        ensure
+          journal.close unless journal.closed?
+        end
+      end
+      status
     end
 
     # A publication proof is taken from the private descriptor before its name
@@ -3735,20 +3832,20 @@ class FileCopyService
         )
 
         journal.rewind
-        state = drvfs_copy_journal_state(journal.read)
-        unless state.in?(DRVFS_COPY_TERMINAL_STATES)
+        record = drvfs_copy_journal_record(journal.read)
+        unless record[:state].in?(DRVFS_COPY_TERMINAL_STATES)
           raise AtomicPublicationUnsupportedError,
             "Interrupted DrvFS publication evidence requires manual cleanup before another import"
         end
         sync_io(parent)
-        yield journal
+        yield journal, record
       ensure
         journal.close unless journal.closed?
       end
     end
 
-    def drvfs_copy_journal_state(contents)
-      return :empty if contents.empty?
+    def drvfs_copy_journal_record(contents)
+      return { state: :empty, destination: nil } if contents.empty?
 
       contents.lines(chomp: true).reverse_each do |line|
         record, separator, checksum = line.rpartition(":")
@@ -3758,9 +3855,13 @@ class FileCopyService
         match = COPY_LOCK_DRVFS_PATTERN.match(record)
         next unless match
 
-        return match[2].to_sym
+        return { state: match[2].to_sym, destination: [ match[5] ].pack("H*") }
       end
-      :malformed
+      { state: :malformed, destination: nil }
+    end
+
+    def drvfs_copy_journal_state(contents)
+      drvfs_copy_journal_record(contents).fetch(:state)
     end
 
     def drvfs_copy_lock_timeout
