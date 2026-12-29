@@ -214,6 +214,70 @@ class FileCopyService
       !hardlink_identity_unreliable?(*filesystem_entries)
     end
 
+    def drvfs_mount?(*filesystem_entries)
+      return false unless RUBY_PLATFORM.include?("linux")
+
+      mounts, mount_parents = filesystem_mounts
+      filesystem_entries.any? do |entry|
+        mount = filesystem_mount_for(entry, mounts, mount_parents)
+        mount && drvfs_mount_record?(mount)
+      end
+    rescue ArgumentError, Encoding::CompatibilityError, IOError, SystemCallError => error
+      RemoteResult::Failed.new(error)
+    end
+
+    def publish_pinned_io_on_drvfs!(
+      source,
+      destination_parent:,
+      destination_basename:,
+      destination_path:,
+      root:,
+      journal_parent:,
+      destination_parent_validator:,
+      journal_root: nil,
+      source_validator: nil,
+      expected_source_digest: nil,
+      accepted_modes: LIBRARY_FILE_MODES,
+      require_durable: false,
+      heartbeat: nil
+    )
+      raise Errno::EINVAL, "source is not a regular file" unless source.stat.file?
+      unless drvfs_mount?(destination_parent) == true
+        raise AtomicPublicationUnsupportedError,
+          "DrvFS direct-copy publication is only permitted on DrvFS mounts"
+      end
+
+      resolved_journal_root = Pathname(
+        journal_root.presence || root.presence || Pathname(destination_path).expand_path.dirname
+      ).expand_path
+      journal_destination = Pathname(destination_path)
+        .expand_path
+        .relative_path_from(resolved_journal_root)
+        .to_s
+      with_drvfs_copy_journal(
+        journal_parent,
+        heartbeat: heartbeat,
+        path: destination_path,
+        root: root
+      ) do |journal|
+        publish_source_io_by_drvfs_exclusive_copy!(
+          source,
+          destination_parent,
+          destination_basename,
+          journal: journal,
+          journal_destination: journal_destination,
+          destination_parent_validator: destination_parent_validator,
+          heartbeat: heartbeat,
+          source_validator: source_validator,
+          accepted_modes: accepted_modes,
+          require_durable: require_durable,
+          path: destination_path,
+          root: root,
+          expected_source_digest: expected_source_digest
+        )
+      end
+    end
+
     # A publication proof is taken from the private descriptor before its name
     # is published, so a journal that outlives a crash can still tell this
     # import's inode from whatever occupies the pathname afterwards. An inode
@@ -2617,35 +2681,27 @@ class FileCopyService
       with_pinned_destination_parent(destination, root: root) do |parent, basename, parent_path|
         if drvfs_mount?(parent) == true
           journal_root = Pathname(root.presence || parent_path).expand_path
-          journal_destination = Pathname(destination).expand_path.relative_path_from(journal_root).to_s
           with_pinned_directory(
             journal_root,
             root: journal_root,
             create: false,
             mode: DIRECTORY_MODE
           ) do |journal_parent|
-            with_drvfs_copy_journal(
-              journal_parent,
+            publish_pinned_io_on_drvfs!(
+              source,
+              destination_parent: parent,
+              destination_basename: basename,
+              destination_path: destination,
+              root: root,
+              journal_root: journal_root,
+              journal_parent: journal_parent,
+              destination_parent_validator: -> { validate_current_directory_identity!(parent_path, parent) },
               heartbeat: heartbeat,
-              path: destination,
-              root: root
-            ) do |journal|
-              publish_source_io_by_drvfs_exclusive_copy!(
-                source,
-                parent,
-                basename,
-                journal: journal,
-                journal_destination: journal_destination,
-                destination_parent_validator: -> { validate_current_directory_identity!(parent_path, parent) },
-                heartbeat: heartbeat,
-                source_validator: source_validator,
-                accepted_modes: accepted_modes,
-                require_durable: require_durable,
-                path: destination,
-                root: root,
-                expected_source_digest: source_digest
-              )
-            end
+              source_validator: source_validator,
+              accepted_modes: accepted_modes,
+              require_durable: require_durable,
+              expected_source_digest: source_digest
+            )
           end
           return
         end
@@ -5094,18 +5150,6 @@ class FileCopyService
 
         options = "#{mount.fetch(5)},#{mount.fetch(6)}".split(",")
         !options.include?("serverino")
-      end
-    rescue ArgumentError, Encoding::CompatibilityError, IOError, SystemCallError => error
-      RemoteResult::Failed.new(error)
-    end
-
-    def drvfs_mount?(*filesystem_entries)
-      return false unless RUBY_PLATFORM.include?("linux")
-
-      mounts, mount_parents = filesystem_mounts
-      filesystem_entries.any? do |entry|
-        mount = filesystem_mount_for(entry, mounts, mount_parents)
-        mount && drvfs_mount_record?(mount)
       end
     rescue ArgumentError, Encoding::CompatibilityError, IOError, SystemCallError => error
       RemoteResult::Failed.new(error)

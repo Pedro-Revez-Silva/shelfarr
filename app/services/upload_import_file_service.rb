@@ -882,19 +882,28 @@ class UploadImportFileService
               # Publish the verified private copy below.
             end
 
-            self.class.send(
-              :with_pinned_relative_directory,
-              root_directory,
-              private_relative,
-              create: true,
-              mode: 0o700
-            ) do |private_directory|
-              publish_from_pinned_source!(
-                destination_parent: destination_parent,
-                destination_parent_path: destination.parent,
-                destination_basename: destination.basename.to_s,
-                private_directory: private_directory
+            if FileCopyService.drvfs_mount?(destination_parent) == true
+              publish_from_pinned_source_on_drvfs!(
+                root: root,
+                root_directory: root_directory,
+                destination: destination,
+                destination_parent: destination_parent
               )
+            else
+              self.class.send(
+                :with_pinned_relative_directory,
+                root_directory,
+                private_relative,
+                create: true,
+                mode: 0o700
+              ) do |private_directory|
+                publish_from_pinned_source!(
+                  destination_parent: destination_parent,
+                  destination_parent_path: destination.parent,
+                  destination_basename: destination.basename.to_s,
+                  private_directory: private_directory
+                )
+              end
             end
           end
         end
@@ -907,6 +916,15 @@ class UploadImportFileService
     # doing so could orphan the only published copy under the old directory.
     @retain_reservation = true
     raise
+  rescue FileCopyService::AmbiguousPublicationError => error
+    @retain_reservation = true
+    raise AmbiguousPublicationError, error.message
+  rescue FileCopyService::AtomicPublicationUnsupportedError,
+    FileCopyService::PublicationBusyError,
+    FileCopyService::UnsafePathError,
+    FileCopyService::DurabilityUnsupportedError,
+    Errno::ESTALE => error
+    raise Error, error.message
   rescue Errno::EEXIST
     raise Error, "The reserved upload destination became occupied by another file"
   rescue Errno::EXDEV, Errno::EPERM, Errno::ENOTSUP, Errno::ELOOP, Errno::ENOTDIR => error
@@ -1075,6 +1093,40 @@ class UploadImportFileService
         Rails.logger.warn(
           "[UploadImportFileService] Could not clean the private upload copy: " \
             "#{cleanup_error.class}: #{cleanup_error.message}"
+        )
+      end
+    end
+  end
+
+  def publish_from_pinned_source_on_drvfs!(
+    root:,
+    root_directory:,
+    destination:,
+    destination_parent:
+  )
+    self.class.send(:with_pinned_absolute_directory, source_path.parent) do |source_parent|
+      self.class.send(:with_pinned_child, source_parent, source_path.basename.to_s) do |source|
+        source_validator = lambda do
+          self.class.send(
+            :validate_open_file!,
+            source,
+            upload.file_size,
+            upload.content_sha256
+          )
+        end
+        source_validator.call
+        FileCopyService.publish_pinned_io_on_drvfs!(
+          source,
+          destination_parent: destination_parent,
+          destination_basename: destination.basename.to_s,
+          destination_path: destination,
+          root: root,
+          journal_parent: root_directory,
+          destination_parent_validator: lambda {
+            validate_published_parent!(destination.parent, destination_parent)
+          },
+          source_validator: source_validator,
+          expected_source_digest: upload.content_sha256
         )
       end
     end

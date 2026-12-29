@@ -1824,6 +1824,45 @@ class FileCopyServiceTest < ActiveSupport::TestCase
     assert_equal "partial", File.binread(destination)
   end
 
+  test "DrvFS direct-copy publication validates mount and source" do
+    destination = File.join(@dest_dir, "drvfs-direct.txt")
+    journal = File.join(@dest_dir, FileCopyService::DRVFS_COPY_JOURNAL_BASENAME)
+
+    File.open(@src_file, "rb") do |source|
+      FileCopyService.stub(:drvfs_mount?, false) do
+        assert_raises(FileCopyService::AtomicPublicationUnsupportedError) do
+          FileCopyService.publish_pinned_io_on_drvfs!(
+            source,
+            destination_parent: @dest_dir,
+            destination_basename: File.basename(destination),
+            destination_path: destination,
+            root: @dest_dir,
+            journal_parent: @dest_dir,
+            destination_parent_validator: -> { true }
+          )
+        end
+      end
+    end
+    assert_not File.exist?(destination)
+    assert_not File.exist?(journal)
+
+    File.open(@dest_dir, "rb") do |source|
+      assert_raises(Errno::EINVAL) do
+        FileCopyService.publish_pinned_io_on_drvfs!(
+          source,
+          destination_parent: @dest_dir,
+          destination_basename: File.basename(destination),
+          destination_path: destination,
+          root: @dest_dir,
+          journal_parent: @dest_dir,
+          destination_parent_validator: -> { true }
+        )
+      end
+    end
+    assert_not File.exist?(destination)
+    assert_not File.exist?(journal)
+  end
+
   test "DrvFS verification retains both pathname entries after destination replacement" do
     destination = File.join(@dest_dir, "drvfs-replaced.txt")
     displaced = File.join(@dest_dir, "drvfs-created-entry.txt")
