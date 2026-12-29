@@ -1889,18 +1889,55 @@ class FileCopyServiceTest < ActiveSupport::TestCase
       File.binwrite(journal, "malformed journal evidence\n")
       assert_equal :malformed,
         FileCopyService.drvfs_journal_status(@dest_dir, destination_path: destination)
+
+      FileUtils.rm_f(journal)
+      File.symlink(other_destination, journal)
+      assert_equal :malformed,
+        FileCopyService.drvfs_journal_status(@dest_dir, destination_path: destination)
     end
 
-    FileCopyService.stub(:drvfs_mount?, false) do
-      assert_raises(FileCopyService::AtomicPublicationUnsupportedError) do
-        FileCopyService.with_drvfs_publication_journal(
-          destination_parent: @dest_dir,
-          destination_path: destination,
-          root: @dest_dir,
-          journal_parent: @dest_dir
-        ) { flunk }
+    FileUtils.rm_f(journal)
+    File.binwrite(destination, "existing journal bytes")
+    states = []
+    real_persist = FileCopyService.method(:persist_drvfs_copy_lock!)
+    observing_persist = lambda do |lock, token, state, source_size, source_digest, entry|
+      states << state
+      real_persist.call(lock, token, state, source_size, source_digest, entry)
+    end
+    publish_conflict = lambda do |on_conflict|
+      File.open(@dest_dir, "rb") do |directory|
+        File.open(@src_file, "rb") do |source|
+          FileCopyService.stub(:drvfs_mount?, true) do
+            FileCopyService.stub(:persist_drvfs_copy_lock!, observing_persist) do
+              FileCopyService.publish_pinned_io_on_drvfs!(
+                source,
+                destination_parent: directory,
+                destination_basename: File.basename(destination),
+                destination_path: destination,
+                root: @dest_dir,
+                journal_parent: directory,
+                destination_parent_validator: -> { true },
+                on_conflict: on_conflict
+              )
+            end
+          end
+        end
       end
     end
+
+    assert_raises(Errno::EEXIST) do
+      publish_conflict.call(-> { states << :on_conflict })
+    end
+    assert_equal [ :prepared, :on_conflict, :conflict ], states
+    assert_match(/drvfs:conflict/, File.binread(journal))
+
+    states.clear
+    assert_raises(RuntimeError) do
+      publish_conflict.call(-> { raise "simulated conflict callback failure" })
+    end
+    assert_equal [ :prepared ], states
+    assert_match(/drvfs:prepared/, File.binread(journal))
+    assert_no_match(/drvfs:conflict/, File.binread(journal))
   end
 
   test "DrvFS verification retains both pathname entries after destination replacement" do

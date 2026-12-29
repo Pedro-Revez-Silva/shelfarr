@@ -235,80 +235,14 @@ class FileCopyService
       journal_parent:,
       destination_parent_validator:,
       journal_root: nil,
-      journal: nil,
-      journal_destination: nil,
       source_validator: nil,
       expected_source_digest: nil,
       accepted_modes: LIBRARY_FILE_MODES,
       require_durable: false,
-      heartbeat: nil
+      heartbeat: nil,
+      on_conflict: nil
     )
       raise Errno::EINVAL, "source is not a regular file" unless source.stat.file?
-
-      if journal
-        unless drvfs_mount?(destination_parent) == true
-          raise AtomicPublicationUnsupportedError,
-            "DrvFS direct-copy publication is only permitted on DrvFS mounts"
-        end
-        resolved_journal_root = Pathname(
-          journal_root.presence || root.presence || Pathname(destination_path).expand_path.dirname
-        ).expand_path
-        resolved_destination = journal_destination || Pathname(destination_path)
-          .expand_path
-          .relative_path_from(resolved_journal_root)
-          .to_s
-        publish_source_io_by_drvfs_exclusive_copy!(
-          source,
-          destination_parent,
-          destination_basename,
-          journal: journal,
-          journal_destination: resolved_destination,
-          destination_parent_validator: destination_parent_validator,
-          heartbeat: heartbeat,
-          source_validator: source_validator,
-          accepted_modes: accepted_modes,
-          require_durable: require_durable,
-          path: destination_path,
-          root: root,
-          expected_source_digest: expected_source_digest
-        )
-        return
-      end
-
-      with_drvfs_publication_journal(
-        destination_parent: destination_parent,
-        destination_path: destination_path,
-        root: root,
-        journal_root: journal_root,
-        journal_parent: journal_parent,
-        heartbeat: heartbeat
-      ) do |active_journal, active_destination, _journal_record|
-        publish_source_io_by_drvfs_exclusive_copy!(
-          source,
-          destination_parent,
-          destination_basename,
-          journal: active_journal,
-          journal_destination: active_destination,
-          destination_parent_validator: destination_parent_validator,
-          heartbeat: heartbeat,
-          source_validator: source_validator,
-          accepted_modes: accepted_modes,
-          require_durable: require_durable,
-          path: destination_path,
-          root: root,
-          expected_source_digest: expected_source_digest
-        )
-      end
-    end
-
-    def with_drvfs_publication_journal(
-      destination_parent:,
-      destination_path:,
-      root:,
-      journal_parent:,
-      journal_root: nil,
-      heartbeat: nil
-    )
       unless drvfs_mount?(destination_parent) == true
         raise AtomicPublicationUnsupportedError,
           "DrvFS direct-copy publication is only permitted on DrvFS mounts"
@@ -326,8 +260,23 @@ class FileCopyService
         heartbeat: heartbeat,
         path: destination_path,
         root: root
-      ) do |journal, journal_record|
-        yield journal, journal_destination, journal_record
+      ) do |journal|
+        publish_source_io_by_drvfs_exclusive_copy!(
+          source,
+          destination_parent,
+          destination_basename,
+          journal: journal,
+          journal_destination: journal_destination,
+          destination_parent_validator: destination_parent_validator,
+          heartbeat: heartbeat,
+          source_validator: source_validator,
+          accepted_modes: accepted_modes,
+          require_durable: require_durable,
+          path: destination_path,
+          root: root,
+          expected_source_digest: expected_source_digest,
+          on_conflict: on_conflict
+        )
       end
     end
 
@@ -354,6 +303,8 @@ class FileCopyService
           )
         rescue Errno::ENOENT
           return :clean
+        rescue Errno::ELOOP, Errno::ENOTDIR
+          return :malformed
         end
         journal = File.for_fd(descriptor, "rb", autoclose: true)
         begin
@@ -3309,7 +3260,8 @@ class FileCopyService
       require_durable:,
       path:,
       root:,
-      expected_source_digest: nil
+      expected_source_digest: nil,
+      on_conflict: nil
     )
       source_size, source_digest = io_content_identity(source, heartbeat: heartbeat)
       if expected_source_digest && source_digest != expected_source_digest
@@ -3397,6 +3349,7 @@ class FileCopyService
           journal_destination
         )
       rescue Errno::EEXIST
+        on_conflict&.call
         persist_drvfs_copy_lock!(
           journal,
           token,
@@ -3838,7 +3791,7 @@ class FileCopyService
             "Interrupted DrvFS publication evidence requires manual cleanup before another import"
         end
         sync_io(parent)
-        yield journal, record
+        yield journal
       ensure
         journal.close unless journal.closed?
       end

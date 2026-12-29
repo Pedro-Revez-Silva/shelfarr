@@ -1074,6 +1074,224 @@ class UploadImportFileServiceTest < ActiveSupport::TestCase
     assert_not destination.exist?
   end
 
+  test "DrvFS retry with unreadable mountinfo rejects interrupted full-bytes publication" do
+    skip "Linux procfs is required" unless RUBY_PLATFORM.include?("linux")
+
+    service = UploadImportFileService.new(upload: @upload, book: @book)
+    service.reserve!
+    destination = Pathname(@upload.reload.destination_path)
+    interrupted_copy = lambda do |source, target, **|
+      source.rewind
+      target.write(source.read)
+      target.flush
+      raise IOError, "simulated interrupted direct copy before journal completion"
+    end
+
+    with_drvfs_mount(@library_root) do
+      FileCopyService.stub(:copy_source_io, interrupted_copy) do
+        assert_raises(UploadImportFileService::AmbiguousPublicationError) { service.publish! }
+      end
+    end
+
+    journal = File.join(@library_root, FileCopyService::DRVFS_COPY_JOURNAL_BASENAME)
+    assert_match(/drvfs:copying/, File.binread(journal))
+    fresh_service = UploadImportFileService.new(upload: @upload.reload, book: @book)
+    real_binread = File.method(:binread)
+    unreadable_mountinfo = lambda do |path, *args|
+      raise Errno::EACCES, path.to_s if path.to_s == "/proc/self/mountinfo"
+
+      real_binread.call(path, *args)
+    end
+
+    File.stub(:binread, unreadable_mountinfo) do
+      fresh_error = assert_raises(UploadImportFileService::AmbiguousPublicationError) do
+        fresh_service.publish!
+      end
+      assert_match(/manual cleanup/, fresh_error.message)
+      assert_not fresh_service.restore_and_clear!
+      assert_not UploadImportFileService.restore_and_clear!(@upload.reload)
+      assert_equal destination.to_s, @upload.reload.destination_path
+      assert_equal "original ebook bytes", File.binread(destination)
+      assert_match(/drvfs:copying/, File.binread(journal))
+    end
+  end
+
+  test "DrvFS byte-identical conflict clears reservation before persisting conflict journal" do
+    skip "Linux procfs is required" unless RUBY_PLATFORM.include?("linux")
+
+    service = UploadImportFileService.new(upload: @upload, book: @book)
+    service.reserve!
+    destination = Pathname(@upload.reload.destination_path)
+    real_create = FileCopyService.method(:with_created_regular_child)
+    injected = false
+    creating = lambda do |parent, basename, mode, created: nil, &block|
+      if !injected && basename == destination.basename.to_s
+        injected = true
+        File.binwrite(destination, "original ebook bytes")
+      end
+      real_create.call(parent, basename, mode, created: created, &block)
+    end
+    cleared_before_conflict = false
+    real_persist = FileCopyService.method(:persist_drvfs_copy_lock!)
+    observing_persist = lambda do |lock, token, state, source_size, source_digest, entry|
+      if state == :conflict
+        cleared_before_conflict = @upload.reload.destination_path.nil?
+      end
+      real_persist.call(lock, token, state, source_size, source_digest, entry)
+    end
+
+    error = with_drvfs_mount(@library_root) do
+      FileCopyService.stub(:with_created_regular_child, creating) do
+        FileCopyService.stub(:persist_drvfs_copy_lock!, observing_persist) do
+          assert_raises(UploadImportFileService::Error) { service.publish! }
+        end
+      end
+    end
+
+    assert injected
+    assert cleared_before_conflict
+    assert_match(/occupied by another file/, error.message)
+    assert_nil @upload.reload.destination_path
+    assert_equal "original ebook bytes", File.binread(destination)
+    journal = File.join(@library_root, FileCopyService::DRVFS_COPY_JOURNAL_BASENAME)
+    assert_match(/drvfs:conflict/, File.binread(journal))
+  end
+
+  test "DrvFS conflict failing to clear reservation retains prepared evidence and fails closed" do
+    skip "Linux procfs is required" unless RUBY_PLATFORM.include?("linux")
+
+    service = UploadImportFileService.new(upload: @upload, book: @book)
+    service.reserve!
+    destination = Pathname(@upload.reload.destination_path)
+    real_create = FileCopyService.method(:with_created_regular_child)
+    injected = false
+    creating = lambda do |parent, basename, mode, created: nil, &block|
+      if !injected && basename == destination.basename.to_s
+        injected = true
+        File.binwrite(destination, "original ebook bytes")
+      end
+      real_create.call(parent, basename, mode, created: created, &block)
+    end
+
+    error = with_drvfs_mount(@library_root) do
+      FileCopyService.stub(:with_created_regular_child, creating) do
+        UploadImportFileService.stub(
+          :clear_reservation!,
+          ->(_upload) { raise RuntimeError, "simulated crash before reservation clear" }
+        ) do
+          assert_raises(RuntimeError) { service.publish! }
+        end
+      end
+    end
+
+    assert injected
+    assert_equal "simulated crash before reservation clear", error.message
+    journal = File.join(@library_root, FileCopyService::DRVFS_COPY_JOURNAL_BASENAME)
+    assert_match(/drvfs:prepared/, File.binread(journal))
+    assert_no_match(/drvfs:conflict/, File.binread(journal))
+    assert_equal destination.to_s, @upload.reload.destination_path
+    assert_equal "original ebook bytes", File.binread(destination)
+
+    other_source = File.join(@source_root, "Other.epub")
+    File.binwrite(other_source, "other ebook bytes")
+    other_upload = build_upload(other_source)
+    other_service = UploadImportFileService.new(upload: other_upload, book: @book)
+    other_service.reserve!
+    other_destination = Pathname(other_upload.reload.destination_path)
+    assert_not_equal destination, other_destination
+    other_error = with_drvfs_mount(@library_root) do
+      assert_raises(UploadImportFileService::Error) { other_service.publish! }
+    end
+    assert_match(/manual cleanup/, other_error.message)
+    assert_not other_destination.exist?
+    assert_match(/drvfs:prepared/, File.binread(journal))
+    assert_no_match(/drvfs:complete/, File.binread(journal))
+
+    fresh_service = UploadImportFileService.new(upload: @upload.reload, book: @book)
+    fresh_error = with_drvfs_mount(@library_root) do
+      assert_raises(UploadImportFileService::AmbiguousPublicationError) { fresh_service.publish! }
+    end
+    assert_match(/manual cleanup/, fresh_error.message)
+    with_drvfs_mount(@library_root) do
+      assert_not fresh_service.restore_and_clear!
+      assert_not UploadImportFileService.restore_and_clear!(@upload.reload)
+    end
+    assert_equal "original ebook bytes", File.binread(destination)
+    assert_equal destination.to_s, @upload.reload.destination_path
+    assert_match(/drvfs:prepared/, File.binread(journal))
+  end
+
+  test "DrvFS rollback refuses to unlink a published upload" do
+    skip "Linux procfs is required" unless RUBY_PLATFORM.include?("linux")
+
+    service = UploadImportFileService.new(upload: @upload, book: @book)
+    service.reserve!
+    destination = Pathname(@upload.reload.destination_path)
+    with_drvfs_mount(@library_root) do
+      assert_equal service.book_library_path, service.publish!
+    end
+
+    restored = with_drvfs_mount(@library_root) do
+      UploadImportFileService.restore_and_clear!(@upload.reload)
+    end
+
+    assert_instance_of RemoteResult::Failed, restored
+    assert_match(/cannot quarantine a rolled-back upload atomically/, restored.error.message)
+    assert_equal "original ebook bytes", File.binread(destination)
+    assert_equal destination.to_s, @upload.reload.destination_path
+  end
+
+  test "DrvFS interrupted copy for another upload does not block idempotent recovery" do
+    skip "Linux procfs is required" unless RUBY_PLATFORM.include?("linux")
+
+    service_a = UploadImportFileService.new(upload: @upload, book: @book)
+    service_a.reserve!
+    destination_a = Pathname(@upload.reload.destination_path)
+    with_drvfs_mount(@library_root) do
+      assert_equal service_a.book_library_path, service_a.publish!
+    end
+
+    journal = File.join(@library_root, FileCopyService::DRVFS_COPY_JOURNAL_BASENAME)
+    assert_match(/drvfs:complete/, File.binread(journal))
+
+    source_b = File.join(@source_root, "Second.epub")
+    File.binwrite(source_b, "second ebook bytes")
+    upload_b = build_upload(source_b)
+    book_b = Book.new(title: "Second", author: "Author", book_type: :ebook)
+    service_b = UploadImportFileService.new(upload: upload_b, book: book_b)
+    service_b.reserve!
+    destination_b = Pathname(upload_b.reload.destination_path)
+    assert_not_equal destination_a, destination_b
+    interrupted_copy = lambda do |source, target, **|
+      source.rewind
+      target.write(source.read)
+      target.flush
+      raise IOError, "simulated interrupted direct copy for another upload"
+    end
+
+    error = with_drvfs_mount(@library_root) do
+      FileCopyService.stub(:copy_source_io, interrupted_copy) do
+        assert_raises(UploadImportFileService::AmbiguousPublicationError) { service_b.publish! }
+      end
+    end
+
+    assert_match(/manual review/, error.message)
+    journal_before = File.binread(journal)
+    assert_match(/drvfs:copying/, journal_before)
+    assert_equal :interrupted_destination,
+      FileCopyService.drvfs_journal_status(@library_root, destination_path: destination_b)
+
+    fresh_service = UploadImportFileService.new(upload: @upload.reload, book: @book)
+    with_drvfs_mount(@library_root) do
+      assert_equal fresh_service.book_library_path, fresh_service.publish!
+    end
+
+    assert_equal "original ebook bytes", File.binread(destination_a)
+    assert_equal journal_before, File.binread(journal)
+    assert_equal :interrupted_destination,
+      FileCopyService.drvfs_journal_status(@library_root, destination_path: destination_b)
+  end
+
   private
 
   def with_drvfs_mount(root, &operation)
