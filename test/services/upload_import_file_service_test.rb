@@ -377,6 +377,31 @@ class UploadImportFileServiceTest < ActiveSupport::TestCase
     assert_nil @upload.content_sha256
   end
 
+  test "rollback succeeds when mount metadata is unreadable" do
+    skip "Linux procfs is required" unless RUBY_PLATFORM.include?("linux")
+
+    service = UploadImportFileService.new(upload: @upload, book: @book)
+    service.reserve!
+    service.publish!
+    destination = @upload.reload.destination_path
+    real_binread = File.method(:binread)
+    unreadable_mountinfo = lambda do |path, *args|
+      raise Errno::EACCES, path.to_s if path.to_s == "/proc/self/mountinfo"
+
+      real_binread.call(path, *args)
+    end
+
+    restored = File.stub(:binread, unreadable_mountinfo) do
+      UploadImportFileService.restore_and_clear!(@upload.reload)
+    end
+
+    assert restored
+    assert_not File.exist?(destination)
+    assert_nil @upload.reload.destination_path
+    assert File.exist?(@source)
+    assert_equal "original ebook bytes", File.binread(@source)
+  end
+
   test "rollback retains a publication adopted as another Book's library directory" do
     service = UploadImportFileService.new(upload: @upload, book: @book)
     service.reserve!
@@ -1021,6 +1046,38 @@ class UploadImportFileServiceTest < ActiveSupport::TestCase
     assert_equal "original ebook bytes", File.binread(destination)
     journal = File.join(@library_root, FileCopyService::DRVFS_COPY_JOURNAL_BASENAME)
     assert_match(/drvfs:complete/, File.binread(journal))
+  end
+
+  test "reconciliation rejects a competing DrvFS copy that starts after the initial journal check" do
+    skip "Linux procfs is required" unless RUBY_PLATFORM.include?("linux")
+
+    service = UploadImportFileService.new(upload: @upload, book: @book)
+    service.reserve!
+    destination = Pathname(@upload.reload.destination_path)
+    original_status = FileCopyService.method(:drvfs_journal_status)
+    injected = false
+    injecting_status = lambda do |root, destination_path:|
+      status = original_status.call(root, destination_path: destination_path)
+      if !injected && destination_path.to_s == destination.to_s
+        injected = true
+        FileUtils.mkdir_p(destination.parent)
+        File.binwrite(destination, "original ebook bytes")
+        write_drvfs_journal(@library_root, state: :copying, destination: destination)
+      end
+      status
+    end
+
+    error = with_drvfs_mount(@library_root) do
+      FileCopyService.stub(:drvfs_journal_status, injecting_status) do
+        assert_raises(UploadImportFileService::AmbiguousPublicationError) { service.publish! }
+      end
+    end
+
+    assert injected
+    assert_match(/manual cleanup/, error.message)
+    assert_equal destination.to_s, @upload.reload.destination_path
+    assert_not service.restore_and_clear!
+    assert_equal destination.to_s, @upload.reload.destination_path
   end
 
   test "DrvFS upload destination parent swap during copy is ambiguous and retains reservation" do

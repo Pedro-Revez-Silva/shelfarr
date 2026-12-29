@@ -458,7 +458,7 @@ class UploadImportFileService
     def remove_verified_destination!(destination, expected_size:, digest:)
       quarantine = ".shelfarr-upload-rollback-#{SecureRandom.hex(16)}"
       with_pinned_absolute_directory(destination.parent) do |parent|
-        unless FileCopyService.stable_hardlink_identity?(parent)
+        if FileCopyService.drvfs_mount?(parent) == true
           raise Error, "The library filesystem cannot quarantine a rolled-back upload atomically"
         end
 
@@ -898,6 +898,19 @@ class UploadImportFileService
                   :validate_open_file!, existing, upload.file_size, upload.content_sha256
                 )
                 validate_published_parent!(destination.parent, destination_parent)
+                post_journal_status = FileCopyService.drvfs_journal_status(
+                  root,
+                  destination_path: destination
+                )
+                if post_journal_status == :interrupted_destination ||
+                    post_journal_status == :malformed
+                  raise AmbiguousPublicationError,
+                    "Interrupted DrvFS publication evidence requires manual cleanup before another import"
+                end
+                if post_journal_status == :conflict_destination
+                  raise Errno::EEXIST,
+                    "The reserved upload destination became occupied by another file"
+                end
                 return apply_published_file_permissions!(destination, root)
               end
             rescue Errno::ENOENT => error
