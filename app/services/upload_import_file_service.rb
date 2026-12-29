@@ -205,13 +205,20 @@ class UploadImportFileService
           source_valid = valid_regular_file?(source, upload.file_size, digest: digest) == true
           destination_exists = path_occupied?(destination)
           validate_existing_parent_chain!(destination.parent, root) if destination_exists
+          journal_status = FileCopyService.drvfs_journal_status(root, destination_path: destination)
+          if journal_status == :interrupted_destination ||
+              (journal_status == :malformed && destination_exists)
+            return false
+          end
           destination_valid = valid_regular_file?(
             destination,
             upload.file_size,
             digest: digest
           ) == true
 
-          if destination_valid && source_valid
+          if journal_status == :conflict_destination
+            return false unless source_valid
+          elsif destination_valid && source_valid
             configured_root = validated_configured_root(upload)
             display_path = configured_root.join(destination.relative_path_from(root)).to_s
             display_library_path = configured_root.join(library_path.relative_path_from(root)).to_s
@@ -245,7 +252,7 @@ class UploadImportFileService
           true
         end
       end
-    rescue Error, SystemCallError => error
+    rescue Error, FileCopyService::UnsafePathError, SystemCallError => error
       Rails.logger.error(
         "[UploadImportFileService] Could not restore upload ##{upload.id}: " \
           "#{error.class}: #{error.message}"
@@ -451,6 +458,10 @@ class UploadImportFileService
     def remove_verified_destination!(destination, expected_size:, digest:)
       quarantine = ".shelfarr-upload-rollback-#{SecureRandom.hex(16)}"
       with_pinned_absolute_directory(destination.parent) do |parent|
+        if FileCopyService.drvfs_mount?(parent) == true
+          raise Error, "The library filesystem cannot quarantine a rolled-back upload atomically"
+        end
+
         original_identity = nil
         with_pinned_child(parent, destination.basename.to_s) do |file|
           validate_open_file!(file, expected_size, digest)
@@ -843,6 +854,7 @@ class UploadImportFileService
   def publish!
     validate_reservation!
     root = self.class.send(:validated_reserved_root, upload)
+    destination = nil
     OwnedMediaImportFileService.with_lock(
       root,
       "destination-#{upload.library_path}"
@@ -865,39 +877,81 @@ class UploadImportFileService
             create: true,
             mode: 0o750
           ) do |destination_parent|
+            journal_status = FileCopyService.drvfs_journal_status(root, destination_path: destination)
+            if journal_status == :interrupted_destination ||
+                (journal_status == :malformed && self.class.send(:path_occupied?, destination))
+              raise AmbiguousPublicationError,
+                "Interrupted DrvFS publication evidence requires manual cleanup before another import"
+            end
+
             begin
               self.class.send(
                 :with_pinned_child,
                 destination_parent,
                 destination.basename.to_s
               ) do |existing|
+                if journal_status == :conflict_destination
+                  raise Errno::EEXIST, "The reserved upload destination became occupied by another file"
+                end
+
                 self.class.send(
                   :validate_open_file!, existing, upload.file_size, upload.content_sha256
                 )
                 validate_published_parent!(destination.parent, destination_parent)
+                post_journal_status = FileCopyService.drvfs_journal_status(
+                  root,
+                  destination_path: destination
+                )
+                if post_journal_status == :interrupted_destination ||
+                    post_journal_status == :malformed
+                  raise AmbiguousPublicationError,
+                    "Interrupted DrvFS publication evidence requires manual cleanup before another import"
+                end
+                if post_journal_status == :conflict_destination
+                  raise Errno::EEXIST,
+                    "The reserved upload destination became occupied by another file"
+                end
                 return apply_published_file_permissions!(destination, root)
               end
             rescue Errno::ENOENT => error
               RemoteResult::Failed.new(error)
-              # Publish the verified private copy below.
             end
 
-            self.class.send(
-              :with_pinned_relative_directory,
-              root_directory,
-              private_relative,
-              create: true,
-              mode: 0o700
-            ) do |private_directory|
-              publish_from_pinned_source!(
-                destination_parent: destination_parent,
-                destination_parent_path: destination.parent,
-                destination_basename: destination.basename.to_s,
-                private_directory: private_directory
+            if FileCopyService.drvfs_mount?(destination_parent) == true
+              publish_from_pinned_source_on_drvfs!(
+                root: root,
+                root_directory: root_directory,
+                destination: destination,
+                destination_parent: destination_parent
               )
+            else
+              self.class.send(
+                :with_pinned_relative_directory,
+                root_directory,
+                private_relative,
+                create: true,
+                mode: 0o700
+              ) do |private_directory|
+                publish_from_pinned_source!(
+                  destination_parent: destination_parent,
+                  destination_parent_path: destination.parent,
+                  destination_basename: destination.basename.to_s,
+                  private_directory: private_directory
+                )
+              end
             end
           end
         end
+      rescue Errno::EEXIST
+        if self.class.send(
+          :valid_regular_file?,
+          source_path,
+          upload.file_size,
+          digest: upload.content_sha256
+        ) == true
+          self.class.send(:clear_reservation!, upload)
+        end
+        raise Error, "The reserved upload destination became occupied by another file"
       end
     end
     apply_published_file_permissions!(Pathname(upload.destination_path), root)
@@ -907,6 +961,22 @@ class UploadImportFileService
     # doing so could orphan the only published copy under the old directory.
     @retain_reservation = true
     raise
+  rescue FileCopyService::AmbiguousPublicationError => error
+    @retain_reservation = true
+    raise AmbiguousPublicationError, error.message
+  rescue FileCopyService::AtomicPublicationUnsupportedError => error
+    journal_status = destination ? FileCopyService.drvfs_journal_status(root, destination_path: destination) : :clean
+    if journal_status == :interrupted_destination ||
+        (journal_status == :malformed && destination && self.class.send(:path_occupied?, destination))
+      @retain_reservation = true
+      raise AmbiguousPublicationError, error.message
+    end
+    raise Error, error.message
+  rescue FileCopyService::PublicationBusyError,
+    FileCopyService::UnsafePathError,
+    FileCopyService::DurabilityUnsupportedError,
+    Errno::ESTALE => error
+    raise Error, error.message
   rescue Errno::EEXIST
     raise Error, "The reserved upload destination became occupied by another file"
   rescue Errno::EXDEV, Errno::EPERM, Errno::ENOTSUP, Errno::ELOOP, Errno::ENOTDIR => error
@@ -1075,6 +1145,52 @@ class UploadImportFileService
         Rails.logger.warn(
           "[UploadImportFileService] Could not clean the private upload copy: " \
             "#{cleanup_error.class}: #{cleanup_error.message}"
+        )
+      end
+    end
+  end
+
+  def publish_from_pinned_source_on_drvfs!(
+    root:,
+    root_directory:,
+    destination:,
+    destination_parent:
+  )
+    self.class.send(:with_pinned_absolute_directory, source_path.parent) do |source_parent|
+      self.class.send(:with_pinned_child, source_parent, source_path.basename.to_s) do |source|
+        source_validator = lambda do
+          self.class.send(
+            :validate_open_file!,
+            source,
+            upload.file_size,
+            upload.content_sha256
+          )
+        end
+        on_conflict = lambda do
+          unless self.class.send(
+            :valid_regular_file?,
+            source_path,
+            upload.file_size,
+            digest: upload.content_sha256
+          ) == true
+            raise Error, "The upload source changed before a colliding reservation could be cleared"
+          end
+          self.class.send(:clear_reservation!, upload)
+        end
+        source_validator.call
+        FileCopyService.publish_pinned_io_on_drvfs!(
+          source,
+          destination_parent: destination_parent,
+          destination_basename: destination.basename.to_s,
+          destination_path: destination,
+          root: root,
+          journal_parent: root_directory,
+          destination_parent_validator: lambda {
+            validate_published_parent!(destination.parent, destination_parent)
+          },
+          source_validator: source_validator,
+          expected_source_digest: upload.content_sha256,
+          on_conflict: on_conflict
         )
       end
     end
