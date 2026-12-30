@@ -38,10 +38,51 @@ run_as_companion() {
   setpriv --reuid="${PUID}" --regid="${PGID}" --clear-groups "$@"
 }
 
+path_is_symlink() {
+  run_as_companion test -L "$1" 2>/dev/null || test -L "$1"
+}
+
+path_exists() {
+  run_as_companion test -e "$1" 2>/dev/null || test -e "$1"
+}
+
+path_is_directory() {
+  run_as_companion test -d "$1" 2>/dev/null || test -d "$1"
+}
+
+path_is_file() {
+  run_as_companion test -f "$1" 2>/dev/null || test -f "$1"
+}
+
+path_owner() {
+  run_as_companion stat -c '%u:%g' -- "$1" 2>/dev/null || stat -c '%u:%g' -- "$1"
+}
+
+path_mode() {
+  run_as_companion stat -c '%a' -- "$1" 2>/dev/null || stat -c '%a' -- "$1"
+}
+
+read_first_line() {
+  run_as_companion sed -n '1p' -- "$1" 2>/dev/null || sed -n '1p' -- "$1"
+}
+
+tree_needs_ownership_migration() {
+  tree_path="$1"
+  if tree_mismatch="$(run_as_companion find -P "${tree_path}" -xdev \
+    \( ! -uid "${PUID}" -o ! -gid "${PGID}" \) \
+    -print -quit 2>/dev/null)"; then
+    if [ -n "${tree_mismatch}" ]; then
+      return 0
+    fi
+    return 1
+  fi
+  return 0
+}
+
 verify_private_mode() {
   path="$1"
   label="$2"
-  actual_mode="$(stat -c '%a' "${path}")"
+  actual_mode="$(path_mode "${path}")"
   case "${actual_mode}" in
     *00) ;;
     *)
@@ -55,11 +96,11 @@ verify_private_mode() {
 reject_unsafe_directory() {
   path="$1"
   label="$2"
-  if [ -L "${path}" ]; then
+  if path_is_symlink "${path}"; then
     echo "${label} must not be a symbolic link: ${path}" >&2
     exit 1
   fi
-  if [ -e "${path}" ] && [ ! -d "${path}" ]; then
+  if path_exists "${path}" && ! path_is_directory "${path}"; then
     echo "${label} must be a directory: ${path}" >&2
     exit 1
   fi
@@ -87,7 +128,7 @@ prepare_directory() {
   label="$3"
 
   reject_unsafe_directory "${path}" "${label}"
-  if [ ! -d "${path}" ]; then
+  if ! path_is_directory "${path}"; then
     if ! run_as_companion mkdir -p "${path}" 2>/dev/null && ! mkdir -p "${path}"; then
       echo "Could not create ${label}: ${path}" >&2
       exit 1
@@ -96,7 +137,7 @@ prepare_directory() {
   reject_unsafe_directory "${path}" "${label}"
 
   if [ "${CHOWN_ON_START}" != "never" ]; then
-    owner="$(stat -c '%u:%g' "${path}")"
+    owner="$(path_owner "${path}")"
     if [ "${owner}" != "${PUID}:${PGID}" ]; then
       if ! chown -h "${PUID}:${PGID}" "${path}"; then
         report_adjustment_failure "${path}"
@@ -126,11 +167,11 @@ prepare_directory() {
 reject_unsafe_file() {
   path="$1"
   label="$2"
-  if [ -L "${path}" ]; then
+  if path_is_symlink "${path}"; then
     echo "${label} must not be a symbolic link: ${path}" >&2
     exit 1
   fi
-  if [ -e "${path}" ] && [ ! -f "${path}" ]; then
+  if path_exists "${path}" && ! path_is_file "${path}"; then
     echo "${label} must be a regular file: ${path}" >&2
     exit 1
   fi
@@ -143,7 +184,7 @@ seed_file_atomically() {
   parent="$(dirname "${path}")"
 
   reject_unsafe_file "${path}" "${label}"
-  [ -e "${path}" ] && return 0
+  if path_exists "${path}"; then return 0; fi
 
   temporary="$(run_as_companion mktemp "${parent%/}/.shelfarr-companion-seed.XXXXXX")" || {
     echo "Could not create temporary ${label}." >&2
@@ -160,7 +201,7 @@ seed_file_atomically() {
   if ! run_as_companion ln "${temporary}" "${path}" 2>/dev/null; then
     run_as_companion rm -f "${temporary}" >/dev/null 2>&1 || true
     reject_unsafe_file "${path}" "${label}"
-    if [ ! -f "${path}" ]; then
+    if ! path_is_file "${path}"; then
       echo "Could not publish ${label}." >&2
       exit 1
     fi
@@ -175,13 +216,13 @@ prepare_file() {
   label="$3"
 
   reject_unsafe_file "${path}" "${label}"
-  if [ ! -f "${path}" ]; then
+  if ! path_is_file "${path}"; then
     echo "${label} is missing: ${path}" >&2
     exit 1
   fi
 
   if [ "${CHOWN_ON_START}" != "never" ]; then
-    owner="$(stat -c '%u:%g' "${path}")"
+    owner="$(path_owner "${path}")"
     if [ "${owner}" != "${PUID}:${PGID}" ]; then
       if ! chown -h "${PUID}:${PGID}" "${path}"; then
         report_adjustment_failure "${path}"
@@ -256,13 +297,13 @@ migrate_volume_tree() {
   reject_unsafe_file "${migration_marker}" "${migration_label} ownership marker"
   marker_value=""
   marker_owner=""
-  if [ -f "${migration_marker}" ]; then
-    marker_value="$(sed -n '1p' "${migration_marker}")"
-    marker_owner="$(stat -c '%u:%g' "${migration_marker}")"
+  if path_is_file "${migration_marker}"; then
+    marker_value="$(read_first_line "${migration_marker}")"
+    marker_owner="$(path_owner "${migration_marker}")"
   fi
 
   if [ "${marker_value}" != "${PUID}:${PGID}" ] || [ "${marker_owner}" != "${PUID}:${PGID}" ]; then
-    if [ "${CHOWN_ON_START}" != "never" ]; then
+    if [ "${CHOWN_ON_START}" != "never" ] && tree_needs_ownership_migration "${migration_path}"; then
       # Do not use `chown -R`: an untrusted nested symlink must never redirect a
       # root ownership change outside the mounted volume. `find -P`, `-xdev`,
       # and `chown -h` keep every adjustment on the discovered inode itself.
@@ -303,7 +344,7 @@ prepare_file "${accounts_file}" 0600 "Libation accounts file"
 prepare_file "${settings_file}" 0600 "Libation settings file"
 prepare_file "${database_file}" 0600 "Libation database"
 
-if [ -e "${COMPANION_TOKEN_FILE}" ]; then
+if path_is_symlink "${COMPANION_TOKEN_FILE}" || path_exists "${COMPANION_TOKEN_FILE}"; then
   prepare_file "${COMPANION_TOKEN_FILE}" 0600 "Companion token file"
 fi
 

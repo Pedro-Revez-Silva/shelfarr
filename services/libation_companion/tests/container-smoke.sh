@@ -364,4 +364,6 @@ printf '%s' "${library_page_response}" | grep -q '"nextOffset":null'
 invalid_page_status="$(curl --silent --output /dev/null --write-out '%{http_code}' -H "Authorization: Bearer ${token}" "http://127.0.0.1:${port}/v1/library?limit=1001")"
 test "${invalid_page_status}" = "400"
 
+"$(dirname "$0")/entrypoint-root-squash.sh" "${image}"
+
 echo "Companion fresh/pre-owned volume, UID rotation, no-new-privileges/capability, ASIN-log privacy, private-mode, ownership policy, no-symlink-follow, token, live --healthcheck probe, and bearer-auth smoke checks passed."
