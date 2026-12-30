@@ -1143,6 +1143,45 @@ class LibrivoxClientTest < ActiveSupport::TestCase
     assert_equal [ "1" ], results.map(&:id)
   end
 
+  test "unstructured compound suppression does not drop a recording independently matched by another segment" do
+    stub_feed(
+      { "title" => "^The Poems" },
+      books: [
+        feed_book(id: "1", title: "The Poems", first_name: "John", last_name: "Smith"),
+        feed_book(
+          id: "2",
+          title: "The Poems",
+          authors: [
+            { first_name: "Alice John Smith", last_name: "" },
+            { first_name: "Herbert George", last_name: "Wells" }
+          ]
+        )
+      ]
+    )
+    stub_feed({ "title" => "^Poems" }, status: 404)
+
+    results = LibrivoxClient.search(title: "The Poems", author: "John Smith, Alice; Saki, H. G. Wells")
+
+    assert_equal [ "1", "2" ], results.map(&:id)
+  end
+
+  test "split-field compound surname inference rejects an explicit different surname" do
+    stub_feed(
+      { "title" => "^The Spirit" },
+      books: [
+        feed_book(id: "1", title: "The Spirit", first_name: "Henry", last_name: "Smith Van Dyke")
+      ]
+    )
+    stub_feed({ "title" => "^Spirit" }, status: 404)
+    stub_feed({ "author" => "Dyke" }, status: 404)
+    stub_feed({ "author" => "Van Dyke" }, status: 404)
+    stub_feed({ "author" => "Henry" }, status: 404)
+
+    results = LibrivoxClient.search(title: "The Spirit", author: "Van Dyke, Henry")
+
+    assert_empty results
+  end
+
   private
 
   def stub_feed(query, status: 200, books: [])

@@ -313,17 +313,21 @@ class LibrivoxClient
       confirmed_scores = segment_max_scores(scored, :confirmed_reversed_segments)
       direct_coauthor_scores = segment_max_scores(scored, :direct_coauthor_segments)
       filtered = scored.reject do |entry|
-        suppressible = entry[:author_match][:suppressible_segments]
-        suppressed_by_confirmed = suppressible.any? && suppressible.all? do |segment|
-          confirmed_score = confirmed_scores[segment]
-          confirmed_score && entry[:score] <= confirmed_score
-        end
+        next false if entry[:author_match][:primary]
+
+        evidence = entry[:author_match][:secondary_evidence_segments]
+        next false if evidence.empty?
+
         unstructured = entry[:author_match][:unstructured_compound_segments]
-        suppressed_by_direct = unstructured.any? && unstructured.all? do |segment|
-          direct_score = direct_coauthor_scores[segment]
-          direct_score && entry[:score] <= direct_score
+        evidence.all? do |segment|
+          if unstructured.include?(segment)
+            direct_score = direct_coauthor_scores[segment]
+            direct_score && entry[:score] <= direct_score
+          else
+            confirmed_score = confirmed_scores[segment]
+            confirmed_score && entry[:score] <= confirmed_score
+          end
         end
-        suppressed_by_confirmed || suppressed_by_direct
       end
 
       filtered.sort_by.with_index { |entry, index| [ -entry[:score], index ] }.map { |entry| entry[:result] }
@@ -443,13 +447,13 @@ class LibrivoxClient
     end
 
     def author_match_info(requested_author, book_authors)
-      return { primary: true, confirmed_reversed_segments: [], secondary_evidence_segments: [], suppressible_segments: [], direct_coauthor_segments: [], unstructured_compound_segments: [] } if requested_author.blank?
+      return { primary: true, confirmed_reversed_segments: [], secondary_evidence_segments: [], direct_coauthor_segments: [], unstructured_compound_segments: [] } if requested_author.blank?
 
       candidates = Array(book_authors).filter_map { |entry| candidate_author_parts(entry) }
-      return { primary: false, confirmed_reversed_segments: [], secondary_evidence_segments: [], suppressible_segments: [], direct_coauthor_segments: [], unstructured_compound_segments: [] } if candidates.empty?
+      return { primary: false, confirmed_reversed_segments: [], secondary_evidence_segments: [], direct_coauthor_segments: [], unstructured_compound_segments: [] } if candidates.empty?
 
       requested = requested_author_parts(requested_author)
-      return { primary: true, confirmed_reversed_segments: [], secondary_evidence_segments: [], suppressible_segments: [], direct_coauthor_segments: [], unstructured_compound_segments: [] } if requested.empty?
+      return { primary: true, confirmed_reversed_segments: [], secondary_evidence_segments: [], direct_coauthor_segments: [], unstructured_compound_segments: [] } if requested.empty?
 
       matched_pairs = requested.flat_map do |requested_part|
         candidates.select { |candidate_part| author_parts_compatible?(requested_part, candidate_part) }
@@ -501,13 +505,10 @@ class LibrivoxClient
         segment
       end.uniq
 
-      suppressible_segments = primary ? [] : (secondary_evidence_segments - unstructured_compound_segments)
-
       {
         primary: primary,
         confirmed_reversed_segments: confirmed_reversed_segments,
         secondary_evidence_segments: secondary_evidence_segments,
-        suppressible_segments: suppressible_segments,
         direct_coauthor_segments: direct_coauthor_segments,
         unstructured_compound_segments: primary ? [] : unstructured_compound_segments
       }
@@ -516,6 +517,12 @@ class LibrivoxClient
     def candidate_given_for(requested, candidate)
       prefix = requested[:surname_prefix]
       return candidate[:given] if prefix.blank?
+
+      requested_surname = prefix + [ requested[:last] ]
+      if candidate[:last_tokens].present?
+        return nil unless candidate[:last_tokens].size <= requested_surname.size &&
+          requested_surname.last(candidate[:last_tokens].size) == candidate[:last_tokens]
+      end
       return nil unless candidate[:given].size >= prefix.size && candidate[:given].last(prefix.size) == prefix
 
       candidate[:given][0...-prefix.size]
