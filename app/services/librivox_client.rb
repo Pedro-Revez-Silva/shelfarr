@@ -139,6 +139,8 @@ class LibrivoxClient
       yield
     rescue Faraday::ConnectionFailed, Faraday::TimeoutError, Faraday::SSLError => e
       raise ConnectionError, "Failed to connect to LibriVox: #{e.message}"
+    rescue Faraday::ParsingError => e
+      raise ConnectionError, "Failed to parse LibriVox response: #{e.message}"
     rescue URI::Error, ArgumentError => e
       raise ConnectionError, "Invalid LibriVox URL: #{e.message}"
     end
@@ -306,10 +308,12 @@ class LibrivoxClient
       return [ parse_direct_author_name(parts.first) ] if parts.size == 1
 
       left, right = parts
+      left_tokens = author_name_tokens(left)
+      right_tokens = author_name_tokens(right)
       candidates = [ parse_reversed_author_name(left, right) ]
-      if author_name_tokens(left).size >= 2
-        candidates << parse_direct_author_name(left)
-        candidates << parse_direct_author_name(right)
+      if left_tokens.size >= 2 || right_tokens.size >= 2
+        candidates << parse_direct_author_name(left, mononym: true)
+        candidates << parse_direct_author_name(right, mononym: true)
       end
       candidates
     end
@@ -333,22 +337,26 @@ class LibrivoxClient
       return [ parts.first.split(/\s+/).last ] if parts.size == 1
 
       left, right = parts
-      if author_name_tokens(left).size >= 2
+      left_tokens = author_name_tokens(left)
+      right_tokens = author_name_tokens(right)
+      if left_tokens.size >= 2
         [ left.split(/\s+/).last, left, right.split(/\s+/).last ]
+      elsif right_tokens.size >= 2
+        [ left, right.split(/\s+/).last ]
       else
         [ left ]
       end
     end
 
-    def parse_direct_author_name(name)
+    def parse_direct_author_name(name, mononym: false)
       tokens = author_name_tokens(name)
-      { last: tokens.last, given: tokens[0...-1] - AUTHOR_HONORIFICS }
+      { last: tokens.last, given: tokens[0...-1] - AUTHOR_HONORIFICS, mononym: mononym && tokens.size == 1 }
     end
 
     def parse_reversed_author_name(left, right)
       last_tokens = author_name_tokens(left)
       given_tokens = author_name_tokens(right) - AUTHOR_HONORIFICS
-      { last: last_tokens.last, given: given_tokens + (last_tokens[0...-1] - AUTHOR_HONORIFICS) }
+      { last: last_tokens.last, given: given_tokens + (last_tokens[0...-1] - AUTHOR_HONORIFICS), mononym: false }
     end
 
     def candidate_author_parts(entry)
@@ -373,6 +381,7 @@ class LibrivoxClient
     def author_parts_compatible?(requested, candidate)
       return false if requested[:last].blank? || candidate[:last].blank?
       return false unless requested[:last] == candidate[:last]
+      return candidate[:given].empty? if requested[:mononym]
 
       given_names_compatible?(requested[:given], candidate[:given])
     end
@@ -504,7 +513,10 @@ class LibrivoxClient
     end
 
     def author_last_name(author)
-      author_fallback_last_names(author).first
+      value = author.to_s.strip
+      return value.split(",", 2).first.to_s.strip.presence if value.include?(",")
+
+      value.split(/\s+/).last.presence
     end
 
     def normalize_download_url(url)

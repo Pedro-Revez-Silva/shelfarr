@@ -755,6 +755,113 @@ class LibrivoxClientTest < ActiveSupport::TestCase
     assert_equal [ "2" ], results.map(&:id)
   end
 
+  test "malformed initial JSON response raises ConnectionError" do
+    stub_request(:get, "https://librivox.org/api/feed/audiobooks/")
+      .with(query: hash_including("title" => "^The Time Machine"))
+      .to_return(
+        status: 200,
+        headers: { "Content-Type" => "application/json" },
+        body: "{\"books\":["
+      )
+
+    assert_raises LibrivoxClient::ConnectionError do
+      LibrivoxClient.search(title: "The Time Machine")
+    end
+  end
+
+  test "later malformed JSON response preserves already-collected partial hit" do
+    stub_feed({ "title" => "^The Time Machine: A Novel" }, status: 404)
+    stub_feed({ "title" => "^Time Machine: A Novel" }, status: 404)
+    stub_feed(
+      { "title" => "^The Time Machine" },
+      books: [ feed_book(id: "10", title: "The Time Machine and Other Stories", first_name: "Herbert George", last_name: "Wells") ]
+    )
+    stub_request(:get, "https://librivox.org/api/feed/audiobooks/")
+      .with(query: hash_including("title" => "^Time Machine"))
+      .to_return(
+        status: 200,
+        headers: { "Content-Type" => "application/json" },
+        body: "{\"books\":["
+      )
+
+    results = LibrivoxClient.search(title: "The Time Machine: A Novel", author: "H. G. Wells")
+
+    assert_equal [ "10" ], results.map(&:id)
+  end
+
+  test "ambiguous comma author rejects mononym surname collision" do
+    stub_feed(
+      { "title" => "^The Lost World" },
+      books: [
+        feed_book(id: "1", title: "The Lost World", first_name: "Timothy Shay", last_name: "Arthur"),
+        feed_book(id: "2", title: "The Lost World", first_name: "Arthur", last_name: "Conan Doyle")
+      ]
+    )
+
+    results = LibrivoxClient.search(title: "The Lost World", author: "Conan Doyle, Arthur")
+
+    assert_equal [ "2" ], results.map(&:id)
+  end
+
+  test "reversed coauthor order matches second author exact title hit" do
+    stub_feed(
+      { "title" => "^The Time Machine" },
+      books: [ feed_book(id: "1", title: "The Time Machine", first_name: "Herbert George", last_name: "Wells") ]
+    )
+
+    results = LibrivoxClient.search(title: "The Time Machine", author: "Saki, H. G. Wells")
+
+    assert_equal [ "1" ], results.map(&:id)
+  end
+
+  test "reversed coauthor order queries single-name author then second author surname" do
+    stub_feed({ "title" => "^The Time Machine" }, status: 404)
+    stub_feed({ "title" => "^Time Machine" }, status: 404)
+    stub_feed({ "author" => "Saki" }, status: 404)
+    wells = stub_feed(
+      { "author" => "Wells" },
+      books: [ feed_book(id: "1", title: "The Time Machine", first_name: "Herbert George", last_name: "Wells") ]
+    )
+
+    results = LibrivoxClient.search(title: "The Time Machine", author: "Saki, H. G. Wells")
+
+    assert_requested :get, "https://librivox.org/api/feed/audiobooks/",
+      query: hash_including("author" => "Saki"), times: 1
+    assert_requested wells, times: 1
+    assert_equal [ "1" ], results.map(&:id)
+  end
+
+  test "ambiguous comma author rejects different given name with same surname" do
+    stub_feed(
+      { "title" => "^Frankenstein" },
+      books: [ feed_book(id: "1", title: "Frankenstein", first_name: "Percy Bysshe", last_name: "Shelley") ]
+    )
+    stub_feed(
+      { "author" => "Shelley" },
+      books: [ feed_book(id: "1", title: "Frankenstein", first_name: "Percy Bysshe", last_name: "Shelley") ]
+    )
+    stub_feed(
+      { "author" => "Wollstonecraft" },
+      books: [ feed_book(id: "1", title: "Frankenstein", first_name: "Percy Bysshe", last_name: "Shelley") ]
+    )
+
+    assert_empty LibrivoxClient.search(title: "Frankenstein", author: "Shelley, Mary Wollstonecraft")
+  end
+
+  test "author-only search preserves compound reversed surname" do
+    author_stub = stub_feed(
+      { "author" => "Conan Doyle" },
+      books: [ feed_book(id: "1", title: "The Lost World", first_name: "Arthur", last_name: "Conan Doyle") ]
+    )
+
+    results = LibrivoxClient.search(title: nil, author: "Conan Doyle, Arthur")
+
+    assert_requested author_stub, times: 1
+    assert_not_requested :get, "https://librivox.org/api/feed/audiobooks/",
+      query: hash_including("author" => "Doyle")
+    assert_equal [ "1" ], results.map(&:id)
+  end
+
   private
 
   def stub_feed(query, status: 200, books: [])
