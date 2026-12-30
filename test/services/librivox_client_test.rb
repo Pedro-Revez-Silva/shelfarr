@@ -427,13 +427,123 @@ class LibrivoxClientTest < ActiveSupport::TestCase
     stub_feed({ "title" => "^The Lost World" }, status: 404)
     stub_feed({ "title" => "^Lost World" }, status: 404)
     stub_feed(
-      { "author" => "Conan Doyle" },
+      { "author" => "Doyle" },
       books: [ feed_book(id: "1", title: "The Lost World", first_name: "Arthur", last_name: "Conan Doyle") ]
     )
 
     results = LibrivoxClient.search(title: "The Lost World", author: "Conan Doyle, Arthur")
 
     assert_equal [ "1" ], results.map(&:id)
+  end
+
+  test "later title query error preserves already-collected partial hit" do
+    stub_feed({ "title" => "^The Time Machine: A Novel" }, status: 404)
+    stub_feed({ "title" => "^Time Machine: A Novel" }, status: 404)
+    stub_feed(
+      { "title" => "^The Time Machine" },
+      books: [ feed_book(id: "10", title: "The Time Machine and Other Stories", first_name: "Herbert George", last_name: "Wells") ]
+    )
+    stub_feed({ "title" => "^Time Machine" }, status: 500)
+
+    results = LibrivoxClient.search(title: "The Time Machine: A Novel", author: "H. G. Wells")
+
+    assert_equal [ "10" ], results.map(&:id)
+  end
+
+  test "compound reversed surname matches exact title hit" do
+    stub_feed(
+      { "title" => "^The Lost World" },
+      books: [
+        feed_book(
+          id: "1",
+          title: "The Lost World",
+          authors: [ { first_name: "Henry Jackson", last_name: "van Dyke" } ]
+        )
+      ]
+    )
+
+    results = LibrivoxClient.search(title: "The Lost World", author: "van Dyke, Henry Jackson")
+
+    assert_equal [ "1" ], results.map(&:id)
+  end
+
+  test "compound reversed surname author fallback tries dyke then van dyke" do
+    stub_feed({ "title" => "^The Lost World" }, status: 404)
+    stub_feed({ "title" => "^Lost World" }, status: 404)
+    stub_feed({ "author" => "Dyke" }, status: 404)
+    van_dyke = stub_feed(
+      { "author" => "van Dyke" },
+      books: [
+        feed_book(
+          id: "1",
+          title: "The Lost World",
+          authors: [ { first_name: "Henry Jackson", last_name: "van Dyke" } ]
+        )
+      ]
+    )
+
+    results = LibrivoxClient.search(title: "The Lost World", author: "van Dyke, Henry Jackson")
+
+    assert_requested :get, "https://librivox.org/api/feed/audiobooks/",
+      query: hash_including("author" => "Dyke"), times: 1
+    assert_requested van_dyke, times: 1
+    assert_equal [ "1" ], results.map(&:id)
+  end
+
+  test "comma-separated coauthor with single-name author matches exact title hit" do
+    stub_feed(
+      { "title" => "^The Time Machine" },
+      books: [ feed_book(id: "1", title: "The Time Machine", first_name: "Herbert George", last_name: "Wells") ]
+    )
+
+    results = LibrivoxClient.search(title: "The Time Machine", author: "H. G. Wells, Saki")
+
+    assert_equal [ "1" ], results.map(&:id)
+  end
+
+  test "comma-separated coauthor with single-name author queries surname first" do
+    stub_feed({ "title" => "^The Time Machine" }, status: 404)
+    stub_feed({ "title" => "^Time Machine" }, status: 404)
+    wells = stub_feed(
+      { "author" => "Wells" },
+      books: [ feed_book(id: "1", title: "The Time Machine", first_name: "Herbert George", last_name: "Wells") ]
+    )
+
+    results = LibrivoxClient.search(title: "The Time Machine", author: "H. G. Wells, Saki")
+
+    assert_requested wells, times: 1
+    assert_not_requested :get, "https://librivox.org/api/feed/audiobooks/",
+      query: hash_including("author" => "H. G. Wells")
+    assert_equal [ "1" ], results.map(&:id)
+  end
+
+  test "comma-separated coauthor with single-name author falls back to single-name coauthor" do
+    stub_feed({ "title" => "^The Time Machine" }, status: 404)
+    stub_feed({ "title" => "^Time Machine" }, status: 404)
+    stub_feed({ "author" => "Wells" }, status: 404)
+    stub_feed({ "author" => "H. G. Wells" }, status: 404)
+    saki = stub_feed(
+      { "author" => "Saki" },
+      books: [ feed_book(id: "1", title: "The Time Machine", authors: [ { first_name: "", last_name: "Saki" } ]) ]
+    )
+
+    results = LibrivoxClient.search(title: "The Time Machine", author: "H. G. Wells, Saki")
+
+    assert_requested saki, times: 1
+    assert_equal [ "1" ], results.map(&:id)
+  end
+
+  test "reversed single name rejects different author with same surname" do
+    stub_feed(
+      { "title" => "^Frankenstein" },
+      books: [ feed_book(id: "1", title: "Frankenstein", first_name: "Percy Bysshe", last_name: "Shelley") ]
+    )
+    stub_feed(
+      { "author" => "Shelley" },
+      books: [ feed_book(id: "1", title: "Frankenstein", first_name: "Percy Bysshe", last_name: "Shelley") ]
+    )
+
+    assert_empty LibrivoxClient.search(title: "Frankenstein", author: "Shelley, Mary")
   end
 
   test "author fallback matches a short subtitle-stripped title exactly" do
