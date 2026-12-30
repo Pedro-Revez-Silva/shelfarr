@@ -186,10 +186,21 @@ class LibrivoxClient
         next if scored.empty?
 
         collected = merge_scored_results(collected, scored)
-        break if collected.any? { |entry| entry[:score] >= EXACT_MATCH_SCORE_THRESHOLD && entry[:author_match][:primary] }
+        if collected.any? { |entry| entry[:score] >= EXACT_MATCH_SCORE_THRESHOLD && entry[:author_match][:primary] } &&
+            !unresolved_secondary_segments?(collected)
+          break
+        end
       end
 
       cap_results(rank_scored_results(collected), result_limit)
+    end
+
+    def unresolved_secondary_segments?(collected)
+      confirmed_segments = collected.flat_map { |entry| entry[:author_match][:confirmed_reversed_segments] }.to_set
+      collected.any? do |entry|
+        secondary_segments = entry[:author_match][:secondary_segments]
+        secondary_segments.any? && !secondary_segments.all? { |segment| confirmed_segments.include?(segment) }
+      end
     end
 
     def fetch_books(params:, limit:)
@@ -372,6 +383,7 @@ class LibrivoxClient
       tokens = author_name_tokens(name)
       {
         last: tokens.last,
+        surname_prefix: [],
         given: tokens[0...-1] - AUTHOR_HONORIFICS,
         mononym: mononym && tokens.size == 1,
         segment: segment,
@@ -382,10 +394,12 @@ class LibrivoxClient
 
     def parse_reversed_author_name(left, right, segment:)
       last_tokens = author_name_tokens(left)
+      surname_prefix = last_tokens[0...-1] - AUTHOR_HONORIFICS
       given_tokens = author_name_tokens(right) - AUTHOR_HONORIFICS
       {
         last: last_tokens.last,
-        given: given_tokens + (last_tokens[0...-1] - AUTHOR_HONORIFICS),
+        surname_prefix: surname_prefix,
+        given: given_tokens,
         mononym: false,
         segment: segment,
         reversed: true,
@@ -416,14 +430,16 @@ class LibrivoxClient
       return nil if matched_pairs.empty?
 
       confirmed_reversed_segments = matched_pairs.filter_map do |requested_part, candidate_part|
-        next unless requested_part[:reversed] && requested_part[:given].any? && candidate_part[:given].any?
+        candidate_given = candidate_given_for(requested_part, candidate_part)
+        next unless requested_part[:reversed] && requested_part[:given].any? && candidate_given.any?
 
         requested_part[:segment]
       end.uniq
 
       primary = matched_pairs.any? do |requested_part, candidate_part|
+        candidate_given = candidate_given_for(requested_part, candidate_part)
         !requested_part[:secondary] &&
-          (!requested_part[:reversed] || requested_part[:given].empty? || candidate_part[:given].any?)
+          (!requested_part[:reversed] || requested_part[:given].empty? || candidate_given.any?)
       end
 
       secondary_segments = if primary
@@ -439,12 +455,23 @@ class LibrivoxClient
       }
     end
 
+    def candidate_given_for(requested, candidate)
+      prefix = requested[:surname_prefix]
+      return candidate[:given] if prefix.blank?
+      return nil unless candidate[:given].size >= prefix.size && candidate[:given].last(prefix.size) == prefix
+
+      candidate[:given][0...-prefix.size]
+    end
+
     def author_parts_compatible?(requested, candidate)
       return false if requested[:last].blank? || candidate[:last].blank?
       return false unless requested[:last] == candidate[:last]
       return candidate[:given].empty? if requested[:mononym]
 
-      given_names_compatible?(requested[:given], candidate[:given])
+      candidate_given = candidate_given_for(requested, candidate)
+      return false if candidate_given.nil?
+
+      given_names_compatible?(requested[:given], candidate_given)
     end
 
     def given_names_compatible?(requested_given, candidate_given)

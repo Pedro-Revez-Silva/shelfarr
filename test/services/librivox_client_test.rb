@@ -946,6 +946,7 @@ class LibrivoxClientTest < ActiveSupport::TestCase
         feed_book(id: "2", title: "The Time Machine", first_name: "Rudyard", last_name: "Kipling")
       ]
     )
+    stub_feed({ "title" => "^Time Machine" }, status: 404)
 
     results = LibrivoxClient.search(
       title: "The Time Machine",
@@ -953,6 +954,46 @@ class LibrivoxClientTest < ActiveSupport::TestCase
     )
 
     assert_equal [ "1", "2" ], results.map(&:id)
+  end
+
+  test "exact match in another segment does not stop search while a secondary segment is unresolved" do
+    stub_feed(
+      { "title" => "^The Letters" },
+      books: [
+        feed_book(id: "1", title: "The Letters", first_name: "Mary", last_name: "Wollstonecraft"),
+        feed_book(id: "2", title: "The Letters", first_name: "Jane", last_name: "Austen")
+      ]
+    )
+    stripped = stub_feed(
+      { "title" => "^Letters" },
+      books: [
+        feed_book(id: "3", title: "Letters", first_name: "Mary Wollstonecraft", last_name: "Shelley")
+      ]
+    )
+
+    results = LibrivoxClient.search(title: "The Letters", author: "Shelley, Mary Wollstonecraft; Jane Austen")
+
+    assert_requested stripped, times: 1
+    assert_equal [ "2", "3" ], results.map(&:id)
+  end
+
+  test "reversed compound surname requires full surname prefix and does not match single-word surname collision" do
+    stub_feed(
+      { "title" => "^The Poems" },
+      books: [
+        feed_book(id: "1", title: "The Poems", first_name: "John", last_name: "Smith")
+      ]
+    )
+    stub_feed(
+      { "title" => "^Poems" },
+      books: [
+        feed_book(id: "2", title: "Poems", first_name: "Alice", last_name: "Smith")
+      ]
+    )
+
+    results = LibrivoxClient.search(title: "The Poems", author: "John Smith, Alice")
+
+    assert_equal [ "1" ], results.map(&:id)
   end
 
   test "stronger title match is preserved over weaker confirmed reversed match" do
