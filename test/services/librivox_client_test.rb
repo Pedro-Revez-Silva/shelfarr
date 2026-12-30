@@ -857,23 +857,25 @@ class LibrivoxClientTest < ActiveSupport::TestCase
 
   test "reversed author prefers primary credit over ambiguous mononym coauthor" do
     stub_feed(
-      { "title" => "^Letters" },
+      { "title" => "^The Letters" },
       books: [
         feed_book(
           id: "1",
-          title: "Letters",
+          title: "The Letters",
           authors: [ { first_name: "Mary", last_name: "Wollstonecraft" } ]
         ),
         feed_book(
           id: "2",
-          title: "Letters",
+          title: "The Letters",
           authors: [ { first_name: "Mary Wollstonecraft", last_name: "Shelley" } ]
         )
       ]
     )
 
-    results = LibrivoxClient.search(title: "Letters", author: "Shelley, Mary Wollstonecraft")
+    results = LibrivoxClient.search(title: "The Letters", author: "Shelley, Mary Wollstonecraft")
 
+    assert_not_requested :get, "https://librivox.org/api/feed/audiobooks/",
+      query: hash_including("title" => "^Letters")
     assert_equal [ "2" ], results.map(&:id)
   end
 
@@ -1016,6 +1018,97 @@ class LibrivoxClientTest < ActiveSupport::TestCase
     results = LibrivoxClient.search(title: "Letters", author: "Shelley, Mary Wollstonecraft")
 
     assert_equal [ "1", "2" ], results.map(&:id)
+  end
+
+  test "mixed-credit recording does not stop search before matching exact recording" do
+    stub_feed(
+      { "title" => "^The Letters" },
+      books: [
+        feed_book(
+          id: "1",
+          title: "The Letters",
+          authors: [
+            { first_name: "Mary", last_name: "Wollstonecraft" },
+            { first_name: "Jane", last_name: "Austen" }
+          ]
+        )
+      ]
+    )
+    stripped = stub_feed(
+      { "title" => "^Letters" },
+      books: [
+        feed_book(
+          id: "2",
+          title: "Letters",
+          authors: [ { first_name: "Mary Wollstonecraft", last_name: "Shelley" } ]
+        )
+      ]
+    )
+
+    results = LibrivoxClient.search(title: "The Letters", author: "Shelley, Mary Wollstonecraft; Jane Austen")
+
+    assert_requested stripped, times: 1
+    assert_equal [ "1", "2" ], results.map(&:id)
+  end
+
+  test "weaker title match does not resolve secondary segment early" do
+    stub_feed(
+      { "title" => "^The Letters" },
+      books: [
+        feed_book(id: "1", title: "The Letters", first_name: "Mary", last_name: "Wollstonecraft"),
+        feed_book(id: "2", title: "The Letters", first_name: "Jane", last_name: "Austen"),
+        feed_book(id: "3", title: "The Letters and Essays", first_name: "Mary Wollstonecraft", last_name: "Shelley")
+      ]
+    )
+    stripped = stub_feed(
+      { "title" => "^Letters" },
+      books: [
+        feed_book(id: "4", title: "Letters", first_name: "Mary Wollstonecraft", last_name: "Shelley")
+      ]
+    )
+
+    results = LibrivoxClient.search(title: "The Letters", author: "Shelley, Mary Wollstonecraft; Jane Austen")
+
+    assert_requested stripped, times: 1
+    assert_equal [ "2", "4", "3" ], results.map(&:id)
+  end
+
+  test "honorific-like compound surname token is preserved and does not match single surname" do
+    stub_feed(
+      { "title" => "^The Poems" },
+      books: [
+        feed_book(id: "1", title: "The Poems", first_name: "St.", last_name: "John")
+      ]
+    )
+    stub_feed(
+      { "title" => "^Poems" },
+      books: [
+        feed_book(id: "2", title: "Poems", first_name: "Alice", last_name: "John")
+      ]
+    )
+
+    results = LibrivoxClient.search(title: "The Poems", author: "St. John, Alice")
+
+    assert_equal [ "1" ], results.map(&:id)
+  end
+
+  test "compound surname verification checks structured last name field" do
+    stub_feed(
+      { "title" => "^The Poems" },
+      books: [
+        feed_book(id: "1", title: "The Poems", first_name: "John", last_name: "Smith")
+      ]
+    )
+    stub_feed(
+      { "title" => "^Poems" },
+      books: [
+        feed_book(id: "2", title: "Poems", first_name: "Alice John", last_name: "Smith")
+      ]
+    )
+
+    results = LibrivoxClient.search(title: "The Poems", author: "John Smith, Alice")
+
+    assert_equal [ "1" ], results.map(&:id)
   end
 
   private
