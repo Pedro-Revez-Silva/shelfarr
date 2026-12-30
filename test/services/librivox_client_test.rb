@@ -32,7 +32,7 @@ class LibrivoxClientTest < ActiveSupport::TestCase
         "extended" => "1",
         "coverart" => "1",
         "limit" => "10",
-        "title" => "Pride and Prejudice"
+        "title" => "^Pride and Prejudice"
       ))
       .to_return(
         status: 200,
@@ -75,7 +75,7 @@ class LibrivoxClientTest < ActiveSupport::TestCase
         "extended" => "1",
         "coverart" => "1",
         "limit" => "10",
-        "title" => "Le Livre"
+        "title" => "^Le Livre"
       ))
       .to_return(
         status: 200,
@@ -91,6 +91,16 @@ class LibrivoxClientTest < ActiveSupport::TestCase
           ]
         }.to_json
       )
+
+    stub_request(:get, "https://librivox.org/api/feed/audiobooks/")
+      .with(query: hash_including(
+        "format" => "json",
+        "extended" => "1",
+        "coverart" => "1",
+        "limit" => "10",
+        "title" => "^Livre"
+      ))
+      .to_return(status: 404, headers: { "Content-Type" => "application/json" }, body: "{}")
 
     assert_empty LibrivoxClient.search(title: "Le Livre", language: "en")
   end
@@ -115,7 +125,7 @@ class LibrivoxClientTest < ActiveSupport::TestCase
         "extended" => "1",
         "coverart" => "1",
         "limit" => "10",
-        "title" => "Not A Real Book"
+        "title" => "^Not A Real Book"
       ))
       .to_return(
         status: 404,
@@ -132,7 +142,7 @@ class LibrivoxClientTest < ActiveSupport::TestCase
     LibrivoxClient.reset_connection!
 
     stub_request(:get, "https://old-librivox.example/api/feed/audiobooks/")
-      .with(query: hash_including("title" => "Pride"))
+      .with(query: hash_including("title" => "^Pride"))
       .to_return(status: 404, headers: { "Content-Type" => "application/json" }, body: "{}")
       .times(1)
 
@@ -141,7 +151,7 @@ class LibrivoxClientTest < ActiveSupport::TestCase
     SettingsService.set(:librivox_url, "https://new-librivox.example")
 
     corrected = stub_request(:get, "https://new-librivox.example/api/feed/audiobooks/")
-      .with(query: hash_including("title" => "Pride"))
+      .with(query: hash_including("title" => "^Pride"))
       .to_return(status: 404, headers: { "Content-Type" => "application/json" }, body: "{}")
 
     results = LibrivoxClient.search(title: "Pride")
@@ -156,7 +166,7 @@ class LibrivoxClientTest < ActiveSupport::TestCase
     LibrivoxClient.reset_connection!
 
     stub_request(:get, "https://old-librivox.example/api/feed/audiobooks/")
-      .with(query: hash_including("title" => "Pride"))
+      .with(query: hash_including("title" => "^Pride"))
       .to_return(status: 404, headers: { "Content-Type" => "application/json" }, body: "{}")
 
     assert_empty LibrivoxClient.search(title: "Pride")
@@ -182,5 +192,229 @@ class LibrivoxClientTest < ActiveSupport::TestCase
     assert_raises LibrivoxClient::ConfigurationError do
       LibrivoxClient.search(title: "test")
     end
+  end
+
+  test "search adds caret prefix without duplicating an existing caret" do
+    stub_feed({ "title" => "^Metamorphosis" }, books: [ feed_book(id: "1", title: "Metamorphosis") ])
+
+    results = LibrivoxClient.search(title: "^Metamorphosis")
+
+    assert_equal [ "Metamorphosis" ], results.map(&:title)
+    assert_requested :get, "https://librivox.org/api/feed/audiobooks/",
+      query: hash_including("title" => "^Metamorphosis"), times: 1
+  end
+
+  test "search falls back to stripped leading articles" do
+    stub_feed({ "title" => "^The Metamorphosis" }, status: 404)
+    stub_feed({ "title" => "^Metamorphosis" }, books: [ feed_book(id: "1", title: "Metamorphosis") ])
+    stub_feed({ "title" => "^A Modest Proposal" }, status: 404)
+    stub_feed({ "title" => "^Modest Proposal" }, books: [ feed_book(id: "2", title: "A Modest Proposal") ])
+    stub_feed({ "title" => "^L'Étranger" }, status: 404)
+    stub_feed({ "title" => "^Étranger" }, books: [ feed_book(id: "3", title: "L'Étranger", language: "French") ])
+
+    assert_equal [ "Metamorphosis" ], LibrivoxClient.search(title: "The Metamorphosis").map(&:title)
+    assert_equal [ "A Modest Proposal" ], LibrivoxClient.search(title: "A Modest Proposal").map(&:title)
+    assert_equal [ "L'Étranger" ], LibrivoxClient.search(title: "L'Étranger").map(&:title)
+  end
+
+  test "search falls back to subtitle-stripped title" do
+    stub_feed({ "title" => "^The Metamorphosis: A New Translation" }, status: 404)
+    stub_feed({ "title" => "^Metamorphosis: A New Translation" }, status: 404)
+    stub_feed({ "title" => "^The Metamorphosis" }, status: 404)
+    stub_feed({ "title" => "^Metamorphosis" }, books: [ feed_book(id: "1", title: "Metamorphosis") ])
+
+    results = LibrivoxClient.search(title: "The Metamorphosis: A New Translation")
+
+    assert_equal [ "Metamorphosis" ], results.map(&:title)
+  end
+
+  test "search falls back to author query and ranks matching titles" do
+    stub_feed({ "title" => "^The Wonderful Wizard of Oz" }, status: 404)
+    stub_feed({ "title" => "^Wonderful Wizard of Oz" }, status: 404)
+
+    books = [
+      feed_book(id: "216", title: "Dorothy and the Wizard in Oz"),
+      feed_book(id: "202", title: "Wonderful Wizard of Oz (version 2)"),
+      feed_book(id: "203", title: "The Complete Wonderful Wizard of Oz"),
+      feed_book(id: "201", title: "The Wonderful Wizard of Oz"),
+      feed_book(id: "204", title: "The Wonderful Wizard of Oz"),
+      feed_book(id: "205", title: "Mother Goose in Prose")
+    ]
+
+    author_stub = stub_feed({ "author" => "Baum", "limit" => "50" }, books: books)
+
+    results = LibrivoxClient.search(title: "The Wonderful Wizard of Oz", author: "L. Frank Baum")
+
+    assert_requested author_stub, times: 1
+    assert_requested :get, "https://librivox.org/api/feed/audiobooks/",
+      query: hash_excluding("title"), times: 1
+    assert_equal [ "201", "204", "202", "203" ], results.map(&:id)
+
+    limited = LibrivoxClient.search(title: "The Wonderful Wizard of Oz", author: "L. Frank Baum", limit: 2)
+
+    assert_equal [ "201", "204" ], limited.map(&:id)
+  end
+
+  test "author fallback rejects different author with same last name" do
+    stub_feed({ "title" => "^Dune" }, status: 404)
+    stub_feed(
+      { "author" => "Herbert" },
+      books: [ feed_book(id: "1", title: "Dune", first_name: "George", last_name: "Herbert") ]
+    )
+
+    assert_empty LibrivoxClient.search(title: "Dune", author: "Frank Herbert")
+  end
+
+  test "author fallback accepts matching initials" do
+    stub_feed({ "title" => "^The Time Machine" }, status: 404)
+    stub_feed({ "title" => "^Time Machine" }, status: 404)
+    stub_feed(
+      { "author" => "Wells" },
+      books: [ feed_book(id: "1", title: "The Time Machine", first_name: "Herbert George", last_name: "Wells") ]
+    )
+
+    results = LibrivoxClient.search(title: "The Time Machine", author: "H. G. Wells")
+
+    assert_equal [ "1" ], results.map(&:id)
+  end
+
+  test "author fallback accepts matching co-author" do
+    stub_feed({ "title" => "^Tales from Shakespeare" }, status: 404)
+    stub_feed(
+      { "author" => "Lamb" },
+      books: [
+        feed_book(
+          id: "1",
+          title: "Tales from Shakespeare",
+          authors: [
+            { first_name: "Charles", last_name: "Lamb" },
+            { first_name: "Mary", last_name: "Lamb" }
+          ]
+        )
+      ]
+    )
+
+    results = LibrivoxClient.search(title: "Tales from Shakespeare", author: "Mary Lamb")
+
+    assert_equal [ "1" ], results.map(&:id)
+  end
+
+  test "author fallback rejects sequence marker conflicts" do
+    stub_feed({ "title" => "^Series Book 1" }, status: 404)
+    stub_feed(
+      { "author" => "Author" },
+      books: [
+        feed_book(id: "1", title: "Series Book 1", first_name: "Ann", last_name: "Author"),
+        feed_book(id: "2", title: "Series Book 2", first_name: "Ann", last_name: "Author")
+      ]
+    )
+
+    results = LibrivoxClient.search(title: "Series Book 1", author: "Ann Author")
+
+    assert_equal [ "1" ], results.map(&:id)
+  end
+
+  test "author fallback returns empty when no title matches" do
+    stub_feed({ "title" => "^Unknown Book" }, status: 404)
+    stub_feed(
+      { "author" => "Twain" },
+      books: [ feed_book(id: "1", title: "The Adventures of Tom Sawyer", first_name: "Mark", last_name: "Twain") ]
+    )
+
+    assert_empty LibrivoxClient.search(title: "Unknown Book", author: "Mark Twain")
+  end
+
+  test "author-only search queries author directly" do
+    stub_feed(
+      { "author" => "Austen" },
+      books: [
+        feed_book(id: "1", title: "Pride and Prejudice", first_name: "Jane", last_name: "Austen")
+      ]
+    )
+
+    assert_equal [ "Pride and Prejudice" ], LibrivoxClient.search(title: "", author: "Jane Austen").map(&:title)
+    assert_equal [ "Pride and Prejudice" ], LibrivoxClient.search(title: "^", author: "Jane Austen").map(&:title)
+    assert_requested :get, "https://librivox.org/api/feed/audiobooks/",
+      query: hash_excluding("title"), times: 2
+  end
+
+  test "author fallback raises on non-404 error responses" do
+    stub_feed({ "title" => "^The Missing Book" }, status: 404)
+    stub_feed({ "title" => "^Missing Book" }, status: 404)
+    stub_feed({ "author" => "Author" }, status: 500)
+
+    error = assert_raises LibrivoxClient::ConnectionError do
+      LibrivoxClient.search(title: "The Missing Book", author: "Some Author")
+    end
+
+    assert_equal "LibriVox search failed with status 500", error.message
+  end
+
+  test "search falls back to stripped article when prefixed title returns only mismatched languages" do
+    stub_feed({ "title" => "^The Metamorphosis" }, books: [ feed_book(id: "1", title: "The Metamorphosis", language: "German") ])
+    stub_feed({ "title" => "^Metamorphosis" }, books: [ feed_book(id: "2", title: "Metamorphosis", language: "English") ])
+
+    results = LibrivoxClient.search(title: "The Metamorphosis", language: "en")
+
+    assert_equal [ "2" ], results.map(&:id)
+  end
+
+  test "author fallback handles reversed author format, shorter candidate titles, empty authors, and language filter" do
+    stub_feed({ "title" => "^Frankenstein or The Modern Prometheus" }, status: 404)
+    stub_feed(
+      { "author" => "Shelley" },
+      books: [
+        feed_book(id: "1", title: "Frankenstein", first_name: "Mary", last_name: "Shelley", language: "French"),
+        feed_book(id: "2", title: "Frankenstein", first_name: "Mary", last_name: "Shelley", language: "English"),
+        feed_book(id: "3", title: "Frankenstein", authors: [], language: "English")
+      ]
+    )
+
+    results = LibrivoxClient.search(
+      title: "Frankenstein or The Modern Prometheus",
+      author: "Shelley, Mary",
+      language: "en"
+    )
+
+    assert_equal [ "2", "3" ], results.map(&:id)
+  end
+
+  test "author fallback does not partially match overly short titles" do
+    stub_feed({ "title" => "^It" }, status: 404)
+    stub_feed(
+      { "author" => "Author" },
+      books: [
+        feed_book(id: "1", title: "It Happened One Night", first_name: "Some", last_name: "Author"),
+        feed_book(id: "2", title: "It", first_name: "Some", last_name: "Author")
+      ]
+    )
+
+    results = LibrivoxClient.search(title: "It", author: "Some Author")
+
+    assert_equal [ "2" ], results.map(&:id)
+  end
+
+  private
+
+  def stub_feed(query, status: 200, books: [])
+    body = status == 200 ? { books: books }.to_json : { error: "Audiobooks could not be found" }.to_json
+
+    stub_request(:get, "https://librivox.org/api/feed/audiobooks/")
+      .with(query: hash_including(query))
+      .to_return(
+        status: status,
+        headers: { "Content-Type" => "application/json" },
+        body: body
+      )
+  end
+
+  def feed_book(id:, title:, first_name: "L.", last_name: "Baum", language: "English", authors: nil)
+    {
+      id: id,
+      title: title,
+      language: language,
+      url_zip_file: "https://archive.org/compress/#{id}/formats=64KBPS%20MP3",
+      authors: authors || [ { first_name: first_name, last_name: last_name } ]
+    }
   end
 end

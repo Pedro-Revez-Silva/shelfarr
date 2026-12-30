@@ -25,6 +25,11 @@ class LibrivoxClient
 
   DEFAULT_BASE_URL = "https://librivox.org"
   ALLOWED_BASE_URL_SCHEMES = %w[http https].freeze
+  AUTHOR_FALLBACK_LIMIT = 50
+  MIN_SHORT_TITLE_LENGTH = 4
+  LEADING_ARTICLE_PATTERN = /\A(?:(?:the|a|an|le|la|les|un|une|una|uno|der|die|das|ein|eine|el|los|las|il|lo|gli|de|het|een|os|as|um|uma)\s+|l['’]\s*)/i
+  SUBTITLE_SEPARATOR_PATTERN = /\s*(?::|;|–|—|\s-\s)\s*/
+  AUTHOR_HONORIFICS = %w[sir dr mr mrs ms miss rev st saint prof professor lord lady].freeze
 
   class << self
     def configured?
@@ -42,22 +47,42 @@ class LibrivoxClient
     def search(title:, author: nil, language: nil, limit: nil)
       ensure_configured!
 
-      response = request do
-        connection.get("/api/feed/audiobooks/") do |req|
-          req.params["format"] = "json"
-          req.params["extended"] = "1"
-          req.params["coverart"] = "1"
-          req.params["limit"] = limit || SettingsService.get(:librivox_search_limit, default: 20)
-          req.params["title"] = title if title.present?
-          req.params["author"] = author_last_name(author) if title.blank? && author.present?
+      result_limit = limit || SettingsService.get(:librivox_search_limit, default: 20)
+      title_candidates = title_query_candidates(title)
+
+      if title_candidates.empty?
+        params = {}
+        if author.present?
+          last_name = author_last_name(author)
+          params["author"] = last_name if last_name.present?
+        end
+        body = fetch_books(params: params, limit: result_limit)
+        return [] unless body
+
+        return parse_results(body, language: language)
+      end
+
+      title_candidates.each do |title_query|
+        body = fetch_books(params: { "title" => title_query }, limit: result_limit)
+        next unless body
+
+        results = parse_results(body, language: language)
+        return results if results.any?
+      end
+
+      if author.present?
+        last_name = author_last_name(author)
+        if last_name.present?
+          fallback_limit = [ result_limit.to_i, AUTHOR_FALLBACK_LIMIT ].max
+          body = fetch_books(params: { "author" => last_name }, limit: fallback_limit)
+          if body
+            matched = parse_author_fallback_results(body, title: title, author: author, language: language)
+            return result_limit.to_i.positive? ? matched.first(result_limit.to_i) : matched
+          end
         end
       end
 
-      return [] if response.status == 404
-
-      raise ConnectionError, "LibriVox search failed with status #{response.status}" unless response.status == 200
-
-      parse_results(response.body, language: language)
+      []
     rescue JSON::ParserError => e
       raise ConnectionError, "Failed to parse LibriVox response: #{e.message}"
     end
@@ -139,6 +164,162 @@ class LibrivoxClient
       raise ConfigurationError, "LibriVox URL is invalid: #{e.message}"
     end
 
+    def fetch_books(params:, limit:)
+      response = request do
+        connection.get("/api/feed/audiobooks/") do |req|
+          req.params["format"] = "json"
+          req.params["extended"] = "1"
+          req.params["coverart"] = "1"
+          req.params["limit"] = limit
+          params.each { |key, value| req.params[key] = value }
+        end
+      end
+
+      return nil if response.status == 404
+
+      raise ConnectionError, "LibriVox search failed with status #{response.status}" unless response.status == 200
+
+      response.body
+    end
+
+    def title_query_candidates(title)
+      base = normalize_title_input(title)
+      return [] if base.blank?
+
+      raw_candidates = [ base ]
+      stripped = strip_leading_article(base)
+      raw_candidates << stripped if stripped.present?
+      short = short_title(base)
+      if short.present?
+        raw_candidates << short
+        short_stripped = strip_leading_article(short)
+        raw_candidates << short_stripped if short_stripped.present? && short_stripped.length >= MIN_SHORT_TITLE_LENGTH
+      end
+      raw_candidates.compact_blank.uniq(&:downcase).map { |candidate| "^#{candidate}" }
+    end
+
+    def normalize_title_input(title)
+      title.to_s.strip.sub(/\A\^+\s*/, "").squish
+    end
+
+    def strip_leading_article(text)
+      stripped = text.to_s.sub(LEADING_ARTICLE_PATTERN, "").strip
+      return nil if stripped.blank? || stripped.casecmp?(text.to_s.strip)
+
+      stripped
+    end
+
+    def short_title(text)
+      short = text.to_s.split(SUBTITLE_SEPARATOR_PATTERN, 2).first.to_s.squish
+      return nil if short.blank? || short.casecmp?(text.to_s.squish)
+      return nil if short.length < MIN_SHORT_TITLE_LENGTH
+
+      short
+    end
+
+    def parse_author_fallback_results(body, title:, author:, language:)
+      data = body.is_a?(Hash) ? body : JSON.parse(body)
+      books = Array(data["books"])
+      requested_language = language.to_s.presence
+      scored = books.filter_map do |book|
+        result = parse_book(book)
+        next unless result&.downloadable?
+        next if requested_language.present? && result.language.present? && result.language != requested_language
+        next unless author_matches_fallback?(author, book["authors"])
+
+        score = fallback_title_score(title, result.title)
+        next if score <= 0
+
+        { result: result, score: score }
+      end
+      scored.sort_by.with_index { |entry, index| [ -entry[:score], index ] }.map { |entry| entry[:result] }
+    end
+
+    def author_matches_fallback?(requested_author, book_authors)
+      candidate_names = Array(book_authors).filter_map { |entry| [ entry["first_name"], entry["last_name"] ].compact_blank.join(" ").presence }
+      return true if candidate_names.empty?
+
+      candidate_names.any? { |candidate_name| same_author_name?(requested_author, candidate_name) }
+    end
+
+    def same_author_name?(requested_name, candidate_name)
+      requested = parse_author_name_parts(requested_name)
+      candidate = parse_author_name_parts(candidate_name)
+      return false if requested[:last].blank? || candidate[:last].blank?
+      return false unless requested[:last] == candidate[:last]
+      return true if requested[:given].empty? || candidate[:given].empty?
+
+      requested[:given].any? { |req_token| candidate[:given].any? { |cand_token| given_name_token_matches?(req_token, cand_token) } }
+    end
+
+    def parse_author_name_parts(name)
+      raw = name.to_s.strip
+      if raw.include?(",")
+        left, right = raw.split(",", 2)
+        last_tokens = author_name_tokens(left)
+        given_tokens = author_name_tokens(right) - AUTHOR_HONORIFICS
+        { last: last_tokens.last, given: (last_tokens[0...-1] - AUTHOR_HONORIFICS) + given_tokens }
+      else
+        tokens = author_name_tokens(raw)
+        { last: tokens.last, given: tokens[0...-1] - AUTHOR_HONORIFICS }
+      end
+    end
+
+    def author_name_tokens(text)
+      TitleKey.fold(text.to_s).scan(/[\p{L}\p{N}]+/)
+    end
+
+    def given_name_token_matches?(left, right)
+      left == right || (left.length == 1 && right.start_with?(left)) || (right.length == 1 && left.start_with?(right))
+    end
+
+    def fallback_title_score(requested_title, candidate_title)
+      return 0 if SequenceMarker.conflict?(requested_title, candidate_title)
+
+      candidate_core = normalized_core_title(candidate_title)
+      return 0 if candidate_core.blank?
+
+      fallback_requested_cores(requested_title).each_with_index.filter_map do |requested_core, idx|
+        score = core_title_match_score(requested_core, candidate_core)
+        next if score.zero?
+
+        idx.zero? ? score : [ score - 5, 1 ].max
+      end.max || 0
+    end
+
+    def normalized_core_title(text)
+      cleaned = normalize_title_input(text)
+      without_article = strip_leading_article(cleaned) || cleaned
+      canonical = TitleKey.new(without_article.gsub("&", " and ")).canonical
+      strip_leading_article(canonical) || canonical
+    end
+
+    def fallback_requested_cores(requested_title)
+      base = normalize_title_input(requested_title)
+      cores = [ normalized_core_title(base) ]
+      short = short_title(base)
+      cores << normalized_core_title(short) if short.present?
+      cores.compact_blank.uniq
+    end
+
+    def core_title_match_score(requested_core, candidate_core)
+      return 0 if requested_core.blank? || candidate_core.blank?
+      return 100 if candidate_core == requested_core
+      return 90 if candidate_core.start_with?("#{requested_core} ") && specific_enough_for_partial_match?(requested_core)
+      return 85 if requested_core.start_with?("#{candidate_core} ") && specific_enough_for_partial_match?(candidate_core)
+      return 80 if specific_enough_for_partial_match?(requested_core) && word_boundary_contains?(candidate_core, requested_core)
+
+      0
+    end
+
+    def specific_enough_for_partial_match?(core)
+      core.split.size >= 2 || core.length >= MIN_SHORT_TITLE_LENGTH
+    end
+
+    def word_boundary_contains?(haystack, needle)
+      haystack.match?(/(?:\A|\s)#{Regexp.escape(needle)}(?:\s|\z)/)
+    end
+
     def parse_results(body, language:)
       data = body.is_a?(Hash) ? body : JSON.parse(body)
       books = Array(data["books"])
@@ -181,9 +362,9 @@ class LibrivoxClient
 
     def author_last_name(author)
       value = author.to_s.strip
-      return value.split(",", 2).first.strip if value.include?(",")
+      return value.split(",", 2).first.to_s.strip.presence if value.include?(",")
 
-      value.split(/\s+/).last
+      value.split(/\s+/).last.presence
     end
 
     def normalize_download_url(url)
