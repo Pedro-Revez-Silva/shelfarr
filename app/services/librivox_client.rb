@@ -66,7 +66,7 @@ class LibrivoxClient
         body = fetch_books(params: { "title" => title_query }, limit: result_limit)
         next unless body
 
-        results = parse_results(body, language: language)
+        results = parse_matching_results(body, title: title, author: author, language: language)
         return results if results.any?
       end
 
@@ -76,7 +76,7 @@ class LibrivoxClient
           fallback_limit = [ result_limit.to_i, AUTHOR_FALLBACK_LIMIT ].max
           body = fetch_books(params: { "author" => last_name }, limit: fallback_limit)
           if body
-            matched = parse_author_fallback_results(body, title: title, author: author, language: language)
+            matched = parse_matching_results(body, title: title, author: author, language: language)
             return result_limit.to_i.positive? ? matched.first(result_limit.to_i) : matched
           end
         end
@@ -209,15 +209,21 @@ class LibrivoxClient
       stripped
     end
 
-    def short_title(text)
+    def raw_short_title(text)
       short = text.to_s.split(SUBTITLE_SEPARATOR_PATTERN, 2).first.to_s.squish
       return nil if short.blank? || short.casecmp?(text.to_s.squish)
-      return nil if short.length < MIN_SHORT_TITLE_LENGTH
 
       short
     end
 
-    def parse_author_fallback_results(body, title:, author:, language:)
+    def short_title(text)
+      short = raw_short_title(text)
+      return nil if short.blank? || short.length < MIN_SHORT_TITLE_LENGTH
+
+      short
+    end
+
+    def parse_matching_results(body, title:, author:, language:)
       data = body.is_a?(Hash) ? body : JSON.parse(body)
       books = Array(data["books"])
       requested_language = language.to_s.presence
@@ -225,9 +231,9 @@ class LibrivoxClient
         result = parse_book(book)
         next unless result&.downloadable?
         next if requested_language.present? && result.language.present? && result.language != requested_language
-        next unless author_matches_fallback?(author, book["authors"])
+        next if author.present? && !author_matches?(author, book["authors"])
 
-        score = fallback_title_score(title, result.title)
+        score = title_match_score(title, result.title)
         next if score <= 0
 
         { result: result, score: score }
@@ -235,7 +241,7 @@ class LibrivoxClient
       scored.sort_by.with_index { |entry, index| [ -entry[:score], index ] }.map { |entry| entry[:result] }
     end
 
-    def author_matches_fallback?(requested_author, book_authors)
+    def author_matches?(requested_author, book_authors)
       candidate_names = Array(book_authors).filter_map { |entry| [ entry["first_name"], entry["last_name"] ].compact_blank.join(" ").presence }
       return true if candidate_names.empty?
 
@@ -247,9 +253,39 @@ class LibrivoxClient
       candidate = parse_author_name_parts(candidate_name)
       return false if requested[:last].blank? || candidate[:last].blank?
       return false unless requested[:last] == candidate[:last]
-      return true if requested[:given].empty? || candidate[:given].empty?
 
-      requested[:given].any? { |req_token| candidate[:given].any? { |cand_token| given_name_token_matches?(req_token, cand_token) } }
+      given_names_compatible?(requested[:given], candidate[:given])
+    end
+
+    def given_names_compatible?(requested_given, candidate_given)
+      return true if requested_given.empty? || candidate_given.empty?
+      return true if given_name_sequence_matches?(requested_given, candidate_given)
+      return true if leading_initial_dropped_match?(requested_given, candidate_given)
+      return true if leading_initial_dropped_match?(candidate_given, requested_given)
+
+      false
+    end
+
+    def leading_initial_dropped_match?(with_initial, other)
+      return false unless with_initial.size > 1 && with_initial.first.length == 1 && with_initial[1].length > 1
+
+      given_name_sequence_matches?(with_initial.drop(1), other)
+    end
+
+    def given_name_sequence_matches?(left, right)
+      return false if left.empty? || right.empty?
+
+      shorter, longer = left.size <= right.size ? [ left, right ] : [ right, left ]
+      return false unless given_name_token_matches?(shorter.first, longer.first)
+
+      long_index = 1
+      shorter.drop(1).all? do |token|
+        matched_index = (long_index...longer.size).find { |index| given_name_token_matches?(token, longer[index]) }
+        next false unless matched_index
+
+        long_index = matched_index + 1
+        true
+      end
     end
 
     def parse_author_name_parts(name)
@@ -258,7 +294,7 @@ class LibrivoxClient
         left, right = raw.split(",", 2)
         last_tokens = author_name_tokens(left)
         given_tokens = author_name_tokens(right) - AUTHOR_HONORIFICS
-        { last: last_tokens.last, given: (last_tokens[0...-1] - AUTHOR_HONORIFICS) + given_tokens }
+        { last: last_tokens.last, given: given_tokens + (last_tokens[0...-1] - AUTHOR_HONORIFICS) }
       else
         tokens = author_name_tokens(raw)
         { last: tokens.last, given: tokens[0...-1] - AUTHOR_HONORIFICS }
@@ -273,7 +309,7 @@ class LibrivoxClient
       left == right || (left.length == 1 && right.start_with?(left)) || (right.length == 1 && left.start_with?(right))
     end
 
-    def fallback_title_score(requested_title, candidate_title)
+    def title_match_score(requested_title, candidate_title)
       return 0 if SequenceMarker.conflict?(requested_title, candidate_title)
 
       candidate_core = normalized_core_title(candidate_title)
@@ -297,7 +333,7 @@ class LibrivoxClient
     def fallback_requested_cores(requested_title)
       base = normalize_title_input(requested_title)
       cores = [ normalized_core_title(base) ]
-      short = short_title(base)
+      short = raw_short_title(base)
       cores << normalized_core_title(short) if short.present?
       cores.compact_blank.uniq
     end

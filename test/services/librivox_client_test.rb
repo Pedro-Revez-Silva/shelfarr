@@ -208,13 +208,13 @@ class LibrivoxClientTest < ActiveSupport::TestCase
     stub_feed({ "title" => "^The Metamorphosis" }, status: 404)
     stub_feed({ "title" => "^Metamorphosis" }, books: [ feed_book(id: "1", title: "Metamorphosis") ])
     stub_feed({ "title" => "^A Modest Proposal" }, status: 404)
-    stub_feed({ "title" => "^Modest Proposal" }, books: [ feed_book(id: "2", title: "A Modest Proposal") ])
+    stub_feed({ "title" => "^Modest Proposal" }, books: [ feed_book(id: "2", title: "Modest Proposal") ])
     stub_feed({ "title" => "^L'Étranger" }, status: 404)
-    stub_feed({ "title" => "^Étranger" }, books: [ feed_book(id: "3", title: "L'Étranger", language: "French") ])
+    stub_feed({ "title" => "^Étranger" }, books: [ feed_book(id: "3", title: "Étranger", language: "French") ])
 
     assert_equal [ "Metamorphosis" ], LibrivoxClient.search(title: "The Metamorphosis").map(&:title)
-    assert_equal [ "A Modest Proposal" ], LibrivoxClient.search(title: "A Modest Proposal").map(&:title)
-    assert_equal [ "L'Étranger" ], LibrivoxClient.search(title: "L'Étranger").map(&:title)
+    assert_equal [ "Modest Proposal" ], LibrivoxClient.search(title: "A Modest Proposal").map(&:title)
+    assert_equal [ "Étranger" ], LibrivoxClient.search(title: "L'Étranger").map(&:title)
   end
 
   test "search falls back to subtitle-stripped title" do
@@ -226,6 +226,63 @@ class LibrivoxClientTest < ActiveSupport::TestCase
     results = LibrivoxClient.search(title: "The Metamorphosis: A New Translation")
 
     assert_equal [ "Metamorphosis" ], results.map(&:title)
+  end
+
+  test "search continues past unrelated title prefix hits" do
+    stub_feed({ "title" => "^The Reunion: A Novel" }, status: 404)
+    stub_feed({ "title" => "^Reunion: A Novel" }, status: 404)
+    stub_feed(
+      { "title" => "^The Reunion" },
+      books: [ feed_book(id: "1", title: "The Reunion of Old Friends", first_name: "Other", last_name: "Author") ]
+    )
+    matching = stub_feed(
+      { "title" => "^Reunion" },
+      books: [ feed_book(id: "2", title: "Reunion", first_name: "Jane", last_name: "Doe") ]
+    )
+
+    results = LibrivoxClient.search(title: "The Reunion: A Novel", author: "Jane Doe")
+
+    assert_requested matching, times: 1
+    assert_equal [ "2" ], results.map(&:id)
+    assert_equal [ "Reunion" ], results.map(&:title)
+  end
+
+  test "subtitle fallback queries four-character subtitle head" do
+    stub_feed({ "title" => "^Emma: A Novel" }, status: 404)
+    stub_feed({ "title" => "^Emma" }, books: [ feed_book(id: "1", title: "Emma") ])
+
+    results = LibrivoxClient.search(title: "Emma: A Novel")
+
+    assert_requested :get, "https://librivox.org/api/feed/audiobooks/",
+      query: hash_including("title" => "^Emma"), times: 1
+    assert_equal [ "Emma" ], results.map(&:title)
+  end
+
+  test "subtitle fallback queries four-character stripped subtitle head" do
+    stub_feed({ "title" => "^The Emma: A Novel" }, status: 404)
+    stub_feed({ "title" => "^Emma: A Novel" }, status: 404)
+    stub_feed({ "title" => "^The Emma" }, status: 404)
+    stub_feed({ "title" => "^Emma" }, books: [ feed_book(id: "1", title: "Emma") ])
+
+    results = LibrivoxClient.search(title: "The Emma: A Novel")
+
+    assert_requested :get, "https://librivox.org/api/feed/audiobooks/",
+      query: hash_including("title" => "^Emma"), times: 1
+    assert_equal [ "Emma" ], results.map(&:title)
+  end
+
+  test "subtitle fallback skips three-character stripped subtitle head" do
+    stub_feed({ "title" => "^The War: A History" }, status: 404)
+    stub_feed({ "title" => "^War: A History" }, status: 404)
+    stub_feed({ "title" => "^The War" }, status: 404)
+
+    results = LibrivoxClient.search(title: "The War: A History")
+
+    assert_requested :get, "https://librivox.org/api/feed/audiobooks/",
+      query: hash_including("title" => "^The War"), times: 1
+    assert_not_requested :get, "https://librivox.org/api/feed/audiobooks/",
+      query: hash_including("title" => "^War")
+    assert_empty results
   end
 
   test "search falls back to author query and ranks matching titles" do
@@ -276,6 +333,77 @@ class LibrivoxClientTest < ActiveSupport::TestCase
     results = LibrivoxClient.search(title: "The Time Machine", author: "H. G. Wells")
 
     assert_equal [ "1" ], results.map(&:id)
+  end
+
+  test "author matching rejects shared middle initial with conflicting first name" do
+    stub_feed({ "title" => "^Dune Messiah" }, status: 404)
+    stub_feed(
+      { "author" => "Lowell" },
+      books: [ feed_book(id: "1", title: "Dune Messiah", first_name: "John R.", last_name: "Lowell") ]
+    )
+
+    assert_empty LibrivoxClient.search(title: "Dune Messiah", author: "James R. Lowell")
+  end
+
+  test "author matching preserves given-name order without reusing matched tokens" do
+    stub_feed({ "title" => "^Middle Name Order" }, status: 404)
+    stub_feed(
+      { "author" => "Tolkien" },
+      books: [
+        feed_book(id: "1", title: "Middle Name Order", first_name: "John R. S.", last_name: "Tolkien"),
+        feed_book(id: "2", title: "Middle Name Order", first_name: "John R. R.", last_name: "Tolkien")
+      ]
+    )
+
+    results = LibrivoxClient.search(title: "Middle Name Order", author: "John R. R. Tolkien")
+
+    assert_equal [ "2" ], results.map(&:id)
+  end
+
+  test "author matching accepts a dropped leading initial before a full given name" do
+    stub_feed({ "title" => "^The Emerald City" }, status: 404)
+    stub_feed({ "title" => "^Emerald City" }, status: 404)
+    stub_feed(
+      { "author" => "Baum" },
+      books: [ feed_book(id: "1", title: "The Emerald City", first_name: "Frank", last_name: "Baum") ]
+    )
+
+    results = LibrivoxClient.search(title: "The Emerald City", author: "L. Frank Baum")
+
+    assert_equal [ "1" ], results.map(&:id)
+  end
+
+  test "author matching accepts compound surname with given name before surname" do
+    stub_feed({ "title" => "^The Lost World" }, status: 404)
+    stub_feed({ "title" => "^Lost World" }, status: 404)
+    stub_feed(
+      { "author" => "Conan Doyle" },
+      books: [ feed_book(id: "1", title: "The Lost World", first_name: "Arthur", last_name: "Conan Doyle") ]
+    )
+
+    results = LibrivoxClient.search(title: "The Lost World", author: "Conan Doyle, Arthur")
+
+    assert_equal [ "1" ], results.map(&:id)
+  end
+
+  test "author fallback matches a short subtitle-stripped title exactly" do
+    stub_feed({ "title" => "^Kim: A Novel" }, status: 404)
+    author_stub = stub_feed(
+      { "author" => "Kipling" },
+      books: [
+        feed_book(id: "1", title: "Kim", first_name: "Rudyard", last_name: "Kipling"),
+        feed_book(id: "2", title: "Kimball", first_name: "Rudyard", last_name: "Kipling"),
+        feed_book(id: "3", title: "Kim and Friends", first_name: "Rudyard", last_name: "Kipling")
+      ]
+    )
+
+    results = LibrivoxClient.search(title: "Kim: A Novel", author: "Rudyard Kipling")
+
+    assert_requested author_stub, times: 1
+    assert_not_requested :get, "https://librivox.org/api/feed/audiobooks/",
+      query: hash_including("title" => "^Kim")
+    assert_equal [ "1" ], results.map(&:id)
+    assert_equal [ "Kim" ], results.map(&:title)
   end
 
   test "author fallback accepts matching co-author" do
