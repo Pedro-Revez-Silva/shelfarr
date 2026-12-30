@@ -32,6 +32,10 @@ module IndexerClients
         plans = book_search_plans(query, title: title, author: author, tags: tags, indexers: scoped, backoffs: backoffs)
         items = execute_book_search_plans(plans, categories: cats, limit: limit)
 
+        if items.empty? && scoped.any?
+          raise_if_all_enabled_backed_off!(scoped, backoffs: active_indexer_backoffs)
+        end
+
         deduplicate_by_guid(items, indexer_priorities(scoped)).map { |item| parse_result(item) }
       end
 
@@ -169,6 +173,21 @@ module IndexerClients
 
       def display_name
         "Prowlarr"
+      end
+
+      def check_all_indexers_backed_off!
+        ensure_configured!
+
+        tags = tag_scope_ids(indexer_filter_tags)
+        scoped = scoped_indexers(tags: tags)
+        return if RemoteResult.failed?(scoped) || scoped.blank?
+
+        raise_if_all_enabled_backed_off!(scoped, backoffs: active_indexer_backoffs)
+      rescue IndexerClients::Base::IndexerBackoffError
+        raise
+      rescue IndexerClients::Base::Error => e
+        Rails.logger.warn "[IndexerClients::Prowlarr] Failed to recheck indexer backoff (#{e.class})"
+        RemoteResult::Failed.new(e)
       end
 
       private
@@ -405,6 +424,8 @@ module IndexerClients
           errors << e
         end
 
+        backoff_error = errors.find { |error| error.is_a?(IndexerClients::Base::IndexerBackoffError) }
+        raise backoff_error if items.empty? && backoff_error
         raise errors.first if errors.any? && errors.size == plans.size
 
         items
@@ -470,14 +491,7 @@ module IndexerClients
 
         available = enabled.select { |indexer| searchable?(indexer, backoffs: backoffs) }
         if available.empty?
-          backed_off = enabled.select { |indexer| indexer_disabled_till(indexer, backoffs: backoffs).present? }
-          if backed_off.any?
-            raise Base::IndexerBackoffError.new(
-              backoff_summary_message(backed_off, total_enabled: enabled.size, backoffs: backoffs),
-              backed_off_indexers: backed_off_indexer_names(backed_off),
-              earliest_retry_at: earliest_backoff_retry_at(backed_off, backoffs: backoffs)
-            )
-          end
+          raise_if_all_enabled_backed_off!(enabled, backoffs: backoffs)
 
           return []
         end
@@ -498,6 +512,23 @@ module IndexerClients
         plans.first[:indexer_ids] = nil if plans.one? && tags.empty?
 
         plans
+      end
+
+      def raise_if_all_enabled_backed_off!(indexers, backoffs:)
+        enabled = Array(indexers).select { |indexer| indexer.is_a?(Hash) && indexer["enable"] != false }
+        return if enabled.empty?
+
+        available = enabled.select { |indexer| searchable?(indexer, backoffs: backoffs) }
+        return if available.any?
+
+        backed_off = enabled.select { |indexer| indexer_disabled_till(indexer, backoffs: backoffs).present? }
+        return if backed_off.empty?
+
+        raise Base::IndexerBackoffError.new(
+          backoff_summary_message(backed_off, total_enabled: enabled.size, backoffs: backoffs),
+          backed_off_indexers: backed_off_indexer_names(backed_off),
+          earliest_retry_at: earliest_backoff_retry_at(backed_off, backoffs: backoffs)
+        )
       end
 
       # Prowlarr searches neither a disabled indexer nor one it has temporarily
@@ -539,6 +570,8 @@ module IndexerClients
 
       def fetch_indexer_statuses_safely
         indexer_statuses
+      rescue IndexerClients::Base::IndexerBackoffError
+        raise
       rescue IndexerClients::Base::Error => e
         Rails.logger.warn "[IndexerClients::Prowlarr] Failed to fetch indexer status (#{e.class})"
         RemoteResult::Failed.new(e)

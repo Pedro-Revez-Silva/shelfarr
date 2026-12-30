@@ -185,6 +185,7 @@ class SearchJob < ApplicationJob
           search_claimed_at: claimed_at,
           attention_needed: false,
           issue_description: nil,
+          next_retry_at: nil,
           updated_at: claimed_at
         )
       next unless claimed == 1
@@ -321,7 +322,10 @@ class SearchJob < ApplicationJob
     elsif indexer_error.is_a?(IndexerClients::Base::AuthenticationError)
       request.mark_for_attention!("#{IndexerClient.display_name} authentication failed. Please check your API key.")
     elsif indexer_error.is_a?(IndexerClients::Base::IndexerBackoffError)
-      request.mark_for_attention!(indexer_error.message)
+      request.defer_for_indexer_backoff!(
+        indexer_error.message,
+        retry_at: indexer_error.earliest_retry_at
+      )
     else
       request.schedule_retry!
     end
@@ -391,6 +395,7 @@ class SearchJob < ApplicationJob
       results = merge_indexer_results(results, search_generic_indexer_attempts(request, categories: categories, starting_results: results, attempts: generic_attempts))
     end
 
+    IndexerClients::Prowlarr.check_all_indexers_backed_off! if results.empty?
     finalize_indexer_results(request, results)
   end
 

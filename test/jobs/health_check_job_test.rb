@@ -1062,6 +1062,27 @@ class HealthCheckJobTest < ActiveJob::TestCase
     assert_includes health.message, "HTTP 429"
   end
 
+  test "marks indexer as degraded when Prowlarr indexerstatus returns HTTP 429" do
+    setup_prowlarr_settings
+
+    VCR.turned_off do
+      stub_request(:get, "http://localhost:9696/api/v1/indexer")
+        .to_return(
+          status: 200,
+          headers: { "Content-Type" => "application/json" },
+          body: [ { "id" => 1, "name" => "StructuredIndexer", "enable" => true } ].to_json
+        )
+      stub_request(:get, "http://localhost:9696/api/v1/indexerstatus")
+        .to_return(status: 429, headers: { "Content-Type" => "application/json" }, body: "")
+
+      HealthCheckJob.perform_now(service: "indexer")
+    end
+
+    health = SystemHealth.for_service("indexer")
+    assert health.degraded?, health.message
+    assert_includes health.message, "429"
+  end
+
   private
 
   def create_queue_health_job(scheduled_at:, arguments: {})

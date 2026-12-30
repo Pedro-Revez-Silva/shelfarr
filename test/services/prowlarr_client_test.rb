@@ -1214,6 +1214,78 @@ class ProwlarrClientTest < ActiveSupport::TestCase
     end
   end
 
+  test "search raises IndexerBackoffError when one split plan returns empty and another returns HTTP 429" do
+    VCR.turned_off do
+      stub_indexers(STRUCTURED_INDEXER, FREE_TEXT_INDEXER)
+      stub_indexer_statuses([])
+      stub_request(:get, %r{localhost:9696/api/v1/search})
+        .with { |req| req.uri.query_values["indexerIds"] == "1" }
+        .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: [].to_json)
+      stub_request(:get, %r{localhost:9696/api/v1/search})
+        .with { |req| req.uri.query_values["indexerIds"] == "2" }
+        .to_return(status: 429, body: "", headers: { "Content-Type" => "application/json" })
+
+      assert_raises(IndexerClients::Base::IndexerBackoffError) do
+        ProwlarrClient.search("", book_type: :ebook, title: "Inferno", author: "Dan Brown")
+      end
+    end
+  end
+
+  test "search keeps results from a split plan that succeeded when another returns HTTP 429" do
+    VCR.turned_off do
+      stub_indexers(STRUCTURED_INDEXER, FREE_TEXT_INDEXER)
+      stub_indexer_statuses([])
+      stub_request(:get, %r{localhost:9696/api/v1/search})
+        .with { |req| req.uri.query_values["indexerIds"] == "1" }
+        .to_return(
+          status: 200,
+          headers: { "Content-Type" => "application/json" },
+          body: [ { "guid" => "structured-1", "title" => "Inferno", "indexer" => "StructuredIndexer" } ].to_json
+        )
+      stub_request(:get, %r{localhost:9696/api/v1/search})
+        .with { |req| req.uri.query_values["indexerIds"] == "2" }
+        .to_return(status: 429, body: "", headers: { "Content-Type" => "application/json" })
+
+      results = ProwlarrClient.search("", book_type: :ebook, title: "Inferno", author: "Dan Brown")
+
+      assert_equal [ "structured-1" ], results.map(&:guid)
+    end
+  end
+
+  test "search propagates HTTP 429 from indexerstatus" do
+    VCR.turned_off do
+      stub_indexers(STRUCTURED_INDEXER)
+      stub_request(:get, %r{localhost:9696/api/v1/indexerstatus})
+        .to_return(status: 429, body: "", headers: { "Content-Type" => "application/json" })
+
+      error = assert_raises(IndexerClients::Base::IndexerBackoffError) do
+        ProwlarrClient.search("", book_type: :ebook, title: "Inferno", author: "Dan Brown")
+      end
+
+      assert_includes error.message, "429"
+    end
+  end
+
+  test "search raises IndexerBackoffError when all indexers enter backoff during an empty book search" do
+    VCR.turned_off do
+      stub_indexers(STRUCTURED_INDEXER)
+      retry_at = 1.hour.from_now
+      stub_request(:get, %r{localhost:9696/api/v1/indexerstatus})
+        .to_return(
+          { status: 200, headers: { "Content-Type" => "application/json" }, body: [].to_json },
+          { status: 200, headers: { "Content-Type" => "application/json" }, body: [ { "indexerId" => 1, "disabledTill" => retry_at.utc.iso8601 } ].to_json }
+        )
+      stub_request(:get, %r{localhost:9696/api/v1/search})
+        .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: [].to_json)
+
+      error = assert_raises(IndexerClients::Base::IndexerBackoffError) do
+        ProwlarrClient.search("", book_type: :ebook, title: "Inferno", author: "Dan Brown")
+      end
+
+      assert_in_delta retry_at, error.earliest_retry_at, 1.second
+    end
+  end
+
   test "search continues normally when indexerstatus endpoint fails" do
     VCR.turned_off do
       stub_indexers(STRUCTURED_INDEXER)

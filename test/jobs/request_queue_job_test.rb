@@ -31,6 +31,43 @@ class RequestQueueJobTest < ActiveJob::TestCase
     assert_not_nil @not_found_waiting.next_retry_at
   end
 
+  test "requeues searching requests deferred for indexer backoff once retry due" do
+    deferred = Request.create!(
+      book: books(:ebook_pending),
+      user: users(:one),
+      status: :searching,
+      search_claimed_at: nil,
+      attention_needed: true,
+      issue_description: "All 1 configured Prowlarr indexer in backoff",
+      next_retry_at: 1.minute.ago
+    )
+    active = Request.create!(
+      book: books(:ebook_pending),
+      user: users(:one),
+      status: :searching,
+      search_claimed_at: Time.current,
+      attention_needed: true,
+      issue_description: "All 1 configured Prowlarr indexer in backoff",
+      next_retry_at: 1.minute.ago
+    )
+    unclaimed_without_retry = Request.create!(
+      book: books(:ebook_pending),
+      user: users(:one),
+      status: :searching,
+      search_claimed_at: nil
+    )
+
+    assert_enqueued_with(job: SearchJob, args: [ deferred.id ]) do
+      RequestQueueJob.perform_now
+    end
+
+    assert deferred.reload.pending?
+    assert_not deferred.attention_needed?
+    assert_nil deferred.next_retry_at
+    assert active.reload.searching?
+    assert unclaimed_without_retry.reload.searching?
+  end
+
   test "processable scope returns pending requests in FIFO order" do
     Request.pending.destroy_all
 

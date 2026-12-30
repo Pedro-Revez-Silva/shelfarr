@@ -270,10 +270,20 @@ module DownloadClients
       end
 
       if url_submission?(prepared)
-        raise Base::ConnectionError, prepared[:transient_error] if prepared[:transient_error].present?
+        rpc_status = url_fetch_rpc_http_status(error.message)
+        if rpc_status
+          if transient_http_status?(rpc_status)
+            raise Base::ConnectionError, "Torrent source returned HTTP #{rpc_status}"
+          end
 
-        transient_rpc_error = transient_url_fetch_rpc_error(error.message)
-        raise Base::ConnectionError, transient_rpc_error if transient_rpc_error.present?
+          raise
+        end
+
+        if TRANSIENT_URL_FETCH_ERROR_PATTERNS.any? { |pattern| pattern.match?(error.message.to_s) }
+          raise Base::ConnectionError, "Deluge failed to fetch torrent source"
+        end
+
+        raise Base::ConnectionError, prepared[:transient_error] if prepared[:transient_error].present?
       end
 
       raise
@@ -283,18 +293,14 @@ module DownloadClients
       prepared[:torrent_data].blank? && !prepared[:url].to_s.start_with?("magnet:")
     end
 
-    def transient_url_fetch_rpc_error(message)
+    def url_fetch_rpc_http_status(message)
       text = message.to_s
       URL_FETCH_HTTP_STATUS_PATTERNS.each do |pattern|
         match = text.match(pattern)
         next unless match
 
         status = match[1].to_i
-        return "Torrent source returned HTTP #{status}" if status <= 599 && transient_http_status?(status)
-      end
-
-      if TRANSIENT_URL_FETCH_ERROR_PATTERNS.any? { |pattern| pattern.match?(text) }
-        return "Deluge failed to fetch torrent source"
+        return status if status.between?(100, 599)
       end
 
       nil

@@ -3743,10 +3743,39 @@ class SearchJobTest < ActiveJob::TestCase
     @request.reload
     assert_not @request.not_found?
     assert @request.attention_needed?
+    assert @request.next_retry_at.present?
+    assert_in_delta retry_at, @request.next_retry_at, 1.second
     assert_equal 0, @request.retry_count
     event = @request.request_events.find_by!(event_type: "indexer_backoff", source: "prowlarr")
     assert_equal [ "StructuredIndexer" ], event.details["backed_off_indexers"]
     assert_equal retry_at.utc.iso8601, event.details["earliest_retry_at"]
+  end
+
+  test "requeues request deferred for indexer backoff once retry is due" do
+    retry_at = 2.hours.from_now
+
+    VCR.turned_off do
+      stub_request(:get, %r{localhost:9696/api/v1/indexerstatus})
+        .to_return(
+          status: 200,
+          headers: { "Content-Type" => "application/json" },
+          body: [ { "indexerId" => 1, "disabledTill" => retry_at.utc.iso8601 } ].to_json
+        )
+      stub_prowlarr_search_empty
+
+      SearchJob.perform_now(@request.id)
+    end
+
+    travel_to(retry_at + 1.minute) do
+      assert_enqueued_with(job: SearchJob, args: [ @request.id ]) do
+        RequestQueueJob.perform_now
+      end
+    end
+
+    @request.reload
+    assert @request.pending?
+    assert_not @request.attention_needed?
+    assert_nil @request.next_retry_at
   end
 
   test "clears indexer_backoff diagnostic event when a subsequent search succeeds without backoff" do
@@ -3790,6 +3819,64 @@ class SearchJobTest < ActiveJob::TestCase
     assert @request.attention_needed?
     assert_includes @request.issue_description, "429"
     assert_not @request.not_found?
+  end
+
+  test "surfaces indexer_backoff instead of not_found when indexer enters backoff during search" do
+    retry_at = 2.hours.from_now
+
+    VCR.turned_off do
+      stub_request(:get, %r{localhost:9696/api/v1/indexerstatus})
+        .to_return(
+          { status: 200, headers: { "Content-Type" => "application/json" }, body: [].to_json },
+          { status: 200, headers: { "Content-Type" => "application/json" }, body: [ { "indexerId" => 1, "disabledTill" => retry_at.utc.iso8601 } ].to_json }
+        )
+      stub_prowlarr_search_empty
+
+      SearchJob.perform_now(@request.id)
+    end
+
+    @request.reload
+    assert_not @request.not_found?
+    assert @request.attention_needed?
+    assert @request.next_retry_at.present?
+    assert @request.request_events.exists?(event_type: "indexer_backoff", source: "prowlarr")
+  end
+
+  test "surfaces indexer_backoff when indexer enters backoff during generic fallback search" do
+    retry_at = 2.hours.from_now
+
+    VCR.turned_off do
+      stub_request(:get, %r{localhost:9696/api/v1/indexerstatus})
+        .to_return(
+          { status: 200, headers: { "Content-Type" => "application/json" }, body: [].to_json },
+          { status: 200, headers: { "Content-Type" => "application/json" }, body: [].to_json },
+          { status: 200, headers: { "Content-Type" => "application/json" }, body: [ { "indexerId" => 1, "disabledTill" => retry_at.utc.iso8601 } ].to_json }
+        )
+      stub_prowlarr_search_empty
+
+      SearchJob.perform_now(@request.id)
+    end
+
+    @request.reload
+    assert_not @request.not_found?
+    assert @request.attention_needed?
+    assert @request.request_events.exists?(event_type: "indexer_backoff", source: "prowlarr")
+  end
+
+  test "surfaces HTTP 429 from indexerstatus instead of not_found" do
+    VCR.turned_off do
+      stub_request(:get, %r{localhost:9696/api/v1/indexerstatus})
+        .to_return(status: 429, body: "", headers: { "Content-Type" => "application/json" })
+      stub_prowlarr_search_empty
+
+      SearchJob.perform_now(@request.id)
+    end
+
+    @request.reload
+    assert_not @request.not_found?
+    assert @request.attention_needed?
+    assert @request.next_retry_at.present?
+    assert @request.request_events.exists?(event_type: "indexer_backoff", source: "prowlarr")
   end
 
   def stub_prowlarr_indexers(indexers = STRUCTURED_INDEXERS)

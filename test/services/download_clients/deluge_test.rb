@@ -1391,6 +1391,24 @@ class DownloadClients::DelugeTest < ActiveSupport::TestCase
     end
   end
 
+  test "add_torrent keeps Base::Error when prefetch returns 429 but Deluge reports definitive HTTP 404" do
+    VCR.turned_off do
+      stub_deluge_login
+      torrent_url = "http://prowlarr:9696/api/v1/indexer/download/123"
+      deluge_params = [ torrent_url, { "add_paused" => true, "remove_at_ratio" => false } ]
+      stub_request(:get, torrent_url).to_return(status: 429, body: "unavailable")
+      stub_deluge_rpc("core.add_torrent_url", nil, params: deluge_params, error: { "message" => "twisted.web.error.Error: 404 Not Found" })
+
+      error = assert_raises(DownloadClients::Base::Error) { @client.add_torrent(torrent_url) }
+      assert_instance_of DownloadClients::Base::Error, error
+
+      stub_deluge_rpc("core.add_torrent_url", nil, params: deluge_params, error: { "message" => "failed" })
+
+      connection_error = assert_raises(DownloadClients::Base::ConnectionError) { @client.add_torrent(torrent_url) }
+      assert_equal "Torrent source returned HTTP 429", connection_error.message
+    end
+  end
+
   test "add_torrent handles invalid-encoding body on transient 503/429 torrent source response without crashing" do
     VCR.turned_off do
       stub_deluge_login
