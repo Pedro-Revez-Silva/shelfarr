@@ -848,6 +848,28 @@ class LibrivoxClientTest < ActiveSupport::TestCase
     assert_empty LibrivoxClient.search(title: "Frankenstein", author: "Shelley, Mary Wollstonecraft")
   end
 
+  test "reversed author prefers primary credit over ambiguous mononym coauthor" do
+    stub_feed(
+      { "title" => "^Letters" },
+      books: [
+        feed_book(
+          id: "1",
+          title: "Letters",
+          authors: [ { first_name: "Mary", last_name: "Wollstonecraft" } ]
+        ),
+        feed_book(
+          id: "2",
+          title: "Letters",
+          authors: [ { first_name: "Mary Wollstonecraft", last_name: "Shelley" } ]
+        )
+      ]
+    )
+
+    results = LibrivoxClient.search(title: "Letters", author: "Shelley, Mary Wollstonecraft")
+
+    assert_equal [ "2" ], results.map(&:id)
+  end
+
   test "author-only search preserves compound reversed surname" do
     author_stub = stub_feed(
       { "author" => "Conan Doyle" },

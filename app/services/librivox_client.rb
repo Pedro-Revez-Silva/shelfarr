@@ -259,12 +259,13 @@ class LibrivoxClient
         result = parse_book(book)
         next unless result&.downloadable?
         next if requested_language.present? && result.language.present? && result.language != requested_language
-        next if author.present? && !author_matches?(author, book["authors"])
+        author_match = author_match_kind(author, book["authors"])
+        next unless author_match
 
         score = title_match_score(title, result.title)
         next if score <= 0
 
-        { result: result, score: score }
+        { result: result, score: score, author_match: author_match }
       end
     end
 
@@ -273,7 +274,11 @@ class LibrivoxClient
       incoming.each do |entry|
         current_index = merged.index { |current| current[:result].id == entry[:result].id }
         if current_index
-          merged[current_index] = entry if entry[:score] > merged[current_index][:score]
+          current = merged[current_index]
+          if (entry[:author_match] == :primary && current[:author_match] != :primary) ||
+              (entry[:author_match] == current[:author_match] && entry[:score] > current[:score])
+            merged[current_index] = entry
+          end
         else
           merged << entry
         end
@@ -282,7 +287,12 @@ class LibrivoxClient
     end
 
     def rank_scored_results(scored)
-      scored.sort_by.with_index { |entry, index| [ -entry[:score], index ] }.map { |entry| entry[:result] }
+      filtered = if scored.any? { |entry| entry[:author_match] == :primary }
+        scored.reject { |entry| entry[:author_match] == :secondary }
+      else
+        scored
+      end
+      filtered.sort_by.with_index { |entry, index| [ -entry[:score], index ] }.map { |entry| entry[:result] }
     end
 
     def cap_results(results, limit)
@@ -312,8 +322,8 @@ class LibrivoxClient
       right_tokens = author_name_tokens(right)
       candidates = [ parse_reversed_author_name(left, right) ]
       if left_tokens.size >= 2 || right_tokens.size >= 2
-        candidates << parse_direct_author_name(left, mononym: true)
-        candidates << parse_direct_author_name(right, mononym: true)
+        candidates << parse_direct_author_name(left, mononym: true, primary: false)
+        candidates << parse_direct_author_name(right, mononym: true, primary: false)
       end
       candidates
     end
@@ -348,15 +358,25 @@ class LibrivoxClient
       end
     end
 
-    def parse_direct_author_name(name, mononym: false)
+    def parse_direct_author_name(name, mononym: false, primary: true)
       tokens = author_name_tokens(name)
-      { last: tokens.last, given: tokens[0...-1] - AUTHOR_HONORIFICS, mononym: mononym && tokens.size == 1 }
+      {
+        last: tokens.last,
+        given: tokens[0...-1] - AUTHOR_HONORIFICS,
+        mononym: mononym && tokens.size == 1,
+        primary: primary
+      }
     end
 
     def parse_reversed_author_name(left, right)
       last_tokens = author_name_tokens(left)
       given_tokens = author_name_tokens(right) - AUTHOR_HONORIFICS
-      { last: last_tokens.last, given: given_tokens + (last_tokens[0...-1] - AUTHOR_HONORIFICS), mononym: false }
+      {
+        last: last_tokens.last,
+        given: given_tokens + (last_tokens[0...-1] - AUTHOR_HONORIFICS),
+        mononym: false,
+        primary: true
+      }
     end
 
     def candidate_author_parts(entry)
@@ -366,16 +386,21 @@ class LibrivoxClient
       parse_direct_author_name(full_name)
     end
 
-    def author_matches?(requested_author, book_authors)
+    def author_match_kind(requested_author, book_authors)
+      return :primary if requested_author.blank?
+
       candidates = Array(book_authors).filter_map { |entry| candidate_author_parts(entry) }
-      return true if candidates.empty?
+      return :uncredited if candidates.empty?
 
       requested = requested_author_parts(requested_author)
-      return true if requested.empty?
+      return :primary if requested.empty?
 
-      requested.any? do |requested_part|
+      matched = requested.select do |requested_part|
         candidates.any? { |candidate_part| author_parts_compatible?(requested_part, candidate_part) }
       end
+      return nil if matched.empty?
+
+      matched.any? { |part| part[:primary] } ? :primary : :secondary
     end
 
     def author_parts_compatible?(requested, candidate)
