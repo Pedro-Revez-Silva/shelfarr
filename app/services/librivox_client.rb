@@ -27,6 +27,7 @@ class LibrivoxClient
   ALLOWED_BASE_URL_SCHEMES = %w[http https].freeze
   AUTHOR_FALLBACK_LIMIT = 50
   MIN_SHORT_TITLE_LENGTH = 4
+  EXACT_MATCH_SCORE_THRESHOLD = 95
   LEADING_ARTICLE_PATTERN = /\A(?:(?:the|a|an|le|la|les|un|une|una|uno|der|die|das|ein|eine|el|los|las|il|lo|gli|de|het|een|os|as|um|uma)\s+|l['’]\s*)/i
   SUBTITLE_SEPARATOR_PATTERN = /\s*(?::|;|–|—|\s-\s)\s*/
   AUTHOR_HONORIFICS = %w[sir dr mr mrs ms miss rev st saint prof professor lord lady].freeze
@@ -62,13 +63,21 @@ class LibrivoxClient
         return parse_results(body, language: language)
       end
 
+      collected = []
       title_candidates.each do |title_query|
         body = fetch_books(params: { "title" => title_query }, limit: result_limit)
         next unless body
 
-        results = parse_matching_results(body, title: title, author: author, language: language)
-        return results if results.any?
+        scored = parse_scored_matching_results(body, title: title, author: author, language: language)
+        next if scored.empty?
+
+        collected = merge_scored_results(collected, scored)
+        if collected.any? { |entry| entry[:score] >= EXACT_MATCH_SCORE_THRESHOLD }
+          return cap_results(rank_scored_results(collected), result_limit)
+        end
       end
+
+      return cap_results(rank_scored_results(collected), result_limit) if collected.any?
 
       if author.present?
         last_name = author_last_name(author)
@@ -77,7 +86,7 @@ class LibrivoxClient
           body = fetch_books(params: { "author" => last_name }, limit: fallback_limit)
           if body
             matched = parse_matching_results(body, title: title, author: author, language: language)
-            return result_limit.to_i.positive? ? matched.first(result_limit.to_i) : matched
+            return cap_results(matched, result_limit)
           end
         end
       end
@@ -224,10 +233,14 @@ class LibrivoxClient
     end
 
     def parse_matching_results(body, title:, author:, language:)
+      rank_scored_results(parse_scored_matching_results(body, title: title, author: author, language: language))
+    end
+
+    def parse_scored_matching_results(body, title:, author:, language:)
       data = body.is_a?(Hash) ? body : JSON.parse(body)
       books = Array(data["books"])
       requested_language = language.to_s.presence
-      scored = books.filter_map do |book|
+      books.filter_map do |book|
         result = parse_book(book)
         next unless result&.downloadable?
         next if requested_language.present? && result.language.present? && result.language != requested_language
@@ -238,14 +251,69 @@ class LibrivoxClient
 
         { result: result, score: score }
       end
+    end
+
+    def merge_scored_results(existing, incoming)
+      merged = existing.dup
+      incoming.each do |entry|
+        current_index = merged.index { |current| current[:result].id == entry[:result].id }
+        if current_index
+          merged[current_index] = entry if entry[:score] > merged[current_index][:score]
+        else
+          merged << entry
+        end
+      end
+      merged
+    end
+
+    def rank_scored_results(scored)
       scored.sort_by.with_index { |entry, index| [ -entry[:score], index ] }.map { |entry| entry[:result] }
+    end
+
+    def cap_results(results, limit)
+      limit.to_i.positive? ? results.first(limit.to_i) : results
+    end
+
+    def split_author_names(author)
+      raw = author.to_s.strip
+      return [] if raw.blank?
+
+      raw.split(/\s*(?:;|&|\band\b)\s*/i).flat_map do |segment|
+        split_comma_author_segment(segment.strip)
+      end.compact_blank
+    end
+
+    def split_comma_author_segment(segment)
+      return [] if segment.blank?
+      return [ segment ] unless segment.include?(",")
+
+      parts = segment.split(",").map(&:strip).compact_blank
+      return [] if parts.empty?
+      return parts if parts.size > 2
+
+      if parts.size == 2 && comma_separated_coauthors?(parts.first, parts.last)
+        parts
+      else
+        [ segment ]
+      end
+    end
+
+    def comma_separated_coauthors?(left, right)
+      left_tokens = author_name_tokens(left)
+      right_tokens = author_name_tokens(right)
+      left_tokens.size >= 2 && right_tokens.size >= 2 && right_tokens.last.length > 1
     end
 
     def author_matches?(requested_author, book_authors)
       candidate_names = Array(book_authors).filter_map { |entry| [ entry["first_name"], entry["last_name"] ].compact_blank.join(" ").presence }
       return true if candidate_names.empty?
 
-      candidate_names.any? { |candidate_name| same_author_name?(requested_author, candidate_name) }
+      requested_names = split_author_names(requested_author)
+      return true if requested_names.empty?
+
+      requested_names.any? do |requested_name|
+        candidate_names.any? { |candidate_name| same_author_name?(requested_name, candidate_name) }
+      end
     end
 
     def same_author_name?(requested_name, candidate_name)
@@ -397,10 +465,11 @@ class LibrivoxClient
     end
 
     def author_last_name(author)
-      value = author.to_s.strip
-      return value.split(",", 2).first.to_s.strip.presence if value.include?(",")
+      first_author = split_author_names(author).first
+      return nil if first_author.blank?
+      return first_author.split(",", 2).first.to_s.strip.presence if first_author.include?(",")
 
-      value.split(/\s+/).last.presence
+      first_author.split(/\s+/).last.presence
     end
 
     def normalize_download_url(url)

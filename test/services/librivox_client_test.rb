@@ -247,6 +247,56 @@ class LibrivoxClientTest < ActiveSupport::TestCase
     assert_equal [ "Reunion" ], results.map(&:title)
   end
 
+  test "partial title hit is reserved while later title candidates are searched" do
+    stub_feed({ "title" => "^The Time Machine: A Novel" }, status: 404)
+    stub_feed({ "title" => "^Time Machine: A Novel" }, status: 404)
+    stub_feed(
+      { "title" => "^The Time Machine" },
+      books: [ feed_book(id: "10", title: "The Time Machine and Other Stories", first_name: "Herbert George", last_name: "Wells") ]
+    )
+    exact = stub_feed(
+      { "title" => "^Time Machine" },
+      books: [ feed_book(id: "11", title: "Time Machine", first_name: "Herbert George", last_name: "Wells") ]
+    )
+
+    results = LibrivoxClient.search(title: "The Time Machine: A Novel", author: "H. G. Wells")
+
+    assert_requested exact, times: 1
+    assert_equal [ "11", "10" ], results.map(&:id)
+    assert_equal [ "Time Machine", "The Time Machine and Other Stories" ], results.map(&:title)
+  end
+
+  test "reserved partial title hit is returned when exact candidates are missing" do
+    stub_feed({ "title" => "^The Time Machine: A Novel" }, status: 404)
+    stub_feed({ "title" => "^Time Machine: A Novel" }, status: 404)
+    stub_feed(
+      { "title" => "^The Time Machine" },
+      books: [ feed_book(id: "10", title: "The Time Machine and Other Stories", first_name: "Herbert George", last_name: "Wells") ]
+    )
+    stub_feed({ "title" => "^Time Machine" }, status: 404)
+
+    results = LibrivoxClient.search(title: "The Time Machine: A Novel", author: "H. G. Wells")
+
+    assert_equal [ "10" ], results.map(&:id)
+    assert_not_requested :get, "https://librivox.org/api/feed/audiobooks/",
+      query: hash_including("author" => "Wells")
+  end
+
+  test "exact subtitle-stripped hit stops before querying remaining title candidates" do
+    stub_feed({ "title" => "^The Time Machine: A Novel" }, status: 404)
+    stub_feed({ "title" => "^Time Machine: A Novel" }, status: 404)
+    stub_feed(
+      { "title" => "^The Time Machine" },
+      books: [ feed_book(id: "12", title: "The Time Machine", first_name: "Herbert George", last_name: "Wells") ]
+    )
+
+    results = LibrivoxClient.search(title: "The Time Machine: A Novel", author: "H. G. Wells")
+
+    assert_equal [ "12" ], results.map(&:id)
+    assert_not_requested :get, "https://librivox.org/api/feed/audiobooks/",
+      query: hash_including("title" => "^Time Machine")
+  end
+
   test "subtitle fallback queries four-character subtitle head" do
     stub_feed({ "title" => "^Emma: A Novel" }, status: 404)
     stub_feed({ "title" => "^Emma" }, books: [ feed_book(id: "1", title: "Emma") ])
@@ -423,6 +473,79 @@ class LibrivoxClientTest < ActiveSupport::TestCase
     )
 
     results = LibrivoxClient.search(title: "Tales from Shakespeare", author: "Mary Lamb")
+
+    assert_equal [ "1" ], results.map(&:id)
+  end
+
+  test "comma-separated coauthor credits match exact title hits" do
+    stub_feed(
+      { "title" => "^The Two Noble Kinsmen" },
+      books: [
+        feed_book(
+          id: "1",
+          title: "The Two Noble Kinsmen",
+          authors: [
+            { first_name: "William", last_name: "Shakespeare" },
+            { first_name: "John", last_name: "Fletcher" }
+          ]
+        )
+      ]
+    )
+
+    results = LibrivoxClient.search(
+      title: "The Two Noble Kinsmen",
+      author: "William Shakespeare, John Fletcher"
+    )
+
+    assert_equal [ "1" ], results.map(&:id)
+  end
+
+  test "author fallback uses first coauthor surname for comma-separated credits" do
+    stub_feed({ "title" => "^The Two Noble Kinsmen" }, status: 404)
+    stub_feed({ "title" => "^Two Noble Kinsmen" }, status: 404)
+    author_stub = stub_feed(
+      { "author" => "Shakespeare" },
+      books: [
+        feed_book(
+          id: "1",
+          title: "The Two Noble Kinsmen",
+          authors: [
+            { first_name: "William", last_name: "Shakespeare" },
+            { first_name: "John", last_name: "Fletcher" }
+          ]
+        )
+      ]
+    )
+
+    results = LibrivoxClient.search(
+      title: "The Two Noble Kinsmen",
+      author: "William Shakespeare, John Fletcher"
+    )
+
+    assert_requested author_stub, times: 1
+    assert_requested :get, "https://librivox.org/api/feed/audiobooks/",
+      query: hash_including("author" => "Shakespeare"), times: 1
+    assert_not_requested :get, "https://librivox.org/api/feed/audiobooks/",
+      query: hash_including("author" => "William Shakespeare")
+    assert_equal [ "1" ], results.map(&:id)
+  end
+
+  test "comma-separated coauthor credits match any listed coauthor" do
+    stub_feed(
+      { "title" => "^The Collaborative Novel" },
+      books: [
+        feed_book(
+          id: "1",
+          title: "The Collaborative Novel",
+          authors: [ { first_name: "Cara", last_name: "Gamma" } ]
+        )
+      ]
+    )
+
+    results = LibrivoxClient.search(
+      title: "The Collaborative Novel",
+      author: "Anne Alpha, Ben Beta, Cara Gamma"
+    )
 
     assert_equal [ "1" ], results.map(&:id)
   end
