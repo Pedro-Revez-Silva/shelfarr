@@ -3964,6 +3964,76 @@ class SearchJobTest < ActiveJob::TestCase
     assert @request.request_events.exists?(event_type: "indexer_backoff", source: "prowlarr")
   end
 
+  test "surfaces indexer_backoff when broad search gets HTTP 429 after a filtered-out video result" do
+    SettingsService.set(:indexer_search_scope, "broad")
+    movie_payload = prowlarr_result_payload.merge(
+      "guid" => "broad-movie-1",
+      "title" => "The Pending Ebook 1080p BluRay x264",
+      "categories" => [ { "id" => 2000, "name" => "Movies" } ]
+    )
+
+    VCR.turned_off do
+      stub_request(:get, %r{localhost:9696/api/v1/indexerstatus})
+        .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: [].to_json)
+      stub_request(:get, %r{localhost:9696/api/v1/search})
+        .with { |req| req.uri.query_values["categories"].present? }
+        .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: [].to_json)
+      stub_request(:get, %r{localhost:9696/api/v1/search})
+        .with { |req| req.uri.query_values["categories"].blank? }
+        .to_return(
+          { status: 200, headers: { "Content-Type" => "application/json" }, body: [ movie_payload ].to_json },
+          { status: 429, headers: { "Content-Type" => "application/json" }, body: "" }
+        )
+
+      SearchJob.perform_now(@request.id)
+    end
+
+    @request.reload
+    assert_not @request.not_found?
+    assert @request.attention_needed?
+    assert_includes @request.issue_description, "429"
+    assert @request.next_retry_at.present?
+    assert @request.request_events.exists?(event_type: "indexer_backoff", source: "prowlarr")
+  end
+
+  test "surfaces indexer_backoff when tagged generic fallback returns HTTP 400 after scoped indexer enters backoff" do
+    SettingsService.set(:prowlarr_tags, "3")
+    IndexerClients::Prowlarr.reset_connection!
+    retry_at = 2.hours.from_now
+    generic_started = false
+
+    VCR.turned_off do
+      stub_prowlarr_indexers([
+        { "id" => 1, "name" => "UntaggedIndexer", "tags" => [ 1 ], "capabilities" => { "bookSearchParams" => [ "q", "author", "title" ] } },
+        { "id" => 2, "name" => "TaggedIndexer", "tags" => [ 3 ], "capabilities" => { "bookSearchParams" => [ "q" ] } }
+      ])
+      stub_request(:get, %r{localhost:9696/api/v1/indexerstatus})
+        .to_return do
+          body = generic_started ? [ { "indexerId" => 2, "disabledTill" => retry_at.utc.iso8601 } ] : []
+          { status: 200, headers: { "Content-Type" => "application/json" }, body: body.to_json }
+        end
+      stub_request(:get, %r{localhost:9696/api/v1/search})
+        .with { |req| req.uri.query_values["type"] == "book" }
+        .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: [].to_json)
+      stub_request(:get, %r{localhost:9696/api/v1/search})
+        .with { |req| req.uri.query_values["type"] == "search" }
+        .to_return do
+          generic_started = true
+          { status: 400, headers: { "Content-Type" => "application/json" }, body: "" }
+        end
+
+      SearchJob.perform_now(@request.id)
+    end
+
+    @request.reload
+    assert generic_started
+    assert_not @request.not_found?
+    assert @request.attention_needed?
+    assert_includes @request.issue_description, "TaggedIndexer"
+    assert_in_delta retry_at, @request.next_retry_at, 1.second
+    assert @request.request_events.exists?(event_type: "indexer_backoff", source: "prowlarr")
+  end
+
   def stub_prowlarr_indexers(indexers = STRUCTURED_INDEXERS)
     stub_request(:get, %r{localhost:9696/api/v1/indexer})
       .to_return(

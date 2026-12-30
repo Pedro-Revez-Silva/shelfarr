@@ -405,6 +405,11 @@ class SearchJob < ApplicationJob
     finalized = finalize_indexer_results(request, results)
     IndexerClients::Prowlarr.check_all_indexers_backed_off! if finalized.empty?
     finalized
+  rescue IndexerClients::Base::AuthenticationError, IndexerClients::Base::IndexerBackoffError
+    raise
+  rescue IndexerClients::Base::Error
+    IndexerClients::Prowlarr.check_all_indexers_backed_off!
+    raise
   end
 
   def search_generic_indexer(request)
@@ -1028,7 +1033,8 @@ class SearchJob < ApplicationJob
         results = merge_indexer_results(results, attempt_results)
       rescue IndexerClients::Base::AuthenticationError, IndexerClients::Base::IndexerBackoffError
         # Every remaining attempt would fail the same way; let the caller surface it.
-        break if retained_indexer_candidates?(merge_indexer_results(starting_results, results), request)
+        break if retained_indexer_candidates?(starting_results, request) ||
+          retained_indexer_candidates?(results, request, broad_filtered: categories.empty?)
 
         raise
       rescue IndexerClients::Base::Error => e
@@ -1047,9 +1053,9 @@ class SearchJob < ApplicationJob
     results
   end
 
-  def retained_indexer_candidates?(results, request)
+  def retained_indexer_candidates?(results, request, broad_filtered: false)
     return false if results.empty?
-    return true unless SettingsService.unrestricted_indexer_search_scope?
+    return true unless broad_filtered || SettingsService.unrestricted_indexer_search_scope?
 
     results.any? { |tagged_result| broad_result_candidate?(tagged_result, request) }
   end
