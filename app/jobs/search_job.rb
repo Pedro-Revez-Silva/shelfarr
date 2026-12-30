@@ -137,7 +137,8 @@ class SearchJob < ApplicationJob
         search_generation,
         results: all_results,
         store_offers: all_store_offers,
-        indexer_error: indexer_error
+        indexer_error: indexer_error,
+        indexer_checked: indexer_available
       )
     end
   end
@@ -184,6 +185,7 @@ class SearchJob < ApplicationJob
           search_claimed_at: claimed_at,
           attention_needed: false,
           issue_description: nil,
+          next_retry_at: nil,
           updated_at: claimed_at
         )
       next unless claimed == 1
@@ -212,7 +214,7 @@ class SearchJob < ApplicationJob
     RemoteResult::Failed.new(error)
   end
 
-  def complete_search(request, search_generation, results:, store_offers:, indexer_error:)
+  def complete_search(request, search_generation, results:, store_offers:, indexer_error:, indexer_checked: false)
     request.with_search_transition_lock do
       unless owns_search_attempt?(request, search_generation)
         log_stale_search(request)
@@ -225,6 +227,7 @@ class SearchJob < ApplicationJob
       # are already hidden by the current configuration.
       store_offers = currently_eligible_store_offers(request, store_offers)
       save_store_offers(request, store_offers)
+      record_indexer_backoff_diagnostic(request, indexer_error, indexer_checked: indexer_checked)
 
       if results.any?
         save_results(request, results)
@@ -291,11 +294,45 @@ class SearchJob < ApplicationJob
     [ [], e ]
   end
 
+  def record_indexer_backoff_diagnostic(request, indexer_error, indexer_checked:)
+    if indexer_error.is_a?(IndexerClients::Base::IndexerBackoffError)
+      RequestEvent.record_latest!(
+        request: request,
+        event_type: "indexer_backoff",
+        source: IndexerClient.provider,
+        level: :warn,
+        message: indexer_error.message,
+        details: {
+          backed_off_indexers: indexer_error.backed_off_indexers.presence,
+          earliest_retry_at: indexer_error.earliest_retry_at&.utc&.iso8601
+        }
+      )
+    elsif indexer_checked
+      RequestEvent.clear_latest!(
+        request: request,
+        event_type: "indexer_backoff",
+        source: IndexerClient.provider
+      )
+    end
+  end
+
   def handle_no_results(request, indexer_error)
     if @anna_archive_bot_protection_error
-      request.mark_for_attention!(@anna_archive_bot_protection_error)
+      if indexer_error.is_a?(IndexerClients::Base::IndexerBackoffError)
+        request.defer_for_indexer_backoff!(
+          @anna_archive_bot_protection_error,
+          retry_at: indexer_error.earliest_retry_at
+        )
+      else
+        request.mark_for_attention!(@anna_archive_bot_protection_error)
+      end
     elsif indexer_error.is_a?(IndexerClients::Base::AuthenticationError)
       request.mark_for_attention!("#{IndexerClient.display_name} authentication failed. Please check your API key.")
+    elsif indexer_error.is_a?(IndexerClients::Base::IndexerBackoffError)
+      request.defer_for_indexer_backoff!(
+        indexer_error.message,
+        retry_at: indexer_error.earliest_retry_at
+      )
     else
       request.schedule_retry!
     end
@@ -365,7 +402,14 @@ class SearchJob < ApplicationJob
       results = merge_indexer_results(results, search_generic_indexer_attempts(request, categories: categories, starting_results: results, attempts: generic_attempts))
     end
 
-    finalize_indexer_results(request, results)
+    finalized = finalize_indexer_results(request, results)
+    IndexerClients::Prowlarr.check_all_indexers_backed_off! if finalized.empty?
+    finalized
+  rescue IndexerClients::Base::AuthenticationError, IndexerClients::Base::IndexerBackoffError
+    raise
+  rescue IndexerClients::Base::Error
+    IndexerClients::Prowlarr.check_all_indexers_backed_off!
+    raise
   end
 
   def search_generic_indexer(request)
@@ -860,6 +904,11 @@ class SearchJob < ApplicationJob
     return merged if merged.any?
 
     low_confidence_fallback_results(broad_results, request)
+  rescue IndexerClients::Base::IndexerBackoffError
+    raise if results.empty?
+
+    Rails.logger.warn "[SearchJob] #{IndexerClient.display_name} broad search hit backoff for request ##{request.id}"
+    results
   rescue IndexerClients::Base::Error => e
     Rails.logger.warn "[SearchJob] #{IndexerClient.display_name} broad search failed for request ##{request.id} (#{e.class})"
     results
@@ -982,9 +1031,9 @@ class SearchJob < ApplicationJob
           attempt: attempt
         )
         results = merge_indexer_results(results, attempt_results)
-      rescue IndexerClients::Base::AuthenticationError
+      rescue IndexerClients::Base::AuthenticationError, IndexerClients::Base::IndexerBackoffError
         # Every remaining attempt would fail the same way; let the caller surface it.
-        break if retained_indexer_candidates?(merge_indexer_results(starting_results, results), request)
+        break if retained_generic_attempt_candidates?(starting_results, results, request, categories: categories)
 
         raise
       rescue IndexerClients::Base::Error => e
@@ -1003,9 +1052,19 @@ class SearchJob < ApplicationJob
     results
   end
 
-  def retained_indexer_candidates?(results, request)
+  def retained_generic_attempt_candidates?(starting_results, results, request, categories:)
+    if SettingsService.unrestricted_indexer_search_scope?
+      retained_indexer_candidates?(merge_indexer_results(starting_results, results), request)
+    elsif categories.empty?
+      Array(starting_results).any? || retained_indexer_candidates?(results, request, broad_filtered: true)
+    else
+      Array(starting_results).any? || results.any?
+    end
+  end
+
+  def retained_indexer_candidates?(results, request, broad_filtered: false)
     return false if results.empty?
-    return true unless SettingsService.unrestricted_indexer_search_scope?
+    return true unless broad_filtered || SettingsService.unrestricted_indexer_search_scope?
 
     results.any? { |tagged_result| broad_result_candidate?(tagged_result, request) }
   end

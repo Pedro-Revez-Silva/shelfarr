@@ -38,6 +38,15 @@ module DownloadClients
     ].freeze
     UNTRACKED_TORRENT_GUIDANCE = "Shelfarr is not tracking it from this attempt. " \
       "Check in Deluge whether another request or tool uses it; if nothing does, remove it in Deluge, then retry."
+    URL_FETCH_HTTP_STATUS_PATTERNS = [
+      /twisted\.web\.error\.Error:\s*(\d{3})\b/i,
+      /WrappedException['"]?>?:\s*(\d{3})\b/i,
+      /\bHTTP\s+(\d{3})\b/i
+    ].freeze
+    TRANSIENT_URL_FETCH_ERROR_PATTERNS = [
+      /twisted\.internet\.error\.(?:TimeoutError|TCPTimedOutError|ConnectionRefusedError|ConnectionLost|ConnectionDone|ConnectError|DNSLookupError)\b/i,
+      /twisted\.web\._newclient\.(?:ResponseNeverReceived|ResponseFailed)\b/i
+    ].freeze
 
     class UnconfirmedReplyError < Base::ConnectionError; end
     TRANSIENT_LABEL_ERROR_PATTERNS = [
@@ -93,7 +102,7 @@ module DownloadClients
       ensure_authenticated!
 
       # Deluge accepts arrays of torrent IDs
-      result = rpc_call("core.remove_torrents", [Array(hash), delete_files])
+      result = rpc_call("core.remove_torrents", [ Array(hash), delete_files ])
       result == true || (result.is_a?(Array) && result.empty?)
 
     rescue Faraday::Error => e
@@ -111,7 +120,7 @@ module DownloadClients
         req.headers["Content-Type"] = "application/json"
         req.body = {
           method: "auth.login",
-          params: [config.password.to_s],
+          params: [ config.password.to_s ],
           id: 1
         }.to_json
       end
@@ -254,11 +263,47 @@ module DownloadClients
     rescue Base::ConnectionError, Base::AuthenticationError
       raise
     rescue Base::Error => error
-      raise unless DUPLICATE_TORRENT_PATTERN.match?(error.message)
+      if DUPLICATE_TORRENT_PATTERN.match?(error.message)
+        raise Base::ConfigurationError,
+          "Deluge already has this torrent, so Shelfarr did not adopt or change it. " \
+          "Deluge may have merged this release's trackers into it. #{UNTRACKED_TORRENT_GUIDANCE} (#{error.message})"
+      end
 
-      raise Base::ConfigurationError,
-        "Deluge already has this torrent, so Shelfarr did not adopt or change it. " \
-        "Deluge may have merged this release's trackers into it. #{UNTRACKED_TORRENT_GUIDANCE} (#{error.message})"
+      if url_submission?(prepared)
+        rpc_status = url_fetch_rpc_http_status(error.message)
+        if rpc_status
+          if transient_http_status?(rpc_status)
+            raise Base::ConnectionError, "Torrent source returned HTTP #{rpc_status}"
+          end
+
+          raise
+        end
+
+        if TRANSIENT_URL_FETCH_ERROR_PATTERNS.any? { |pattern| pattern.match?(error.message.to_s) }
+          raise Base::ConnectionError, "Deluge failed to fetch torrent source"
+        end
+
+        raise Base::ConnectionError, prepared[:transient_error] if prepared[:transient_error].present?
+      end
+
+      raise
+    end
+
+    def url_submission?(prepared)
+      prepared[:torrent_data].blank? && !prepared[:url].to_s.start_with?("magnet:")
+    end
+
+    def url_fetch_rpc_http_status(message)
+      text = message.to_s
+      URL_FETCH_HTTP_STATUS_PATTERNS.each do |pattern|
+        match = text.match(pattern)
+        next unless match
+
+        status = match[1].to_i
+        return status if status.between?(100, 599)
+      end
+
+      nil
     end
 
     def undelivered_request?(error)
@@ -436,14 +481,20 @@ module DownloadClients
       if RemoteResult.failed?(source) || source.blank?
         raise Base::Error, "Could not safely fetch torrent source" if validate_source_url
 
-        return { url: url }
+        return fallback_torrent_submission(url, source)
       end
 
       resolved_url = source[:url].presence || url
       return { url: resolved_url } if resolved_url.start_with?("magnet:")
 
       torrent_data = source[:torrent_data]
-      unless valid_torrent_data?(torrent_data) == true
+      if torrent_data.blank?
+        raise Base::Error, "Torrent source did not return a valid torrent file" if validate_source_url
+
+        return fallback_torrent_submission(resolved_url, source)
+      end
+
+      if valid_torrent_data?(torrent_data) != true
         raise Base::Error, "Torrent source did not return a valid torrent file" if validate_source_url
 
         return { url: resolved_url }
@@ -454,6 +505,32 @@ module DownloadClients
         filename: torrent_filename(resolved_url),
         torrent_data: torrent_data
       }
+    end
+
+    def fallback_torrent_submission(url, source)
+      transient_error = transient_source_fetch_error(source)
+      return { url: url } if transient_error.blank?
+
+      { url: url, transient_error: transient_error }
+    end
+
+    def transient_source_fetch_error(source)
+      if RemoteResult.failed?(source)
+        return "Failed to fetch torrent source" if transient_faraday_error?(source.error)
+
+        return nil
+      end
+
+      source[:transient_error] if source.is_a?(Hash)
+    end
+
+    def transient_faraday_error?(error)
+      case error
+      when Faraday::ConnectionFailed, Faraday::TimeoutError, Faraday::SSLError
+        true
+      else
+        false
+      end
     end
 
     def submit_torrent(prepared, params)
@@ -501,16 +578,20 @@ module DownloadClients
         return { url: magnet } if magnet.present?
         return { url: current_url, torrent_data: response.body } if response.success? && response.body.present?
 
+        if transient_http_status?(response.status)
+          return { url: current_url, transient_error: "Torrent source returned HTTP #{response.status}" }
+        end
+
         return { url: current_url }
       end
 
-      Rails.logger.warn "[Deluge] Too many redirects while fetching torrent: #{normalized_url.truncate(100)}"
+      Rails.logger.warn "[Deluge] Too many redirects while fetching torrent"
       { url: current_url }
     rescue URI::InvalidURIError => e
-      Rails.logger.warn "[Deluge] Invalid torrent URL: #{e.message}"
+      Rails.logger.warn "[Deluge] Invalid torrent URL: #{e.class}"
       RemoteResult::Failed.new(e)
     rescue Faraday::Error => e
-      Rails.logger.warn "[Deluge] Failed to download torrent file for direct upload: #{e.message}"
+      Rails.logger.warn "[Deluge] Failed to download torrent file for direct upload: #{e.class}"
       RemoteResult::Failed.new(e)
     end
 
@@ -529,7 +610,7 @@ module DownloadClients
 
       uri.to_s
     rescue URI::InvalidURIError => e
-      Rails.logger.warn "[Deluge] Invalid torrent URL: #{e.message}"
+      Rails.logger.warn "[Deluge] Invalid torrent URL: #{e.class}"
       RemoteResult::Failed.new(e)
     end
 
@@ -556,7 +637,10 @@ module DownloadClients
     end
 
     def extract_magnet_from_body(body)
-      body.match(/magnet:\?[^\s"'<>]+/i)&.to_s
+      text = body.to_s
+      return nil unless text.encoding.ascii_compatible? && text.valid_encoding?
+
+      text.match(/magnet:\?[^\s"'<>]+/i)&.to_s
     end
 
     def torrent_filename(url)

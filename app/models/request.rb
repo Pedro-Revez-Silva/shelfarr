@@ -34,6 +34,8 @@ class Request < ApplicationRecord
   MANUAL_MAGNET_GUID_PREFIX = "manual-magnet"
   MANUAL_NZB_GUID_PREFIX = "manual-nzb"
   LIBRARY_FILE_REPLACEMENT_PROMPT = "Replace the existing library file? The current file stays until the new download imports successfully. A failed download leaves it unchanged."
+  INDEXER_BACKOFF_DEFAULT_RETRY_DELAY = 15.minutes
+  INDEXER_BACKOFF_MIN_RETRY_DELAY = 1.minute
 
   belongs_to :book
   belongs_to :user
@@ -87,7 +89,11 @@ class Request < ApplicationRecord
   scope :active, -> { where(status: ACTIVE_STATUSES) }
   scope :open, -> { where(status: OPEN_STATUSES) }
   scope :needs_attention, -> { where(attention_needed: true) }
-  scope :retry_due, -> { not_found.where("next_retry_at <= ?", Time.current) }
+  scope :retry_due, -> {
+    where(status: :not_found)
+      .or(where(status: :searching, search_claimed_at: nil))
+      .where("next_retry_at <= ?", Time.current)
+  }
   scope :for_user, ->(user) { where(user: user) }
   scope :processable, -> { pending.order(created_at: :asc) }
   scope :with_issues, -> { where(attention_needed: true).or(where(status: :failed)) }
@@ -159,9 +165,27 @@ class Request < ApplicationRecord
     true
   end
 
+  def defer_for_indexer_backoff!(description, retry_at: nil)
+    now = Time.current
+    max_delay_days = [ SettingsService.get(:retry_max_delay_days).to_i, 1 ].max
+    max_retry_at = now + max_delay_days.days
+    min_retry_at = now + INDEXER_BACKOFF_MIN_RETRY_DELAY
+
+    scheduled_retry_at = if retry_at.is_a?(Time) && retry_at > now
+      retry_at.clamp(min_retry_at, max_retry_at)
+    else
+      (now + INDEXER_BACKOFF_DEFAULT_RETRY_DELAY).clamp(min_retry_at, max_retry_at)
+    end
+
+    mark_for_attention!(description, next_retry_at: scheduled_retry_at)
+  end
+
   def requeue!
     with_search_transition_lock do
+      next false unless retry_due?
+
       queue_fresh_search_under_lock!(next_retry_at: nil)
+      true
     end
   end
 
@@ -563,7 +587,8 @@ class Request < ApplicationRecord
   end
 
   def retry_due?
-    not_found? && next_retry_at.present? && next_retry_at <= Time.current
+    (not_found? || (searching? && search_claimed_at.nil?)) &&
+      next_retry_at.present? && next_retry_at <= Time.current
   end
 
   def manual_download_allowed?

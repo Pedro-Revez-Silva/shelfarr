@@ -1275,6 +1275,162 @@ class DownloadClients::DelugeTest < ActiveSupport::TestCase
     end
   end
 
+  test "add_torrent raises ConnectionError when unguarded torrent fetch gets HTTP 429 and core.add_torrent_url fails with WrappedException 429" do
+    VCR.turned_off do
+      stub_deluge_login
+      torrent_url = "http://prowlarr:9696/api/v1/indexer/download/123?apikey=secret-deluge-key"
+      deluge_params = [ torrent_url, { "add_paused" => true, "remove_at_ratio" => false } ]
+      log_output = StringIO.new
+      logger = ActiveSupport::Logger.new(log_output)
+
+      [ 408, 425, 429, 500, 502, 503, 504 ].each do |status|
+        stub_request(:get, torrent_url).to_return(status: status, body: "unavailable")
+        stub_deluge_rpc("core.add_torrent_url", nil, params: deluge_params, error: { "message" => "WrappedException: #{status}" })
+
+        error = Rails.stub(:logger, logger) do
+          assert_raises(DownloadClients::Base::ConnectionError) { @client.add_torrent(torrent_url) }
+        end
+
+        assert_equal "Torrent source returned HTTP #{status}", error.message
+        assert_not_includes error.message, "secret-deluge-key"
+      end
+
+      assert_not_includes log_output.string, "secret-deluge-key"
+    end
+  end
+
+  test "add_torrent raises ConnectionError when unguarded torrent fetch hits transient Faraday error and core.add_torrent_url fails" do
+    VCR.turned_off do
+      stub_deluge_login
+      torrent_url = "http://prowlarr:9696/api/v1/indexer/download/123?apikey=secret-faraday-key"
+      deluge_params = [ torrent_url, { "add_paused" => true, "remove_at_ratio" => false } ]
+      stub_deluge_rpc("core.add_torrent_url", nil, params: deluge_params, error: { "message" => "failed" })
+
+      [ Faraday::ConnectionFailed.new("refused"), Faraday::TimeoutError.new("timed out"), Faraday::SSLError.new("ssl") ].each do |failure|
+        stub_request(:get, torrent_url).to_raise(failure)
+        log_output = StringIO.new
+
+        error = Rails.stub(:logger, ActiveSupport::Logger.new(log_output)) do
+          assert_raises(DownloadClients::Base::ConnectionError) { @client.add_torrent(torrent_url) }
+        end
+
+        assert_equal "Failed to fetch torrent source", error.message
+        assert_not_includes error.message, "secret-faraday-key"
+        assert_not_includes log_output.string, "secret-faraday-key"
+      end
+    end
+  end
+
+  test "add_torrent still succeeds via core.add_torrent_url when unguarded torrent fetch fails transiently" do
+    VCR.turned_off do
+      stub_deluge_login
+      torrent_url = "http://prowlarr:9696/api/v1/indexer/download/123"
+      deluge_params = [ torrent_url, { "add_paused" => true, "remove_at_ratio" => false } ]
+      stub_deluge_rpc("core.add_torrent_url", "url_torrent_id", params: deluge_params)
+
+      [ 429, 503 ].each do |status|
+        stub_request(:get, torrent_url).to_return(status: status, body: "unavailable")
+
+        assert_equal "url_torrent_id", @client.add_torrent(torrent_url)
+      end
+    end
+  end
+
+  test "add_torrent raises ConnectionError when core.add_torrent_url fails with Deluge WrappedException or Twisted transient HTTP/network error even after non-transient pre-fetch" do
+    VCR.turned_off do
+      stub_deluge_login
+      torrent_url = "http://prowlarr:9696/api/v1/indexer/download/123"
+      deluge_params = [ torrent_url, { "add_paused" => true, "remove_at_ratio" => false } ]
+      stub_request(:get, torrent_url).to_return(status: 404, body: "Not Found")
+
+      {
+        "<class 'deluge.error.WrappedException'>: 429 Too Many Requests\ntwisted.web.error.Error: 429 Too Many Requests" => "Torrent source returned HTTP 429",
+        "WrappedException: 429" => "Torrent source returned HTTP 429",
+        "twisted.web.error.Error: 503" => "Torrent source returned HTTP 503",
+        "twisted.internet.error.TimeoutError" => "Deluge failed to fetch torrent source"
+      }.each do |deluge_error, expected_message|
+        stub_deluge_rpc("core.add_torrent_url", nil, params: deluge_params, error: { "message" => deluge_error })
+
+        error = assert_raises(DownloadClients::Base::ConnectionError) { @client.add_torrent(torrent_url) }
+        assert_equal expected_message, error.message
+      end
+    end
+  end
+
+  test "add_torrent keeps Base::Error when unguarded fetch returns 404 and core.add_torrent_url fails with 404 or permanent error" do
+    VCR.turned_off do
+      stub_deluge_login
+      torrent_url = "http://prowlarr:9696/api/v1/indexer/download/123"
+      deluge_params = [ torrent_url, { "add_paused" => true, "remove_at_ratio" => false } ]
+      stub_request(:get, torrent_url).to_return(status: 404, body: "Not Found")
+
+      [
+        "404 Not Found",
+        "HTTP 404",
+        "Invalid torrent at http://prowlarr:9696/429/download?id=503",
+        "Invalid or corrupt torrent file"
+      ].each do |deluge_error|
+        stub_deluge_rpc("core.add_torrent_url", nil, params: deluge_params, error: { "message" => deluge_error })
+
+        error = assert_raises(DownloadClients::Base::Error) { @client.add_torrent(torrent_url) }
+        assert_instance_of DownloadClients::Base::Error, error
+      end
+
+      magnet = "magnet:?xt=urn:btih:abcdef"
+      stub_deluge_rpc("core.add_torrent_magnet", nil, error: { "message" => "HTTP 429" })
+
+      error = assert_raises(DownloadClients::Base::Error) { @client.add_torrent(magnet) }
+      assert_instance_of DownloadClients::Base::Error, error
+      assert_includes error.message, "HTTP 429"
+
+      stub_request(:get, torrent_url).to_return(status: 503, body: "unavailable")
+      stub_deluge_rpc("core.add_torrent_url", nil, params: deluge_params, error: { "message" => "Torrent already in session (abc)." })
+
+      error = assert_raises(DownloadClients::Base::ConfigurationError) { @client.add_torrent(torrent_url) }
+      assert_includes error.message, "already in session"
+    end
+  end
+
+  test "add_torrent keeps Base::Error when prefetch returns 429 but Deluge reports definitive HTTP 404" do
+    VCR.turned_off do
+      stub_deluge_login
+      torrent_url = "http://prowlarr:9696/api/v1/indexer/download/123"
+      deluge_params = [ torrent_url, { "add_paused" => true, "remove_at_ratio" => false } ]
+      stub_request(:get, torrent_url).to_return(status: 429, body: "unavailable")
+      stub_deluge_rpc("core.add_torrent_url", nil, params: deluge_params, error: { "message" => "twisted.web.error.Error: 404 Not Found" })
+
+      error = assert_raises(DownloadClients::Base::Error) { @client.add_torrent(torrent_url) }
+      assert_instance_of DownloadClients::Base::Error, error
+
+      stub_deluge_rpc("core.add_torrent_url", nil, params: deluge_params, error: { "message" => "failed" })
+
+      connection_error = assert_raises(DownloadClients::Base::ConnectionError) { @client.add_torrent(torrent_url) }
+      assert_equal "Torrent source returned HTTP 429", connection_error.message
+    end
+  end
+
+  test "add_torrent handles invalid-encoding body on transient 503/429 torrent source response without crashing" do
+    VCR.turned_off do
+      stub_deluge_login
+      torrent_url = "http://prowlarr:9696/api/v1/indexer/download/123"
+      deluge_params = [ torrent_url, { "add_paused" => true, "remove_at_ratio" => false } ]
+      stub_deluge_rpc("core.add_torrent_url", nil, params: deluge_params, error: { "message" => "failed" })
+      bodies = [
+        "unavailable".encode(Encoding::UTF_16LE),
+        "\xFF\xFE\xFD".dup.force_encoding(Encoding::UTF_8)
+      ]
+
+      [ 503, 429 ].each do |status|
+        bodies.each do |body|
+          stub_request(:get, torrent_url).to_return(status: status, body: body)
+
+          error = assert_raises(DownloadClients::Base::ConnectionError) { @client.add_torrent(torrent_url) }
+          assert_equal "Torrent source returned HTTP #{status}", error.message
+        end
+      end
+    end
+  end
+
   private
 
   def recorded_deluge_methods

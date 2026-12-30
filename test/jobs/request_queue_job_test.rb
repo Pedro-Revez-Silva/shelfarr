@@ -31,6 +31,99 @@ class RequestQueueJobTest < ActiveJob::TestCase
     assert_not_nil @not_found_waiting.next_retry_at
   end
 
+  test "requeues searching requests deferred for indexer backoff once retry due" do
+    deferred = Request.create!(
+      book: books(:ebook_pending),
+      user: users(:one),
+      status: :searching,
+      search_claimed_at: nil,
+      attention_needed: true,
+      issue_description: "All 1 configured Prowlarr indexer in backoff",
+      next_retry_at: 1.minute.ago
+    )
+    active = Request.create!(
+      book: books(:ebook_pending),
+      user: users(:one),
+      status: :searching,
+      search_claimed_at: Time.current,
+      attention_needed: true,
+      issue_description: "All 1 configured Prowlarr indexer in backoff",
+      next_retry_at: 1.minute.ago
+    )
+    unclaimed_without_retry = Request.create!(
+      book: books(:ebook_pending),
+      user: users(:one),
+      status: :searching,
+      search_claimed_at: nil
+    )
+
+    assert_enqueued_with(job: SearchJob, args: [ deferred.id ]) do
+      RequestQueueJob.perform_now
+    end
+
+    assert deferred.reload.pending?
+    assert_not deferred.attention_needed?
+    assert_nil deferred.next_retry_at
+    assert active.reload.searching?
+    assert unclaimed_without_retry.reload.searching?
+  end
+
+  test "does not revive a deferred request cancelled between retry selection and requeue" do
+    deferred = Request.create!(
+      book: books(:ebook_pending),
+      user: users(:one),
+      status: :searching,
+      search_claimed_at: nil,
+      attention_needed: true,
+      issue_description: "All 1 configured Prowlarr indexer in backoff",
+      next_retry_at: 1.minute.ago
+    )
+    stale_snapshot = Request.find(deferred.id)
+
+    deferred.cancel!
+
+    assert_equal false, stale_snapshot.requeue!
+    assert deferred.reload.failed?
+
+    RequestQueueJob.perform_now
+
+    enqueued_request_ids = enqueued_jobs
+      .select { |job| job["job_class"] == "SearchJob" }
+      .flat_map { |job| job["arguments"] }
+    assert_not_includes enqueued_request_ids, deferred.id
+  end
+
+  test "requeue_retry_due_requests skips a request deleted after retry selection" do
+    vanished = Request.create!(
+      book: books(:ebook_pending),
+      user: users(:one),
+      status: :searching,
+      search_claimed_at: nil,
+      next_retry_at: 1.minute.ago
+    )
+    surviving = Request.create!(
+      book: books(:ebook_pending),
+      user: users(:one),
+      status: :searching,
+      search_claimed_at: nil,
+      next_retry_at: 1.minute.ago
+    )
+    snapshot = [ vanished, surviving ]
+    vanished.destroy!
+
+    relation = Object.new
+    relation.define_singleton_method(:order) { |*| self }
+    relation.define_singleton_method(:limit) { |*| snapshot }
+
+    Request.stub(:retry_due, relation) do
+      assert_nothing_raised do
+        RequestQueueJob.new.send(:requeue_retry_due_requests)
+      end
+    end
+
+    assert surviving.reload.pending?
+  end
+
   test "processable scope returns pending requests in FIFO order" do
     Request.pending.destroy_all
 
