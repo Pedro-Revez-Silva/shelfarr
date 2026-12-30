@@ -491,6 +491,7 @@ class LibrivoxClientTest < ActiveSupport::TestCase
   end
 
   test "comma-separated coauthor with single-name author matches exact title hit" do
+    stub_feed({ "title" => "^Time Machine" }, status: 404)
     stub_feed(
       { "title" => "^The Time Machine" },
       books: [ feed_book(id: "1", title: "The Time Machine", first_name: "Herbert George", last_name: "Wells") ]
@@ -508,12 +509,14 @@ class LibrivoxClientTest < ActiveSupport::TestCase
       { "author" => "Wells" },
       books: [ feed_book(id: "1", title: "The Time Machine", first_name: "Herbert George", last_name: "Wells") ]
     )
+    stub_feed({ "author" => "H. G. Wells" }, status: 404)
+    stub_feed({ "author" => "Saki" }, status: 404)
 
     results = LibrivoxClient.search(title: "The Time Machine", author: "H. G. Wells, Saki")
 
     assert_requested wells, times: 1
-    assert_not_requested :get, "https://librivox.org/api/feed/audiobooks/",
-      query: hash_including("author" => "H. G. Wells")
+    assert_requested :get, "https://librivox.org/api/feed/audiobooks/",
+      query: hash_including("author" => "H. G. Wells"), times: 1
     assert_equal [ "1" ], results.map(&:id)
   end
 
@@ -588,6 +591,7 @@ class LibrivoxClientTest < ActiveSupport::TestCase
   end
 
   test "comma-separated coauthor credits match exact title hits" do
+    stub_feed({ "title" => "^Two Noble Kinsmen" }, status: 404)
     stub_feed(
       { "title" => "^The Two Noble Kinsmen" },
       books: [
@@ -626,6 +630,8 @@ class LibrivoxClientTest < ActiveSupport::TestCase
         )
       ]
     )
+    stub_feed({ "author" => "William Shakespeare" }, status: 404)
+    stub_feed({ "author" => "Fletcher" }, status: 404)
 
     results = LibrivoxClient.search(
       title: "The Two Noble Kinsmen",
@@ -635,8 +641,8 @@ class LibrivoxClientTest < ActiveSupport::TestCase
     assert_requested author_stub, times: 1
     assert_requested :get, "https://librivox.org/api/feed/audiobooks/",
       query: hash_including("author" => "Shakespeare"), times: 1
-    assert_not_requested :get, "https://librivox.org/api/feed/audiobooks/",
-      query: hash_including("author" => "William Shakespeare")
+    assert_requested :get, "https://librivox.org/api/feed/audiobooks/",
+      query: hash_including("author" => "William Shakespeare"), times: 1
     assert_equal [ "1" ], results.map(&:id)
   end
 
@@ -804,6 +810,7 @@ class LibrivoxClientTest < ActiveSupport::TestCase
   end
 
   test "reversed coauthor order matches second author exact title hit" do
+    stub_feed({ "title" => "^Time Machine" }, status: 404)
     stub_feed(
       { "title" => "^The Time Machine" },
       books: [ feed_book(id: "1", title: "The Time Machine", first_name: "Herbert George", last_name: "Wells") ]
@@ -882,6 +889,92 @@ class LibrivoxClientTest < ActiveSupport::TestCase
     assert_not_requested :get, "https://librivox.org/api/feed/audiobooks/",
       query: hash_including("author" => "Doyle")
     assert_equal [ "1" ], results.map(&:id)
+  end
+
+  test "secondary-only reversed hit keeps searching remaining title candidates for a primary match" do
+    stub_feed(
+      { "title" => "^The Letters" },
+      books: [
+        feed_book(
+          id: "1",
+          title: "The Letters",
+          authors: [ { first_name: "Mary", last_name: "Wollstonecraft" } ]
+        )
+      ]
+    )
+    stripped = stub_feed(
+      { "title" => "^Letters" },
+      books: [
+        feed_book(
+          id: "2",
+          title: "Letters",
+          authors: [ { first_name: "Mary Wollstonecraft", last_name: "Shelley" } ]
+        )
+      ]
+    )
+
+    results = LibrivoxClient.search(title: "The Letters", author: "Shelley, Mary Wollstonecraft")
+
+    assert_requested stripped, times: 1
+    assert_equal [ "2" ], results.map(&:id)
+  end
+
+  test "mononym without given-name evidence does not suppress exact title hit" do
+    stub_feed(
+      { "title" => "^The Time Machine" },
+      books: [
+        feed_book(id: "1", title: "The Time Machine", first_name: "Herbert George", last_name: "Wells"),
+        feed_book(
+          id: "2",
+          title: "The Time Machine and Other Stories",
+          authors: [ { first_name: "", last_name: "Saki" } ]
+        )
+      ]
+    )
+    stub_feed({ "title" => "^Time Machine" }, status: 404)
+
+    results = LibrivoxClient.search(title: "The Time Machine", author: "Saki, H. G. Wells")
+
+    assert_equal [ "1", "2" ], results.map(&:id)
+  end
+
+  test "primary match in one segment does not suppress valid coauthor hit" do
+    stub_feed(
+      { "title" => "^The Time Machine" },
+      books: [
+        feed_book(id: "1", title: "The Time Machine", first_name: "Herbert George", last_name: "Wells"),
+        feed_book(id: "2", title: "The Time Machine", first_name: "Rudyard", last_name: "Kipling")
+      ]
+    )
+
+    results = LibrivoxClient.search(
+      title: "The Time Machine",
+      author: "H. G. Wells, Saki; Rudyard Kipling"
+    )
+
+    assert_equal [ "1", "2" ], results.map(&:id)
+  end
+
+  test "stronger title match is preserved over weaker confirmed reversed match" do
+    stub_feed(
+      { "title" => "^Letters" },
+      books: [
+        feed_book(
+          id: "1",
+          title: "Letters",
+          authors: [ { first_name: "Mary", last_name: "Wollstonecraft" } ]
+        ),
+        feed_book(
+          id: "2",
+          title: "Letters and Essays",
+          authors: [ { first_name: "Mary Wollstonecraft", last_name: "Shelley" } ]
+        )
+      ]
+    )
+
+    results = LibrivoxClient.search(title: "Letters", author: "Shelley, Mary Wollstonecraft")
+
+    assert_equal [ "1", "2" ], results.map(&:id)
   end
 
   private

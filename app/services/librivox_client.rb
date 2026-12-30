@@ -186,7 +186,7 @@ class LibrivoxClient
         next if scored.empty?
 
         collected = merge_scored_results(collected, scored)
-        break if collected.any? { |entry| entry[:score] >= EXACT_MATCH_SCORE_THRESHOLD }
+        break if collected.any? { |entry| entry[:score] >= EXACT_MATCH_SCORE_THRESHOLD && entry[:author_match][:primary] }
       end
 
       cap_results(rank_scored_results(collected), result_limit)
@@ -259,7 +259,7 @@ class LibrivoxClient
         result = parse_book(book)
         next unless result&.downloadable?
         next if requested_language.present? && result.language.present? && result.language != requested_language
-        author_match = author_match_kind(author, book["authors"])
+        author_match = author_match_info(author, book["authors"])
         next unless author_match
 
         score = title_match_score(title, result.title)
@@ -275,10 +275,9 @@ class LibrivoxClient
         current_index = merged.index { |current| current[:result].id == entry[:result].id }
         if current_index
           current = merged[current_index]
-          if (entry[:author_match] == :primary && current[:author_match] != :primary) ||
-              (entry[:author_match] == current[:author_match] && entry[:score] > current[:score])
-            merged[current_index] = entry
-          end
+          entry_rank = [ entry[:author_match][:primary] ? 1 : 0, entry[:score] ]
+          current_rank = [ current[:author_match][:primary] ? 1 : 0, current[:score] ]
+          merged[current_index] = entry if (entry_rank <=> current_rank) > 0
         else
           merged << entry
         end
@@ -287,11 +286,22 @@ class LibrivoxClient
     end
 
     def rank_scored_results(scored)
-      filtered = if scored.any? { |entry| entry[:author_match] == :primary }
-        scored.reject { |entry| entry[:author_match] == :secondary }
-      else
-        scored
+      confirmed_scores = {}
+      scored.each do |entry|
+        entry[:author_match][:confirmed_reversed_segments].each do |segment|
+          current = confirmed_scores[segment]
+          confirmed_scores[segment] = entry[:score] if current.nil? || entry[:score] > current
+        end
       end
+
+      filtered = scored.reject do |entry|
+        secondary_segments = entry[:author_match][:secondary_segments]
+        secondary_segments.any? && secondary_segments.all? do |segment|
+          confirmed_score = confirmed_scores[segment]
+          confirmed_score && entry[:score] <= confirmed_score
+        end
+      end
+
       filtered.sort_by.with_index { |entry, index| [ -entry[:score], index ] }.map { |entry| entry[:result] }
     end
 
@@ -303,27 +313,27 @@ class LibrivoxClient
       raw = author.to_s.strip
       return [] if raw.blank?
 
-      raw.split(/\s*(?:;|&|\band\b)\s*/i).flat_map do |segment|
-        segment_author_parts(segment.strip)
+      raw.split(/\s*(?:;|&|\band\b)\s*/i).each_with_index.flat_map do |segment, segment_index|
+        segment_author_parts(segment.strip, segment_index: segment_index)
       end.uniq
     end
 
-    def segment_author_parts(segment)
+    def segment_author_parts(segment, segment_index:)
       return [] if segment.blank?
-      return [ parse_direct_author_name(segment) ] unless segment.include?(",")
+      return [ parse_direct_author_name(segment, segment: segment_index) ] unless segment.include?(",")
 
       parts = segment.split(",").map(&:strip).compact_blank
       return [] if parts.empty?
-      return parts.map { |part| parse_direct_author_name(part) } if parts.size > 2
-      return [ parse_direct_author_name(parts.first) ] if parts.size == 1
+      return parts.map { |part| parse_direct_author_name(part, segment: segment_index) } if parts.size > 2
+      return [ parse_direct_author_name(parts.first, segment: segment_index) ] if parts.size == 1
 
       left, right = parts
       left_tokens = author_name_tokens(left)
       right_tokens = author_name_tokens(right)
-      candidates = [ parse_reversed_author_name(left, right) ]
+      candidates = [ parse_reversed_author_name(left, right, segment: segment_index) ]
       if left_tokens.size >= 2 || right_tokens.size >= 2
-        candidates << parse_direct_author_name(left, mononym: true, primary: false)
-        candidates << parse_direct_author_name(right, mononym: true, primary: false)
+        candidates << parse_direct_author_name(left, mononym: true, segment: segment_index, secondary: true)
+        candidates << parse_direct_author_name(right, mononym: true, segment: segment_index, secondary: true)
       end
       candidates
     end
@@ -358,24 +368,28 @@ class LibrivoxClient
       end
     end
 
-    def parse_direct_author_name(name, mononym: false, primary: true)
+    def parse_direct_author_name(name, mononym: false, segment: nil, secondary: false)
       tokens = author_name_tokens(name)
       {
         last: tokens.last,
         given: tokens[0...-1] - AUTHOR_HONORIFICS,
         mononym: mononym && tokens.size == 1,
-        primary: primary
+        segment: segment,
+        reversed: false,
+        secondary: secondary
       }
     end
 
-    def parse_reversed_author_name(left, right)
+    def parse_reversed_author_name(left, right, segment:)
       last_tokens = author_name_tokens(left)
       given_tokens = author_name_tokens(right) - AUTHOR_HONORIFICS
       {
         last: last_tokens.last,
         given: given_tokens + (last_tokens[0...-1] - AUTHOR_HONORIFICS),
         mononym: false,
-        primary: true
+        segment: segment,
+        reversed: true,
+        secondary: false
       }
     end
 
@@ -386,21 +400,43 @@ class LibrivoxClient
       parse_direct_author_name(full_name)
     end
 
-    def author_match_kind(requested_author, book_authors)
-      return :primary if requested_author.blank?
+    def author_match_info(requested_author, book_authors)
+      return { primary: true, confirmed_reversed_segments: [], secondary_segments: [] } if requested_author.blank?
 
       candidates = Array(book_authors).filter_map { |entry| candidate_author_parts(entry) }
-      return :uncredited if candidates.empty?
+      return { primary: false, confirmed_reversed_segments: [], secondary_segments: [] } if candidates.empty?
 
       requested = requested_author_parts(requested_author)
-      return :primary if requested.empty?
+      return { primary: true, confirmed_reversed_segments: [], secondary_segments: [] } if requested.empty?
 
-      matched = requested.select do |requested_part|
-        candidates.any? { |candidate_part| author_parts_compatible?(requested_part, candidate_part) }
+      matched_pairs = requested.flat_map do |requested_part|
+        candidates.select { |candidate_part| author_parts_compatible?(requested_part, candidate_part) }
+          .map { |candidate_part| [ requested_part, candidate_part ] }
       end
-      return nil if matched.empty?
+      return nil if matched_pairs.empty?
 
-      matched.any? { |part| part[:primary] } ? :primary : :secondary
+      confirmed_reversed_segments = matched_pairs.filter_map do |requested_part, candidate_part|
+        next unless requested_part[:reversed] && requested_part[:given].any? && candidate_part[:given].any?
+
+        requested_part[:segment]
+      end.uniq
+
+      primary = matched_pairs.any? do |requested_part, candidate_part|
+        !requested_part[:secondary] &&
+          (!requested_part[:reversed] || requested_part[:given].empty? || candidate_part[:given].any?)
+      end
+
+      secondary_segments = if primary
+        []
+      else
+        matched_pairs.filter_map { |requested_part, _| requested_part[:segment] }.uniq
+      end
+
+      {
+        primary: primary,
+        confirmed_reversed_segments: confirmed_reversed_segments,
+        secondary_segments: secondary_segments
+      }
     end
 
     def author_parts_compatible?(requested, candidate)
