@@ -69,7 +69,8 @@ run_squashed_expect_fail() {
   expected_pattern="$2"
   error_message="$3"
   stop_container
-  if output="$(docker run --name "${container}" \
+  docker run -d \
+    --name "${container}" \
     --cap-drop=DAC_OVERRIDE \
     --cap-drop=DAC_READ_SEARCH \
     --cap-drop=CHOWN \
@@ -80,7 +81,22 @@ run_squashed_expect_fail() {
     -v "${config_volume}:/config:nocopy" \
     -v "${control_volume}:/control:nocopy" \
     -v "${books_volume}:/data:nocopy" \
-    "${image}" 2>&1)"; then
+    "${image}" >/dev/null
+  attempt=0
+  while [ "$(docker inspect -f '{{.State.Running}}' "${container}")" = "true" ]; do
+    attempt=$((attempt + 1))
+    if [ "${attempt}" -ge 15 ]; then
+      docker logs "${container}" >&2 || true
+      stop_container
+      echo "${error_message}" >&2
+      exit 1
+    fi
+    sleep 1
+  done
+  exit_code="$(docker inspect -f '{{.State.ExitCode}}' "${container}")"
+  output="$(docker logs "${container}" 2>&1)"
+  stop_container
+  if [ "${exit_code}" -eq 0 ]; then
     echo "${error_message}" >&2
     exit 1
   fi
@@ -88,7 +104,6 @@ run_squashed_expect_fail() {
     echo "${error_message} (expected '${expected_pattern}', got: ${output})" >&2
     exit 1
   fi
-  stop_container
 }
 
 wait_for_health() {
@@ -132,6 +147,17 @@ assert_private_file() {
   test "${mode}" = "600"
 }
 
+marker_inode() {
+  path="$1"
+  docker exec -u 568:568 "${container}" stat -c '%i' "${path%/}/.shelfarr-companion-owner"
+}
+
+assert_version_with_token() {
+  bearer_token="$1"
+  version_response="$(curl --fail --silent -H "Authorization: Bearer ${bearer_token}" "http://127.0.0.1:${port}/version")"
+  printf '%s' "${version_response}" | grep -q '"companionVersion"'
+}
+
 docker volume create "${config_volume}" >/dev/null
 docker volume create "${control_volume}" >/dev/null
 docker volume create "${books_volume}" >/dev/null
@@ -141,8 +167,7 @@ run_squashed_detached never
 wait_for_health
 assert_health_ok
 token="$(docker exec -u 568:568 "${container}" sed -n '1p' /control/token)"
-version_response="$(curl --fail --silent -H "Authorization: Bearer ${token}" "http://127.0.0.1:${port}/version")"
-printf '%s' "${version_response}" | grep -q '"companionVersion"'
+assert_version_with_token "${token}"
 assert_owner_marker /config
 assert_owner_marker /control
 assert_owner_marker /data
@@ -150,11 +175,19 @@ assert_private_file /config/AccountsSettings.json
 assert_private_file /config/Settings.json
 assert_private_file /config/LibationContext.db
 assert_private_file /control/token
+config_inode="$(marker_inode /config)"
+control_inode="$(marker_inode /control)"
+books_inode="$(marker_inode /data)"
 
 run_squashed_detached never
 wait_for_health
 assert_health_ok
+test "$(marker_inode /config)" = "${config_inode}"
+test "$(marker_inode /control)" = "${control_inode}"
+test "$(marker_inode /data)" = "${books_inode}"
 saved_token="$(docker exec -u 568:568 "${container}" sed -n '1p' /control/token)"
+test "${saved_token}" = "${token}"
+assert_version_with_token "${token}"
 
 stop_container
 volume_shell 'rm -f /config/.shelfarr-companion-owner /control/.shelfarr-companion-owner /data/.shelfarr-companion-owner'
@@ -168,10 +201,18 @@ if docker logs "${container}" 2>&1 | grep -Fq 'Warning: unable to adjust ownersh
   echo "The root-squashed auto startup unexpectedly logged an ownership adjustment warning." >&2
   exit 1
 fi
+auto_config_inode="$(marker_inode /config)"
+auto_control_inode="$(marker_inode /control)"
+auto_books_inode="$(marker_inode /data)"
 
 run_squashed_detached auto
 wait_for_health
 assert_health_ok
+test "$(marker_inode /config)" = "${auto_config_inode}"
+test "$(marker_inode /control)" = "${auto_control_inode}"
+test "$(marker_inode /data)" = "${auto_books_inode}"
+test "$(docker exec -u 568:568 "${container}" sed -n '1p' /control/token)" = "${token}"
+assert_version_with_token "${token}"
 
 stop_container
 volume_shell 'rm -f /data/.shelfarr-companion-owner && printf preserved > /data/sentinel && chown 568:568 /data/sentinel && chmod 0644 /data/sentinel && ln -s /data/sentinel /data/.shelfarr-companion-owner'
@@ -216,6 +257,7 @@ volume_shell 'chmod 0700 /config/shelfarr-companion'
 
 volume_shell 'rm -f /data/.shelfarr-companion-owner && printf audio > /data/unreadable.m4b && chown 999:999 /data/unreadable.m4b && chmod 0600 /data/unreadable.m4b'
 run_squashed_expect_fail never "cannot read and write" "The image unexpectedly accepted an unreadable nested books file under root-squashed storage."
+run_squashed_expect_fail always "Failed to adjust Libation books volume tree at /data and CHOWN_ON_START=always is set." "The image unexpectedly tolerated a failed root-squashed tree adjustment with CHOWN_ON_START=always."
 volume_shell 'rm -f /data/unreadable.m4b'
 
 echo "Root-squashed NFS entrypoint checks passed."
