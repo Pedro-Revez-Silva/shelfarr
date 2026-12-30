@@ -1111,6 +1111,38 @@ class LibrivoxClientTest < ActiveSupport::TestCase
     assert_equal [ "1" ], results.map(&:id)
   end
 
+  test "official recording with full given-name compound surname matches reversed author" do
+    stub_feed(
+      { "title" => "^Lost World (version 2)" },
+      books: [
+        feed_book(
+          id: "1512",
+          title: "Lost World (version 2)",
+          authors: [ { first_name: "Sir Arthur Conan", last_name: "Doyle" } ]
+        )
+      ]
+    )
+
+    results = LibrivoxClient.search(title: "Lost World (version 2)", author: "Conan Doyle, Arthur")
+
+    assert_equal [ "1512" ], results.map(&:id)
+  end
+
+  test "blank last name does not confirm compound reversed surname or suppress coauthor" do
+    stub_feed(
+      { "title" => "^The Poems" },
+      books: [
+        feed_book(id: "1", title: "The Poems", first_name: "John", last_name: "Smith"),
+        feed_book(id: "2", title: "The Poems", first_name: "Alice John Smith", last_name: "")
+      ]
+    )
+    stub_feed({ "title" => "^Poems" }, status: 404)
+
+    results = LibrivoxClient.search(title: "The Poems", author: "John Smith, Alice")
+
+    assert_equal [ "1" ], results.map(&:id)
+  end
+
   private
 
   def stub_feed(query, status: 200, books: [])
