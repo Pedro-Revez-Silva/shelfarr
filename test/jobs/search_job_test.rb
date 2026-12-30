@@ -4034,6 +4034,43 @@ class SearchJobTest < ActiveJob::TestCase
     assert @request.request_events.exists?(event_type: "indexer_backoff", source: "prowlarr")
   end
 
+  test "surfaces indexer_backoff in unrestricted scope when duplicate GUID discards generic ebook copy before HTTP 429" do
+    SettingsService.set(:indexer_search_scope, "unrestricted")
+    structured_movie = prowlarr_result_payload.merge(
+      "guid" => "dup-guid-429",
+      "title" => "The Pending Ebook",
+      "categories" => [ { "id" => 2000, "name" => "Movies" } ]
+    )
+    generic_ebook = prowlarr_result_payload.merge(
+      "guid" => "dup-guid-429",
+      "title" => "The Pending Ebook EPUB",
+      "categories" => [ { "id" => 7020, "name" => "Books/EBook" } ]
+    )
+
+    VCR.turned_off do
+      stub_request(:get, %r{localhost:9696/api/v1/indexerstatus})
+        .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: [].to_json)
+      stub_request(:get, %r{localhost:9696/api/v1/search})
+        .with { |req| req.uri.query_values["type"] == "book" }
+        .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: [ structured_movie ].to_json)
+      stub_request(:get, %r{localhost:9696/api/v1/search})
+        .with { |req| req.uri.query_values["type"] == "search" }
+        .to_return(
+          { status: 200, headers: { "Content-Type" => "application/json" }, body: [ generic_ebook ].to_json },
+          { status: 429, headers: { "Content-Type" => "application/json" }, body: "" }
+        )
+
+      SearchJob.perform_now(@request.id)
+    end
+
+    @request.reload
+    assert_not @request.not_found?
+    assert @request.attention_needed?
+    assert_equal 0, @request.retry_count
+    assert_includes @request.issue_description, "429"
+    assert @request.request_events.exists?(event_type: "indexer_backoff", source: "prowlarr")
+  end
+
   def stub_prowlarr_indexers(indexers = STRUCTURED_INDEXERS)
     stub_request(:get, %r{localhost:9696/api/v1/indexer})
       .to_return(

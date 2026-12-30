@@ -1033,8 +1033,7 @@ class SearchJob < ApplicationJob
         results = merge_indexer_results(results, attempt_results)
       rescue IndexerClients::Base::AuthenticationError, IndexerClients::Base::IndexerBackoffError
         # Every remaining attempt would fail the same way; let the caller surface it.
-        break if retained_indexer_candidates?(starting_results, request) ||
-          retained_indexer_candidates?(results, request, broad_filtered: categories.empty?)
+        break if retained_generic_attempt_candidates?(starting_results, results, request, categories: categories)
 
         raise
       rescue IndexerClients::Base::Error => e
@@ -1051,6 +1050,16 @@ class SearchJob < ApplicationJob
     raise last_error if last_error && results.empty? && Array(starting_results).empty?
 
     results
+  end
+
+  def retained_generic_attempt_candidates?(starting_results, results, request, categories:)
+    if SettingsService.unrestricted_indexer_search_scope?
+      retained_indexer_candidates?(merge_indexer_results(starting_results, results), request)
+    elsif categories.empty?
+      Array(starting_results).any? || retained_indexer_candidates?(results, request, broad_filtered: true)
+    else
+      Array(starting_results).any? || results.any?
+    end
   end
 
   def retained_indexer_candidates?(results, request, broad_filtered: false)
