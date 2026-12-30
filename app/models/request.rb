@@ -182,7 +182,10 @@ class Request < ApplicationRecord
 
   def requeue!
     with_search_transition_lock do
+      next false unless retry_due?
+
       queue_fresh_search_under_lock!(next_retry_at: nil)
+      true
     end
   end
 

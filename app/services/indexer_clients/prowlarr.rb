@@ -30,7 +30,14 @@ module IndexerClients
 
         backoffs = scoped.any? ? active_indexer_backoffs : {}
         plans = book_search_plans(query, title: title, author: author, tags: tags, indexers: scoped, backoffs: backoffs)
-        items = execute_book_search_plans(plans, categories: cats, limit: limit)
+        items = begin
+          execute_book_search_plans(plans, categories: cats, limit: limit)
+        rescue IndexerClients::Base::AuthenticationError, IndexerClients::Base::IndexerBackoffError
+          raise
+        rescue IndexerClients::Base::Error
+          raise_if_all_enabled_backed_off!(scoped, backoffs: active_indexer_backoffs) if scoped.any?
+          raise
+        end
 
         if items.empty? && scoped.any?
           raise_if_all_enabled_backed_off!(scoped, backoffs: active_indexer_backoffs)

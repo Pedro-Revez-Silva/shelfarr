@@ -318,7 +318,14 @@ class SearchJob < ApplicationJob
 
   def handle_no_results(request, indexer_error)
     if @anna_archive_bot_protection_error
-      request.mark_for_attention!(@anna_archive_bot_protection_error)
+      if indexer_error.is_a?(IndexerClients::Base::IndexerBackoffError)
+        request.defer_for_indexer_backoff!(
+          @anna_archive_bot_protection_error,
+          retry_at: indexer_error.earliest_retry_at
+        )
+      else
+        request.mark_for_attention!(@anna_archive_bot_protection_error)
+      end
     elsif indexer_error.is_a?(IndexerClients::Base::AuthenticationError)
       request.mark_for_attention!("#{IndexerClient.display_name} authentication failed. Please check your API key.")
     elsif indexer_error.is_a?(IndexerClients::Base::IndexerBackoffError)
@@ -395,8 +402,9 @@ class SearchJob < ApplicationJob
       results = merge_indexer_results(results, search_generic_indexer_attempts(request, categories: categories, starting_results: results, attempts: generic_attempts))
     end
 
-    IndexerClients::Prowlarr.check_all_indexers_backed_off! if results.empty?
-    finalize_indexer_results(request, results)
+    finalized = finalize_indexer_results(request, results)
+    IndexerClients::Prowlarr.check_all_indexers_backed_off! if finalized.empty?
+    finalized
   end
 
   def search_generic_indexer(request)
@@ -891,6 +899,11 @@ class SearchJob < ApplicationJob
     return merged if merged.any?
 
     low_confidence_fallback_results(broad_results, request)
+  rescue IndexerClients::Base::IndexerBackoffError
+    raise if results.empty?
+
+    Rails.logger.warn "[SearchJob] #{IndexerClient.display_name} broad search hit backoff for request ##{request.id}"
+    results
   rescue IndexerClients::Base::Error => e
     Rails.logger.warn "[SearchJob] #{IndexerClient.display_name} broad search failed for request ##{request.id} (#{e.class})"
     results

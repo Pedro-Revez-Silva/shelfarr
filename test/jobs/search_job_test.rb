@@ -3879,6 +3879,91 @@ class SearchJobTest < ActiveJob::TestCase
     assert @request.request_events.exists?(event_type: "indexer_backoff", source: "prowlarr")
   end
 
+  test "preserves Anna's Archive bot protection message while scheduling Prowlarr backoff retry" do
+    retry_at = 2.hours.from_now
+
+    VCR.turned_off do
+      stub_request(:get, %r{localhost:9696/api/v1/indexerstatus})
+        .to_return(
+          status: 200,
+          headers: { "Content-Type" => "application/json" },
+          body: [ { "indexerId" => 1, "disabledTill" => retry_at.utc.iso8601 } ].to_json
+        )
+      stub_prowlarr_search_empty
+
+      AnnaArchiveClient.stub :configured?, true do
+        AnnaArchiveClient.stub :search, ->(*, **) { raise AnnaArchiveClient::BotProtectionError, "Configure FlareSolverr" } do
+          SearchJob.perform_now(@request.id)
+        end
+      end
+    end
+
+    @request.reload
+    assert_not @request.not_found?
+    assert @request.attention_needed?
+    assert_equal "Configure FlareSolverr", @request.issue_description
+    assert_in_delta retry_at, @request.next_retry_at, 1.second
+    assert @request.request_events.exists?(event_type: "indexer_backoff", source: "prowlarr")
+
+    travel_to(retry_at + 1.minute) do
+      assert_enqueued_with(job: SearchJob, args: [ @request.id ]) do
+        RequestQueueJob.perform_now
+      end
+    end
+  end
+
+  test "surfaces indexer_backoff when broad categoryless search returns HTTP 429" do
+    SettingsService.set(:indexer_search_scope, "broad")
+
+    VCR.turned_off do
+      stub_request(:get, %r{localhost:9696/api/v1/indexerstatus})
+        .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: [].to_json)
+      stub_request(:get, %r{localhost:9696/api/v1/search})
+        .with { |req| req.uri.query_values["categories"].present? }
+        .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: [].to_json)
+      stub_request(:get, %r{localhost:9696/api/v1/search})
+        .with { |req| req.uri.query_values["categories"].blank? }
+        .to_return(status: 429, headers: { "Content-Type" => "application/json" }, body: "")
+
+      SearchJob.perform_now(@request.id)
+    end
+
+    @request.reload
+    assert_not @request.not_found?
+    assert @request.attention_needed?
+    assert_includes @request.issue_description, "429"
+    assert @request.next_retry_at.present?
+    assert @request.request_events.exists?(event_type: "indexer_backoff", source: "prowlarr")
+  end
+
+  test "surfaces indexer_backoff when indexer enters backoff during broad categoryless search" do
+    SettingsService.set(:indexer_search_scope, "broad")
+    retry_at = 2.hours.from_now
+    broad_search_ran = false
+
+    VCR.turned_off do
+      stub_request(:get, %r{localhost:9696/api/v1/indexerstatus})
+        .to_return do
+          body = broad_search_ran ? [ { "indexerId" => 1, "disabledTill" => retry_at.utc.iso8601 } ] : []
+          { status: 200, headers: { "Content-Type" => "application/json" }, body: body.to_json }
+        end
+      stub_request(:get, %r{localhost:9696/api/v1/search})
+        .to_return do |req|
+          broad_search_ran = true if req.uri.query_values["categories"].blank?
+          { status: 200, headers: { "Content-Type" => "application/json" }, body: [].to_json }
+        end
+
+      SearchJob.perform_now(@request.id)
+    end
+
+    @request.reload
+    assert broad_search_ran
+    assert_not @request.not_found?
+    assert @request.attention_needed?
+    assert_in_delta retry_at, @request.next_retry_at, 1.second
+    assert @request.request_events.exists?(event_type: "indexer_backoff", source: "prowlarr")
+  end
+
   def stub_prowlarr_indexers(indexers = STRUCTURED_INDEXERS)
     stub_request(:get, %r{localhost:9696/api/v1/indexer})
       .to_return(

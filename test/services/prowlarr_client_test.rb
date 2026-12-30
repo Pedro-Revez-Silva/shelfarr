@@ -1286,6 +1286,34 @@ class ProwlarrClientTest < ActiveSupport::TestCase
     end
   end
 
+  test "search raises IndexerBackoffError when a tagged search returns HTTP 400 after the scoped indexer enters backoff" do
+    SettingsService.set(:prowlarr_tags, "3")
+    ProwlarrClient.instance_variable_set(:@connection, nil)
+    retry_at = 1.hour.from_now
+
+    VCR.turned_off do
+      stub_indexers(
+        STRUCTURED_INDEXER.merge("tags" => [ 1 ]),
+        FREE_TEXT_INDEXER.merge("tags" => [ 3 ])
+      )
+      stub_request(:get, %r{localhost:9696/api/v1/indexerstatus})
+        .to_return(
+          { status: 200, headers: { "Content-Type" => "application/json" }, body: [].to_json },
+          { status: 200, headers: { "Content-Type" => "application/json" }, body: [ { "indexerId" => 2, "disabledTill" => retry_at.utc.iso8601 } ].to_json }
+        )
+      stub_request(:get, %r{localhost:9696/api/v1/search})
+        .with { |req| req.uri.query_values["indexerIds"] == "2" }
+        .to_return(status: 400, body: "")
+
+      error = assert_raises(IndexerClients::Base::IndexerBackoffError) do
+        ProwlarrClient.search("", book_type: :ebook, title: "Inferno", author: "Dan Brown")
+      end
+
+      assert_equal [ "FreeTextIndexer" ], error.backed_off_indexers
+      assert_in_delta retry_at, error.earliest_retry_at, 1.second
+    end
+  end
+
   test "search continues normally when indexerstatus endpoint fails" do
     VCR.turned_off do
       stub_indexers(STRUCTURED_INDEXER)

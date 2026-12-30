@@ -23,8 +23,11 @@ class RequestQueueJob < ApplicationJob
 
   def requeue_retry_due_requests
     Request.retry_due.order(:next_retry_at, :id).limit(RECONCILIATION_BATCH_SIZE).each do |request|
+      next unless request.requeue!
+
       Rails.logger.info "[RequestQueueJob] Re-queuing request ##{request.id} for retry (attempt #{request.retry_count + 1})"
-      request.requeue!
+    rescue ActiveRecord::RecordNotFound
+      next
     end
   end
 
