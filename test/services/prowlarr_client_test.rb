@@ -1154,7 +1154,127 @@ class ProwlarrClientTest < ActiveSupport::TestCase
     end
   end
 
+  test "search raises IndexerBackoffError when all enabled indexers are in backoff via indexerstatus" do
+    VCR.turned_off do
+      stub_indexers(STRUCTURED_INDEXER)
+      retry_at = 1.hour.from_now
+      stub_indexer_statuses([ { "indexerId" => 1, "disabledTill" => retry_at.utc.iso8601 } ])
+      search_stub = stub_request(:get, %r{localhost:9696/api/v1/search})
+
+      error = assert_raises(IndexerClients::Base::IndexerBackoffError) do
+        ProwlarrClient.search("", book_type: :ebook, title: "Inferno", author: "Dan Brown")
+      end
+
+      assert_includes error.message, "All 1 configured Prowlarr indexer in backoff"
+      assert_includes error.message, "StructuredIndexer"
+      assert_equal [ "StructuredIndexer" ], error.backed_off_indexers
+      assert_in_delta retry_at, error.earliest_retry_at, 1.second
+      assert_not_requested search_stub
+    end
+  end
+
+  test "search skips an indexer backed off via indexerstatus when another enabled indexer is available" do
+    VCR.turned_off do
+      stub_indexers(STRUCTURED_INDEXER, FREE_TEXT_INDEXER)
+      stub_indexer_statuses([ { "indexerId" => 2, "disabledTill" => 1.hour.from_now.utc.iso8601 } ])
+      structured_stub = stub_request(:get, %r{localhost:9696/api/v1/search})
+        .with { |req| req.uri.query_values["query"] == "{title:Inferno} {author:Dan Brown}" }
+        .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: [].to_json)
+
+      assert_equal [], ProwlarrClient.search("", book_type: :ebook, title: "Inferno", author: "Dan Brown")
+      assert_requested structured_stub
+      assert_not_requested :get, %r{localhost:9696/api/v1/search}, query: hash_including("query" => "Inferno Dan Brown")
+    end
+  end
+
+  test "search ignores expired disabledTill entries from indexerstatus" do
+    VCR.turned_off do
+      stub_indexers(FREE_TEXT_INDEXER)
+      stub_indexer_statuses([ { "indexerId" => 2, "disabledTill" => 1.hour.ago.utc.iso8601 } ])
+      search_stub = stub_request(:get, %r{localhost:9696/api/v1/search})
+        .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: [].to_json)
+
+      assert_equal [], ProwlarrClient.search("", book_type: :ebook, title: "Inferno", author: "Dan Brown")
+      assert_requested search_stub
+    end
+  end
+
+  test "search raises IndexerBackoffError on HTTP 429 from search endpoint" do
+    VCR.turned_off do
+      stub_indexers(STRUCTURED_INDEXER)
+      stub_indexer_statuses([])
+      stub_request(:get, %r{localhost:9696/api/v1/search})
+        .to_return(status: 429, body: "", headers: { "Content-Type" => "application/json" })
+
+      error = assert_raises(IndexerClients::Base::IndexerBackoffError) do
+        ProwlarrClient.search("", book_type: :ebook, title: "Inferno", author: "Dan Brown")
+      end
+
+      assert_includes error.message, "HTTP 429"
+    end
+  end
+
+  test "search continues normally when indexerstatus endpoint fails" do
+    VCR.turned_off do
+      stub_indexers(STRUCTURED_INDEXER)
+      stub_request(:get, %r{localhost:9696/api/v1/indexerstatus}).to_return(status: 500, body: "")
+      search_stub = stub_request(:get, %r{localhost:9696/api/v1/search})
+        .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: [].to_json)
+
+      assert_equal [], ProwlarrClient.search("", book_type: :ebook, title: "Inferno", author: "Dan Brown")
+      assert_requested search_stub
+    end
+  end
+
+  test "health_check reports degraded when Prowlarr indexers are in backoff via indexerstatus" do
+    VCR.turned_off do
+      stub_indexers(STRUCTURED_INDEXER)
+      stub_indexer_statuses([ { "indexerId" => 1, "disabledTill" => 1.hour.from_now.utc.iso8601 } ])
+
+      result = ProwlarrClient.health_check
+
+      assert_equal :degraded, result[:status]
+      assert_includes result[:message], "All 1 configured Prowlarr indexer in backoff"
+      assert_includes result[:message], "StructuredIndexer"
+      assert_includes result[:message], "UTC"
+    end
+  end
+
+  test "health_check reports partial Prowlarr indexer backoff" do
+    VCR.turned_off do
+      stub_indexers(STRUCTURED_INDEXER, FREE_TEXT_INDEXER)
+      stub_indexer_statuses([ { "indexerId" => 1, "disabledTill" => 1.hour.from_now.utc.iso8601 } ])
+
+      result = ProwlarrClient.health_check
+
+      assert_equal :degraded, result[:status]
+      assert_includes result[:message], "1/2 Prowlarr indexers in backoff"
+      assert_includes result[:message], "StructuredIndexer"
+    end
+  end
+
+  test "health_check reports healthy when no Prowlarr indexers are backed off" do
+    VCR.turned_off do
+      stub_indexers(STRUCTURED_INDEXER)
+      stub_indexer_statuses([ { "indexerId" => 1, "disabledTill" => 1.hour.ago.utc.iso8601 } ])
+
+      result = ProwlarrClient.health_check
+
+      assert_equal :healthy, result[:status]
+      assert_equal "Connection successful", result[:message]
+    end
+  end
+
   private
+
+  def stub_indexer_statuses(entries)
+    stub_request(:get, %r{localhost:9696/api/v1/indexerstatus})
+      .to_return(
+        status: 200,
+        headers: { "Content-Type" => "application/json" },
+        body: entries.to_json
+      )
+  end
 
   def with_blackholed_ipv6_localhost(port)
     rule = [ "-p", "tcp", "-d", "::1", "--dport", port.to_s, "-j", "DROP" ]

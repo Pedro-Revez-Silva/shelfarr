@@ -32,6 +32,10 @@ class IndexerClient
       result || false
     end
 
+    def health_check
+      current&.health_check || { status: :down, message: "Failed to connect to #{display_name}" }
+    end
+
     def reset_connection!
       current&.reset_connection!
     end

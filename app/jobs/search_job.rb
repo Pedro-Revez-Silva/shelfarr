@@ -137,7 +137,8 @@ class SearchJob < ApplicationJob
         search_generation,
         results: all_results,
         store_offers: all_store_offers,
-        indexer_error: indexer_error
+        indexer_error: indexer_error,
+        indexer_checked: indexer_available
       )
     end
   end
@@ -212,7 +213,7 @@ class SearchJob < ApplicationJob
     RemoteResult::Failed.new(error)
   end
 
-  def complete_search(request, search_generation, results:, store_offers:, indexer_error:)
+  def complete_search(request, search_generation, results:, store_offers:, indexer_error:, indexer_checked: false)
     request.with_search_transition_lock do
       unless owns_search_attempt?(request, search_generation)
         log_stale_search(request)
@@ -225,6 +226,7 @@ class SearchJob < ApplicationJob
       # are already hidden by the current configuration.
       store_offers = currently_eligible_store_offers(request, store_offers)
       save_store_offers(request, store_offers)
+      record_indexer_backoff_diagnostic(request, indexer_error, indexer_checked: indexer_checked)
 
       if results.any?
         save_results(request, results)
@@ -291,11 +293,35 @@ class SearchJob < ApplicationJob
     [ [], e ]
   end
 
+  def record_indexer_backoff_diagnostic(request, indexer_error, indexer_checked:)
+    if indexer_error.is_a?(IndexerClients::Base::IndexerBackoffError)
+      RequestEvent.record_latest!(
+        request: request,
+        event_type: "indexer_backoff",
+        source: IndexerClient.provider,
+        level: :warn,
+        message: indexer_error.message,
+        details: {
+          backed_off_indexers: indexer_error.backed_off_indexers.presence,
+          earliest_retry_at: indexer_error.earliest_retry_at&.utc&.iso8601
+        }
+      )
+    elsif indexer_checked
+      RequestEvent.clear_latest!(
+        request: request,
+        event_type: "indexer_backoff",
+        source: IndexerClient.provider
+      )
+    end
+  end
+
   def handle_no_results(request, indexer_error)
     if @anna_archive_bot_protection_error
       request.mark_for_attention!(@anna_archive_bot_protection_error)
     elsif indexer_error.is_a?(IndexerClients::Base::AuthenticationError)
       request.mark_for_attention!("#{IndexerClient.display_name} authentication failed. Please check your API key.")
+    elsif indexer_error.is_a?(IndexerClients::Base::IndexerBackoffError)
+      request.mark_for_attention!(indexer_error.message)
     else
       request.schedule_retry!
     end
@@ -982,7 +1008,7 @@ class SearchJob < ApplicationJob
           attempt: attempt
         )
         results = merge_indexer_results(results, attempt_results)
-      rescue IndexerClients::Base::AuthenticationError
+      rescue IndexerClients::Base::AuthenticationError, IndexerClients::Base::IndexerBackoffError
         # Every remaining attempt would fail the same way; let the caller surface it.
         break if retained_indexer_candidates?(merge_indexer_results(starting_results, results), request)
 

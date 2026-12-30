@@ -3785,6 +3785,87 @@ class DownloadJobTest < ActiveJob::TestCase
     end
   end
 
+  test "does not blocklist when Deluge core.add_torrent_url fails with HTTP 429 from Prowlarr backoff" do
+    @client.destroy!
+    DownloadClient.create!(
+      name: "Test Deluge",
+      client_type: "deluge",
+      url: "http://localhost:8112",
+      password: "adminadmin",
+      priority: 0,
+      enabled: true
+    )
+    Thread.current[:deluge_sessions] = {}
+    torrent_url = "http://prowlarr:9696/api/v1/indexer/download/429?apikey=secret-prowlarr-key"
+    @selected_result.update!(download_url: torrent_url, magnet_url: nil)
+
+    VCR.turned_off do
+      stub_request(:get, torrent_url).to_return(status: 429, body: "Too Many Requests")
+      stub_request(:post, "http://localhost:8112/json")
+        .to_return do |request|
+          method = JSON.parse(request.body)["method"]
+          result, error = {
+            "auth.login" => [ true, nil ],
+            "core.get_session_state" => [ [], nil ],
+            "core.get_config_value" => [ false, nil ],
+            "core.add_torrent_url" => [ nil, { "message" => "WrappedException: 429" } ]
+          }.fetch(method)
+          {
+            status: 200,
+            headers: { "Content-Type" => "application/json", "Set-Cookie" => "sessionid=test; Path=/" },
+            body: { result: result, error: error, id: 1 }.to_json
+          }
+        end
+
+      DownloadJob.perform_now(@download.id)
+    end
+
+    assert @download.reload.failed?
+    assert @request.reload.attention_needed?
+    assert_not @selected_result.reload.blocklisted?
+    assert_includes @request.issue_description, "HTTP 429"
+    assert_not_includes @request.issue_description, "apikey"
+  end
+
+  test "blocklists when Deluge core.add_torrent_url fails with HTTP 404" do
+    @client.destroy!
+    DownloadClient.create!(
+      name: "Test Deluge",
+      client_type: "deluge",
+      url: "http://localhost:8112",
+      password: "adminadmin",
+      priority: 0,
+      enabled: true
+    )
+    Thread.current[:deluge_sessions] = {}
+    torrent_url = "http://prowlarr:9696/api/v1/indexer/download/404"
+    @selected_result.update!(download_url: torrent_url, magnet_url: nil)
+
+    VCR.turned_off do
+      stub_request(:get, torrent_url).to_return(status: 404, body: "Not Found")
+      stub_request(:post, "http://localhost:8112/json")
+        .to_return do |request|
+          method = JSON.parse(request.body)["method"]
+          result, error = {
+            "auth.login" => [ true, nil ],
+            "core.get_session_state" => [ [], nil ],
+            "core.get_config_value" => [ false, nil ],
+            "core.add_torrent_url" => [ nil, { "message" => "404 Not Found" } ]
+          }.fetch(method)
+          {
+            status: 200,
+            headers: { "Content-Type" => "application/json", "Set-Cookie" => "sessionid=test; Path=/" },
+            body: { result: result, error: error, id: 1 }.to_json
+          }
+        end
+
+      DownloadJob.perform_now(@download.id)
+    end
+
+    assert @download.reload.failed?
+    assert @selected_result.reload.blocklisted?
+  end
+
   private
 
   def perform_download_with_vanishing_external_id_owner

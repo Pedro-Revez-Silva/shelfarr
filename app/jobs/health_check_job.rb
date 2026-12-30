@@ -78,13 +78,18 @@ class HealthCheckJob < ApplicationJob
       return
     end
 
-    if RemoteResult.succeeded?(IndexerClient.test_connection)
-      health.check_succeeded!(message: "Connection successful")
+    result = IndexerClient.health_check
+    if result.is_a?(Hash) && result[:status] == :healthy
+      health.check_succeeded!(message: result[:message] || "Connection successful")
+    elsif result.is_a?(Hash) && result[:status] == :degraded
+      health.check_failed!(message: result[:message], degraded: true)
     else
-      health.check_failed!(message: "Failed to connect to #{IndexerClient.display_name}")
+      health.check_failed!(message: (result.is_a?(Hash) && result[:message]) || "Failed to connect to #{IndexerClient.display_name}")
     end
   rescue IndexerClients::Base::AuthenticationError => e
     health.check_failed!(message: "Authentication failed: #{e.message}")
+  rescue IndexerClients::Base::IndexerBackoffError => e
+    health.check_failed!(message: e.message, degraded: true)
   rescue IndexerClients::Base::ConnectionError => e
     health.check_failed!(message: "Connection error: #{e.message}")
   rescue => e

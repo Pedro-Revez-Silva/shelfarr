@@ -3723,6 +3723,75 @@ class SearchJobTest < ActiveJob::TestCase
     assert_equal [ result ], tagged.map { |entry| entry[:result] }
   end
 
+  test "marks request for attention with indexer_backoff event instead of not_found when all Prowlarr indexers are in backoff" do
+    retry_at = 2.hours.from_now
+
+    VCR.turned_off do
+      stub_request(:get, %r{localhost:9696/api/v1/indexerstatus})
+        .to_return(
+          status: 200,
+          headers: { "Content-Type" => "application/json" },
+          body: [ { "indexerId" => 1, "disabledTill" => retry_at.utc.iso8601 } ].to_json
+        )
+      search_stub = stub_request(:get, %r{localhost:9696/api/v1/search})
+        .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: [].to_json)
+
+      SearchJob.perform_now(@request.id)
+      assert_not_requested search_stub
+    end
+
+    @request.reload
+    assert_not @request.not_found?
+    assert @request.attention_needed?
+    assert_equal 0, @request.retry_count
+    event = @request.request_events.find_by!(event_type: "indexer_backoff", source: "prowlarr")
+    assert_equal [ "StructuredIndexer" ], event.details["backed_off_indexers"]
+    assert_equal retry_at.utc.iso8601, event.details["earliest_retry_at"]
+  end
+
+  test "clears indexer_backoff diagnostic event when a subsequent search succeeds without backoff" do
+    RequestEvent.record_latest!(
+      request: @request,
+      event_type: "indexer_backoff",
+      source: "prowlarr",
+      level: :warn,
+      message: "All 1 configured Prowlarr indexer in backoff",
+      details: { backed_off_indexers: [ "StructuredIndexer" ], earliest_retry_at: 1.hour.from_now.utc.iso8601 }
+    )
+
+    VCR.turned_off do
+      stub_request(:get, %r{localhost:9696/api/v1/indexerstatus})
+        .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: [].to_json)
+      stub_prowlarr_search_empty
+
+      SearchJob.perform_now(@request.id)
+    end
+
+    assert_empty @request.reload.request_events.where(event_type: "indexer_backoff", source: "prowlarr")
+  end
+
+  test "stops generic Prowlarr attempts and marks for attention on HTTP 429" do
+    VCR.turned_off do
+      stub_request(:get, %r{localhost:9696/api/v1/indexerstatus})
+        .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: [].to_json)
+      stub_request(:get, %r{localhost:9696/api/v1/search})
+        .with { |req| req.uri.query_values["type"] == "book" }
+        .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: [].to_json)
+      generic_stub = stub_request(:get, %r{localhost:9696/api/v1/search})
+        .with { |req| req.uri.query_values["type"] == "search" }
+        .to_return(status: 429, body: "", headers: { "Content-Type" => "application/json" })
+
+      SearchJob.perform_now(@request.id)
+
+      assert_requested generic_stub, times: 1
+    end
+
+    @request.reload
+    assert @request.attention_needed?
+    assert_includes @request.issue_description, "429"
+    assert_not @request.not_found?
+  end
+
   def stub_prowlarr_indexers(indexers = STRUCTURED_INDEXERS)
     stub_request(:get, %r{localhost:9696/api/v1/indexer})
       .to_return(

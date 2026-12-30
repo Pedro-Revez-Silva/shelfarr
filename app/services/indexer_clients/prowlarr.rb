@@ -28,7 +28,8 @@ module IndexerClients
         scoped = scoped_indexers(tags: tags)
         raise scoped.error if RemoteResult.failed?(scoped)
 
-        plans = book_search_plans(query, title: title, author: author, tags: tags, indexers: scoped)
+        backoffs = scoped.any? ? active_indexer_backoffs : {}
+        plans = book_search_plans(query, title: title, author: author, tags: tags, indexers: scoped, backoffs: backoffs)
         items = execute_book_search_plans(plans, categories: cats, limit: limit)
 
         deduplicate_by_guid(items, indexer_priorities(scoped)).map { |item| parse_result(item) }
@@ -39,6 +40,35 @@ module IndexerClients
 
         response = request(idempotent: true) { connection.get("api/v1/indexer") }
         handle_response(response) { |data| Array(data) }
+      end
+
+      def indexer_statuses
+        ensure_configured!
+
+        response = request(idempotent: true) { connection.get("api/v1/indexerstatus") }
+        handle_response(response) { |data| Array(data) }
+      end
+
+      def health_check
+        all_indexers = indexers
+        scoped = filter_indexers_for_health(all_indexers)
+        enabled = scoped.select { |indexer| indexer.is_a?(Hash) && indexer["enable"] != false }
+        return { status: :healthy, message: "Connection successful" } if enabled.empty?
+
+        backoffs = active_indexer_backoffs
+        backed_off = enabled.select { |indexer| indexer_disabled_till(indexer, backoffs: backoffs).present? }
+        return { status: :healthy, message: "Connection successful" } if backed_off.empty?
+
+        {
+          status: :degraded,
+          message: backoff_summary_message(backed_off, total_enabled: enabled.size, backoffs: backoffs)
+        }
+      rescue IndexerClients::Base::Error => e
+        ConnectionErrorClassifier.reraise!(
+          e,
+          connection_error: IndexerClients::Base::ConnectionError,
+          authentication_error: IndexerClients::Base::AuthenticationError
+        )
       end
 
       # Seed ratio / seed time live on the indexer definition, not on search
@@ -247,6 +277,8 @@ module IndexerClients
           raise Base::AuthenticationError, "Invalid Prowlarr API key"
         when 404
           raise Base::Error, "Prowlarr endpoint not found"
+        when 429
+          raise Base::IndexerBackoffError, "Prowlarr rate-limited the request (HTTP 429)"
         else
           raise Base::Error, "Prowlarr API error: #{response.status}"
         end
@@ -423,7 +455,7 @@ module IndexerClients
       # Group the indexers we are about to search by what they can actually
       # accept and give each group the richest query it supports. A token is
       # only ever emitted when the indexer is known to support it; everything
-      def book_search_plans(query, title:, author:, tags: indexer_filter_tags, indexers: scoped_indexers(tags: tags))
+      def book_search_plans(query, title:, author:, tags: indexer_filter_tags, indexers: scoped_indexers(tags: tags), backoffs: {})
         free_text_query = build_free_text_query(query, title: title, author: author)
 
         # Indexer list unavailable, or nothing matched the configured tags: keep
@@ -433,11 +465,22 @@ module IndexerClients
 
         return [ search_plan(free_text_query, nil) ] if indexers.blank?
 
-        available = indexers.select { |indexer| searchable?(indexer) }
+        enabled = indexers.select { |indexer| indexer.is_a?(Hash) && indexer["enable"] != false }
+        return [] if enabled.empty?
 
-        # Every indexer in scope is disabled or blocked. Prowlarr would fail any
-        # explicit selection built from them, and there is nothing else to ask.
-        return [] if available.empty?
+        available = enabled.select { |indexer| searchable?(indexer, backoffs: backoffs) }
+        if available.empty?
+          backed_off = enabled.select { |indexer| indexer_disabled_till(indexer, backoffs: backoffs).present? }
+          if backed_off.any?
+            raise Base::IndexerBackoffError.new(
+              backoff_summary_message(backed_off, total_enabled: enabled.size, backoffs: backoffs),
+              backed_off_indexers: backed_off_indexer_names(backed_off),
+              earliest_retry_at: earliest_backoff_retry_at(backed_off, backoffs: backoffs)
+            )
+          end
+
+          return []
+        end
 
         structured, free_text = available.partition do |indexer|
           supports_structured_book_search?(indexer, title: title, author: author)
@@ -460,16 +503,102 @@ module IndexerClients
       # Prowlarr searches neither a disabled indexer nor one it has temporarily
       # blocked after repeated failures, and rejects a selection containing only
       # those, so they must not shape a plan.
-      def searchable?(indexer)
+      def searchable?(indexer, backoffs: {})
         return false unless indexer.is_a?(Hash)
         return false if indexer["enable"] == false
 
-        disabled_till = indexer.dig("status", "disabledTill")
-        return true if disabled_till.blank?
+        backoff = backoffs[Integer(indexer["id"], exception: false)]
+        return false if backoff.is_a?(Time) && backoff > Time.current
 
-        Time.parse(disabled_till.to_s) <= Time.current
+        disabled_till = indexer.dig("status", "disabledTill")
+        return false if disabled_till.present? && Time.parse(disabled_till.to_s) > Time.current
+
+        true
       rescue ArgumentError => error
         RemoteResult::Failed.new(error)
+      end
+
+      def active_indexer_backoffs
+        statuses = fetch_indexer_statuses_safely
+        return {} if RemoteResult.failed?(statuses)
+
+        now = Time.current
+        statuses.each_with_object({}) do |entry, backoffs|
+          next unless entry.is_a?(Hash)
+
+          indexer_id = Integer(entry["indexerId"], exception: false)
+          next if indexer_id.blank?
+
+          disabled_till = parse_future_time(entry["disabledTill"], now: now)
+          next unless disabled_till
+
+          existing = backoffs[indexer_id]
+          backoffs[indexer_id] = [ existing, disabled_till ].compact.max
+        end
+      end
+
+      def fetch_indexer_statuses_safely
+        indexer_statuses
+      rescue IndexerClients::Base::Error => e
+        Rails.logger.warn "[IndexerClients::Prowlarr] Failed to fetch indexer status (#{e.class})"
+        RemoteResult::Failed.new(e)
+      end
+
+      def indexer_disabled_till(indexer, backoffs: {})
+        return nil unless indexer.is_a?(Hash)
+
+        now = Time.current
+        from_backoff = backoffs[Integer(indexer["id"], exception: false)]
+        from_backoff = nil unless from_backoff.is_a?(Time) && from_backoff > now
+        from_status = parse_future_time(indexer.dig("status", "disabledTill"), now: now)
+        [ from_backoff, from_status ].compact.max
+      end
+
+      def parse_future_time(value, now: Time.current)
+        return nil if value.blank?
+
+        parsed = parse_date(value.to_s)
+        return nil unless parsed.is_a?(Time)
+
+        parsed > now ? parsed : nil
+      end
+
+      def filter_indexers_for_health(all_indexers)
+        return all_indexers if SettingsService.get(:prowlarr_tags).to_s.strip.blank?
+
+        tags = indexer_filter_tags
+        return all_indexers if RemoteResult.failed?(tags) || tags.is_a?(RemoteResult::Empty)
+
+        normalized_tags = tags.map(&:to_s).map(&:downcase)
+        return all_indexers if normalized_tags.empty?
+
+        all_indexers.select do |indexer|
+          indexer.is_a?(Hash) && (normalized_indexer_tags(indexer["tags"]) & normalized_tags).any?
+        end
+      end
+
+      def backed_off_indexer_names(backed_off)
+        backed_off.filter_map { |indexer| indexer["name"].presence }.uniq
+      end
+
+      def earliest_backoff_retry_at(backed_off, backoffs:)
+        backed_off.filter_map { |indexer| indexer_disabled_till(indexer, backoffs: backoffs) }.min
+      end
+
+      def backoff_summary_message(backed_off, total_enabled:, backoffs:)
+        names = backed_off_indexer_names(backed_off)
+        shown = names.first(3)
+        extra = names.size - shown.size
+        name_list = extra.positive? ? "#{shown.join(', ')} and #{extra} more" : shown.join(", ")
+        earliest = earliest_backoff_retry_at(backed_off, backoffs: backoffs)
+        until_part = earliest ? "until #{earliest.utc.strftime('%Y-%m-%d %H:%M UTC')}" : nil
+        detail_parts = [ name_list.presence, until_part ].compact
+        detail = detail_parts.any? ? " (#{detail_parts.join(' ')})" : ""
+        if backed_off.size == total_enabled
+          "All #{total_enabled} configured Prowlarr #{'indexer'.pluralize(total_enabled)} in backoff#{detail}".truncate(500)
+        else
+          "#{backed_off.size}/#{total_enabled} Prowlarr indexers in backoff#{detail}".truncate(500)
+        end
       end
 
       def indexer_ids(indexers)

@@ -10,6 +10,16 @@ module IndexerClients
     class NotConfiguredError < Error; end
     class InvalidUrlError < Error; end
 
+    class IndexerBackoffError < ConnectionError
+      attr_reader :backed_off_indexers, :earliest_retry_at
+
+      def initialize(message = nil, backed_off_indexers: [], earliest_retry_at: nil)
+        @backed_off_indexers = backed_off_indexers
+        @earliest_retry_at = earliest_retry_at
+        super(message)
+      end
+    end
+
     class << self
       def search(...)
         raise NotImplementedError
@@ -21,6 +31,14 @@ module IndexerClients
 
       def test_connection
         raise NotImplementedError
+      end
+
+      def health_check
+        if RemoteResult.succeeded?(test_connection)
+          { status: :healthy, message: "Connection successful" }
+        else
+          { status: :down, message: "Failed to connect to #{display_name}" }
+        end
       end
 
       def reset_connection!
