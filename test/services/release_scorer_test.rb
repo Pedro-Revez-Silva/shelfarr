@@ -10928,7 +10928,10 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ ebook_request, "The Example Book by Jane Doe (EPUB, LIT, MOBI)" ],
       [ ebook_request, "The Example Book by Jane Doe [ENG / EPUB LIT MOBI PDF].zip" ],
       [ ebook_request, "The Example Book by Jane Doe [ENG / EPUB / LIT / MOBI]" ],
-      [ ebook_request, "The Example Book by Jane Doe [EPUB / LIT]" ]
+      [ ebook_request, "The Example Book by Jane Doe [EPUB / LIT]" ],
+      [ ebook_request, "The Example Book by Jane Doe [ENG / EPUB / .LIT / MOBI]" ],
+      [ ebook_request, "The Example Book by Jane Doe [ENG / EPUB / Lit / MOBI]" ],
+      [ ebook_request, "The Example Book by Jane Doe [ENG / EPUB .LIT MOBI PDF]" ]
     ].each do |req_item, title|
       res = SearchResult.new(title: title, seeders: 50)
       assert_equal false, ReleaseScorer.extra_title_words?(res, req_item), title
@@ -10962,7 +10965,10 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ ebook_request, "The Example Book [English Lit, EPUB] by Jane Doe" ],
       [ ebook_request, "The Example Book [Lit / EPUB] by Jane Doe" ],
       [ ebook_request, "The Example Book by Jane Doe (EPUB, LIT, MOBI]" ],
-      [ ebook_request, "The Example Book by Jane Doe [ENG / EPUB LIT 2]" ]
+      [ ebook_request, "The Example Book by Jane Doe [ENG / EPUB LIT 2]" ],
+      [ audio_request, "The Example Book [VIP] Edition by Jane Doe [ENG / M4B]" ],
+      [ ebook_request, "The Example Book [LIT / EPUB] by Jane Doe [ENG / EPUB]" ],
+      [ ebook_request, "The Example Book by Jane Doe [ENG / EPUB / English Lit]" ]
     ].each do |req_item, title|
       res = SearchResult.new(title: title, seeders: 50)
       assert_equal true, ReleaseScorer.extra_title_words?(res, req_item), title
@@ -10981,7 +10987,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [
         [ "The Example Book by Jane Doe [VIP] 2 [ENG / M4B]", true ],
         [ "The Example Book by Jane Doe [VIP] 1 [ENG / M4B]", false ],
-        [ "The Example Book by Jane Doe [ENG / M4B] [VIP]", false ]
+        [ "The Example Book by Jane Doe [ENG / M4B] [VIP]", false ],
+        [ "The Example Book by Jane Doe [VIP] [2] [ENG / M4B]", true ]
       ].each do |release_title, expected_extra|
         result = SearchResult.new(title: release_title, seeders: 50)
         score = ReleaseScorer.score(result, vip_request)
@@ -11037,7 +11044,6 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     ebook_scorer = ReleaseScorer.new(SearchResult.new(title: "The Example Book by Jane Doe", request: ebook_request), ebook_request)
     audio_scorer = ReleaseScorer.new(SearchResult.new(title: "The Example Book by Jane Doe", request: audio_request), audio_request)
     comic_scorer = ReleaseScorer.new(SearchResult.new(title: "The Example Book by Jane Doe", request: comic_request), comic_request)
-    vip_pattern = ReleaseScorer.const_get(:BRACKETED_VIP_TAG)
 
     random = Random.new(812)
     format_tokens = %w[EPUB PDF MOBI AZW AZW3 FB2 ENG English]
@@ -11065,8 +11071,8 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       lit_twice = ebook_scorer.send(:strip_bracketed_ebook_lit_format, lit_once)
       assert_equal lit_once, lit_twice, format_title
 
-      vip_once = ebook_scorer.send(:strip_matches_outside_spans, format_title, vip_pattern, metadata: true)
-      vip_twice = ebook_scorer.send(:strip_matches_outside_spans, vip_once, vip_pattern, metadata: true)
+      vip_once = ebook_scorer.send(:strip_bracketed_vip_tags, format_title)
+      vip_twice = ebook_scorer.send(:strip_bracketed_vip_tags, vip_once)
       assert_equal vip_once, vip_twice, format_title
 
       [ audio_scorer, comic_scorer ].each do |scorer|

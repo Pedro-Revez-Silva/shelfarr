@@ -7278,6 +7278,28 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       }
     )
 
+    stale_audio_vip_edition = audio_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "The Example Book [VIP] Edition by Jane Doe [ENG / M4B]",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 100,
+      magnet_url: "magnet:?xt=urn:btih:stalevipdedition",
+      confidence_score: 99,
+      detected_language: "en",
+      score_breakdown: {
+        "title" => 100,
+        "author" => 100,
+        "language" => 100,
+        "format" => 100,
+        "health" => 100,
+        "auto_select_allowed" => false,
+        "scorer_version" => 2,
+        "file_size_adjustment" => 0,
+        "file_size_status" => "unknown"
+      }
+    )
+
     assert_enqueued_with(job: DownloadJob) do
       selection = AutoSelectService.call(audio_request)
       assert selection.success?, selection.reason.to_s
@@ -7287,6 +7309,8 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     assert_equal true, stale_audio_exact.score_breakdown["auto_select_allowed"]
     assert_equal ReleaseScorer::SCORE_VERSION, stale_audio_guide.reload.score_breakdown["scorer_version"]
     assert_equal false, stale_audio_guide.score_breakdown["auto_select_allowed"]
+    assert_equal ReleaseScorer::SCORE_VERSION, stale_audio_vip_edition.reload.score_breakdown["scorer_version"]
+    assert_equal false, stale_audio_vip_edition.score_breakdown["auto_select_allowed"]
 
     ebook_book = Book.create!(title: "The Example Book", author: "Jane Doe", book_type: :ebook)
     ebook_request = Request.create!(book: ebook_book, user: @user, status: :searching, language: "en")
@@ -7333,6 +7357,28 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
       }
     )
 
+    stale_ebook_leading_lit = ebook_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "The Example Book [LIT / EPUB] by Jane Doe [ENG / EPUB]",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 100,
+      magnet_url: "magnet:?xt=urn:btih:staleebookleadinglit",
+      confidence_score: 99,
+      detected_language: "en",
+      score_breakdown: {
+        "title" => 100,
+        "author" => 100,
+        "language" => 100,
+        "format" => 100,
+        "health" => 100,
+        "auto_select_allowed" => false,
+        "scorer_version" => 2,
+        "file_size_adjustment" => 0,
+        "file_size_status" => "unknown"
+      }
+    )
+
     assert_enqueued_with(job: DownloadJob) do
       selection = AutoSelectService.call(ebook_request)
       assert selection.success?, selection.reason.to_s
@@ -7340,8 +7386,64 @@ class AutoSelectServiceTest < ActiveSupport::TestCase
     end
     assert_equal ReleaseScorer::SCORE_VERSION, stale_ebook_negative.reload.score_breakdown["scorer_version"]
     assert_equal false, stale_ebook_negative.score_breakdown["auto_select_allowed"]
+    assert_equal ReleaseScorer::SCORE_VERSION, stale_ebook_leading_lit.reload.score_breakdown["scorer_version"]
+    assert_equal false, stale_ebook_leading_lit.score_breakdown["auto_select_allowed"]
     assert_equal ReleaseScorer::SCORE_VERSION, stale_ebook_exact.reload.score_breakdown["scorer_version"]
     assert_equal true, stale_ebook_exact.score_breakdown["auto_select_allowed"]
+
+    lit_variant_request = Request.create!(book: ebook_book, user: @user, status: :searching, language: "en")
+    stale_ebook_dot_lit = lit_variant_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "The Example Book by Jane Doe [ENG / EPUB / .LIT / MOBI]",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 30,
+      magnet_url: "magnet:?xt=urn:btih:staleebookdotlit",
+      confidence_score: 99,
+      detected_language: "en",
+      score_breakdown: {
+        "title" => 100,
+        "author" => 100,
+        "language" => 100,
+        "format" => 100,
+        "health" => 100,
+        "auto_select_allowed" => false,
+        "scorer_version" => 2,
+        "file_size_adjustment" => 0,
+        "file_size_status" => "unknown"
+      }
+    )
+    stale_ebook_title_lit = lit_variant_request.search_results.create!(
+      guid: SecureRandom.uuid,
+      title: "The Example Book by Jane Doe [ENG / EPUB / Lit / MOBI]",
+      indexer: "TestIndexer",
+      status: :pending,
+      seeders: 20,
+      magnet_url: "magnet:?xt=urn:btih:staleebooktitlelit",
+      confidence_score: 99,
+      detected_language: "en",
+      score_breakdown: {
+        "title" => 100,
+        "author" => 100,
+        "language" => 100,
+        "format" => 100,
+        "health" => 100,
+        "auto_select_allowed" => false,
+        "scorer_version" => 2,
+        "file_size_adjustment" => 0,
+        "file_size_status" => "unknown"
+      }
+    )
+
+    assert_enqueued_with(job: DownloadJob) do
+      selection = AutoSelectService.call(lit_variant_request)
+      assert selection.success?, selection.reason.to_s
+      assert_equal stale_ebook_dot_lit, selection.search_result
+    end
+    assert_equal ReleaseScorer::SCORE_VERSION, stale_ebook_dot_lit.reload.score_breakdown["scorer_version"]
+    assert_equal true, stale_ebook_dot_lit.score_breakdown["auto_select_allowed"]
+    assert_equal ReleaseScorer::SCORE_VERSION, stale_ebook_title_lit.reload.score_breakdown["scorer_version"]
+    assert_equal true, stale_ebook_title_lit.score_breakdown["auto_select_allowed"]
 
     vip_series_book = Book.create!(
       title: "The Example Book",
