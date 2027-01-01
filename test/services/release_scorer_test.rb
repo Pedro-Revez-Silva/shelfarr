@@ -10971,8 +10971,10 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ ebook_request, "The Example Book by Jane Doe (EPUB, LIT, MOBI]" ],
       [ ebook_request, "The Example Book by Jane Doe [ENG / EPUB LIT 2]" ],
       [ audio_request, "The Example Book [VIP] Edition by Jane Doe [ENG / M4B]" ],
+      [ audio_request, "The Example Book [VIP]: Edition by Jane Doe [ENG / M4B]" ],
       [ audio_request, "The Example Book [VIP] Novel by Jane Doe [ENG / M4B]" ],
       [ ebook_request, "The Example Book [LIT / EPUB] by Jane Doe [ENG / EPUB]" ],
+      [ ebook_request, "The Example Book [ / Lit / EPUB] by Jane Doe [ENG / EPUB]" ],
       [ ebook_request, "The Example Book by Jane Doe [ENG / EPUB / English Lit]" ]
     ].each do |req_item, title|
       res = SearchResult.new(title: title, seeders: 50)

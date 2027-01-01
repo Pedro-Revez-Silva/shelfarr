@@ -1930,7 +1930,7 @@ class ReleaseScorer
   EBOOK_FORMAT_COMPANION_TOKENS = %w[epub pdf mobi azw azw3 fb2].to_set.freeze
   EBOOK_FORMAT_LIST_TOKENS = (EBOOK_FORMAT_COMPANION_TOKENS | %w[lit]).freeze
   BRACKETED_VIP_TAG = /\[\s*VIP\s*\]/i
-  VIP_QUALIFIED_NOUN_AFTER = /\A[\s._\-\u2010-\u2015\u2212]*(?:editions?|printing|reprint|volumes?|novels?)(?![[:alnum:]])/i
+  VIP_QUALIFIED_NOUN_AFTER = /\A[\s._:;,\/|\-\u2010-\u2015\u2212]*(?:editions?|printing|reprint|volumes?|novels?)(?![[:alnum:]])/i
   BRACKETED_EBOOK_LIT_SEGMENT = /(?<open>[\(\[])(?<inner>[^\[\]\(\)]+)(?<close>[\)\]])/
   BRACKETED_EBOOK_SECTION_SPLIT = /([\/|])/
   BRACKETED_EBOOK_WORD_TOKEN = /[[:alnum:]]+/
@@ -5227,6 +5227,8 @@ class ReleaseScorer
         tokens.any? { |tok| EBOOK_FORMAT_COMPANION_TOKENS.include?(tok) }
     end
 
+    first_non_empty_section_idx = down_token_lists.index { |tokens| tokens&.any? }
+
     sections.each_with_index.map do |part, idx|
       next part if idx.odd?
 
@@ -5235,7 +5237,8 @@ class ReleaseScorer
 
       pure_format_list_with_companion = down_tokens.all? { |tok| EBOOK_FORMAT_LIST_TOKENS.include?(tok) } &&
         down_tokens.any? { |tok| EBOOK_FORMAT_COMPANION_TOKENS.include?(tok) }
-      trailing_standalone_lit = idx.positive? && has_format_companion_section && STANDALONE_LIT_SECTION.match?(part)
+      trailing_standalone_lit = first_non_empty_section_idx && idx > first_non_empty_section_idx &&
+        has_format_companion_section && STANDALONE_LIT_SECTION.match?(part)
 
       if pure_format_list_with_companion || trailing_standalone_lit
         part.gsub(EBOOK_LIT_TOKEN, " ")
