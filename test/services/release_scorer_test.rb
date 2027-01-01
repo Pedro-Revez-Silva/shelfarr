@@ -10905,6 +10905,63 @@ class ReleaseScorerTest < ActiveSupport::TestCase
     end
   end
 
+  test "handles MAM VIP tags and bracketed ebook LIT formats" do
+    SettingsService.set(:ebook_approved_formats, [])
+    SettingsService.set(:ebook_rejected_formats, [])
+    SettingsService.set(:ebook_preferred_formats, [])
+    SettingsService.set(:audiobook_approved_formats, [])
+    SettingsService.set(:audiobook_rejected_formats, [])
+    SettingsService.set(:audiobook_preferred_formats, [])
+
+    audio_book = Book.create!(title: "The Example Book", author: "Jane Doe", book_type: :audiobook)
+    audio_request = Request.create!(book: audio_book, user: @user, status: :pending, language: "en")
+    ebook_book = Book.create!(title: "The Example Book", author: "Jane Doe", book_type: :ebook)
+    ebook_request = Request.create!(book: ebook_book, user: @user, status: :pending, language: "en")
+
+    [
+      [ audio_request, "The Example Book by Jane Doe [ENG / M4B] [VIP]" ],
+      [ audio_request, "The Example Book by Jane Doe [VIP] [ENG / M4B]" ],
+      [ audio_request, "The Example Book by Jane Doe [ENG / M4B] [VIP].zip" ],
+      [ ebook_request, "The Example Book by Jane Doe [ENG / EPUB LIT MOBI PDF]" ],
+      [ ebook_request, "The Example Book by Jane Doe [ENG / EPUB LIT MOBI PDF] [VIP]" ],
+      [ ebook_request, "The Example Book by Jane Doe [ENG / EPUB] [VIP]" ],
+      [ ebook_request, "The Example Book by Jane Doe (EPUB, LIT, MOBI)" ],
+      [ ebook_request, "The Example Book by Jane Doe [ENG / EPUB LIT MOBI PDF].zip" ]
+    ].each do |req_item, title|
+      res = SearchResult.new(title: title, seeders: 50)
+      assert_equal false, ReleaseScorer.extra_title_words?(res, req_item), title
+      score = ReleaseScorer.score(res, req_item)
+      assert_operator score.total, :>=, 87, "#{title} #{score.breakdown.inspect}"
+      assert_equal 100, score.breakdown[:title], title
+      assert_equal 100, score.breakdown[:author], title
+      assert_equal 100, score.breakdown[:format], title
+      assert_equal true, score.breakdown[:auto_select_allowed], title
+    end
+
+    [
+      [ audio_request, "The Example Book Study Guide by Jane Doe [ENG / M4B] [VIP]" ],
+      [ audio_request, "The Example Book VIP by Jane Doe [ENG / M4B]" ],
+      [ audio_request, "The Example Book (VIP) by Jane Doe [ENG / M4B]" ],
+      [ audio_request, "The Example Book [VIP Edition] by Jane Doe [ENG / M4B]" ],
+      [ audio_request, "The Example Book by Jane Doe [ENG / EPUB LIT MOBI PDF]" ],
+      [ audio_request, "The Example Book by Jane Doe [ENG / M4B LIT]" ],
+      [ audio_request, "The Example Book (Abridged) by Jane Doe [ENG / M4B] [VIP]" ],
+      [ ebook_request, "The Example Book Study Guide by Jane Doe [ENG / EPUB LIT MOBI PDF]" ],
+      [ ebook_request, "The Example Book by Jane Doe [ENG / EPUB LIT Study Guide]" ],
+      [ ebook_request, "The Example Book Lit by Jane Doe [ENG / EPUB]" ],
+      [ ebook_request, "The Example Book [English Lit] by Jane Doe [ENG / EPUB]" ],
+      [ ebook_request, "The Example Book (Lit) by Jane Doe [ENG / EPUB]" ],
+      [ ebook_request, "The Example Book by Jane Doe [Lit Ebook]" ],
+      [ ebook_request, "The Example Book by Jane Doe [ENG / LIT]" ],
+      [ ebook_request, "The Example Book by Jane Doe [ENG / EPUB LitRPG]" ],
+      [ ebook_request, "The Example Book by Jane Doe [ENG / EPUB LIT)" ]
+    ].each do |req_item, title|
+      res = SearchResult.new(title: title, seeders: 50)
+      assert_equal true, ReleaseScorer.extra_title_words?(res, req_item), title
+      assert_equal false, ReleaseScorer.score(res, req_item).breakdown[:auto_select_allowed], title
+    end
+  end
+
   def wind_score(size_bytes:)
     ReleaseScorer.score(
       SearchResult.new(
