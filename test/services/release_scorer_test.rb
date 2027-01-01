@@ -10922,6 +10922,10 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ audio_request, "The Example Book by Jane Doe [ENG / M4B] [VIP]" ],
       [ audio_request, "The Example Book by Jane Doe [VIP] [ENG / M4B]" ],
       [ audio_request, "The Example Book by Jane Doe [ENG / M4B] [VIP].zip" ],
+      [ audio_request, "The Example Book by Jane Doe [ENG / M4B] [VIP] - 64 kbps" ],
+      [ audio_request, "The Example Book by Jane Doe [ENG / M4B] [VIP] Unabridged" ],
+      [ ebook_request, "The Example Book by Jane Doe [ENG / LIT / EPUB]" ],
+      [ ebook_request, "The Example Book by Jane Doe [ENG / EPUB LIT / LIT]" ],
       [ ebook_request, "The Example Book by Jane Doe [ENG / EPUB LIT MOBI PDF]" ],
       [ ebook_request, "The Example Book by Jane Doe [ENG / EPUB LIT MOBI PDF] [VIP]" ],
       [ ebook_request, "The Example Book by Jane Doe [ENG / EPUB] [VIP]" ],
@@ -10967,6 +10971,7 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       [ ebook_request, "The Example Book by Jane Doe (EPUB, LIT, MOBI]" ],
       [ ebook_request, "The Example Book by Jane Doe [ENG / EPUB LIT 2]" ],
       [ audio_request, "The Example Book [VIP] Edition by Jane Doe [ENG / M4B]" ],
+      [ audio_request, "The Example Book [VIP] Novel by Jane Doe [ENG / M4B]" ],
       [ ebook_request, "The Example Book [LIT / EPUB] by Jane Doe [ENG / EPUB]" ],
       [ ebook_request, "The Example Book by Jane Doe [ENG / EPUB / English Lit]" ]
     ].each do |req_item, title|
@@ -11060,7 +11065,9 @@ class ReleaseScorerTest < ActiveSupport::TestCase
 
     120.times do
       bracket_tokens = Array.new(random.rand(1..4)) { format_tokens.sample(random: random) }
-      bracket_tokens.insert(random.rand(0..bracket_tokens.length), "LIT")
+      random.rand(1..3).times do
+        bracket_tokens.insert(random.rand(0..bracket_tokens.length), random.rand(2).zero? ? "LIT" : ".LIT")
+      end
       inner = bracket_tokens.each_with_index.flat_map do |token, idx|
         idx.zero? ? [ token ] : [ separators.sample(random: random), token ]
       end.join
@@ -11103,6 +11110,11 @@ class ReleaseScorerTest < ActiveSupport::TestCase
       assert_equal true, series_scorer.send(:extra_title_words?), series_title
       assert_equal false, series_scorer.score.breakdown[:auto_select_allowed], series_title
     end
+
+    repeated_vip_title = "The Example Book by Jane Doe #{'[VIP] ' * 100}[ENG / M4B]"
+    repeated_vip_once = ebook_scorer.send(:strip_bracketed_vip_tags, repeated_vip_title)
+    repeated_vip_twice = ebook_scorer.send(:strip_bracketed_vip_tags, repeated_vip_once)
+    assert_equal repeated_vip_once, repeated_vip_twice, repeated_vip_title
   end
 
   def wind_score(size_bytes:)
