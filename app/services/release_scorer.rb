@@ -3,7 +3,7 @@
 require "strscan"
 
 class ReleaseScorer
-  SCORE_VERSION = 2
+  SCORE_VERSION = 3
   COMIC_ISSUE_EXACT_BONUS = 15
   COMIC_ISSUE_UNKNOWN_MAX_SCORE = 49
   FILE_SIZE_OUT_OF_RANGE_PENALTY = -40
@@ -1927,6 +1927,15 @@ class ReleaseScorer
   /x
   BRACKETED_HYPHENATED_ISBN = /[\(\[]\s*\p{Nd}+(?:-\p{Nd}+){1,3}-(?:\p{Nd}+|[Xx])\s*[\)\]]/
   BRACKETED_ANY_ISBN = /[\(\[]\s*(?<isbn>(?:\p{Nd}{13}|\p{Nd}{9}(?:\p{Nd}|[Xx])|\p{Nd}+(?:-\p{Nd}+){1,3}-(?:\p{Nd}+|[Xx])))\s*[\)\]]/
+  EBOOK_FORMAT_COMPANION_TOKENS = %w[epub pdf mobi azw azw3 fb2].to_set.freeze
+  EBOOK_FORMAT_LIST_TOKENS = (EBOOK_FORMAT_COMPANION_TOKENS | %w[lit]).freeze
+  BRACKETED_VIP_TAG = /\[\s*VIP\s*\]/i
+  VIP_QUALIFIED_NOUN_AFTER = /\A[\s._:;,\/|\-\u2010-\u2015\u2212]*(?:editions?|printing|reprint|volumes?|novels?)(?![[:alnum:]])/i
+  BRACKETED_EBOOK_LIT_SEGMENT = /(?<open>[\(\[])(?<inner>[^\[\]\(\)]+)(?<close>[\)\]])/
+  BRACKETED_EBOOK_SECTION_SPLIT = /([\/|])/
+  BRACKETED_EBOOK_WORD_TOKEN = /[[:alnum:]]+/
+  EBOOK_LIT_TOKEN = /(?<![[:alnum:]])\.?lit(?![[:alnum:]])/i
+  STANDALONE_LIT_SECTION = /\A\s*\.?lit\s*\z/i
   QUANTITY_BRACKETED_BETWEEN = /\A[\s._\-\u2010-\u2015\u2212,:;#]*[\)\]][\s._\-\u2010-\u2015\u2212~→|&+,;]*(?:(?<![[:alnum:]])(?:to|through|thru|bis|hasta|and|und|et|en|y|e|a)(?![[:alnum:]])[\s._\-\u2010-\u2015\u2212~→|&+,;]*)?(?:[\(\[][\s._\-\u2010-\u2015\u2212,:;#]*)?\z/i
   QUANTITY_RANGE_BETWEEN = /\A(?:[\s._]*[\-\u2010-\u2015\u2212~→|&+,;][\s._\-\u2010-\u2015\u2212~→|&+,;\(\[]*|[\s._,;:\-\u2010-\u2015\u2212]*(?<![[:alnum:]])(?:to|through|thru|bis|hasta|and|und|et|en|y|e|a)(?![[:alnum:]])[\s._\-\u2010-\u2015\u2212~→|&+,;\(\[]*)\z/i
   QUANTITY_RANGE_SEPARATOR_ONLY = /[\-\u2010-\u2015\u2212~→|&+]|(?<![[:alnum:]])(?:to|through|thru|bis|hasta|and|und|et|en|y|e|a)(?![[:alnum:]])/i
@@ -2354,7 +2363,7 @@ class ReleaseScorer
     :COMPACT_REVISION_SUFFIX, :COMPACT_REVISION_PREFIX, :COMPACT_BITRATE_UNIT, :COMPACT_HZ_UNIT,
     :COMPACT_DECIMAL_KHZ_3, :COMPACT_DECIMAL_KHZ_2, :COMPACT_BITRATE_PREFIX, :COMPACT_DIGITS_SUFFIX, :COMPACT_LIST_CONNECTORS,
     :COMPACT_ABBREV_LETTERED_UNIT, :COMPACT_ABBREV_SE_HEAD, :COMPACT_ABBREV_SE_PART, :COMPACT_ABBREV_SEQ_HEAD, :COMPACT_ABBREV_SEQ_STEP, :COMPACT_SINGLE_LARGE_ROMAN, :USENET_SUBJECT_FILE_INDEX, :USENET_CLOSING_QUOTES, :USENET_YENC_SUFFIX,
-    :SPLIT_POSITION_RATIO, :BRACKETED_DATE_SPAN, :BRACKETED_HYPHENATED_ISBN, :BRACKETED_ANY_ISBN, :QUANTITY_BRACKETED_BETWEEN, :QUANTITY_RANGE_BETWEEN, :QUANTITY_RANGE_SEPARATOR_ONLY, :SERIES_STANDALONE_BRACKET_OPEN, :BRACKETED_NUMBER_OPEN, :NUMBER_RANGE_OR_LIST_BEFORE_TAG, :STANDALONE_DURATION_OR_BITRATE, :SPLIT_MEDIA_UNIT_LABEL, :TRAILING_BRACKET_YEAR_SEPARATORS, :SPLIT_UNIT_WORD_AT_END, :TRAILING_QUANTITY_OR_FILE_STRUCTURE, :LEADING_QUANTITY_MEDIA_UNIT_ONLY, :BRACKETED_YEAR_METADATA_TAIL, :BRACKETED_YEAR_LED_SEGMENT, :COMPACT_AUDIO_TECH_TOKEN, :AUDIOBOOK_CLOCK_DURATION_TAG, :INNER_CLOCK_DURATION_TOKEN, :EXACT_CLOCK_DURATION_TOKEN, :INNER_DECIMAL_QUANTITY_TOKEN, :BRACKETED_RATIO_TAG, :UNBRACKETED_MEDIA_RATIO_TAG, :COMPLETE_RATIO_FOLLOWER, :RATIO_ADJ_SEP_CHAR, :RATIO_CONTINUATION_NEXT_SEP, :RATIO_CODEC_RESET_SEP, :PRECEDING_CODEC_RESET_SEP, :RATIO_CONTINUATION_FOLLOWER, :FILE_OR_TRACK_UNIT_FOLLOWER, :RATIO_ADJACENT_META_SEGMENT, :RATIO_ADJACENT_WORD_SEGMENT, :RATIO_SLASH_BRACKET_SEGMENT, :AUDIOBOOK_TRACK_COUNT_TAG, :AUDIOBOOK_MEDIA_COUNT_TAG, :INLINE_DATE_TOKEN, :SINGULAR_DISC_UNIT_WORDS, :TRACK_COUNT_ATTACHED_NUMBER_TAIL, :TRACK_COUNT_ATTACHED_CLOCK_TAIL, :TRACK_COUNT_ATTACHED_WORD_TAIL, :TRACK_COUNT_ATTACHED_BRACKET_TAIL, :TRACK_COUNT_ROMAN_TOKEN, :TRACK_COUNT_TAIL_CLOSER, :SAME_BRACKET_REMAINDER, :AUDIO_BITRATE_CONTEXT_WORDS, :AUDIOBOOK_BITRATE_CONTEXT_WORDS, :EMPTY_BRACKET_SEGMENT, :USENET_YENC_PREFIX, :READ_BY_AUTHOR_SEGMENT, :ISO_DATE_TAIL_AFTER_YEAR, :RATIO_SLASH_CLOCK_SEGMENT, :RATIO_SLASH_DATE_SEGMENT, :RATIO_SLASH_META_SEGMENT, :NUMBERED_CHAPTER_NON_POSITION_FOLLOWERS, :SPLIT_MEDIUM_UNIT_WORDS, :QUANTITY_FIRST_MEDIA_LABEL, :EXPLICIT_MEDIA_UNIT_FOLLOWER,
+    :SPLIT_POSITION_RATIO, :BRACKETED_DATE_SPAN, :BRACKETED_HYPHENATED_ISBN, :BRACKETED_ANY_ISBN, :BRACKETED_VIP_TAG, :BRACKETED_EBOOK_LIT_SEGMENT, :EBOOK_FORMAT_COMPANION_TOKENS, :EBOOK_FORMAT_LIST_TOKENS, :BRACKETED_EBOOK_SECTION_SPLIT, :BRACKETED_EBOOK_WORD_TOKEN, :EBOOK_LIT_TOKEN, :VIP_QUALIFIED_NOUN_AFTER, :STANDALONE_LIT_SECTION, :QUANTITY_BRACKETED_BETWEEN, :QUANTITY_RANGE_BETWEEN, :QUANTITY_RANGE_SEPARATOR_ONLY, :SERIES_STANDALONE_BRACKET_OPEN, :BRACKETED_NUMBER_OPEN, :NUMBER_RANGE_OR_LIST_BEFORE_TAG, :STANDALONE_DURATION_OR_BITRATE, :SPLIT_MEDIA_UNIT_LABEL, :TRAILING_BRACKET_YEAR_SEPARATORS, :SPLIT_UNIT_WORD_AT_END, :TRAILING_QUANTITY_OR_FILE_STRUCTURE, :LEADING_QUANTITY_MEDIA_UNIT_ONLY, :BRACKETED_YEAR_METADATA_TAIL, :BRACKETED_YEAR_LED_SEGMENT, :COMPACT_AUDIO_TECH_TOKEN, :AUDIOBOOK_CLOCK_DURATION_TAG, :INNER_CLOCK_DURATION_TOKEN, :EXACT_CLOCK_DURATION_TOKEN, :INNER_DECIMAL_QUANTITY_TOKEN, :BRACKETED_RATIO_TAG, :UNBRACKETED_MEDIA_RATIO_TAG, :COMPLETE_RATIO_FOLLOWER, :RATIO_ADJ_SEP_CHAR, :RATIO_CONTINUATION_NEXT_SEP, :RATIO_CODEC_RESET_SEP, :PRECEDING_CODEC_RESET_SEP, :RATIO_CONTINUATION_FOLLOWER, :FILE_OR_TRACK_UNIT_FOLLOWER, :RATIO_ADJACENT_META_SEGMENT, :RATIO_ADJACENT_WORD_SEGMENT, :RATIO_SLASH_BRACKET_SEGMENT, :AUDIOBOOK_TRACK_COUNT_TAG, :AUDIOBOOK_MEDIA_COUNT_TAG, :INLINE_DATE_TOKEN, :SINGULAR_DISC_UNIT_WORDS, :TRACK_COUNT_ATTACHED_NUMBER_TAIL, :TRACK_COUNT_ATTACHED_CLOCK_TAIL, :TRACK_COUNT_ATTACHED_WORD_TAIL, :TRACK_COUNT_ATTACHED_BRACKET_TAIL, :TRACK_COUNT_ROMAN_TOKEN, :TRACK_COUNT_TAIL_CLOSER, :SAME_BRACKET_REMAINDER, :AUDIO_BITRATE_CONTEXT_WORDS, :AUDIOBOOK_BITRATE_CONTEXT_WORDS, :EMPTY_BRACKET_SEGMENT, :USENET_YENC_PREFIX, :READ_BY_AUTHOR_SEGMENT, :ISO_DATE_TAIL_AFTER_YEAR, :RATIO_SLASH_CLOCK_SEGMENT, :RATIO_SLASH_DATE_SEGMENT, :RATIO_SLASH_META_SEGMENT, :NUMBERED_CHAPTER_NON_POSITION_FOLLOWERS, :SPLIT_MEDIUM_UNIT_WORDS, :QUANTITY_FIRST_MEDIA_LABEL, :EXPLICIT_MEDIA_UNIT_FOLLOWER,
     :AUDIO_BITRATE_DURATION_FOLLOWER, :AUDIO_COMMA_DURATION_FOLLOWER,
     :SERIES_SEQUENCE_UNIT_WORDS, :SEQUENCE_TOKEN_PUNCTUATION,
     :BRACKETED_PUBLICATION_YEAR, :BRACKETED_FOUR_DIGIT_NUMBER,
@@ -5177,9 +5186,73 @@ class ReleaseScorer
     end
   end
 
+  def strip_bracketed_vip_tags(source)
+    return source unless BRACKETED_VIP_TAG.match?(source)
+
+    gsub_outside_spans(source, BRACKETED_VIP_TAG, metadata: true) do |match|
+      span_start, span_end = match.byteoffset(0)
+      if bounded_after_slice(source, span_end, 24).match?(VIP_QUALIFIED_NOUN_AFTER)
+        match[0]
+      else
+        stripped_bracket_replacement(source, span_start, span_end)
+      end
+    end
+  end
+
+  def strip_bracketed_ebook_lit_format(source)
+    return source unless @book.ebook?
+    return source unless EBOOK_LIT_TOKEN.match?(source)
+
+    gsub_outside_spans(source, BRACKETED_EBOOK_LIT_SEGMENT, metadata: true) do |match|
+      open = match[:open]
+      close = match[:close]
+      inner = match[:inner]
+      matching_brackets = (open == "[" && close == "]") || (open == "(" && close == ")")
+      if matching_brackets && EBOOK_LIT_TOKEN.match?(inner)
+        "#{open}#{strip_lit_from_ebook_format_sections(inner)}#{close}"
+      else
+        match[0]
+      end
+    end
+  end
+
+  def strip_lit_from_ebook_format_sections(inner)
+    sections = inner.split(BRACKETED_EBOOK_SECTION_SPLIT, -1)
+    down_token_lists = sections.each_with_index.map do |part, idx|
+      idx.even? ? part.scan(BRACKETED_EBOOK_WORD_TOKEN).map(&:downcase) : nil
+    end
+    has_format_companion_section = down_token_lists.any? do |tokens|
+      tokens&.any? &&
+        tokens.all? { |tok| EBOOK_FORMAT_LIST_TOKENS.include?(tok) } &&
+        tokens.any? { |tok| EBOOK_FORMAT_COMPANION_TOKENS.include?(tok) }
+    end
+
+    first_non_empty_section_idx = down_token_lists.index { |tokens| tokens&.any? }
+
+    sections.each_with_index.map do |part, idx|
+      next part if idx.odd?
+
+      down_tokens = down_token_lists[idx]
+      next part unless down_tokens&.include?("lit")
+
+      pure_format_list_with_companion = down_tokens.all? { |tok| EBOOK_FORMAT_LIST_TOKENS.include?(tok) } &&
+        down_tokens.any? { |tok| EBOOK_FORMAT_COMPANION_TOKENS.include?(tok) }
+      trailing_standalone_lit = first_non_empty_section_idx && idx > first_non_empty_section_idx &&
+        has_format_companion_section && STANDALONE_LIT_SECTION.match?(part)
+
+      if pure_format_list_with_companion || trailing_standalone_lit
+        part.gsub(EBOOK_LIT_TOKEN, " ")
+      else
+        part
+      end
+    end.join
+  end
+
   def strip_pre_series_metadata_tags(source, strip_hashes: true)
     cleaned = strip_hashes ? strip_bracketed_hex_hashes(source) : source
     cleaned = strip_bracketed_isbns(cleaned)
+    cleaned = strip_bracketed_vip_tags(cleaned)
+    cleaned = strip_bracketed_ebook_lit_format(cleaned)
     cleaned, = strip_unbracketed_illustrator_credits(cleaned)
     cleaned = strip_ordinal_edition_notes(cleaned)
     cleaned = strip_matches_outside_spans(cleaned, BRACKETED_EDITION_NOTE)
